@@ -323,7 +323,6 @@ function SliderDemo() {
 	const price = signal([100, 500]);
 	const controlled = signal(25);
 	const usd = signal(60);
-	const range = signal([25, 75]);
 	const usdFormat = (v: number) => `¥${v}`;
 	return (
 		<View style={{ gap: space.x5 }}>
@@ -364,9 +363,6 @@ function SliderDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义取值格式">
 				<Slider value={() => usd()} onChange={asSingle(usd)} label="价格" format={usdFormat} />
-			</DemoBlock>
-			<DemoBlock title="自定义输出">
-				<Slider value={() => range()} onChange={asRange(range)} label="区间" />
 			</DemoBlock>
 		</View>
 	);
@@ -777,15 +773,6 @@ const AC_CONTROLLED: AutocompleteItem[] = [
 	{ id: "pennsylvania", label: "宾夕法尼亚" },
 ];
 
-const AC_DISABLED_COUNTRIES: AutocompleteItem[] = [
-	{ id: "argentina", label: "阿根廷" },
-	{ id: "venezuela", label: "委内瑞拉" },
-	{ id: "japan", label: "日本" },
-	{ id: "france", label: "法国" },
-	{ id: "italy", label: "意大利" },
-	{ id: "spain", label: "西班牙" },
-];
-
 const AC_COUNTRY_SECTIONS: AutocompleteSection[] = [
 	{
 		kind: "section",
@@ -821,24 +808,6 @@ const AC_COUNTRY_SECTIONS: AutocompleteSection[] = [
 	},
 ];
 
-/** 白卡 Surface 框（Full Width / In Surface 档）。 */
-function AcSurface(props: { width: number; children: JSX.Element | JSX.Element[] }) {
-	return (
-		<View
-			style={{
-				width: props.width,
-				borderRadius: 24,
-				padding: space.x6,
-				gap: space.x4,
-				backgroundColor: T.surface,
-				boxShadow: TShadow.surface,
-			}}
-		>
-			{props.children}
-		</View>
-	);
-}
-
 function AutocompleteDemo() {
 	const mk = (initial: string[] = [], multiple = false) => {
 		const set = signal<Set<string>>(new Set(initial));
@@ -859,18 +828,13 @@ function AutocompleteDemo() {
 	const singleSecondary = mk();
 	const multiPrimary = mk([], true);
 	const multiSecondary = mk([], true);
-	const fullWidth = mk();
 	const description = mk();
-	const disabledSingle = mk(["california"]);
-	const disabledMulti = mk(["argentina", "japan", "france"], true);
 	const animal = mk();
 	const empty = mk();
 	const country = mk();
 	const multi = mk([], true);
-	const controlled = mk(["california"]);
 	const openState = signal(false);
 	const customIndicator = mk();
-	const surface = mk();
 
 	return (
 		<View style={{ gap: space.x5 }}>
@@ -888,7 +852,7 @@ function AutocompleteDemo() {
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="变体">
+			<DemoBlock title="形态">
 				<View style={{ gap: space.x8 }}>
 					<View style={{ gap: space.x4 }}>
 						<Text style={{ fontSize: text.base.size, fontWeight: "600", color: T.foreground }}>单选变体</Text>
@@ -940,24 +904,21 @@ function AutocompleteDemo() {
 							</View>
 						</View>
 					</View>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="全宽">
-				<AcSurface width={380}>
-					<View style={{ gap: space.x1 }}>
-						<FieldLabel>州</FieldLabel>
-						<Autocomplete
-							secondary
-							stretch
-							panelWidth={332}
-							sections={acFlat(AC_STATES)}
-							selected={fullWidth.selected}
-							onToggle={fullWidth.toggle}
-							placeholder="选择一项"
-							searchPlaceholder="搜索州..."
-						/>
+					<View style={{ gap: space.x4 }}>
+						<Text style={{ fontSize: text.base.size, fontWeight: "600", color: T.foreground }}>自定义指示</Text>
+						<View style={{ gap: space.x1 }}>
+							<FieldLabel>州</FieldLabel>
+							<Autocomplete
+								sections={acFlat(AC_STATES)}
+								selected={customIndicator.selected}
+								onToggle={customIndicator.toggle}
+								placeholder="选择一项"
+								indicator="chevrons-up-down"
+								indicatorSize={12}
+							/>
+						</View>
 					</View>
-				</AcSurface>
+				</View>
 			</DemoBlock>
 			<DemoBlock title="带描述">
 				<View style={{ gap: space.x1 }}>
@@ -970,32 +931,6 @@ function AutocompleteDemo() {
 						searchPlaceholder="搜索州..."
 					/>
 					<FieldDescription>选择你居住的州</FieldDescription>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="禁用态">
-				<View style={{ gap: space.x4 }}>
-					<View style={{ gap: space.x1 }}>
-						<FieldLabel>州</FieldLabel>
-						<Autocomplete
-							disabled
-							sections={acFlat(AC_STATES)}
-							selected={disabledSingle.selected}
-							onToggle={disabledSingle.toggle}
-							placeholder="选择一项"
-							searchPlaceholder="搜索州..."
-						/>
-					</View>
-					<View style={{ gap: space.x1 }}>
-						<FieldLabel>想去的国家</FieldLabel>
-						<Autocomplete
-							disabled
-							multiple
-							sections={acFlat(AC_DISABLED_COUNTRIES)}
-							selected={disabledMulti.selected}
-							onToggle={disabledMulti.toggle}
-							placeholder="选择国家"
-						/>
-					</View>
 				</View>
 			</DemoBlock>
 			<DemoBlock title="含禁用选项">
@@ -1040,23 +975,6 @@ function AutocompleteDemo() {
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="受控用法">
-				<View style={{ gap: space.x2 }}>
-					<View style={{ gap: space.x1 }}>
-						<FieldLabel>州（受控）</FieldLabel>
-						<Autocomplete
-							sections={acFlat(AC_CONTROLLED)}
-							selected={controlled.selected}
-							onToggle={controlled.toggle}
-							placeholder="选择一个州"
-							searchPlaceholder="搜索州..."
-						/>
-					</View>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`已选：${AC_CONTROLLED.find((item) => controlled.selected().has(item.id))?.label ?? "无"}`}
-					</Text>
-				</View>
-			</DemoBlock>
 			<DemoBlock title="受控展开状态">
 				<View style={{ gap: space.x4 }}>
 					<View style={{ gap: space.x1 }}>
@@ -1079,37 +997,7 @@ function AutocompleteDemo() {
 					</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="自定义指示图标">
-				<View style={{ gap: space.x1 }}>
-					<FieldLabel>州</FieldLabel>
-					<Autocomplete
-						sections={acFlat(AC_STATES)}
-						selected={customIndicator.selected}
-						onToggle={customIndicator.toggle}
-						placeholder="选择一项"
-						indicator="chevrons-up-down"
-						indicatorSize={12}
-					/>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="卡片内">
-				<AcSurface width={320}>
-					<View style={{ gap: space.x1 }}>
-						<FieldLabel>州</FieldLabel>
-						<Autocomplete
-							secondary
-							stretch
-							panelWidth={272}
-							sections={acFlat(AC_STATES)}
-							selected={surface.selected}
-							onToggle={surface.toggle}
-							placeholder="选择一项"
-							searchPlaceholder="搜索州..."
-						/>
-					</View>
-				</AcSurface>
-			</DemoBlock>
-		</View>
+			</View>
 	);
 }
 
@@ -1445,33 +1333,6 @@ function ScrollShadowDemo() {
 				<ScrollShadow height={240} size={80}>
 					{loremList()}
 				</ScrollShadow>
-			</DemoBlock>
-			<DemoBlock title="卡片示例">
-				<View
-					style={{
-						width: 400,
-						borderRadius: 24,
-						backgroundColor: T.surface,
-						boxShadow: TShadow.surface,
-						overflow: "hidden",
-					}}
-				>
-					<View style={{ padding: 16, gap: 2 }}>
-						<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
-							服务条款
-						</Text>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-							请先阅读后再继续
-						</Text>
-					</View>
-					<ScrollShadow height={300} size={80}>
-						{loremList()}
-					</ScrollShadow>
-					<View style={{ flexDirection: "row", gap: 8, padding: 16 }}>
-						<StyledButton label="取消" variant={1} stretch />
-						<StyledButton label="接受" stretch />
-					</View>
-				</View>
 			</DemoBlock>
 			<DemoBlock title="隐藏滚动条">
 				<ScrollShadow height={240} scrollbar={false}>

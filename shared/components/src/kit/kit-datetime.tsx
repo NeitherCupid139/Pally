@@ -13,7 +13,7 @@
 
 import { Scroll, Text, View, signal, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { shadow, space, text } from "./tokens";
+import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 import { ButtonGroup } from "./kit-buttons";
@@ -638,8 +638,6 @@ function CalendarDemo() {
 	const dualAnchor = signal<YMD>(todayYmd());
 	// Real-World Example。
 	const booking = signal<Set<string>>(new Set());
-	const bookedDates = [5, 6, 12, 13, 14, 20];
-	const bookingPicked = () => Array.from(booking())[0];
 	return (
 		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
 			<DemoBlock title="基本用法">
@@ -770,9 +768,6 @@ function CalendarDemo() {
 					indicators={(day) => ymdKey(day) === ymdKey(today) || [3, 7, 12, 15, 21, 28].includes(day.d)}
 				/>
 			</DemoBlock>
-			<DemoBlock title="自定义导航图标">
-				<Calendar previousIcon="chevron-left-solid" nextIcon="chevron-right-solid" />
-			</DemoBlock>
 			<DemoBlock title="双月">
 				<View style={{ flexDirection: "row", gap: space.x8, alignItems: "flex-start" }}>
 					{[0, 1].map((offset) => (
@@ -816,46 +811,7 @@ function CalendarDemo() {
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="预订实例">
-				<View style={{ gap: space.x4, alignItems: "center" }}>
-					<Calendar
-						minValue={today}
-						unavailable={(day) => isWeekendYmd(day) || bookedDates.includes(day.d)}
-						indicators={(day) => bookedDates.includes(day.d) && !isWeekendYmd(day)}
-						selected={() => booking()}
-						onSelect={(next) => booking.set(next)}
-					/>
-					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
-							<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: T.muted }} />
-							<Text style={{ fontSize: text.xs.size, color: T.muted }}>已有预订</Text>
-						</View>
-						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
-							<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: T.defaultBg }} />
-							<Text style={{ fontSize: text.xs.size, color: T.muted }}>周末/不可选</Text>
-						</View>
-					</View>
-					<If when={bookingPicked() !== undefined}>
-						<StyledButton size="sm" label={`预订 ${bookingPicked()} 日`} />
-					</If>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="自定义样式">
-				{/* Tailwind 定制档：w-63 + rounded-2xl(16) border-border/80 白卡
-				  p-3 + shadow-sm + ring-accent/5；其余状态样式与默认档一致。 */}
-				<Calendar
-					cellSize={32}
-					style={{
-						borderWidth: 1,
-						borderColor: "rgba(222,222,224,0.8)",
-						borderRadius: 16,
-						backgroundColor: T.surface,
-						padding: space.x3,
-						boxShadow: `${shadow.sm}, 0 0 0 1px rgba(4,133,247,0.05)`,
-					}}
-				/>
-			</DemoBlock>
-		</View>
+			</View>
 	);
 }
 

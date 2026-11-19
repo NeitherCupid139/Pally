@@ -580,7 +580,6 @@ function ToggleButtonGroup(props: {
 	single?: boolean;
 	vertical?: boolean;
 	detached?: boolean;
-	stretch?: boolean;
 	size?: "sm" | "md" | "lg";
 	/** 默认选中的 id。 */
 	defaultSelected?: string[];
@@ -602,7 +601,7 @@ function ToggleButtonGroup(props: {
 				flexDirection: props.vertical ? "column" : "row",
 				alignItems: props.vertical ? "stretch" : "center",
 				gap: props.detached ? space.x1 : 0,
-				alignSelf: props.stretch ? "stretch" : "flex-start",
+				alignSelf: "flex-start",
 			}}
 		>
 			{props.items.map((item, index) => (
@@ -610,7 +609,6 @@ function ToggleButtonGroup(props: {
 					style={{
 						flexDirection: props.vertical ? "column" : "row",
 						alignItems: "center",
-						flex: props.stretch ? 1 : undefined,
 					}}
 				>
 					<ToggleButton
@@ -719,8 +717,8 @@ function ToggleButtonGroupDemo() {
 							]}
 						/>
 					</View>
-						<View style={{ gap: space.x2 }}>
-							<Text style={{ fontSize: text.sm.size, color: T.muted }}>纵向</Text>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>纵向</Text>
 						<ToggleButtonGroup
 							vertical
 							items={[
@@ -730,28 +728,6 @@ function ToggleButtonGroupDemo() {
 							]}
 						/>
 					</View>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="全宽">
-				<View style={{ width: 448, gap: space.x3 }}>
-					<ToggleButtonGroup
-						stretch
-						items={[
-							{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
-							{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
-							{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
-							{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "删除线" },
-						]}
-					/>
-					<ToggleButtonGroup
-						single
-						stretch
-						items={[
-							{ id: "left", icon: "text-align-start", label: "左对齐" },
-							{ id: "center", icon: "text-align-center", label: "居中" },
-							{ id: "right", icon: "text-align-end", label: "右对齐" },
-						]}
-					/>
 				</View>
 			</DemoBlock>
 		</View>

@@ -439,7 +439,7 @@ export function ContextMeter(props: {
         {}
         <View
           role="button"
-          accessibilityLabel={compact() ? "撤销" : "折叠"}
+          accessibilityLabel={compact() ? "撤销" : "压缩"}
           onPress={() => setCompact(!compact())}
           activeStyle={{ transform: [{ scale: 0.96 }] }}
           style={{
@@ -448,7 +448,7 @@ export function ContextMeter(props: {
           }}
         >
           <Text style={{ fontSize: 13, fontWeight: "500", color: compact() ? mixHex(INK(), SLAB(), 0.64) : INK() }}>
-            {compact() ? "撤销" : "折叠"}
+            {compact() ? "撤销" : "压缩"}
           </Text>
         </View>
       </View>
@@ -513,32 +513,12 @@ export function ContextMeter(props: {
   );
 }
 
-/* [Pally] 画廊示例：一颗旋钮（形态 Field/Bar）。
-   chips 与条段点按亮该类、再点收回；Compact 折叠对话。 */
+/* [Pally] 画廊示例：点阵计量（Field 形态）。
+   chips 与条段点按亮该类、再点收回；Compact 压缩对话。 */
 export function ContextMeterDemo() {
-  const style = signal<MeterStyle>("Bar");
-  const pill = (label: string, onPress: () => void, active = false) => (
-    <View
-      role="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={{
-        paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
-        backgroundColor: active ? color.primary : color.secondary,
-      }}
-    >
-      <Text style={{ fontSize: 12, color: active ? color.primaryForeground : color.secondaryForeground }}>
-        {label}
-      </Text>
-    </View>
-  );
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {pill("条形", () => style.set("Bar"), style() === "Bar")}
-        {pill("点阵", () => style.set("Field"), style() === "Field")}
-      </View>
-      <ContextMeter style={style()} />
+      <ContextMeter style="Field" />
     </View>
   );
 }
