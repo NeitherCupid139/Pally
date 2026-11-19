@@ -112,7 +112,7 @@ import { TranslateCard } from "../../../components/src/kit/kit-translate"
 import { RecipeCard } from "../../../components/src/kit/kit-recipe"
 import { MusicCard } from "../../../components/src/kit/kit-music"
 import { Icons, type IconsName } from "../../../components/src/Icons"
-import { PANEL } from "./SidePanelTabs"
+import { PANEL } from "./panel-theme"
 import { getItem, setItem } from "../store"
 
 const SECTION_HEAD: ViewStyle = {

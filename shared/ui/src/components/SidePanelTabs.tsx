@@ -58,8 +58,8 @@ import {
   type ImStatus,
 } from "../im-providers"
 
-/** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板与工作区同源。 */
-export const PANEL = "#FAFAF9"
+import { PANEL } from "./panel-theme"
+export { PANEL }
 
 /** 画中画要展示的会话：browser + desktop 两个观察面合成一个列表，CLI 侧已按
  *  最近活跃降序——直接取第一条（谁在动显示谁）。 */
