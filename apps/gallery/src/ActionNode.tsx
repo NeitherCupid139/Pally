@@ -479,9 +479,10 @@ export function ActionNode(props: {
           return (
             <View
               testID={`nod-act-${a.id}`}
-              /* 悬停气泡挂在外壳上（Kit StyledButton 不透传 tooltip）；
+              /* 不挂 tooltip（2026-11-19 人工报「按钮上会冒出文字」）：指针停在
+                 扇钮上会弹标签气泡，与套件扇钮同档口径——扇钮不出悬浮文字，
+                 标签只走 StyledButton 的 accessibilityLabel（55e7f80 定案）。
                  收进卡后对辅助功能隐藏（套件钮没有 focusable 开关）。 */
-              tooltip={<Text style={{ fontSize: 12 }}>{a.label}</Text>}
               accessibilityElementsHidden={!on()}
 
               style={{
