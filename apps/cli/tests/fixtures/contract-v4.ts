@@ -29,6 +29,7 @@
 //   GET  /v1/deliverables
 //   GET  /v1/craft | /v1/craft/bundle
 //   GET  /v1/approval/list   POST /v1/approval/decide
+//   GET  /v1/ask/pending   POST /v1/ask/answer   （Pally Kit ask_user，ADR-0047）
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   POST /v1/device/pair/start
@@ -531,6 +532,9 @@ export interface SyncAcked {
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
+ *   GET  /v1/ask/pending                       -> AskRow[]   （Pally Kit，ADR-0047）
+ *        AskRow = { request_id, task_id, created_at, ui: { kind, question, choices?, allow_multiple? } }
+ *   POST /v1/ask/answer       AskAnswerReq     -> { answered: bool }
  *   GET  /v1/secret/status                     -> SecretStatus
  *   POST /v1/secret/set       { value }        -> SecretStatus
  *   POST /v1/secret/clear                      -> { cleared: true }

@@ -426,11 +426,11 @@ pub struct ApprovalDecide {
     pub second_factor: Option<String>,
 }
 
-/// `ask.answer` —— 插件 ask_user 的应答（`POST /v1/ask/answer`）。
-/// selector / confirm 走 `values`（confirm 的 yes/no 也是选项 id），
-/// input 走 `text`；两者都有时插件按问题类型取用。
+/// `ask.answer` —— ask_user 的应答（Pally Kit，ADR-0047，`POST /v1/ask/answer`）。
+/// selector / confirm 走 `values`，input 走 `text`；问题不存在时端点回
+/// `answered: false`，不报错（重启后问题不落盘）。
 #[derive(Debug, Deserialize)]
-pub struct AskAnswer {
+pub struct AskAnswerReq {
     pub request_id: String,
     pub values: Option<Vec<String>>,
     pub text: Option<String>,

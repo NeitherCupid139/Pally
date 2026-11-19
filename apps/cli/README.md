@@ -151,9 +151,8 @@ pally model show                     # 当前 provider / model / endpoint
 pally mcp list                       # 真的拉起 mcp.json 里的 server，列出其工具
 pally serve [--bind 127.0.0.1:8787] [--relay wss://…]
 pally contract                       # 打印 Typed Client API 契约（TS 骨架）
-pally plugins                        # rpi 生态扩展工具一览
-pally plugins --install              # 构建并把 rpi 生态扩展（cdylib）装到 <data_dir>/plugins（官方件已随二进制）
-pally x [<plugin_id>] [args…]        # 生态扩展子命令透传；不带 id 时列出有子命令的插件
+pally plugins                        # 产品插件一览（开源发行版固定为空）
+pally x [<plugin_id>] [args…]        # 产品插件子命令透传；不带 id 时列出有子命令的插件
 ```
 
 `--bind` 缺省读配置（内置 `127.0.0.1:0`，端口由内核分配，实际地址写进发现文件）。
@@ -246,12 +245,12 @@ pally audit <task-id>                # 事件 seq 1..N：approval → tool → s
 | --- | --- |
 | `config.toml` | 运行配置（模型选择、bind、`[proactive]`、`[plugins]`、`[pricing]`） |
 | `pally.db` | SQLite：18 张业务表，`PRAGMA user_version = 15`（15 条迁移，只向前） |
-| `sessions/` | `rpi-harness` session 树 + 每帧一行的 JSONL（崩溃恢复单位） |
+| `sessions/` | octet `Session`：每任务一份 JSONL + `*.transcript.jsonl` 侧车（崩溃恢复单位） |
 | `ipc.key` | 实例密钥（0600，32 字节 hex），签发/校验连接票据 |
 | `ipc.json` | `serve` 写入的发现文件（0600）：`addr` / `token` / `contract_version`，配置 Relay 时多 `relay` 段 |
 | `ipc.lock` | `serve` 持有进程生命周期的 `flock` 独占锁（0600）：同一数据目录只允许一个实例 |
 | `mcp.json` | 外部 MCP server 配置（不存在 = 不启用） |
-| `plugins/` | 用户自装的 rpi 生态扩展 cdylib（官方七个随二进制分发、不在这里；`pally plugins --install` 装到这里） |
+| `plugins/` | 产品插件的数据目录（挂点已下线，ADR-0014；开源发行版不会出现） |
 | `federation.json` | Federation 身份（0600，Ed25519 + X25519 密钥） |
 | `relay_agent.json` | Relay 出站端 agent 身份（`device_id` 等；文件权限未单独收紧，随 0700 数据目录） |
 | `fed-outbox/` | `fed send` 签好的信封与自动回执 |
@@ -371,28 +370,12 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 ## 扩展
 
 产品级插件挂点已下线（ADR-0014）：不再提供声明 / 挂点 / `pally x` 插件子命令 / `/v1/x/<id>` 端点 /
-功能开关，也不再维护「只能拒不能放」那套不变量。能力扩展只有两条路——下文的 `rpi` 生态扩展与
-MCP（[ADR-0012](../../docs/adr/ADR-0012-mcp-external-tools.md)）。
+功能开关，也不再维护「只能拒不能放」那套不变量。cdylib 插件宿主与官方 rpi 生态扩展已随
+[ADR-0046](../../docs/adr/ADR-0046-octet-as-only-agent-runtime.md) 一并移除；能力扩展只剩
+MCP（[ADR-0012](../../docs/adr/ADR-0012-mcp-external-tools.md)），octet 自带的扩展机制是否接入另行决策。
 
 `src/plugin/` 与 `[plugins]` 配置字段仅为兼容旧配置保留，代码待清理；不得再新增挂点或公开类型。
 `GET /v1/plugins` 已下线，固定返回空列表。
-
-### rpi 生态扩展（cdylib）
-
-`rpi-todo` / `rpi-goal` / `rpi-plan-mode` / `rpi-ask-user` / `rpi-subagents` /
-`rpi-webfetch` 以 cdylib 加载成 7 个工具（`todo`、`goal`、
-`plan_mode_start`、`plan_mode_complete`、`ask_user`、`delegate_task`、
-`webfetch`），经 `wrap_builtin` 同走策略 / 幂等 / 审计。外部检索不设内建插件，走 MCP（ADR-0012）。
-
-- **官方件随二进制分发**：`build.rs` 在构建期把七个 cdylib 产出到
-  `target/<profile>/plugins`（与 `pally` 可执行文件同目录），发布时把这个目录一起打包。
-  启动查找顺序：`<exe>/plugins` → `<exe>/../Resources/plugins` → `<exe>/../lib/pally/plugins`。
-  插件字节不进二进制，也不写数据目录——升级 CLI 即升级插件。
-- **用户自装件**放 `<data_dir>/plugins`（`pally plugins --install`，或手工放入）；
-  与官方同名的库会被忽略，不会重复注册。
-- 静态链接不可行：`export_plugin!` 的 `#[no_mangle]` 入口只在 cdylib 产物里导出
-  （rlib 里没有该符号），且七个插件同名。
-- 安装 / 升级后重启 `pally serve` 生效；坏插件只告警，不影响启动。
 
 ## 结构
 
@@ -405,9 +388,9 @@ MCP（[ADR-0012](../../docs/adr/ADR-0012-mcp-external-tools.md)）。
 | `src/mcp/` | MCP 客户端（stdio JSON-RPC） | 外挂工具仍走 `tools` 的策略 / 幂等 / 审计 |
 | `src/store/` | SQLite：任务 / 事件 / 审批 / 幂等 / 设备 / 用量 / 联邦七表 | 不落密钥与正文；迁移只向前 |
 | `src/device/` | 设备注册 + 短期连接票据 | 只存 secret 哈希；票据短期、撤销即时 |
-| `src/session/` | `rpi-harness` session 树 + JSONL | session ≠ 任务状态机 |
+| `src/session/` | octet `Session` 承载 + transcript 侧车 JSONL | session ≠ 任务状态机 |
 | `src/reconnect/` | 断线退避重连（指数退避 + 全抖动） | 纯状态机，时钟与随机可注入 |
-| `src/loop/` | **`rpi-*` 唯一隔离层**（模块名 `engine`） | 其他模块禁止 `use rpi_*` |
+| `src/loop/` | **`octet-*` 唯一隔离层**（模块名 `engine`） | 其他模块禁止 `use octet_*` |
 | `src/model/` | Model Gateway（provider 适配）+ `import.rs`（模型配置导入） | 不持有明文 Key，不直调工具 |
 | `src/secret/` | OS Keychain 封装 + `redact()` | 不缓存明文到磁盘 |
 | `src/api/` | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |

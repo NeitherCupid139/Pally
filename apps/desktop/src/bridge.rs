@@ -690,8 +690,8 @@ impl NativeComponent for PallyBridge {
                 });
             }
             "askAnswer" => {
-                // ask_user 的应答回流（ADR-0035 同型：命令只做转发）：
-                // selector/confirm 带 values，input 带 text。
+                // ask_user 的应答回流（Pally Kit，ADR-0047）：selector 带
+                // values，input 带 text；问题已消失时端点回 answered:false。
                 let Some(request_id) = args["requestId"].as_str().map(str::to_string) else {
                     return;
                 };
@@ -708,19 +708,14 @@ impl NativeComponent for PallyBridge {
                     let Ok(ep) = ipc::Endpoint::discover() else {
                         return;
                     };
-                    let mut body = json!({
-                        "schema_version": 2,
-                        "request_id": request_id,
-                        "client": "desktop-module",
-                    });
+                    let mut body = json!({ "request_id": request_id });
                     if let Some(values) = values {
                         body["values"] = json!(values);
                     }
                     if let Some(text) = text {
                         body["text"] = json!(text);
                     }
-                    if let Err(e) = ipc::request(&ep, "POST", "/v1/ask/answer", Some(&body), false)
-                    {
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/ask/answer", Some(&body), true) {
                         eprintln!("pally: ask_user 应答失败：{e}");
                     }
                 });
@@ -1806,9 +1801,11 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     // 不为每 2s 一次的全量快照拖整段回复文本）。
     let mut tasks = ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false)?;
     let mut approvals = ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false)?;
-    // 插件宿主已下线（ADR-0046），不再有 ask_user 待答问题：快照字段保留空表，
-    // 让旧版 UI 继续能解析同一份 schema。
-    let asks_data = serde_json::Value::Array(Vec::new());
+    // ask_user 的待答问题（Pally Kit，ADR-0047）；端点失败按空表兜底。
+    let asks_data = match ipc::request(ep, "GET", "/v1/ask/pending", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Array(Vec::new()),
+    };
     let task_inbox_data = match ipc::request(ep, "GET", "/v1/task/inbox", None, false) {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,

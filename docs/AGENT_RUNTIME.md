@@ -70,26 +70,26 @@
 
 ### 2.4 工具执行路径
 
-运行时只有**一条受控执行路径**，两条入口都汇入 `tools::Executor`：
+运行时有**两条受控执行路径**，记账口径同源（ADR-0047）：
 
 ```mermaid
 flowchart TB
     subgraph RunPath["pally run / POST /v1/task/run —— Agent Loop 路径"]
-        A1["Runtime::run_task"] --> A2["guarded_toolset(task_id)"]
+        A1["Runtime::run_task"] --> A2["toolset_for(task_id) + RunAdmission"]
         A2 --> A3["engine::run → octet Agent 循环"]
-        A3 --> A4["GuardedRunner::run"]
-        A4 --> A5["tools::Executor::execute"]
+        A3 --> A4["PolicyHook::before_tool_call<br/>（判定 → in-flight 审批等待）"]
+        A4 --> A5["ToolBridge::execute → Executor::execute_admitted"]
     end
     subgraph ExecPath["pally tool / 审批批准 —— Executor 路径"]
-        B1["Runtime::exec_tool / execute_pending_approval"] --> B2["tools::Executor"]
+        B1["Runtime::exec_tool / execute_pending_approval"] --> B2["tools::Executor::execute"]
         B2 --> B3["参数校验 → policy → approval → idempotency → audit"]
         B3 --> B4["ToolRunner::run"]
     end
     A5 --> B3
 ```
 
-- **Executor 路径**是 `ARCHITECTURE.md` §3.2 要求的受控路径：`Executor` 先校验参数，再做策略、过审批闸门、查幂等，最后审计。
-- **Agent Loop 路径**同样受控：`Runtime::run_task` 只把 `guarded_toolset(task_id)` 交给 `engine::run`，每个工具被 `GuardedRunner` 包住，`run()` 一律转进 `Executor::execute`；前序工具已把任务推到 `waiting_approval` 时，后序工具直接返回 `terminate = true`，不再产生副作用。
+- **Executor 路径**（直调）是 `ARCHITECTURE.md` §3.2 要求的受控路径：`Executor` 先校验参数，再做策略、过审批闸门（停在 `waiting_approval` + `pending_exec`，批准后经 `execute_approved` 执行）、查幂等，最后审计。
+- **Agent Loop 路径**的放行在 octet 准入钩子（`engine::PolicyHook`）：`Runtime::run_task` 把原始工具集 + `RunAdmission` 交给 `engine::run`，每个工具经 `ToolBridge` 包成 octet `Tool`，octet 在 effect 准入后 / 执行前调用 hook——判定（`policy::Engine` 确定性规则）与审批等待都在 hook 里，批准后 `ToolBridge` 经 `Executor::execute_admitted`（run/step 记账 + 幂等 + 审计，与直调路径同源）真正执行。
 - `pally tool` 走 `Runtime::exec_tool`，审批批准后走 `Runtime::execute_pending_approval` → `Executor::execute_approved`，两者都不绕过 `Executor`。
 
 ---
@@ -135,7 +135,7 @@ flowchart TB
 | Model Gateway 不得直接调 Tool Registry | `model/` 不依赖 `tools/`；工具只在 `Runtime`/`engine` 侧接线 | 成立 |
 | 外部事件不得直接调 Tool Registry | Federation 收件只落收件箱与建议，不产生工具调用；主动流水线同样**只产出建议**，`accept` 才建任务 | `federation::receive`、`proactive::run_cycle`；R2+ 仍停审批 |
 | UI 不得直接改 Task 状态 | IPC 的状态类端点（`task/cancel`、`task/resume`、`task/abandon`、`task/steer`、`approval/decide`）只调用 `runtime::*`，状态一律经 `Store::transition`；没有直接写状态字段的接口 | 成立 |
-| 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；Agent Loop 的工具调用经 `GuardedRunner` 穿透 `Executor`（§7.5） |
+| 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；Agent Loop 的判定执行点在 octet 准入钩子 `engine::PolicyHook`（ADR-0047，§5.1 / §7.5） |
 | 内建工具必须经 `ToolExecutor` 包装 | `tools::builtin` 的工具实现 `ToolRunner`，`ToolBridge` 再包成 octet `Tool` | 包装成立；`Runtime::run_task` 经 `guarded_toolset` 穿透 `Executor`（§7.5） |
 
 ---
@@ -155,9 +155,9 @@ flowchart TB
 | 不变量 | 实现 | 说明 |
 | --- | --- | --- |
 | 非法转移一律拒绝 | `TaskState::transition` 返回 `Error::IllegalTransition { task, from, to }` | `Store::transition` 只在合法时写库并追加 `state_changed`；**被拒的转移不会产生事件**，错误交由调用方处理 |
-| `waiting_approval` 不可跳过 | 转移表没有 `waiting_approval → succeeded / failed / timed_out` | 只允许回到 `running`，或转 `rejected` / `cancelled` / `interrupted`；即使调用方误把该状态送进 `run_task`，最终 `succeeded` 转移也会被拒 |
-| `waiting_approval` 不可超时自动通过 | `ApprovalRequest.expires_at`；`ApprovalService::decide` 对过期请求置 `Expired`；`sweep_expired` 在启动时清理；`execute_approved` 执行前复核有效期 | 过期审批无法执行，且会落一条 Note 说明「批准后未在有效期内执行」 |
-| `waiting_approval` 跨进程保留 | `Runtime::open` 的恢复扫描只处理 `running` 与无父依赖的 `queued`，不动 `waiting_approval` | 代码注释明确：把 `waiting_approval` 当崩溃会导致「重启即丢审批」，违反 NFR-REL-2 |
+| `waiting_approval` 不可跳过 | 转移表没有 `waiting_approval → succeeded / failed / timed_out` | 只允许回到 `running`，或转 `rejected` / `cancelled` / `interrupted`；loop 路径（ADR-0047）hook 等待期间任务停在该状态，批准后由 `approve_and_resume` / hook 转回 `running` |
+| `waiting_approval` 不可超时自动通过 | `ApprovalRequest.expires_at`；`ApprovalService::wait_decided` 到期即标记过期并唤醒 hook；`sweep_expired` 在启动时清理；`execute_approved` 执行前复核有效期 | 过期审批无法执行；loop 路径模型收到拒绝可改道，任务回 `running` |
+| `waiting_approval` 的跨进程持久性由**审批行**承担 | loop 路径的等待是 in-flight 的（run 活着才等待），重启即等待中断：`Runtime::open` 把该形态转 `interrupted`，**审批行保留**（pending / 已决定照旧） | resume 重跑时 hook 对同绑定未决请求复用、再次等待——「重启即丢审批」仍违反 NFR-REL-2，丢的只能是任务态不是审批行 |
 | `interrupted` 不盲目重放 | `open` 把 `running` 转 `interrupted`；`resume` / `abandon` 是显式人工动作 | 启动后不会自动调用 `run_task`；重跑时副作用受 `Executor` 幂等表保护（§7.3、§8） |
 | `interrupted` 不是终态 | `TaskState::is_terminal` 不包含它；`needs_human` 包含 `waiting_approval` 与 `interrupted` | 必须经 `resume`（→ `running`）或 `abandon`（→ `cancelled`）离开 |
 | 终态集合 | `succeeded`、`failed`、`cancelled`、`timed_out`、`rejected` | 终态不再发生转移 |
@@ -182,7 +182,7 @@ flowchart TB
 1. 打开 SQLite（WAL、`foreign_keys=ON`、`synchronous=NORMAL`）并跑迁移。
 2. 建 session 目录与文件系统句柄。
 3. `ApprovalService::sweep_expired(now)`：把已过期的 `pending` 审批标记为 `expired`（不允许「挂着永远有效」）。
-4. 遍历任务：`running` 转 `interrupted`；**无 DAG 父依赖**的 `queued` 转 `timed_out`（排队超时——执行是进程内显式调用 `run_task`，没有跨进程队列 runner，孤儿排队行永远不会被拾起，不能冒充「排队中」）；有父依赖的 `queued`（合法跨进程等待）与 `waiting_approval` 原样保留。
+4. 遍历任务：`running` 转 `interrupted`；`waiting_approval` 也转 `interrupted`（ADR-0047：等待是 in-flight 的，重启即等待中断；审批行保留，resume 重跑时复用）；**无 DAG 父依赖**的 `queued` 转 `timed_out`（排队超时——执行是进程内显式调用 `run_task`，没有跨进程队列 runner，孤儿排队行永远不会被拾起，不能冒充「排队中」）；有父依赖的 `queued`（合法跨进程等待）原样保留。
 5. 有中断任务时打 `warn` 日志，提示需人工 `pally task resume` 或 `pally task abandon`；有孤儿排队任务时同样打 `warn`（已标 `timed_out`，不自动重放）。
 6. 构造 registry、`Engine::permissive_local()`（注入 `approval_mode` 共享句柄）、`Executor`、Secret Store、实例密钥与主 token。
 
@@ -194,28 +194,32 @@ flowchart TB
 
 | 能力 | 谁提供 | 代码落点 | 我们不依赖它做什么 |
 | --- | --- | --- | --- |
-| Agent Loop | `octet-agent` 的 `Agent` / `Run` / `AgentEvent`：轮次、工具批次、取消、steering、会话提交 | `engine::run` / `run_continue` / `drive`（`loop/mod.rs`） | 不推进任务状态机、不判定风险、不做审批 |
+| Agent Loop | `octet-agent` 的 `Agent` / `Run` / `AgentEvent`：轮次、工具批次、取消、steering、会话提交 | `engine::run` / `run_continue` / `drive`（`loop/mod.rs`） | 不推进任务状态机；判定内容仍来自 `policy::Engine`（见下） |
 | Provider / 模型 | `octet-ai` 的 `AiClient`、`ModelCatalog`、`Endpoint`、`FauxProvider` | `engine::provider_from_spec`、`engine::offline_provider` | 不持有明文 Key（Key 每次从 `secret/` 取） |
-| 工具执行 | octet `Tool` trait（`definition` / `effect` / `execute`） | `engine` 的 `ToolBridge` 把 Pally `ToolRunner` 包成 octet 工具 | 工具的准入仍由 Pally `Executor` 决定（见下） |
-| 内建工具 | Pally 自研（`tools/builtin.rs`）：`read` / `write` / `edit` / `bash` / `grep` / `find` / `ls` | `engine::builtin_toolset` → `tools::builtin::toolset` | 不直接对外暴露：全部经 `GuardedRunner` → `Executor` |
+| 工具执行 | octet `Tool` trait（`definition` / `effect` / `execute`） | `engine` 的 `ToolBridge` 把 Pally `ToolRunner` 包成 octet 工具 | hook 放行后经 `Executor::execute_admitted` 记账执行（见下） |
+| **准入钩子** | octet `ToolCallHook::before_tool_call`（effect 准入后 / 执行前，Err 即拒） | `engine::PolicyHook`（每 run 一个；ADR-0047）：`policy::Engine` 确定性判定 + in-flight 审批等待 | 判定**内容**仍是 Pally 规则；octet 只提供执行点与原生拒绝路径 |
+| 内建工具 | Pally 自研（`tools/builtin.rs`）：`read` / `write` / `edit` / `bash` / `grep` / `find` / `ls` | `engine::builtin_toolset` → `tools::builtin::toolset` | 不直接对外暴露：全部经 hook 准入 + `Executor::execute_admitted` |
+| Pally Kit | Pally 自研（`loop/kit.rs`）：`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` | 与内建同管线注册（hook + `execute_admitted`）；状态落 `agent_todos` / `agent_goals`（v36），问答走 `runtime::ask::AskHub` | 不开子进程、不绕记账；`agent.state` 动作（R1 自动放行留审计） |
+| 原生委派 | octet V2 协作运行时（`enable_v2_delegation`）：`spawn_agent` 等六协作工具 | `engine::enable_delegation`（目录 `<data_dir>/delegation`，`[delegation] enabled`）；子代理模型 = 父任务模型（`ParentModelResolver`） | 派发类动作映射 `agent.delegate`（R2 逐次确认）；子代理工具调用继承父 hook，审计记父任务 |
 | 会话持久化 | octet `Session`（JSONL、崩溃语义由运行时保证） | `session/mod.rs` 的 `Sessions` / `TaskSession`；实际读写由 `loop/` 打开的 `Session` 持有 | 不代替任务状态机、不自动重放副作用 |
-| Effect 策略 | octet `EffectBroker` | `engine::new_agent` 固定 `EffectPolicy::UnsafeHost`，`ToolBridge::effect` 按工具名给出宿主分类 | **不**构成第二套放行权威：风险分级 / 审批 / 幂等 / 审计都在 Pally `Executor` |
+| Effect 策略档 | octet `EffectBroker` | `engine::new_agent` 固定 `EffectPolicy::UnsafeHost`，`ToolBridge::effect` 按工具名给出宿主分类 | 档位是**固定三档枚举**且 `Controlled` 会硬禁 Network / Delegation / Extension（MCP 与委派无法存活），故不可用；放行权威在 `PolicyHook` |
 
-为什么 policy 是 `UnsafeHost`：所有工具在到达 octet 之前已被 `GuardedRunner` 包过，`Executor` 完成策略前置与审批闸门；octet 的 effect 策略只用于让工具通过它自己的 admission（`Unknown` 会 fail-closed）。工具名 → effect 的映射是确定性宿主代码（`read`/`grep`/`find`/`ls` → `WorkspaceRead`，`write`/`edit` → `WorkspaceMutation`，`bash` → `HostProcess`，其余 → `Pure`），不接受模型提供的分类。
+为什么 broker 是 `UnsafeHost`：`EffectPolicy` 不是可编程策略面，`Controlled` 档位直接禁死 Pally 需要的能力类别；真正的放行权威是 octet 准入管线的 `ToolCallHook::before_tool_call`（ADR-0047）——判定内容是 Pally 的确定性规则，Err 即走 octet 原生拒绝路径。工具名 → effect 的映射是确定性宿主代码（`read`/`grep`/`find`/`ls` → `WorkspaceRead`，`write`/`edit` → `WorkspaceMutation`，`bash` → `HostProcess`，其余 → `Pure`），不接受模型提供的分类。
 
-`octet` 自带的扩展宿主（子进程扩展）与 `rpi` 的 cdylib 插件宿主**都不在本项目启用**（ADR-0046）：`rpi-extensions`、`rpi-mcp-adapter` 与六个官方 cdylib 插件已从依赖树与运行时下线。能力扩展的现存两条路：MCP（Pally 自研客户端，`mcp/`）与后续按 ADR-0046 接入的 octet 扩展机制；`/v1/ask/*` 与 `Runtime::drain_asks` 随插件宿主一并删除。
+能力扩展的现状（ADR-0046 / ADR-0047）：`rpi` 的 cdylib 插件宿主与子进程 manifest 扩展**都不启用**；Pally Kit 以运行时内建件形态经同一 `ToolRunner` 管线注册（CoreTools 同款一等边界），octet 原生 V2 委派运行时已启用；MCP（Pally 自研客户端，`mcp/`）继续承担外挂工具。`/v1/ask/*` 以 AskHub 形态回归（问题不落盘）。
 
-MCP 客户端是 Pally 自己的实现（stdio / Streamable HTTP，`mcp/mod.rs`），不依赖任何运行时适配器；外挂工具仍走 `tools` 的策略、幂等与审计。
+MCP 客户端是 Pally 自己的实现（stdio / Streamable HTTP，`mcp/mod.rs`），不依赖任何运行时适配器；外挂工具仍走 hook 准入与记账管线。
 
 ### 5.2 隔离层 `loop/` 暴露的抽象
 
 目录名 `loop` 是 Rust 关键字，模块名取 `engine`（`lib.rs` 中用 `#[path = "loop/mod.rs"] pub mod engine;`）。对外只暴露**我方口径**的类型：
 
 - `ToolRunner`：工具执行契约（`name` / `description` / `schema` / `run`），与 octet `Tool` 解耦。
-- `ToolOutcome`：文本 + 结构化 `details` + `is_error` + `terminate`（停在审批闸门时要求结束本批）。
+- `ToolOutcome`：文本 + 结构化 `details` + `is_error`（审批等待在 `PolicyHook`，不再用 terminate 语义）。
+- `RunAdmission`：一次运行的准入上下文（task_id + `Executor`）；`PolicyHook` 判定与 `ToolBridge` 记账共用。
 - `ModelProvider`：`Arc<Provider>`（octet `AiClient` + 已解析模型）；`ModelDescriptor`：octet `Model` 的别名，`Provider::model()` 取用。
 - `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed` / `Note`；UI 与审计只认这个枚举。
-- `RunConfig` / `ContinueConfig`：模型、provider、系统提示词、工具、观察者、取消 token、工作区与 octet 会话路径。
+- `RunConfig` / `ContinueConfig`：模型、provider、系统提示词、工具、观察者、取消 token、admission、委派目录、AskHub、工作区与 octet 会话路径。
 - `run`、`run_continue`、`complete_once`、`builtin_toolset`、`provider_from_spec`、`offline_provider`、`context_window_of`、`estimate_history_tokens`、`compact_history_if_needed`。
 
 ### 5.3 事件翻译
@@ -226,7 +230,7 @@ octet 的 `AgentEvent` 已是增量口径，不需要再做快照差分：
 - `TurnFinished { message, turn_usage, turn_cost, .. }` → 先发 `LoopEvent::Usage`（input/output/cache token、`turn_cost.total` 微美元换算 USD），再发 `LoopEvent::Message`；空文本帧不落 transcript。
 - `ToolStarted { id, name, args }` / `ToolFinished { id, result }` → `LoopEvent::ToolStarted` / `ToolFinished`；`preview` 取输出文本截断，`Err` 与 `is_error` 都记为未成功。
 - `RunFinished { reason }`：`Completed` 正常收尾，`Aborted` / `MaxTurns` / `Failed(e)` 转成 `LoopEvent::Failed` 与 `Error`。
-- 其余事件（重试、压缩、委派遥测）只落 `LoopEvent::Note` 或忽略。
+- 其余事件（重试、压缩）只落 `LoopEvent::Note` 或忽略；`DelegationUpdated` 遥测按 revision 去重后落 `Note`（每条是子代理名 + 状态摘要，无正文）。
 
 transcript 由事件泵累积：assistant 文本、`toolCall`（工具名 + 参数摘要）、`toolResult`（预览），运行结束后由 `session::append_transcript` 写入 `<task>.transcript.jsonl` 侧车。
 
@@ -261,7 +265,7 @@ ADR-0046 要求：`octet-*` 只出现在 `loop/`，其余模块只看见我方�
 - **消息双写**（`chat_send_inner`）：user 行落 `chat_messages` → `dispatch_chat` 归类（`classify_message`）→ 续跑（忙则 `queue_message` 入 Queue，当前轮结束串行消化）/ 新建并开跑（标题兜底 `bot:<id>:` 前缀）→ `mark_dual` 登记 dual → 通知泵（per-request `tokio::mpsc`）接住每轮汇报 → 前台回合至多等 8s（壳 IPC 读超时 10s）。`edit_seq` 编辑重发 = 原地更新既有 user 行并以它为锚重跑。
 - **每轮汇报**：`run_task` / `continue_task` 收 `round_tx: Option<Arc<ChatTx>>`；dual 任务成功收尾 `fill_card_fences` → `set_result` → `ChatNotice::Round{body}`。通知泵 `handle_notice` 落 `[后台汇报 task=…]` event 行并触发汇报回合；`[无需汇报]` / 空汇报静默丢弃。非成功终态（failed / timed_out / cancelled / rejected）由 `dispatch_chat` 的 `report_terminal` 包装发 `Terminal`；中断（uncertain steps）不报（人工恢复通道）。汇报回合失败回落 `fallback_report`（原文直达）。dual 任务的系统提示词追加 `REPORT_ADDENDUM`（回复是给前台的汇报）。审批通过后的续跑发生在另一次 IPC 调用里，`continue_after_approval` 按 `bot:` 标题前缀补开 `notice_channel`（serve 重启后 dual 标记丢失也能恢复汇报）。
 - **`{{report}}` 原文转发**：前台在回复里写占位符，运行时经 `Store::chat_event_undelivered`（最新一条其后尚无 assistant 行的 event 行）展开为汇报全文——卡片围栏不经模型重写；找不到就替换成说明文案，绝不漏占位符给用户。
-- **前台控制工具（任务级注册，同 `soul_note`）**：焦点任务存活（Queued/Running）才挂 `AgentSteerTool` / `AgentCancelTool`，包 `GuardedRunner` 过策略 / 幂等 / 审批 / 审计管线，审计落在目标任务。`agent_steer` = `ChatHub::promote_queued`（排队消息捞成 steering 注入，通道不在的消息**原样放回队首**——晋升只改时机，绝不丢消息）；`agent_cancel` 终态与闸门态直接拒。`tool_action` 映射 `agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`（漏映射 = 停审批风暴）。
+- **前台控制工具（任务级注册，同 `soul_note`）**：焦点任务存活（Queued/Running）才挂 `AgentSteerTool` / `AgentCancelTool`，经 hook 准入 + `ToolBridge` 记账（策略 / 幂等 / 审计管线，ADR-0047），审计落在目标任务。`agent_steer` = `ChatHub::promote_queued`（排队消息捞成 steering 注入，通道不在的消息**原样放回队首**——晋升只改时机，绝不丢消息）；`agent_cancel` 终态与闸门态直接拒。`tool_action` 映射 `agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`（漏映射 = 停审批风暴）。
 - **真 steering 通道不变**：`register_signal` 时同步开 `ChatHub::steer_senders`（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留）；`RunCleanup` 守卫统一清理 signal / steering。
 - **派发边界**：确定性直派（`dispatch_chat` + `classify_message`，无通知通道）服务 iOS `/v1/task/chat` 与无通知的调用方——产出只进任务表，不镜像进桌面会话。A2UI 流式端点保留（帧由前台回合写），回执 owner 生产绑 `chat:<bot>` 伪任务；桌面壳的发送走阻塞 `chat.send` 通道，不依赖流式。
 - **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat.send` 响应带前台当场回复 + 本条派发到的任务 + `user_seq`（本轮 user 行 seq，壳回填本地消息的编辑锚点）。前台 User 回合失败（取消除外）在 `chat_turn` 外层落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误）；Report 回合失败由 `fallback_report` 原文直达兜底；A2UI 流另有 error 帧路径。
@@ -306,7 +310,7 @@ ADR-0046 要求：`octet-*` 只出现在 `loop/`，其余模块只看见我方�
 ### 6.4 现状边界
 
 - HTTP 共用同一个进程级 `reqwest::Client`（600 秒超时、连接池复用）；**没有重试循环**。`model::Usage` 类型已定义（`input_tokens` / `output_tokens` / `cost_usd`），运行路径未使用它；真实用量由 `LoopEvent::Usage` 落 `usage_records`（`pally usage` / `GET /v1/usage`），成本数值不对外承诺。
-- Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用，并通过 `GuardedRunner` 穿透 `Executor`（见 §7.5）。
+- Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用，放行在 octet 准入钩子、记账经 `Executor::execute_admitted`（见 §7.5）。
 
 ### 6.5 回答的呈现：结构化卡片围栏与 Web 交付约定
 
@@ -471,14 +475,14 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 | `edit` | `fs.edit` | R1 | R1 | 可逆本地编辑 |
 | `bash` | `shell.exec` | R2 | R2 | 声明与基础分级一致；命中敏感/不可逆词再上调 R3 |
 | `echo` | `echo`（无匹配） | R1（默认分支） | 无匹配 → R1 | 离线冒烟用，无副作用 |
-| `soul_note` / `project_note` | `soul.write` / `project.write` | R1 | R1 | **任务级工具**：构造时钉住当前助理 / 项目，不在全局 `Registry`（`Runtime::task_scoped_tools` 是唯一真源）；同样经 `GuardedRunner` 过全管线，runner 由 `GuardedRunner` 自持交 `Executor::execute_with` |
+| `soul_note` / `project_note` | `soul.write` / `project.write` | R1 | R1 | **任务级工具**：构造时钉住当前助理 / 项目，不在全局 `Registry`（`Runtime::task_scoped_tools` 是唯一真源）；与内建同管线（hook 准入 + `execute_admitted` 记账） |
 | `mail_list` / `mail_read` | 同名（`BASE_RULES` 无匹配） | R0 | R1（无匹配默认） | 最终风险 = `max(基础 R1, 声明下限 R0)` = **R1**；动作名不在 R1 自动白名单（`fs.write` / `fs.edit` / `connector.read`）内，故默认需确认，除非有匹配授权 |
 | `mail_send` | 同名（`BASE_RULES` 无匹配） | R2 | R1（无匹配默认） | 对外通信；声明下限把 R1 抬到 **R2**，审计原因里注明「工具声明下限 R2」 |
 | `mcp__*` | `mcp.call` | 无元信息（外挂） | R2 | 外部工具副作用宿主不可知，逐次确认；无元信息 → 按不可重试处理 |
 
 ### 7.2 `Executor::execute` 的固定顺序
 
-1. 取 runner：`execute` 按工具名回 `Registry`（未注册 → `Error::tool(..., "工具未注册")`）；`execute_with` 由调用方（`GuardedRunner`）给出 runner 并要求名一致——任务级工具（`soul_note` / `project_note`）只走这条。直调（`pally tool`）与批准后执行（`execute_approved`）按 `Runtime::runner_for` 解析：任务级工具优先，其次注册表。
+1. 取 runner：`execute` 按工具名回 `Registry`（未注册 → `Error::tool(..., "工具未注册")`）；`execute_with` 由调用方给出 runner 并要求名一致。直调（`pally tool`）与批准后执行（`execute_approved`）按 `Runtime::runner_for` 解析：任务级工具优先，其次注册表。
 2. `validate_params` 按 runner 的 schema 校验参数（只校验形状、不改写参数；schema 编译不过按「无法校验」放行并 warn）；不合即 `Err`，**不落 `tool_started`**。
 3. 构造 `Action`（`action` 覆盖或按工具名推导、`resource`、`params`）。
 4. `policy.evaluate_with_floor`（带工具声明的风险下限），并把结果写成 `policy_evaluated` 事件（含 risk / allowed / reason / `policy_version` / `grant_id`）。路径越界（`fs_boundary_violation`）直接拒绝，**不能通过审批放行**。
@@ -525,12 +529,12 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 | 要求 | 代码落点 | 现状 |
 | --- | --- | --- |
-| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 octet 作为工具 schema；`tools::validate_params` 在 `Executor::execute` / `execute_approved` 入口按 runner 的 schema 校验参数 | 成立：Agent Loop 路径由 `rpi-agent` 校验，直调与批准后执行两条对外入口由 `Executor` 自己校验（`jsonschema` 0.18，与 `rpi-ai` 同版本）；只校验形状不改写参数；schema 本身编译不过按「无法校验」放行并 warn |
-| Policy 前置 | `Executor::execute` | `pally tool`、`Runtime::exec_tool`、`execute_approved` 成立 |
-| Policy 前置（Agent Loop） | `Runtime::run_task` | 成立：通过 `guarded_toolset`（`GuardedRunner`）将工具包装，强制穿透 `Executor`；遇未决审批任务转 `waiting_approval` 并退出循环，审计与幂等全量落盘 |
+| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 octet 作为工具 schema；`tools::validate_params` 在 `Executor::execute` / `execute_approved` 入口按 runner 的 schema 校验参数 | 成立：Agent Loop 路径由 octet 按 schema 校验，直调与批准后执行两条对外入口由 `Executor` 自己校验（`jsonschema` 0.18）；只校验形状不改写参数；schema 本身编译不过按「无法校验」放行并 warn |
+| Policy 前置 | `Executor::execute` | `pally tool`、`Runtime::exec_tool`、`execute_approved` 成立（直调路径） |
+| Policy 前置（Agent Loop） | octet 准入钩子 `engine::PolicyHook::before_tool_call`（ADR-0047） | 成立：判定（`policy::Engine` + `declared_risk` 下限）在 hook，`policy_evaluated` 照落；需审批时 in-flight 等待（批准同 run 续跑、拒绝转 `rejected` 并中止 run、过期回 `running`）；记账（幂等 / run-step / 审计）经 `ToolBridge` → `Executor::execute_admitted` |
 | 幂等键 | `Executor` + `idempotency` 表 | 成立（键见 §7.3，按步序区分） |
 | 审计 | `task_events` | 成立：`policy_evaluated` / `tool_started` / `tool_finished` |
-| 审批后真正执行 | CLI `approval grant` / IPC `approval.decide` | 成立：终端与 IPC 均取 `pending_exec` 执行 `execute_approved` 并回填任务 |
+| 审批后真正执行 | loop 路径 = hook 唤醒后 `ToolBridge` 执行；直调路径 = CLI `approval grant` / IPC `approval.decide` → `execute_pending_approval`（`pending_exec`） | 两条路径并存（§2.4）；loop 路径的等待是 in-flight，不落 `pending_exec`（hook 在请求时清同 id 残留） |
 | `retryable` | `ToolSpec.retryable` | 被消费：决定「结果未知」后能否自动放行同参重放（§8），不驱动自动重试循环 |
 | `declared_risk` | `ToolSpec.declared_risk` | 被消费：作为风险下限喂给 `Engine::evaluate_with_floor` |
 
@@ -549,7 +553,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 | 超时 | 单次请求 60s，超时报错，不自动重试 |
 | 结果映射 | 只拼 `content` 里的 `text` 块；非文本块留在 `details`；`isError` → `ToolOutcome.is_error` |
 
-**安全闭环**：通过 `GuardedRunner`，模型在 `pally run` / `run_task` 里调用的 `mcp__*` 工具同样强制穿透 `Executor`。因 `mcp.call` 定为 R2，模型发起 MCP 工具调用时会自动停在审批闸门，任务转为 `waiting_approval`，待用户在终端或原生 UI 批准后方才执行。
+**安全闭环**：通过 octet 准入钩子（ADR-0047），模型在 `pally run` / `run_task` 里调用的 `mcp__*` 工具同样强制过判定。因 `mcp.call` 定为 R2，模型发起 MCP 工具调用时会停在审批闸门（in-flight 等待，§7.5），待用户在终端或原生 UI 批准后方才执行。
 
 **验证路径**（不依赖模型）：`pally mcp list` 打印已连接 server 的工具；设置页「测试」按钮走 `POST /v1/mcp/test`，真连一次并列出 tools。
 
@@ -573,7 +577,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 | 结果未知 | runner 返回 `Err`（传输失败 / 取消 / 崩溃）：**不记幂等结果**，但落 `tool_finished ok=false` + Note；工具 `retryable=false` 时另落 `unknown:{task}:{tool}:{hash}` 标记（`idempotency` 表，不含 step） | 成立：下一次同参调用在 `Executor::execute` 放行路径上升级为人工确认（审批闸门，≥ R2）；拿到已知结果即清标记；`execute_approved` 不套该守卫 |
 | 未知结果状态 | `ExecOutcome` 只有 `Done` / `WaitingApproval` / `Denied` | **没有「未知」态**：未知结果以 `unknown:` 标记 + 审批升级表达（与 `ARCHITECTURE.md` §3.4 一致），不建模为独立状态 |
 | 自动重试 | 无重试循环 | `retryable` 只用于「结果未知」后的放行/升级判定，不驱动重试 |
-| 外部不可幂等 | 无独立标记 | 用 `retryable = false` 表达：`Runtime::build_registry` 把内建工具、`echo` 与生态扩展插件注册为可重试，`mail_*` 与 MCP 外挂工具不可重试，产品级插件按各自声明 |
+| 外部不可幂等 | 无独立标记 | 用 `retryable = false` 表达：`Runtime::build_registry` 把内建工具与 `echo` 注册为可重试，`mail_*` 与 MCP 外挂工具不可重试 |
 
 结论：在 Executor 路径（包含终端调用、IPC 直调与 Agent Loop）上，相同幂等键不会重复执行；「结果未知」不会被静默重放——可重试工具照常放行，不可重试工具转人工确认。重试策略本身（按 `retryable` 自动重试）不存在。
 
@@ -751,7 +755,7 @@ API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal
 | 本机 API 限流 | 已实现：1 秒 120 次固定窗口、按 `x-pally-token` 分桶 | `api::server::rate_limit`、`PERMISSIONS.md` R-7 |
 | 本地 IPC 的 UDS 监听 | 已实现：`--bind` 给 `/` 开头路径时起 0600 socket 转发到 loopback TCP，`ipc.json` 带 `uds` 字段；宿主壳仍读 `addr` | `api::server::serve`、`API_SPEC.md` §2 |
 | MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0012） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
-| 旧 rpi 生态扩展（cdylib） | **已下线（ADR-0046）**：原六个官方插件由 `build.rs` 产出到 `target/<profile>/plugins`（与二进制同目录、随发布包分发；不内嵌、不解包），启动时与 `<data_dir>/plugins` 一起加载，共 7 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `webfetch`）；外部检索走 MCP；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
+| 旧 rpi 生态扩展（cdylib） | **已由原生能力替代（ADR-0046 / ADR-0047）**：cdylib 宿主与 `build.rs` 插件管线已删（2026-11-19 清理批）；`todo` / `goal` / `plan_mode_*` / `ask_user` 以 Pally Kit 内建件回归（`loop/kit.rs`），`delegate_task` 由 octet 原生 V2 委派（六协作工具）替代，`webfetch` 语义由 MCP 承担；`/v1/ask/*` 以 AskHub 形态回归 | `loop/kit.rs`；`runtime/ask.rs`；`docs/adr/ADR-0047` |
 | Relay / `apps/server` 数据面 | 已实现（Cloudflare edition，真云已部署） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 实现边界（代码事实，不是承诺）

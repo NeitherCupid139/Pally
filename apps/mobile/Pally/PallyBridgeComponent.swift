@@ -290,7 +290,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 }
             }
         case "askAnswer":
-            // 插件 ask_user 的应答回流（与桌面 askAnswer 命令同型：只做转发）。
+            // ask_user 的应答回流（与桌面 askAnswer 命令同型：只做转发，ADR-0047）。
             guard let requestId = args?["requestId"] as? String else { return }
             let values = args?["values"] as? [String]
             let text = args?["text"] as? String

@@ -1652,7 +1652,7 @@ type MessageBody = {
   approvalId: string
   taskId: string
 } | {
-  /** 提问卡：插件 ask_user 弹出的问题，内容由 App 实时读宿主快照。 */
+  /** 提问卡：ask_user（Pally Kit，ADR-0047）弹出的问题，内容实时读宿主快照。 */
   id: string
   kind: "ask"
   requestId: string

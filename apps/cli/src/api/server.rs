@@ -23,15 +23,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::{
-    AgentRegister, ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck,
-    DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered, DeviceRevoke,
-    DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction, DiagnosticCheckView,
-    DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply, FederationDeliver,
-    FederationQueued, FederationRuleRevoke, FederationRuleView, FederationRulesView,
-    FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate, ModelImportApply, ModelImported,
-    PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck,
-    SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate, TaskCreated, TaskList, TaskRun,
-    TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued, CONTRACT_VERSION,
+    AgentRegister, ApiResponse, ApprovalDecide, ApprovalView, AskAnswerReq, DeviceHeartbeat,
+    DeviceHeartbeatAck, DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered,
+    DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction,
+    DiagnosticCheckView, DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply,
+    FederationDeliver, FederationQueued, FederationRuleRevoke, FederationRuleView,
+    FederationRulesView, FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate,
+    ModelImportApply, ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide,
+    SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskChat, TaskChatResult, TaskContinue,
+    TaskCreate, TaskCreated, TaskList, TaskRun, TaskSessionClear, TaskSessionCleared, TaskView,
+    TicketIssued, CONTRACT_VERSION,
 };
 use crate::error::Error;
 use crate::runtime::Runtime;
@@ -302,6 +303,8 @@ impl Server {
             .route("/v1/craft/bundle", get(craft_bundle_view))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
+            .route("/v1/ask/pending", get(ask_pending))
+            .route("/v1/ask/answer", post(ask_answer))
             .route("/v1/secret/status", get(secret_status))
             .route("/v1/secret/set", post(secret_set))
             .route("/v1/secret/clear", post(secret_clear))
@@ -3324,6 +3327,27 @@ async fn approval_decide(
     api_ok(decided)
 }
 
+/// `ask.pending`（Pally Kit，ADR-0047）：ask_user 的待答问题（宿主桥快照
+/// 与设置页的问答卡同源）。问题不落盘：重启即消失。
+async fn ask_pending(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(st.runtime.ask_hub.pending())
+}
+
+/// `ask.answer`（Pally Kit，ADR-0047）：回答一条 ask_user 问题。
+/// selector / confirm 带 values，input 带 text；问题不存在（已答 / 取消 /
+/// 重启丢失）返回 `answered: false`，不报错。
+async fn ask_answer(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<AskAnswerReq>,
+) -> ApiResult {
+    let answered = st
+        .runtime
+        .ask_hub
+        .answer(&req.request_id, req.values, req.text);
+    api_ok(serde_json::json!({ "answered": answered }))
+}
+
 async fn secret_status(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     let status = st.runtime.secret_status().map_err(internal)?;
     api_ok(status)
@@ -5613,6 +5637,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/deliverables
 //   GET  /v1/craft | /v1/craft/bundle
 //   GET  /v1/approval/list   POST /v1/approval/decide
+//   GET  /v1/ask/pending   POST /v1/ask/answer   （Pally Kit ask_user，ADR-0047）
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   POST /v1/device/pair/start
@@ -6115,6 +6140,9 @@ export interface SyncAcked {
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
+ *   GET  /v1/ask/pending                       -> AskRow[]   （Pally Kit，ADR-0047）
+ *        AskRow = { request_id, task_id, created_at, ui: { kind, question, choices?, allow_multiple? } }
+ *   POST /v1/ask/answer       AskAnswerReq     -> { answered: bool }
  *   GET  /v1/secret/status                     -> SecretStatus
  *   POST /v1/secret/set       { value }        -> SecretStatus
  *   POST /v1/secret/clear                      -> { cleared: true }

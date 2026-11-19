@@ -846,6 +846,31 @@ const MIGRATIONS: &[&str] = &[
     PRAGMA foreign_keys=ON;
     PRAGMA foreign_key_check;
     "#,
+    // v36：Pally Kit 的任务级待办与目标（ADR-0047，octet 扩展机制的内建件）。
+    // todo / goal 工具的持久状态；同一任务多条待办、至多一条 active 目标。
+    r#"
+    CREATE TABLE IF NOT EXISTS agent_todos (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        content TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending'
+            CHECK(status IN ('pending','in_progress','completed')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_todos_task ON agent_todos(task_id, status);
+    CREATE TABLE IF NOT EXISTS agent_goals (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        statement TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active'
+            CHECK(status IN ('active','archived')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_goals_task ON agent_goals(task_id, status);
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
@@ -3945,6 +3970,119 @@ impl Store {
     /// 兼容旧入口：只能写入共享区，不会把旧记忆归属到某个助理。
     pub fn memory_save(&self, content: &str) -> Result<(String, bool)> {
         self.memory_save_for_agent(content, LEGACY_SHARED_AGENT_ID, None)
+    }
+
+    // ---- Pally Kit：任务级待办与目标（ADR-0047，todo / goal 工具） ----
+
+    /// 新增一条任务待办，返回行 id。
+    pub fn agent_todo_add(&self, task_id: &str, content: &str) -> Result<String> {
+        let id = uuid::Uuid::now_v7().to_string();
+        let now = crate::util::now_ms();
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO agent_todos (id, task_id, content, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'pending', ?4, ?4)",
+                params![id, task_id, content, now],
+            )?;
+            Ok(())
+        })?;
+        Ok(id)
+    }
+
+    /// 更新待办状态（pending / in_progress / completed）。返回是否命中。
+    pub fn agent_todo_set_status(&self, task_id: &str, id: &str, status: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE agent_todos SET status = ?3, updated_at = ?4
+                 WHERE id = ?1 AND task_id = ?2",
+                params![id, task_id, status, crate::util::now_ms()],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// 任务的全部待办（创建序）。
+    pub fn agent_todos(&self, task_id: &str) -> Result<Vec<(String, String, String)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, content, status FROM agent_todos
+                 WHERE task_id = ?1 ORDER BY created_at, id",
+            )?;
+            let rows = stmt
+                .query_map(params![task_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 开一个新目标：同任务旧的 active 目标自动归档（单目标口径）。
+    pub fn agent_goal_start(&self, task_id: &str, statement: &str) -> Result<String> {
+        let id = uuid::Uuid::now_v7().to_string();
+        let now = crate::util::now_ms();
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE agent_goals SET status = 'archived', updated_at = ?2
+                 WHERE task_id = ?1 AND status = 'active'",
+                params![task_id, now],
+            )?;
+            conn.execute(
+                "INSERT INTO agent_goals (id, task_id, statement, notes, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, '', 'active', ?4, ?4)",
+                params![id, task_id, statement, now],
+            )?;
+            Ok(())
+        })?;
+        Ok(id)
+    }
+
+    /// 给 active 目标追加阶段备注。返回是否命中。
+    pub fn agent_goal_update_notes(&self, task_id: &str, notes: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE agent_goals SET notes = ?2, updated_at = ?3
+                 WHERE task_id = ?1 AND status = 'active'",
+                params![task_id, notes, crate::util::now_ms()],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// 归档 active 目标（目标完成 / 放弃）。返回是否命中。
+    pub fn agent_goal_archive(&self, task_id: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE agent_goals SET status = 'archived', updated_at = ?2
+                 WHERE task_id = ?1 AND status = 'active'",
+                params![task_id, crate::util::now_ms()],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// 任务的 active 目标。
+    pub fn agent_goal_active(&self, task_id: &str) -> Result<Option<(String, String, String)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, statement, notes FROM agent_goals
+                 WHERE task_id = ?1 AND status = 'active' ORDER BY created_at DESC LIMIT 1",
+            )?;
+            let mut rows = stmt
+                .query_map(params![task_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows.pop())
+        })
     }
 
     /// 存一条助理记忆。同一所有者内同内容幂等；非共享记忆必须来自该助理的任务。

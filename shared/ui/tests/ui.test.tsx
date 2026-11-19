@@ -346,7 +346,7 @@ test("消息流尾部状态行：执行中的具体操作优先，工具结束�
     workingStatusLabel(botActivityFromTasks([{ ...base, state, activity }], "b1"))
 
   expect(status({ kind: "tool_started", tool: "bash", seq: 3, at: 1 })).toBe("运行命令…")
-  expect(status({ kind: "tool_started", tool: "websearch", seq: 5, at: 3 })).toBe("联网搜索…")
+  expect(status({ kind: "tool_started", tool: "grep", seq: 5, at: 3 })).toBe("搜索内容…")
   // MCP 外部工具带 server · tool（与执行记录同一份映射）。
   expect(status({ kind: "tool_started", tool: "mcp__notion__search", seq: 7, at: 5 })).toBe(
     "MCP 调用 · notion · search…",

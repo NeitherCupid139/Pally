@@ -590,7 +590,6 @@ fn call_tool(client: &Arc<Mutex<Client>>, wire: &str, params: Value) -> Result<T
         text,
         details: result,
         is_error,
-        terminate: false,
     })
 }
 
@@ -638,7 +637,6 @@ impl ToolRunner for McpCapabilityTool {
                 text,
                 details: result,
                 is_error: false,
-                terminate: false,
             })
         })
         .await

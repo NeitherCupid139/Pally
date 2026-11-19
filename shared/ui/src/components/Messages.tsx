@@ -11,11 +11,11 @@
 
 import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
-import { Btn } from "./ui"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
-import { answerAsk, bridgeCommand, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
+import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { Input } from "nsh/base"
+import { Btn } from "./ui"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { T } from "../../../components/src/kit/kit"
 import { markdownTableStyles } from "../../../components/src/kit/kit-display"
@@ -517,10 +517,10 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
   )
 }
 
-/** 提问卡 —— 插件 ask_user 弹到会话里的问题（App 读宿主快照推入）。
- *  selector / confirm 渲染选项行（多选可勾多项），input 渲染自由文本框；
- *  应答经 `askAnswer` 命令写回 CLI，插件邮箱 25ms 内取走。问题从快照消失
- *  （已答 / 超时 / 取消）后卡片翻到「已处理」态，与审批卡的 settled 同型。 */
+/** 提问卡 —— ask_user（Pally Kit，ADR-0047）弹到会话里的问题（App 读宿主快照推入）。
+ *  给 choices 渲染选项行（多选可勾多项），否则渲染自由文本框；应答经
+ *  `askAnswer` 命令写回 CLI。问题从快照消失（已答 / 取消 / 重启丢失）后
+ *  卡片翻到「已处理」态，与审批卡的 settled 同型。 */
 function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
   const ask = computed(() => liveAsks().find((a) => a.request_id === props.m().requestId))
   /** 选项行选中集合（多选可多选；单选选一次即提交）。 */
@@ -536,9 +536,9 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
   }
 
   const uiOf = (): LiveAsk["ui"] => ask()?.ui ?? {}
-  const questionText = () => String(uiOf().question ?? uiOf().header ?? "需要你确认")
-  const options = () => uiOf().options ?? []
-  const isInput = () => options().length === 0
+  const questionText = () => String(uiOf().question ?? "需要你回答")
+  const choices = () => uiOf().choices ?? []
+  const isInput = () => choices().length === 0
 
   return (
     <View style={{ width: "100%" }}>
@@ -547,7 +547,7 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
         else={
           <RecommendationCard
             title={answered() ? "已回答" : "已处理"}
-            note={answered() ? "回答已转给助理。" : "这个问题已超时或取消。"}
+            note={answered() ? "回答已转给助理。" : "这个问题已关闭或失效。"}
             testID="ask-card"
           />
         }
@@ -558,31 +558,31 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
           </Text>
           <If when={!isInput()}>
             <View style={{ gap: 6 }}>
-              <Each of={options()} key={(o: { title?: string } | undefined) => String(o?.title ?? "")}>
-                {(o) => {
-                  const title = String(o()?.title ?? "")
-                  const selected = () => picked().includes(title)
+              <Each of={choices()} key={(c: string | undefined) => String(c ?? "")}>
+                {(c) => {
+                  const choice = String(c() ?? "")
+                  const selected = () => picked().includes(choice)
                   return (
                     <Btn
                       variant={selected() ? "primary" : "secondary"}
                       onClick={() => {
-                        if (uiOf().allowMultiple) {
+                        if (uiOf().allow_multiple) {
                           picked.set(
                             selected()
-                              ? picked().filter((v) => v !== title)
-                              : [...picked(), title],
+                              ? picked().filter((v) => v !== choice)
+                              : [...picked(), choice],
                           )
                         } else {
-                          submit([title])
+                          submit([choice])
                         }
                       }}
                     >
-                      {title}
+                      {choice}
                     </Btn>
                   )
                 }}
               </Each>
-              <If when={!!uiOf().allowMultiple}>
+              <If when={!!uiOf().allow_multiple}>
                 <View style={{ alignItems: "flex-end" }}>
                   <Btn
                     variant="primary"

@@ -52,9 +52,11 @@
 | Agent Loop | `octet-agent` | 工具结果按调用顺序 emit、每轮恰好一次 `TurnFinished`、截断的 tool call 不留悬挂结果 |
 | Provider / 模型目录 | `octet-ai` | Key 每次从 `secret/` 取，不进 provider 状态 |
 | 会话持久化 | `octet-agent::Session` | JSONL；Pally 的 role+text transcript 另存侧车 `<task>.transcript.jsonl` |
-| 内建工具 | **Pally 自研** `src/tools/builtin.rs` | `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls`；必须经 `Executor`，因此不再复用运行时工具 |
+| 内建工具 | **Pally 自研** `src/tools/builtin.rs` | `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls`；经准入钩子判定 + `Executor::execute_admitted` 记账（ADR-0047） |
+| Pally Kit / 准入钩子 | **Pally 自研** `src/loop/kit.rs` | `todo`/`goal`/`plan_mode_*`/`ask_user` 与 `PolicyHook`（放行执行点，ADR-0047） |
+| 原生委派运行时 | `octet-agent::delegation` | `enable_v2_delegation` 六协作工具；子代理模型 = 父任务模型（ADR-0047） |
 | 插件宿主（cdylib） | **已下线** | `rpi-extensions` / `rpi-mcp-adapter` 与六个官方插件一并移除（ADR-0046）；MCP 走 Pally 自研客户端 |
-| 子进程扩展宿主 | **不启用** | octet 自带的子进程扩展机制未接；能力扩展只有 MCP（ADR-0012）与后续 ADR-0046 路线 |
+| 子进程扩展宿主 | **不启用** | octet 自带的子进程扩展机制未接（Kit 走 in-process `ToolRunner` 同管线）；能力扩展只有 MCP（ADR-0012） |
 
 > 版本以 `apps/cli/Cargo.toml` 声明为准，解析结果见根 `Cargo.lock`。`octet-*` 的 API 只允许出现在
 > `src/loop/`，见 `ARCHITECTURE.md` §1.1 与 ADR-0046。

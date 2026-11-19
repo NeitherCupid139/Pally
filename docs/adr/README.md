@@ -46,6 +46,7 @@ NSH 特指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0043](ADR-0043-location-host-native.md) | 定位由宿主原生按需获取，CLI 只发请求 | 已采纳 | `PERMISSIONS.md` §4；`API_SPEC.md` §9；`AGENT_RUNTIME.md` §6 |
 | [ADR-0045](ADR-0045-restore-dual-agent-chat.md) | 主 Bot 恢复双 Agent 结构（恢复 ADR-0033） | 已采纳 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3；`PERMISSIONS.md` §4 |
 | [ADR-0046](ADR-0046-octet-as-only-agent-runtime.md) | 采用 `octet` 作为唯一 Agent 运行时，移除 `rpi` | 已采纳 | `ARCHITECTURE.md`；`AGENT_RUNTIME.md`；`PERMISSIONS.md`；ADR-0006 |
+| [ADR-0047](ADR-0047-octet-admission-and-native-collaboration.md) | 准入执行点随 octet 准入管线，能力走原生协作与内建 Kit | 已采纳 | `ARCHITECTURE.md`；`AGENT_RUNTIME.md`；`PERMISSIONS.md`；ADR-0046 |
 
 ### 不再复用的编号
 

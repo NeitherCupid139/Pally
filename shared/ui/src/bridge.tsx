@@ -92,27 +92,23 @@ export function decideApproval(id: string, approved: boolean, secondFactor?: str
   bridgeCommand("decideApproval", { id, approved, secondFactor })
 }
 
-/** CLI `/v1/ask/pending` 的行：插件 ask_user 的一条待答问题。 */
+/** CLI `/v1/ask/pending` 的行：ask_user（Pally Kit，ADR-0047）的一条待答问题。 */
 export interface LiveAsk {
   request_id: string
-  tool_call_id?: string | null
   task_id?: string | null
-  /** 插件规范化 UI 载荷：{kind:"selector"|"input", id, question, options, allowMultiple, …}。 */
+  created_at?: number
+  /** 问题载荷：{kind:"selector"|"input", question, choices?, allow_multiple?}。 */
   ui: {
     kind?: string
-    id?: string
     question?: string
-    header?: string
-    options?: { title?: string; description?: string }[]
-    allowMultiple?: boolean
-    allowFreeform?: boolean
-    timeout?: number
+    choices?: string[]
+    allow_multiple?: boolean
     [k: string]: unknown
   }
 }
 export const liveAsks = signal<LiveAsk[]>([])
 
-/** 提交一条 ask_user 应答（selector/confirm 带 values，input 带 text）。 */
+/** 提交一条 ask_user 应答（selector 带 values，input 带 text）。 */
 export function answerAsk(requestId: string, values?: string[], text?: string) {
   bridgeCommand("askAnswer", { requestId, values, text })
 }

@@ -216,7 +216,6 @@ impl ToolRunner for CalendarTodayTool {
             text,
             details: serde_json::to_value(&r).unwrap_or(Value::Null),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -385,7 +384,6 @@ impl ToolRunner for CalendarAddTool {
             text,
             details: serde_json::to_value(&r).unwrap_or(Value::Null),
             is_error: false,
-            terminate: false,
         })
     }
 }

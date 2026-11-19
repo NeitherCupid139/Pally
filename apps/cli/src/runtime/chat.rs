@@ -9,7 +9,7 @@
 //!   落一条 `event` 行再触发一个汇报回合，由前台决定转达方式
 //!   （`{{report}}` 原文展开 / 自己的话转述 / 静默）。
 //!
-//! 铁律 4 不变：风险与状态判定都在 CLI 侧（任务级控制工具照走 GuardedRunner
+//! 铁律 4 不变：风险与状态判定都在 CLI 侧（任务级控制工具照走准入钩子 + 记账（ADR-0047）
 //! 全管线）。
 
 use std::collections::HashMap;
@@ -954,26 +954,18 @@ async fn chat_turn_inner(
     let usage_window = crate::engine::context_window_of(&resolved.model);
 
     // 焦点任务活着才挂控制工具（任务级注册，同 soul_note）：steer / cancel
-    // 走 GuardedRunner 全管线（策略 / 幂等 / 审计落在目标任务上）。
+    // 经 hook 准入 + bridge 记账（策略 / 幂等 / 审计落在目标任务上，ADR-0047）。
     let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = Vec::new();
     if focus_alive {
         if let Some(tid) = &focus_task {
-            tools.push(Arc::new(crate::tools::GuardedRunner {
-                inner: Arc::new(crate::tools::chat_control::AgentSteerTool::new(
-                    &rt.chat, tid,
-                )),
-                executor: Arc::clone(&rt.executor),
-                task_id: tid.clone(),
-            }));
-            tools.push(Arc::new(crate::tools::GuardedRunner {
-                inner: Arc::new(crate::tools::chat_control::AgentCancelTool::new(
-                    &rt.chat.signals,
-                    &rt.store,
-                    tid,
-                )),
-                executor: Arc::clone(&rt.executor),
-                task_id: tid.clone(),
-            }));
+            tools.push(Arc::new(crate::tools::chat_control::AgentSteerTool::new(
+                &rt.chat, tid,
+            )));
+            tools.push(Arc::new(crate::tools::chat_control::AgentCancelTool::new(
+                &rt.chat.signals,
+                &rt.store,
+                tid,
+            )));
         }
     }
 
@@ -1073,13 +1065,24 @@ async fn chat_turn_inner(
         model_id: resolved.model,
         provider: resolved.provider,
         system_prompt: system,
-        tools,
+        tools: tools.clone(),
         history,
         message,
         observer,
         signal,
         steer: None,
-        exec_context: None,
+        // 前台回合的控制工具（agent_steer / agent_cancel）审计落在焦点任务上
+        // （ADR-0047：判定在 octet 准入钩子，记账经同一 Executor）。
+        admission: focus_task.as_ref().map(|tid| crate::engine::RunAdmission {
+            task_id: tid.clone(),
+            executor: Arc::clone(&rt.executor),
+        }),
+        delegation_dir: rt
+            .config
+            .delegation
+            .enabled
+            .then(|| rt.config.data_dir.join("delegation")),
+        ask_hub: Some(Arc::clone(&rt.ask_hub)),
         work_dir: rt.config.work_dir.clone(),
         session_path: None,
     };

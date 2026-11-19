@@ -493,20 +493,17 @@ final class IPCClient {
         }
     }
 
+    /// ask_user 的应答（Pally Kit，ADR-0047）：selector 带 values，input 带 text。
     func answerAsk(
         requestId: String,
         values: [String]?,
         text: String?,
         completion: @escaping (Result<Void, IPCError>) -> Void
     ) {
-        var body: [String: Any] = [
-            "schema_version": 2,
-            "request_id": requestId,
-            "client": "ios-native",
-        ]
+        var body: [String: Any] = ["request_id": requestId]
         if let values { body["values"] = values }
         if let text, !text.isEmpty { body["text"] = text }
-        request("POST", "v1/ask/answer", body: body, nativeOnly: false) { result in
+        request("POST", "v1/ask/answer", body: body, nativeOnly: true) { result in
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success: completion(.success(()))
@@ -1173,7 +1170,7 @@ final class IPCClient {
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
-        // 与桌面桥**同形**：十四段（tasks / task_inbox / approvals / suggestions /
+        // 与桌面桥**同形**：十四段（tasks / task_inbox / approvals / asks / suggestions /
         // federation_inbox / federation_peers / mail / reminders / calendar / resources /
         // deliverables / account / connectors / notifications）。
         // 前两段失败即整份失败（界面数据源坏了要报）；其余为可选增强，
@@ -1186,6 +1183,7 @@ final class IPCClient {
         var optional: [String: Any] = [:]
         let optionalPaths: [(String, String)] = [
             ("task_inbox", "v1/task/inbox"),
+            ("asks", "v1/ask/pending"),
             ("suggestions", "v1/suggest/list?limit=20"),
             ("federation_inbox", "v1/federation/inbox?limit=20"),
             ("federation_peers", "v1/federation/peers"),

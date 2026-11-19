@@ -247,6 +247,8 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/usage",
         "/v1/approval/list",
         "/v1/approval/decide",
+        "/v1/ask/pending",
+        "/v1/ask/answer",
         "/v1/secret/status",
         "/v1/device/register",
         "/v1/device/heartbeat",
@@ -1108,4 +1110,58 @@ async fn chat_stream_sse_ids_bind_frames_to_their_stream() {
     }
     assert!(frame_count > 0, "流里至少应有一帧：{text}");
     assert!(seen_terminal, "流应以 complete/error 终结：{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_endpoints_roundtrip_via_hub() {
+    // Pally Kit ask_user（ADR-0047）：pending 列出枢纽里的问题；answer 送回
+    // 决定；未知 id / 已答问题回 answered:false 而不报错（重启后问题不落盘）。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    let (status, empty) = http(&addr, "GET", "/v1/ask/pending", &token, None, false).await;
+    assert_eq!(status, 200);
+    assert_eq!(empty["data"].as_array().map(Vec::len), Some(0));
+
+    let payload =
+        serde_json::json!({"kind": "selector", "question": "选 A 还是 B", "choices": ["A", "B"]});
+    let (_id, mut rx) = rt.ask_hub.open("t-ask", payload).expect("open");
+
+    let (status, list) = http(&addr, "GET", "/v1/ask/pending", &token, None, false).await;
+    assert_eq!(status, 200);
+    let rows = list["data"].as_array().cloned().unwrap_or_default();
+    assert_eq!(rows.len(), 1, "{list}");
+    assert_eq!(rows[0]["task_id"], "t-ask");
+    assert_eq!(rows[0]["ui"]["question"], "选 A 还是 B");
+    let request_id = rows[0]["request_id"]
+        .as_str()
+        .expect("request_id")
+        .to_string();
+
+    let body = serde_json::json!({"request_id": request_id, "values": ["B"]});
+    let (status, answered) = http(&addr, "POST", "/v1/ask/answer", &token, Some(&body), true).await;
+    assert_eq!(status, 200);
+    assert_eq!(answered["data"]["answered"], true, "{answered}");
+    let got = rx.try_recv().expect("回答应送达回执");
+    assert_eq!(got.values, vec!["B".to_string()]);
+
+    // 已答问题再答 / 未知 id：answered:false，不报错。
+    let (status, again) = http(&addr, "POST", "/v1/ask/answer", &token, Some(&body), true).await;
+    assert_eq!(status, 200);
+    assert_eq!(again["data"]["answered"], false);
+    let (status, missing) = http(
+        &addr,
+        "POST",
+        "/v1/ask/answer",
+        &token,
+        Some(&serde_json::json!({"request_id": "nope", "text": "迟到的回答"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(missing["data"]["answered"], false);
+
+    // 应答后枢纽清空。
+    let (_status, list) = http(&addr, "GET", "/v1/ask/pending", &token, None, false).await;
+    assert_eq!(list["data"].as_array().map(Vec::len), Some(0));
 }

@@ -1,26 +1,37 @@
-//! `loop/` —— 运行时隔离层（ADR-0046：`octet` 接管 Agent Loop）。
+//! `loop/` —— 运行时隔离层（ADR-0046：`octet` 接管 Agent Loop；ADR-0047：
+//! 准入执行点随 octet 准入管线）。
 //!
 //! 铁律（`docs/ARCHITECTURE.md` §1.1）：运行时 API 只允许出现在本模块，
 //! 其他模块不得直接 `use octet_*`。本层暴露的抽象：
 //!
 //! - [`run`] / [`run_continue`]：驱动一次任务（prompt → 模型 → 工具 → 结果）。
-//! - [`ToolRunner`]：我方工具契约；经 [`build_tool`] 包成 octet 的 `Tool`。
+//! - [`ToolRunner`]：我方工具契约；经 [`ToolBridge`] 包成 octet 的 `Tool`。
 //! - [`ModelProvider`]：provider 句柄（octet `AiClient` + 已解析模型）。
 //! - [`LoopEvent`]：把 octet 事件翻译成 UI / 审计认得的口径。
+//! - [`RunAdmission`]：一次运行的准入上下文（任务 id + Executor）。
 //! - [`offline_provider`]：octet `FauxProvider` 之上的确定性离线 provider。
 //!
-//! 策略权威仍由 `apps/cli` 的 `ToolExecutor` 持有：工具在到达 octet 之前
-//! 已被 `GuardedRunner` 包过，风险分级 / 审批 / 幂等 / 审计都在那一层完成。
-//! octet 的 effect 策略因此配成 `UnsafeHost`（按名判定 effect，不额外加闸），
-//! 不构成第二套放行权威。
+//! 放行语义随运行时（ADR-0047）：broker 保持 `UnsafeHost`（`Controlled` 会
+//! 硬禁 Network / Delegation / Extension，MCP 与原生委派都无法存活），
+//! 权威落点是 octet 准入管线的 [`PolicyHook`]——`before_tool_call` 在 effect
+//! 准入之后、执行之前运行，Err 即拒（octet 原生拒绝路径）。判定**内容**仍是
+//! Pally 的确定性规则（`policy::Engine`：BASE_RULES / R0–R3 / 上调 / 边界 /
+//! 授权 / allow_all）；审批（`ApprovalService`）在 hook 里 in-flight 等待，
+//! 决定经 `wait_decided` 唤醒。记账（run/step、幂等、tool_started/finished
+//! 审计）由 [`ToolBridge`] 经 `Executor::execute_admitted_with_logical_id`
+//! 完成——记账口径与直调路径同源。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+pub mod kit;
 
 use async_trait::async_trait;
 use octet_agent::{
     Agent, AgentConfig, AgentEvent, EffectBroker, EffectPolicy, ExtensionHost, FinishReason,
-    OutputChannel, SandboxConfig, Session, Tool, ToolContext, ToolEffect, ToolError, ToolOutput,
+    OutputChannel, SandboxConfig, Session, Tool, ToolCallHook, ToolContext, ToolEffect, ToolError,
+    ToolOutput,
 };
 use octet_ai::{
     AiClient, Auth, CacheRetention, Capabilities, Endpoint, EndpointId, EndpointTransport,
@@ -32,6 +43,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{Error, Result};
 use crate::model::ModelSpec;
+use crate::runtime::task::TaskState;
 
 // ---------------------------------------------------------------------------
 // Provider：octet `AiClient` + 已解析模型
@@ -79,8 +91,15 @@ pub struct ToolOutcome {
     pub text: String,
     pub details: Value,
     pub is_error: bool,
-    /// 是否要求 Agent Loop 提前终止当前批次（用于停在审批闸门）。
-    pub terminate: bool,
+}
+
+/// 一次运行的准入上下文：hook 判定与 bridge 记账共用（ADR-0047）。
+#[derive(Clone)]
+pub struct RunAdmission {
+    /// 审计与状态转移挂在哪个任务上。
+    pub task_id: String,
+    /// 判定（policy / approvals / store）与记账（execute_admitted）的执行体。
+    pub executor: Arc<crate::tools::Executor>,
 }
 
 /// 按工具名给出 authority 分类。放行与否仍由 Pally 的 `Executor` 决定；
@@ -95,9 +114,15 @@ fn effect_for(name: &str) -> ToolEffect {
 }
 
 /// 把 `ToolRunner` 适配为 octet 的 `Tool`。
+///
+/// 策略与审批在 [`PolicyHook`]（octet 准入管线）；这里只做记账执行：
+/// run/step、幂等键、`tool_started` / `tool_finished` 审计全部经
+/// `Executor::execute_admitted_with_logical_id`（与直调路径同源）。
+/// `ledger` 为 None 时裸执行——仅限无工具的补全路径与测试。
 struct ToolBridge {
     inner: Arc<dyn ToolRunner>,
     definition: ToolDef,
+    ledger: Option<(Arc<crate::tools::Executor>, String)>,
 }
 
 #[async_trait]
@@ -125,7 +150,7 @@ impl Tool for ToolBridge {
         ctx: &ToolContext<'_>,
     ) -> std::result::Result<ToolOutput, ToolError> {
         // 稳定的调用标识：模型给的 call id 不在 ToolContext 上，用
-        // 工具名 + 参数摘要；同一调用重放得到同一标识（审批绑定口径）。
+        // 工具名 + 参数摘要；同一调用重放得到同一标识（幂等键口径）。
         let digest = {
             use sha2::{Digest, Sha256};
             let mut h = Sha256::new();
@@ -134,25 +159,230 @@ impl Tool for ToolBridge {
             hex::encode(h.finalize())[..16].to_string()
         };
         let call_id = format!("{}-{digest}", self.inner.name());
-        let signal = CancellationToken::new();
         let sink = ctx.progress.clone();
         let progress: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |line: String| {
             sink.output(octet_agent::OutputStream::Stdout, line);
         });
-        let mut fut = Box::pin(self.inner.run(&call_id, args, signal.clone(), progress));
+
+        let inner = Arc::clone(&self.inner);
+        let run_args = args.clone();
+        let resource = crate::tools::extract_resource(self.inner.name(), &args);
+        let run_signal = CancellationToken::new();
+        let progress2 = Arc::clone(&progress);
+        let fut = {
+            let call_id = call_id.clone();
+            let ledger = self.ledger.clone();
+            async move {
+                if let Some((executor, task_id)) = &ledger {
+                    let task = executor
+                        .store
+                        .get_task(task_id)
+                        .map_err(|e| Error::store(e.to_string()))?
+                        .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+                    let req = crate::tools::ExecRequest {
+                        tool: inner.name().to_string(),
+                        params: run_args,
+                        resource,
+                        action: None,
+                    };
+                    executor
+                        .execute_admitted_with_logical_id(&task, req, inner, &call_id, Vec::new())
+                        .await
+                } else {
+                    inner
+                        .run(&call_id, run_args, run_signal.clone(), progress2)
+                        .await
+                        .map(|outcome| crate::tools::ExecOutcome::Done {
+                            text: outcome.text,
+                            details: outcome.details,
+                            from_cache: false,
+                        })
+                }
+            }
+        };
+        let mut fut = Box::pin(fut);
         let outcome = tokio::select! {
             out = &mut fut => out,
             _ = ctx.cancellation.cancelled() => {
-                signal.cancel();
                 Err(Error::agent("已取消"))
             }
         }
         .map_err(|e| ToolError::new(e.to_string()))?;
-        let mut output = ToolOutput::new(outcome.text).with_is_error(outcome.is_error);
-        if outcome.terminate {
-            output = output.requesting_termination();
+        match outcome {
+            crate::tools::ExecOutcome::Done { text, .. } => {
+                Ok(ToolOutput::new(text).with_is_error(false))
+            }
+            crate::tools::ExecOutcome::Denied { reason } => {
+                Ok(ToolOutput::new(format!("策略拒绝执行：{reason}")).with_is_error(true))
+            }
+            // hook 已完成审批等待；等待期间运行被取消会直接 Err，此分支不可达。
+            crate::tools::ExecOutcome::WaitingApproval { approval_id, risk } => {
+                Ok(ToolOutput::new(format!(
+                    "操作触发审批闸门（{}）。审批 ID：{approval_id}。任务已暂停，等待用户批准。",
+                    risk.as_str()
+                ))
+                .with_is_error(true))
+            }
         }
-        Ok(output)
+    }
+}
+
+/// octet 准入钩子（ADR-0047）：放行语义的执行点。
+///
+/// 在 octet 准入管线中运行（effect 准入之后、工具执行之前），Err 即拒——
+/// octet 原生拒绝路径（`SecondaryHookDenied`），副作用尚未发生。判定内容是
+/// Pally 的确定性规则；需要审批时 in-flight 等待人工决定（`wait_decided`），
+/// 批准后运行继续，不再 terminate-and-resume。
+struct PolicyHook {
+    executor: Arc<crate::tools::Executor>,
+    task_id: String,
+    /// 规划模式标志（`plan_mode_start` / `plan_mode_complete` 翻转）：
+    /// 激活期间非只读工具一律拒绝。
+    plan_mode: Arc<AtomicBool>,
+}
+
+/// 规划模式下仍可用的工具（只读 + 规划 / 提问自身）。
+fn plan_mode_allows(name: &str) -> bool {
+    matches!(
+        name,
+        "read"
+            | "grep"
+            | "find"
+            | "ls"
+            | "todo"
+            | "goal"
+            | "plan_mode_start"
+            | "plan_mode_complete"
+            | "ask_user"
+    )
+}
+
+#[async_trait]
+impl ToolCallHook for PolicyHook {
+    async fn before_tool_call(
+        &self,
+        name: &str,
+        arguments: &Value,
+        ctx: &ToolContext<'_>,
+    ) -> std::result::Result<(), ToolError> {
+        if self.plan_mode.load(Ordering::SeqCst) && !plan_mode_allows(name) {
+            return Err(ToolError::new(format!(
+                "规划模式进行中：{name} 被暂停（只读）。先 plan_mode_complete 提交方案，\
+                 或由用户退出规划后再试。"
+            )));
+        }
+        let now = crate::util::now_ms();
+        let task = self
+            .executor
+            .store
+            .get_task(&self.task_id)
+            .map_err(|e| ToolError::new(e.to_string()))?
+            .ok_or_else(|| ToolError::new(format!("任务不存在：{}", self.task_id)))?;
+        let resource = crate::tools::extract_resource(name, arguments);
+        let action = crate::policy::Action::new(
+            crate::tools::tool_action(name),
+            resource,
+            arguments.clone(),
+        );
+        // 工具声明的风险是下限：策略只能上调，不能下调。
+        let decision = self.executor.policy.evaluate_with_floor(
+            &action,
+            self.executor.registry.declared_risk(name),
+            now,
+        );
+        let policy_event = crate::runtime::task::EventKind::PolicyEvaluated {
+            risk: decision.risk.as_str().to_string(),
+            allowed: decision.allowed,
+            reason: decision.reason.clone(),
+            policy_version: decision.policy_version,
+            grant_id: decision.grant.as_ref().map(|g| g.id()),
+        };
+        let _ = self
+            .executor
+            .store
+            .append_event(&self.task_id, policy_event);
+
+        if decision.allowed {
+            return Ok(());
+        }
+        if !decision.needs_approval {
+            // 硬拒（fs 越界等）：不可经审批放行。原因落审计，模型收通用拒绝。
+            return Err(ToolError::new(format!("策略拒绝执行：{}", decision.reason)));
+        }
+
+        // 需要审批：in-flight 等待人工决定（不再 terminate-and-resume）。
+        // 同绑定未决时 request 复用既有请求（重跑场景），旧的待执行残留一并清除
+        // ——本 run 的记账步骤由 ToolBridge 在批准后现建，不依赖 pending_exec。
+        let ap = self
+            .executor
+            .approvals
+            .request(&self.task_id, &action, decision.risk, now)
+            .map_err(|e| ToolError::new(e.to_string()))?;
+        let _ = self.executor.store.delete_pending_exec(&ap.id);
+        let _ = self
+            .executor
+            .store
+            .transition(&self.task_id, TaskState::WaitingApproval);
+        tracing::info!(
+            target: "pally::engine",
+            task = %self.task_id,
+            tool = %name,
+            approval = %ap.id,
+            risk = %decision.risk.as_str(),
+            "工具调用停在审批闸门，in-flight 等待人工决定"
+        );
+
+        let decided = tokio::select! {
+            _ = ctx.cancellation.cancelled() => None,
+            r = self.executor.approvals.wait_decided(&ap.id) => Some(r),
+        };
+        match decided {
+            // 运行被取消（cancel_task）：审批行保持原状，run 随之中止。
+            None => Err(ToolError::new("已取消")),
+            Some(Err(e)) => Err(ToolError::new(e.to_string())),
+            Some(Ok(req)) => match req.status {
+                crate::approval::ApprovalStatus::Approved => {
+                    // approve_and_resume 已把任务转回 Running；这里兜一次
+                    // （决定与转移之间的崩溃窗口由重跑覆盖）。
+                    if task.state == TaskState::WaitingApproval {
+                        let _ = self
+                            .executor
+                            .store
+                            .transition(&self.task_id, TaskState::Running);
+                    }
+                    Ok(())
+                }
+                crate::approval::ApprovalStatus::Denied => {
+                    Err(ToolError::new("操作被用户拒绝".to_string()))
+                }
+                crate::approval::ApprovalStatus::Expired => {
+                    // 过期：任务回 Running，模型收到拒绝可改道；审计已由
+                    // wait_decided 落 ApprovalDecided 事件。
+                    let _ = self
+                        .executor
+                        .store
+                        .transition(&self.task_id, TaskState::Running);
+                    Err(ToolError::new(
+                        "审批已过期未被批准；如仍需该操作请再次发起".to_string(),
+                    ))
+                }
+                crate::approval::ApprovalStatus::Pending => {
+                    Err(ToolError::new("审批仍在等待".to_string()))
+                }
+            },
+        }
+    }
+
+    async fn after_tool_call(
+        &self,
+        _name: &str,
+        _arguments: &Value,
+        _output: &str,
+        _is_error: bool,
+        _ctx: &ToolContext<'_>,
+    ) {
+        // 记账（ToolStarted / ToolFinished / 幂等）在 ToolBridge → Executor
+        // 完成；hook 无收尾动作。
     }
 }
 
@@ -224,8 +454,13 @@ pub struct RunConfig {
     pub signal: CancellationToken,
     /// steering 注入通道（None = 不支持打断式注入）。
     pub steer: Option<SteerRx>,
-    /// 插件宿主的 execution context（保留字段；插件下线时一并删除）。
-    pub exec_context: Option<Value>,
+    /// 准入上下文（ADR-0047）：Some = 注册 [`PolicyHook`] 且工具经 Executor
+    /// 记账；None = 无准入（无工具的补全路径与测试）。
+    pub admission: Option<RunAdmission>,
+    /// octet 原生委派目录（ADR-0047）：Some = 启用协作工具；None = 不启用。
+    pub delegation_dir: Option<PathBuf>,
+    /// ask_user 的问答枢纽（Pally Kit）：Some = 注册 `ask_user` 工具。
+    pub ask_hub: Option<Arc<crate::runtime::ask::AskHub>>,
     /// 工作区根（工具沙箱与相对路径基准）。
     pub work_dir: PathBuf,
     /// octet 会话文件；None = 一次性临时会话。
@@ -244,7 +479,9 @@ pub struct ContinueConfig {
     pub observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
     pub signal: CancellationToken,
     pub steer: Option<SteerRx>,
-    pub exec_context: Option<Value>,
+    pub admission: Option<RunAdmission>,
+    pub delegation_dir: Option<PathBuf>,
+    pub ask_hub: Option<Arc<crate::runtime::ask::AskHub>>,
     pub work_dir: PathBuf,
     pub session_path: Option<PathBuf>,
 }
@@ -258,6 +495,44 @@ fn sandbox_for(work_dir: &std::path::Path) -> SandboxConfig {
     sandbox.allow_process = true;
     sandbox.allow_shell = true;
     sandbox
+}
+
+/// 委派模型解析器（ADR-0047）：子代理一律继承父任务的模型与推理配置
+/// ——Pally 的任务级模型钉扎天然覆盖子代理，不另设目录。
+struct ParentModelResolver;
+
+impl octet_agent::delegation::AgentModelResolver for ParentModelResolver {
+    fn resolve(
+        &self,
+        _selection: &octet_agent::delegation::AgentModelSelection,
+        parent_model: &Model,
+        parent_reasoning: &ReasoningConfig,
+    ) -> std::result::Result<octet_agent::delegation::ResolvedAgentModel, String> {
+        Ok(octet_agent::delegation::ResolvedAgentModel {
+            model: parent_model.clone(),
+            reasoning: parent_reasoning.clone(),
+            metadata: octet_agent::delegation::AgentModelSelection::default(),
+        })
+    }
+
+    fn models(
+        &self,
+        _query: Option<&str>,
+        _limit: usize,
+    ) -> std::result::Result<Vec<octet_agent::delegation::AgentModelDescriptor>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// 在 agent 上启用 octet 原生委派（ADR-0047）：六个协作工具
+/// （spawn_agent / wait_agent / list_agents / interrupt_agent / followup_task /
+/// send_message）。委派目录在数据目录下（每 run 一个私有 team 目录）。
+fn enable_delegation(agent: &mut Agent, delegation_dir: &std::path::Path) -> Result<()> {
+    agent.set_delegation_model_resolver(Arc::new(ParentModelResolver));
+    agent
+        .enable_v2_delegation(octet_agent::DelegationConfig::new(delegation_dir))
+        .map_err(|e| Error::agent(format!("启用委派运行时失败：{e}")))?;
+    Ok(())
 }
 
 fn open_session(path: Option<&PathBuf>) -> Result<Session> {
@@ -278,6 +553,10 @@ fn open_session(path: Option<&PathBuf>) -> Result<Session> {
 }
 
 /// 新建一个 agent。`session` 由调用方给定（任务级会话或临时会话）。
+///
+/// `admission` 为 Some 时注册 [`PolicyHook`]（octet 准入管线的放行权威），
+/// 工具包 [`ToolBridge`] 走 Executor 记账；None 时工具裸注册（仅测试）。
+#[allow(clippy::too_many_arguments)]
 fn new_agent(
     provider: &ModelProvider,
     model_id: &ModelDescriptor,
@@ -285,8 +564,18 @@ fn new_agent(
     tools: &[Arc<dyn ToolRunner>],
     session: Session,
     work_dir: &std::path::Path,
+    admission: Option<&RunAdmission>,
+    delegation_dir: Option<&PathBuf>,
+    plan_mode: Arc<AtomicBool>,
 ) -> Result<Agent> {
     let mut extensions = ExtensionHost::new();
+    if let Some(adm) = admission {
+        extensions.tool_call_hook(PolicyHook {
+            executor: Arc::clone(&adm.executor),
+            task_id: adm.task_id.clone(),
+            plan_mode,
+        });
+    }
     for tool in tools {
         extensions.tool(ToolBridge {
             definition: ToolDef {
@@ -297,9 +586,10 @@ fn new_agent(
                 constrained_sampling: None,
             },
             inner: Arc::clone(tool),
+            ledger: admission.map(|a| (Arc::clone(&a.executor), a.task_id.clone())),
         });
     }
-    Agent::new(AgentConfig {
+    let mut agent = Agent::new(AgentConfig {
         client: provider.client.clone(),
         model: model_id.clone(),
         session,
@@ -313,7 +603,11 @@ fn new_agent(
         cache_retention: CacheRetention::Short,
         session_id: None,
     })
-    .map_err(|e| Error::agent(format!("初始化 agent 失败：{e}")))
+    .map_err(|e| Error::agent(format!("初始化 agent 失败：{e}")))?;
+    if let Some(dir) = delegation_dir {
+        enable_delegation(&mut agent, dir)?;
+    }
+    Ok(agent)
 }
 
 /// 把历史 transcript 压成一段提示词前缀（仅在会话文件还是空的时候使用）。
@@ -360,6 +654,8 @@ struct EventPump {
     turns: usize,
     failure: Option<String>,
     tool_names: std::collections::HashMap<String, String>,
+    /// 委派遥测去重（coalescing 快照 revision）。
+    last_delegation_revision: u64,
 }
 
 impl EventPump {
@@ -370,6 +666,7 @@ impl EventPump {
             turns: 0,
             failure: None,
             tool_names: std::collections::HashMap::new(),
+            last_delegation_revision: 0,
         }
     }
 
@@ -455,6 +752,35 @@ impl EventPump {
             AgentEvent::CompactionStarted { .. } => (self.observer)(LoopEvent::Note {
                 text: "上下文压缩开始".to_string(),
             }),
+            AgentEvent::DelegationUpdated { snapshot }
+                if snapshot.revision != self.last_delegation_revision =>
+            {
+                // coalescing 快照（每 worker ~30Hz）：只在 revision 前进时落一条
+                // 摘要（无正文，task_events 不膨胀）。
+                self.last_delegation_revision = snapshot.revision;
+                let kids = snapshot
+                    .children
+                    .iter()
+                    .map(|c| {
+                        format!(
+                            "{}:{}",
+                            c.task_name,
+                            if c.current_tool.is_some() {
+                                c.phase.as_str()
+                            } else {
+                                c.state.as_str()
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("、");
+                let text = if kids.is_empty() {
+                    "子代理团队已清空".to_string()
+                } else {
+                    format!("子代理 ×{}：{}", snapshot.children.len(), kids)
+                };
+                (self.observer)(LoopEvent::Note { text });
+            }
             _ => {}
         }
     }
@@ -500,7 +826,9 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         config.signal,
         config.steer,
         config.work_dir,
-        config.exec_context,
+        config.admission,
+        config.delegation_dir,
+        config.ask_hub,
     )
     .await
 }
@@ -525,7 +853,9 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
         config.signal,
         config.steer,
         config.work_dir,
-        config.exec_context,
+        config.admission,
+        config.delegation_dir,
+        config.ask_hub,
     )
     .await
 }
@@ -542,16 +872,45 @@ async fn drive(
     signal: CancellationToken,
     steer: Option<SteerRx>,
     work_dir: PathBuf,
-    exec_context: Option<Value>,
+    admission: Option<RunAdmission>,
+    delegation_dir: Option<PathBuf>,
+    ask_hub: Option<Arc<crate::runtime::ask::AskHub>>,
 ) -> Result<Vec<(String, String)>> {
-    let _ = exec_context;
+    // Pally Kit（ADR-0047）：todo / goal / plan_mode / ask_user 经同一
+    // ToolBridge 管线注册（准入钩子判定 + Executor 记账）。规划模式标志
+    // 与准入钩子共享：kit 的 plan_mode_* 翻转，钩子据此拦截非只读工具。
+    let plan_mode = Arc::new(AtomicBool::new(false));
+    let mut run_tools = tools;
+    if let Some(adm) = &admission {
+        run_tools.push(
+            Arc::new(kit::TodoTool::new(&adm.executor.store, &adm.task_id)) as Arc<dyn ToolRunner>,
+        );
+        run_tools.push(
+            Arc::new(kit::GoalTool::new(&adm.executor.store, &adm.task_id)) as Arc<dyn ToolRunner>,
+        );
+        run_tools.push(
+            Arc::new(kit::PlanModeStartTool::new(Arc::clone(&plan_mode))) as Arc<dyn ToolRunner>,
+        );
+        run_tools.push(
+            Arc::new(kit::PlanModeCompleteTool::new(Arc::clone(&plan_mode))) as Arc<dyn ToolRunner>,
+        );
+        if let Some(hub) = &ask_hub {
+            run_tools.push(
+                Arc::new(kit::AskUserTool::new(Arc::clone(hub), &adm.task_id))
+                    as Arc<dyn ToolRunner>,
+            );
+        }
+    }
     let mut agent = new_agent(
         &provider,
         &model_id,
         &system_prompt,
-        &tools,
+        &run_tools,
         session,
         &work_dir,
+        admission.as_ref(),
+        delegation_dir.as_ref(),
+        plan_mode,
     )?;
     (observer)(LoopEvent::Started);
     let mut run = agent
@@ -625,6 +984,9 @@ pub async fn complete_once(
         &[],
         session,
         std::path::Path::new("."),
+        None,
+        None,
+        Arc::new(AtomicBool::new(false)),
     )?;
     let out = agent
         .complete(user)
@@ -904,7 +1266,9 @@ mod compaction_tests {
             observer: Arc::new(|_| {}),
             signal: CancellationToken::new(),
             steer: None,
-            exec_context: None,
+            admission: None,
+            delegation_dir: None,
+            ask_hub: None,
             work_dir: std::path::PathBuf::from("."),
             session_path: None,
         })

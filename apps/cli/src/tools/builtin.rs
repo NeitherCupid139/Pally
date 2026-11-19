@@ -26,7 +26,6 @@ fn outcome(text: impl Into<String>, is_error: bool) -> ToolOutcome {
         details: serde_json::json!({ "preview": crate::util::truncate(&text, 200) }),
         text,
         is_error,
-        terminate: false,
     }
 }
 

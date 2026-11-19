@@ -27,7 +27,7 @@
 2. **`octet-*` 的 API 只允许出现在 `apps/cli/src/loop/`**（模块名 `engine`）；其他模块禁止 `use octet_*`。
    判定标准：换掉运行时只需重写 `loop/`，Agent Loop 之外的任务状态机与 Policy Engine **无需改动**即可编译运行（ADR-0046）。
 3. **`shared/ui` 禁止** `react` / `react-dom` / DOM API / `localStorage` / 任何浏览器专有对象；只用 NSH 元素（`View` / `Text` / `List` / `NavStack` …）与 `nsh` 模块 API。
-4. **风险等级与任务状态由 `apps/cli` 决定，不由模型、不由 UI 决定**。Policy Engine 必须确定性、可审计。
+4. **风险判定的规则内容与任务状态由 `apps/cli` 决定，不由模型、不由 UI 决定**。Policy Engine 必须确定性、可审计；loop 路径的放行**执行点**在 `loop/` 的 octet 准入钩子（`PolicyHook`，ADR-0047），判定内容仍出自 Policy Engine。
 5. **高危接口不直接下发**：`grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。`approval.*` 的决定由**应用内 Kit 审批弹窗**采集（ADR-0035，2026-11-11 人工指示），经宿主桥转发给 CLI；风险、放行、哈希复核与状态转移仍由 CLI 独断。
    真正的边界是宿主 `grantCapabilities`；`x-pally-native: 1` 头只是纵深防御。
 6. **本地 API 默认只监听 loopback / UDS**，不得暴露公网。
@@ -86,8 +86,8 @@ cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj 
 ./apps/desktop/scripts/observe-bridge.sh --assert 16
 ```
 
-**测试计数**（2026-11-18 实测）：
-`apps/cli` **251** 项 = 222 项 `#[cfg(test)]` 单测（含 `tools::builtin` 工具语义与 `session` 侧车读写）（含卡片围栏白名单与 TS LANGS 的防漂移比对、对话 feed 快照/增量口径、{{report}} 展开与汇报静默、Report 回合汇报原文优先于查库）+ 29 项集成与契约测试（`collaboration_cancel_e2e` 1 / `e2e_task` 5 / `contract_api` 19 / `contract_snapshot` 2 / `device_credentials` 2）。
+**测试计数**（2026-11-19 实测）：
+`apps/cli` **260** 项 = 228 项 `#[cfg(test)]` 单测（含 `tools::builtin` 工具语义与 `session` 侧车读写、`engine::kit` 五工具与 AskHub）（含卡片围栏白名单与 TS LANGS 的防漂移比对、对话 feed 快照/增量口径、{{report}} 展开与汇报静默、Report 回合汇报原文优先于查库）+ 32 项集成与契约测试（`collaboration_cancel_e2e` 1 / `e2e_task` 7（含 loop 路径 in-flight 审批批准与拒绝）/ `contract_api` 20（含 ask 端点往返）/ `contract_snapshot` 2 / `device_credentials` 2）。
 `apps/desktop` **33** 项——沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL、宿主外链 scheme 白名单、通知差分与 `preview.rs` 路径/URL 闸门。
 `shared/ui` **50** 项 headless（`nsh test tests/ui.test.tsx`）——引导与助理创建、首页/工作台、连接器、当前 bot 的任务状态、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏解析与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接入口、消息字号档乘数。OpenUI 场景已随 ADR-0018 删除。
 iOS **13** 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）——本轮**未新增**（产物预览的宿主行为暂留人工验收）。

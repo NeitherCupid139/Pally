@@ -89,7 +89,6 @@ impl ToolRunner for MemorySaveTool {
             text,
             details: serde_json::json!({ "id": id, "created": created }),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -177,7 +176,6 @@ impl ToolRunner for MemorySearchTool {
             text,
             details: serde_json::to_value(&rows).unwrap_or(Value::Null),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -245,7 +243,6 @@ impl ToolRunner for MemoryDeleteTool {
             },
             details: serde_json::json!({ "id": id, "deleted": deleted }),
             is_error: false,
-            terminate: false,
         })
     }
 }

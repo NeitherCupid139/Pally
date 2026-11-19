@@ -91,7 +91,6 @@ impl ToolRunner for ProjectNoteTool {
                 "chars": doc.body.chars().count(),
             }),
             is_error: false,
-            terminate: false,
         })
     }
 }

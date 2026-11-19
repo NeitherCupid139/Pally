@@ -65,7 +65,6 @@ impl ToolRunner for AgentSteerTool {
             text,
             details: json!({ "task": self.task_id, "promoted": n }),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -120,7 +119,6 @@ impl ToolRunner for AgentCancelTool {
                 text: "后台任务不在执行中，无需取消".to_string(),
                 details: json!({ "task": self.task_id, "state": state.as_str() }),
                 is_error: false,
-                terminate: false,
             });
         }
         // 与 `Runtime::cancel_task` 同口径：信号唤醒 engine 的取消分支，再转 cancelled。
@@ -138,7 +136,6 @@ impl ToolRunner for AgentCancelTool {
             text: format!("后台任务已取消（{}）", task.state.as_str()),
             details: json!({ "task": self.task_id, "cancelled": true }),
             is_error: false,
-            terminate: false,
         })
     }
 }

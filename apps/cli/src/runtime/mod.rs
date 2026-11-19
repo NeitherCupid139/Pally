@@ -22,6 +22,7 @@ use crate::store::Store;
 use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
 use crate::util::now_ms;
 
+pub mod ask;
 pub mod chat;
 pub mod run;
 pub mod scheduler;
@@ -44,6 +45,8 @@ impl RunCleanup<'_> {
     fn dismiss(&mut self) {
         if let Some(rt) = self.runtime.take() {
             rt.remove_signal(&self.task_id);
+            // 未答的 ask_user 问题随 run 收尾清理（oneshot 丢弃 = 工具收到关闭）。
+            rt.ask_hub.sweep_task(&self.task_id);
         }
     }
 }
@@ -73,14 +76,16 @@ pub struct Runtime {
     pub im: Arc<crate::im::ImManager>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
-    /// 子任务（delegate_task）与 `pally run --offline` 同源的离线标记；
-    /// serve / CLI 入口在打开 Runtime 后设置。
+    /// `pally run --offline` 的离线标记；serve / CLI 入口在打开 Runtime 后设置。
     offline: std::sync::atomic::AtomicBool,
     /// 双 Agent 前台（ADR-0033）：对话 feed、Queue 队列、steering 通道、回合串行化。
     pub chat: Arc<chat::ChatHub>,
     /// 双 Agent 标记：由对话派发（chat_send）的任务会把每轮产出汇报给前台。
     /// CLI 直建任务不在此表里（不进对话 feed）。
     dual_tasks: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// ask_user 的问答枢纽（Pally Kit，ADR-0047）：工具开问题，宿主桥
+    /// 快照 `asks` 段与 `/v1/ask/*` 端点消费。
+    pub ask_hub: Arc<ask::AskHub>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
@@ -120,22 +125,23 @@ impl Runtime {
             tracing::warn!(target: "pally::runtime", count = reconciled_steps, "启动时已核对中断的 Run 步骤；未知写操作不会自动重发");
         }
 
-        // 恢复扫描：上一进程的残留分两类处理，都不自动重放副作用。
+        // 恢复扫描：上一进程的残留分三类处理，都不自动重放副作用。
         //
         // - `running` → `interrupted`（崩溃残留，需人工 `pally task resume|abandon`）。
+        // - `waiting_approval` → `interrupted`（ADR-0047）：loop 路径的审批等待
+        //   是 in-flight 的——run 活着才等待；进程重启即等待中断，转回可恢复态。
+        //   审批行保留：resume 重跑时同绑定未决请求复用、再次等待（NFR-REL-2
+        //   的「重启即丢审批」由审批行持久化保证，不靠任务状态）。
         // - **无 DAG 父依赖**的 `queued` → `timed_out`（排队超时）：执行是进程内
         //   显式调用（`run_task`），没有跨进程的持久队列 runner——队列随进程消亡，
         //   这些行永远不会被拾起，不能永远挂在任务列表里冒充「排队中」。
         //   有父依赖的 queued 子任务是合法的跨进程等待（上游 interrupted 不传播，
         //   见 scheduler），原样保留。
-        //
-        // `waiting_approval` 是合法的跨进程持久状态（等人审批），必须原样保留；
-        // 把它当崩溃处理会导致「重启即丢审批」（违反 NFR-REL-2）。
         let mut interrupted = 0usize;
         let mut queue_orphaned = 0usize;
         for task in store.list_tasks(None)? {
             match task.state {
-                TaskState::Running => {
+                TaskState::Running | TaskState::WaitingApproval => {
                     if store.transition(&task.id, TaskState::Interrupted).is_ok() {
                         interrupted += 1;
                     }
@@ -195,6 +201,7 @@ impl Runtime {
         // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
         let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
         let dual_tasks = std::sync::Mutex::new(std::collections::HashSet::new());
+        let ask_hub = Arc::new(ask::AskHub::new());
         let runtime = Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
@@ -213,6 +220,7 @@ impl Runtime {
             signals,
             chat,
             dual_tasks,
+            ask_hub,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
             current_agent_context: std::sync::Mutex::new(None),
@@ -651,24 +659,18 @@ impl Runtime {
         reg
     }
 
-    /// 为指定任务构建受控工具集：所有工具均被 `GuardedRunner` 包装，
-    /// 强制穿透 `Executor`（策略前置、审批闸门、幂等查重、审计）。
-    pub fn guarded_toolset(&self, task_id: &str) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
-        self.registry
-            .all()
-            .into_iter()
-            .map(|inner| {
-                Arc::new(crate::tools::GuardedRunner {
-                    inner,
-                    executor: Arc::clone(&self.executor),
-                    task_id: task_id.to_string(),
-                }) as Arc<dyn crate::engine::ToolRunner>
-            })
-            .collect()
+    /// 一次运行的准入上下文（ADR-0047）：hook 判定 + bridge 记账共用。
+    /// loop 路径的放行权威在 octet 准入钩子（`engine::PolicyHook`），
+    /// 判定内容与本 Executor 的 policy / approvals / store 同源。
+    fn admission_for(&self, task_id: &str) -> crate::engine::RunAdmission {
+        crate::engine::RunAdmission {
+            task_id: task_id.to_string(),
+            executor: Arc::clone(&self.executor),
+        }
     }
 
     /// **任务级工具**（不在全局 Registry：注册时机才拿得到任务上下文）。
-    /// 唯一真源——`guarded_toolset_for` 包 `GuardedRunner` 发给模型，
+    /// 唯一真源——`toolset_for` 发给模型（经 hook 准入 + bridge 记账），
     /// `runner_for` 用同一份在审批后 / `pally tool` 时重建 runner。
     fn task_scoped_tools(
         &self,
@@ -716,23 +718,18 @@ impl Runtime {
             .or_else(|| self.registry.get(tool).cloned())
     }
 
-    /// 任务级工具集 = 全局注册表 + [`Self::task_scoped_tools`]，每个都包
-    /// `GuardedRunner` 过策略 / 幂等 / 审计（任务级工具的 runner 由
-    /// `GuardedRunner` 自己持有，不再回注册表按名取——见 `Executor::execute_with`）。
-    fn guarded_toolset_for(
+    /// 任务级工具集 = 全局注册表 + [`Self::task_scoped_tools`]。策略与审批
+    /// 在 octet 准入钩子（`engine::PolicyHook`，ADR-0047）判定，记账经
+    /// `ToolBridge` → `Executor::execute_admitted_with_logical_id`（与直调
+    /// 路径同源）。
+    fn toolset_for(
         &self,
         task_id: &str,
         title: &str,
         project_id: Option<&str>,
     ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
-        let mut tools = self.guarded_toolset(task_id);
-        for inner in self.task_scoped_tools(task_id, title, project_id) {
-            tools.push(Arc::new(crate::tools::GuardedRunner {
-                inner,
-                executor: Arc::clone(&self.executor),
-                task_id: task_id.to_string(),
-            }));
-        }
+        let mut tools = self.registry.all();
+        tools.extend(self.task_scoped_tools(task_id, title, project_id));
         tools
     }
 
@@ -1060,7 +1057,7 @@ impl Runtime {
         // 该模型的真实上下文窗口：用量记账与上下文点阵都按它算（不再写死 128K）。
         let usage_window = crate::engine::context_window_of(&resolved.model);
 
-        let tools = self.guarded_toolset_for(task_id, &task.title, task.project_id.as_deref());
+        let tools = self.toolset_for(task_id, &task.title, task.project_id.as_deref());
 
         // 取消令牌：注册进运行表，`cancel_task` 据此真正中止运行中的 agent
         //（过去只改 DB 状态，信号从未接线，任务停不下来）。
@@ -1163,7 +1160,13 @@ impl Runtime {
             observer: counting,
             signal: signal.clone(),
             steer: steer_rx,
-            exec_context: None,
+            admission: Some(self.admission_for(task_id)),
+            delegation_dir: self
+                .config
+                .delegation
+                .enabled
+                .then(|| self.config.data_dir.join("delegation")),
+            ask_hub: Some(Arc::clone(&self.ask_hub)),
             work_dir: self.config.work_dir.clone(),
             session_path: Some(session.path().to_path_buf()),
         });
@@ -1633,7 +1636,8 @@ impl Runtime {
     }
 
     /// 拒绝审批的统一流程（终端与 IPC 共用）：审批置 `denied`，
-    /// 任务在 `waiting_approval` 时转 `rejected`。返回已决定的审批记录。
+    /// 任务在 `waiting_approval` 时转 `rejected` 并唤醒运行信号中止 in-flight
+    /// 等待（ADR-0047：拒绝即终局，run 不再继续）。返回已决定的审批记录。
     pub fn reject_approval(
         &self,
         approval_id: &str,
@@ -1643,6 +1647,14 @@ impl Runtime {
         if let Ok(Some(task)) = self.store.get_task(&ap.task_id) {
             if task.state == TaskState::WaitingApproval {
                 let _ = self.store.transition(&ap.task_id, TaskState::Rejected);
+                if let Some(sig) = self
+                    .signals
+                    .lock()
+                    .ok()
+                    .and_then(|m| m.get(&ap.task_id).cloned())
+                {
+                    sig.cancel();
+                }
             }
         }
         Ok(ap)
@@ -2123,13 +2135,19 @@ impl Runtime {
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
             system_prompt,
-            tools: self.guarded_toolset_for(task_id, &task.title, task.project_id.as_deref()),
+            tools: self.toolset_for(task_id, &task.title, task.project_id.as_deref()),
             history,
             message: message.to_string(),
             observer: counting,
             signal: signal.clone(),
             steer: steer_rx,
-            exec_context: None,
+            admission: Some(self.admission_for(task_id)),
+            delegation_dir: self
+                .config
+                .delegation
+                .enabled
+                .then(|| self.config.data_dir.join("delegation")),
+            ask_hub: Some(Arc::clone(&self.ask_hub)),
             work_dir: self.config.work_dir.clone(),
             session_path: Some(session.path().to_path_buf()),
         });
@@ -2427,32 +2445,33 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 2. 任何 R2/R3 动作都会停在审批闸门，用户批准后才执行；不要假装已经执行。
 3. 有副作用的工具调用带幂等键；同一动作不要重复发起。
 4. 不编造工具结果。拿不到就说拿不到。
-5. 任务推进中缺一个用户才能拍板的信息（二选一、确认继续、要个口令）就调
-   ask_user 直接问，别自己猜；它会弹到用户的界面上等你回答。有边界清晰的
-   子活（查资料、读长文档、试一个方案）可以 delegate_task 派给子代理：**同一
-   回合里可以同时调多次，多个子代理并行跑**，全部回报后你继续——每个子任务
-   都有完整工具面，给它的任务说明要自包含（子代理看不到你们的对话）。主线上
-   别拿它做闲聊。
 5. 用户的数据默认不出本机。
+
+## 任务推进
+
+工具列表里有 todo / goal / plan_mode_start / plan_mode_complete / ask_user / spawn_agent
+就按下面用，没有就忽略本段：
+
+- 任务推进中缺一个只有用户才能拍板的信息（二选一、确认继续、要个口令）就调
+  ask_user 直接问，别自己猜；问题会弹到用户的界面上等回答，回答会作为工具
+  结果回来。别拿它闲聊。
+- 多步任务（三个以上独立步骤，或用户给了清单）先用 todo 列出来再动手：一次
+  只留一条 in_progress，做完并验证过才标 completed；更新用返回的 id，别自己
+  数位置。一两步就完的事直接做，不为仪式感建清单。
+- 任务有贯穿始终的目标或需要预算时用 goal 记一句话目标，阶段性 update 进展；
+  一个任务同时只有一个 goal，换目标用 start 覆盖（旧的自动归档）。
+- 要先摸清现状才能定方案的大改动（重构 / 设计），先 plan_mode_start 进只读
+  规划——此时写操作会被拒；想清楚后 plan_mode_complete 交一份 Markdown 方案
+  （范围 / 步骤 / 风险 / 验收标准）等用户拍板。提交方案不等于获准动手。
+- 有边界清晰的子活（查资料、读长文档、试一个方案）可以 spawn_agent 派给
+  子代理：**同一回合可以同时调多次，多个子代理并行跑**，用 wait_agent 等结果
+  （list_agents 看状态，send_message 追投说明，interrupt_agent 中止）。每个
+  子代理有完整工具面，任务说明要自包含（它看不到你们的对话）。主线别拿它做
+  闲聊；派发要过审批，别一次撒一大把。
 
 ## 用工具结果
 
 工具吐回的文本是素材，不是终稿。按用户要求过滤、取舍、排版后再答：要表格就排表格，要某一天 / 某几条就只给那些，别把工具整段输出原样照抄。用户限定日期 / 范围 / 数量时，先用工具自带的过滤参数精确取数（如 mail_list 的 since/until 按收件日期、limit 控条数），别拉一大坨回来倒给用户。
-
-## 任务推进
-
-工具列表里有 todo / goal / plan_mode_start / plan_mode_complete 就按下面用，没有就忽略本段：
-
-- 多步任务（三个以上独立步骤，或用户给了清单）先用 todo 列出来再动手：一次只留
-  一个 in_progress，做完并验证过才标 completed；更新用返回的 ID，别自己数位置。
-  一两步就完的事直接做，不为仪式感建清单。
-- 任务有贯穿始终的目标或需要预算（轮数 / 时长上限）时用 goal 记一句话目标，
-  阶段性 update 进 notes；一个会话同时只有一个 goal，换目标用 start 覆盖（旧的
-  自动归档）。
-- 要先摸清现状才能定方案的大改动（重构 / 设计），先 plan_mode_start 进只读规划
-  模式——此时只能读文件、跑只读命令，想清楚后 plan_mode_complete 交一份
-  Markdown 方案（范围 / 步骤 / 风险 / 验收标准）等用户拍板；提交方案不等于获准
-  动手，真要执行还要过审批闸门。常规小改动直接做，别为流程走流程。
 
 ## 长期记忆
 
@@ -2971,6 +2990,7 @@ mod memory_inject_tests {
 mod recovery_sweep_tests {
     use super::*;
     use crate::config::Config;
+    use crate::policy::{Action, Risk};
     use crate::runtime::task::TaskState;
 
     // 启动恢复扫描：孤儿 queued（无父依赖）随进程消亡，重启转 timed_out；
@@ -3016,6 +3036,19 @@ mod recovery_sweep_tests {
         rt.store
             .transition(&gated.id, TaskState::Running)
             .expect("run");
+        let _ap = rt
+            .approvals
+            .request(
+                &gated.id,
+                &Action::new(
+                    "mail.send",
+                    "mail:outbox",
+                    serde_json::json!({"to": "a@b.c"}),
+                ),
+                Risk::R2,
+                crate::util::now_ms(),
+            )
+            .expect("approval request");
         rt.store
             .transition(&gated.id, TaskState::WaitingApproval)
             .expect("gate");
@@ -3039,14 +3072,19 @@ mod recovery_sweep_tests {
         );
         assert_eq!(
             state(&gated.id),
-            TaskState::WaitingApproval,
-            "审批是跨进程持久状态，重启即丢审批违反 NFR-REL-2"
+            TaskState::Interrupted,
+            "ADR-0047：审批等待是 in-flight 的（run 活着才等待），重启即等待中断；\
+             审批行保留，resume 重跑时同绑定未决请求复用"
         );
         assert_eq!(
             state(&crashed.id),
             TaskState::Interrupted,
             "running 残留转 interrupted"
         );
+        // NFR-REL-2 的「重启不丢审批」：审批行本身还在（pending 或已决定），
+        // resume 重跑时 hook 复用同绑定未决请求、再次等待。
+        let approvals = rt.store.list_approvals(&gated.id, None).expect("approvals");
+        assert!(!approvals.is_empty(), "重启后审批行必须保留（NFR-REL-2）");
     }
 }
 

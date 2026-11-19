@@ -81,10 +81,6 @@ pub enum ExecOutcome {
     Denied { reason: String },
 }
 
-/// 工具调用活跃表：`call_id → task_id`（插件宿主反查 ask_user /
-/// delegate_task 的归属任务用；GuardedRunner 在每次工具执行期间登记）。
-pub type ActiveCalls = std::sync::Mutex<std::collections::HashMap<String, String>>;
-
 /// 外挂工具来源（MCP）：只在真要工具时才拉起来。
 type ExternSource = Box<dyn Fn() -> Vec<Arc<dyn ToolRunner>> + Send + Sync>;
 
@@ -261,9 +257,6 @@ pub struct Executor {
     pub store: Store,
     /// 运行中任务的取消令牌表（与 Runtime 共享；工具执行可被任务取消中止）。
     pub signals: Arc<crate::runtime::SignalMap>,
-    /// 工具调用活跃表（call_id → task_id）：插件宿主把 ask_user 弹卡 /
-    /// delegate_task 子任务关联回发起任务的依据。
-    pub active_calls: ActiveCalls,
     /// `log_body`：显式开启才把工具输出全文落 debug 日志（默认关）。
     pub log_body: bool,
 }
@@ -284,31 +277,8 @@ impl Executor {
             approvals,
             store,
             signals,
-            active_calls: std::sync::Mutex::new(std::collections::HashMap::new()),
             log_body,
         }
-    }
-
-    /// 登记一次工具调用（GuardedRunner 在执行期间调用；出口注销）。
-    pub fn register_call(&self, call_id: &str, task_id: &str) {
-        if call_id.is_empty() {
-            return;
-        }
-        if let Ok(mut map) = self.active_calls.lock() {
-            map.insert(call_id.to_string(), task_id.to_string());
-        }
-    }
-
-    /// 注销（执行结束，无论成败）。
-    pub fn unregister_call(&self, call_id: &str) {
-        if let Ok(mut map) = self.active_calls.lock() {
-            map.remove(call_id);
-        }
-    }
-
-    /// 反查调用归属任务（插件宿主动作到达时用）。
-    pub fn active_call_task(&self, call_id: &str) -> Option<String> {
-        self.active_calls.lock().ok()?.get(call_id).cloned()
     }
 
     fn action_of(&self, req: &ExecRequest) -> Action {
@@ -424,6 +394,37 @@ impl Executor {
             });
         }
 
+        self.execute_admitted_with_logical_id(
+            task,
+            req,
+            runner,
+            logical_step_id,
+            vec![policy_event],
+        )
+        .await
+    }
+
+    /// **已准入**的执行：策略与审批已在 octet 准入钩子（`engine::PolicyHook`）
+    /// 完成，这里只做 run/step 记账 + 幂等 + 审计 + 派发（`run_audited` 骨架）。
+    ///
+    /// loop 路径（`ToolBridge`）与直调路径（`execute_with_logical_id` 的放行
+    /// 分支）共用这一段——记账口径只有一份。`pre_events`：直调路径把本入口
+    /// 的策略判定与 ToolStarted 同事务落库；loop 路径传空（hook 已落）。
+    pub async fn execute_admitted_with_logical_id(
+        &self,
+        task: &Task,
+        req: ExecRequest,
+        runner: Arc<dyn ToolRunner>,
+        logical_step_id: &str,
+        pre_events: Vec<EventKind>,
+    ) -> Result<ExecOutcome> {
+        if runner.name() != req.tool {
+            return Err(Error::tool(
+                &req.tool,
+                format!("runner 名不符（{}）", runner.name()),
+            ));
+        }
+        let action = self.action_of(&req);
         let params_hash = action.parameters_hash();
         let run = self.store.begin_run(&task.id)?;
         if run.state != crate::runtime::run::RunState::Running {
@@ -448,129 +449,9 @@ impl Executor {
             &params_hash,
             action_type,
             runner,
-            vec![policy_event],
+            pre_events,
         )
         .await
-    }
-
-    /// Chat 级工具的执行入口（单前台 Agent，ADR-0040）。
-    ///
-    /// 与任务路径同纪律：**校验 → 策略 → 审计 → 执行**；但 chat 级动作只接受
-    /// R1 一档（派发 / 取消任务都是可逆的本机控制面），不建 run/step——审计落
-    /// 在 `chat:<bot>` 伪 id 下（先例：用量记账），幂等键同样按伪 id 派生。
-    /// 没有审批分叉：前台回合没有可暂停的任务体，策略不放行就如实拒给模型。
-    pub async fn execute_chat_tool(
-        &self,
-        audit_task_id: &str,
-        req: ExecRequest,
-        runner: Arc<dyn ToolRunner>,
-        logical_step_id: &str,
-    ) -> Result<ExecOutcome> {
-        if runner.name() != req.tool {
-            return Err(Error::tool(
-                &req.tool,
-                format!("runner 名不符（{}）", runner.name()),
-            ));
-        }
-        validate_params(&req.tool, &runner.schema(), &req.params)?;
-        let action = self.action_of(&req);
-        let decision = self.policy.evaluate_with_floor(&action, Risk::R1, now_ms());
-        let policy_event = EventKind::PolicyEvaluated {
-            risk: decision.risk.as_str().to_string(),
-            allowed: decision.allowed,
-            reason: decision.reason.clone(),
-            policy_version: decision.policy_version,
-            grant_id: decision.grant.as_ref().map(|g| g.id()),
-        };
-        if !decision.allowed {
-            self.store.append_event(audit_task_id, policy_event)?;
-            let reason = if decision.needs_approval {
-                format!(
-                    "{}（chat 级动作只接受 R1 自动放行；更高级别的操作请直接操作任务）",
-                    decision.reason
-                )
-            } else {
-                decision.reason
-            };
-            return Ok(ExecOutcome::Denied { reason });
-        }
-
-        let params_hash = action.parameters_hash();
-        let key = format!("{audit_task_id}:{logical_step_id}:{params_hash}");
-        if let Some(cached) = self.store.idempotent_lookup(&key)? {
-            tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
-            self.store.append_event(audit_task_id, policy_event)?;
-            self.store.append_event(
-                audit_task_id,
-                EventKind::ToolFinished {
-                    tool: req.tool.clone(),
-                    ok: true,
-                    idempotency_key: key.clone(),
-                },
-            )?;
-            return Ok(ExecOutcome::Done {
-                text: cached,
-                details: Value::Null,
-                from_cache: true,
-            });
-        }
-
-        self.store.append_events(
-            audit_task_id,
-            vec![
-                policy_event,
-                EventKind::ToolStarted {
-                    tool: req.tool.clone(),
-                    idempotency_key: key.clone(),
-                    params_hash: params_hash.clone(),
-                },
-            ],
-        )?;
-
-        let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
-        let outcome = runner
-            .run(&key, req.params.clone(), Default::default(), observer)
-            .await;
-        match outcome {
-            Ok(o) if o.is_error => {
-                self.store.append_event(
-                    audit_task_id,
-                    EventKind::ToolFinished {
-                        tool: req.tool.clone(),
-                        ok: false,
-                        idempotency_key: key,
-                    },
-                )?;
-                Err(Error::tool(&req.tool, &o.text))
-            }
-            Ok(o) => {
-                self.store.idempotent_record(&key, &req.tool, &o.text)?;
-                self.store.append_event(
-                    audit_task_id,
-                    EventKind::ToolFinished {
-                        tool: req.tool.clone(),
-                        ok: true,
-                        idempotency_key: key,
-                    },
-                )?;
-                Ok(ExecOutcome::Done {
-                    text: o.text,
-                    details: o.details,
-                    from_cache: false,
-                })
-            }
-            Err(e) => {
-                self.store.append_event(
-                    audit_task_id,
-                    EventKind::ToolFinished {
-                        tool: req.tool.clone(),
-                        ok: false,
-                        idempotency_key: key,
-                    },
-                )?;
-                Err(e)
-            }
-        }
     }
 
     /// 审批被批准后继续执行（跳过策略闸门，但仍走幂等 + 审计）。
@@ -951,10 +832,14 @@ pub fn tool_action(tool: &str) -> String {
         // Craft（ADR-0037）：编译工作区里的 craft 应用，只写 work_dir 内的产物，R1。
         "craft_build" => "craft.build",
         "health_import" => "health.write",
-        // 产品插件工具：本地会话状态类；外部网络与子 agent 单独抬级。
+        // octet 原生协作工具（ADR-0047）：派发 / 追投 / 传信 / 中断是「委派」
+        // （子代理可继续执行任意工具，R2 逐次确认）；等待与查看是本机观察面
+        // （R1 自动放行留审计）。
+        "spawn_agent" | "followup_task" | "send_message" | "interrupt_agent" => "agent.delegate",
+        "wait_agent" | "list_agents" => "agent.state",
+        // Pally Kit（ADR-0047）：todo / goal / plan_mode / ask_user 都是本地
+        // 会话状态类（R1，自动放行留审计）。
         "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
-        "webfetch" => "web.fetch",
-        "delegate_task" => "agent.delegate",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,
@@ -1015,7 +900,6 @@ impl ToolRunner for EchoTool {
             details: serde_json::json!({ "preview": text }),
             text,
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -1053,172 +937,6 @@ pub fn extract_resource(tool: &str, params: &Value) -> String {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-    }
-}
-
-/// 把底层 `ToolRunner` 包装为强制走 `Executor` 管线的守卫 Runner。
-///
-/// 铁律（ARCHITECTURE §3.2 / ADR-0006）：
-/// Agent Loop 不得直连原始工具，必须穿透策略前置、审批闸门、幂等查重与审计。
-pub struct GuardedRunner {
-    pub inner: Arc<dyn ToolRunner>,
-    pub executor: Arc<Executor>,
-    pub task_id: String,
-}
-
-#[async_trait]
-impl ToolRunner for GuardedRunner {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-
-    fn description(&self) -> &str {
-        self.inner.description()
-    }
-
-    fn schema(&self) -> Value {
-        self.inner.schema()
-    }
-
-    async fn run(
-        &self,
-        call_id: &str,
-        params: Value,
-        _signal: CancellationToken,
-        _on_update: Arc<dyn Fn(String) + Send + Sync>,
-    ) -> Result<ToolOutcome> {
-        let task = self
-            .executor
-            .store
-            .get_task(&self.task_id)?
-            .ok_or_else(|| Error::store(format!("任务不存在：{}", self.task_id)))?;
-
-        // 若前序工具已将任务推入审批闸门，后序工具不再并发产生副作用
-        if task.state == crate::runtime::task::TaskState::WaitingApproval {
-            return Ok(ToolOutcome {
-                text: "前序操作已停在审批闸门，任务已暂停等待用户批准。".to_string(),
-                details: Value::Null,
-                is_error: false,
-                terminate: true,
-            });
-        }
-
-        let resource = extract_resource(self.inner.name(), &params);
-        let req = ExecRequest {
-            tool: self.inner.name().to_string(),
-            params,
-            resource,
-            action: None,
-        };
-
-        // 登记调用活跃表：插件宿主（ask_user 弹卡 / delegate_task 子任务）
-        // 到达时按 toolCallId 反查归属任务；出口注销（含提前返回路径）。
-        self.executor.register_call(call_id, &self.task_id);
-        let outcome = self
-            .executor
-            .execute_with_logical_id(&task, req, Arc::clone(&self.inner), call_id)
-            .await;
-        self.executor.unregister_call(call_id);
-
-        match outcome? {
-            ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {
-                text,
-                details,
-                is_error: false,
-                terminate: false,
-            }),
-            ExecOutcome::Denied { reason } => Ok(ToolOutcome {
-                text: format!("策略拒绝执行：{reason}"),
-                details: serde_json::json!({ "denied": true, "reason": reason }),
-                is_error: true,
-                terminate: false,
-            }),
-            ExecOutcome::WaitingApproval { approval_id, risk } => {
-                let _ = self.executor.store.transition(
-                    &self.task_id,
-                    crate::runtime::task::TaskState::WaitingApproval,
-                );
-                Ok(ToolOutcome {
-                    text: format!(
-                        "操作触发审批闸门（{}）。审批 ID：{}。任务已暂停，等待用户批准后方可执行。",
-                        risk.as_str(),
-                        approval_id
-                    ),
-                    details: serde_json::json!({
-                        "approval_id": approval_id,
-                        "risk": risk.as_str()
-                    }),
-                    is_error: false,
-                    terminate: true,
-                })
-            }
-        }
-    }
-}
-
-/// Chat 级工具的守门包装（单前台 Agent，ADR-0040）：与 [`GuardedRunner`] 同型的
-/// ToolRunner 适配，但不要求真实任务行——策略前置 + 幂等 + 审计走
-/// [`Executor::execute_chat_tool`]，审计落在 `chat:<bot>` 伪 id 下。
-pub struct ChatToolRunner {
-    pub inner: Arc<dyn ToolRunner>,
-    pub executor: Arc<Executor>,
-    /// 审计挂点：`chat:<bot>` 伪 id（先例：用量记账）。
-    pub audit_task_id: String,
-}
-
-#[async_trait]
-impl ToolRunner for ChatToolRunner {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-
-    fn description(&self) -> &str {
-        self.inner.description()
-    }
-
-    fn schema(&self) -> Value {
-        self.inner.schema()
-    }
-
-    async fn run(
-        &self,
-        call_id: &str,
-        params: Value,
-        _signal: CancellationToken,
-        _on_update: Arc<dyn Fn(String) + Send + Sync>,
-    ) -> Result<ToolOutcome> {
-        let resource = extract_resource(self.inner.name(), &params);
-        let req = ExecRequest {
-            tool: self.inner.name().to_string(),
-            params,
-            resource,
-            action: None,
-        };
-        match self
-            .executor
-            .execute_chat_tool(&self.audit_task_id, req, Arc::clone(&self.inner), call_id)
-            .await?
-        {
-            ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {
-                text,
-                details,
-                is_error: false,
-                terminate: false,
-            }),
-            ExecOutcome::Denied { reason } => Ok(ToolOutcome {
-                text: format!("策略拒绝执行：{reason}"),
-                details: serde_json::json!({ "denied": true, "reason": reason }),
-                is_error: true,
-                terminate: false,
-            }),
-            ExecOutcome::WaitingApproval { .. } => Ok(ToolOutcome {
-                // 不可达：execute_chat_tool 不产生审批分叉。兜底一句防静默。
-                text: "chat 级动作不接受审批闸门，已拒绝。".to_string(),
-                details: Value::Null,
-                is_error: true,
-                terminate: false,
-            }),
-        }
     }
 }
 
@@ -1299,7 +1017,6 @@ mod audit_tests {
                 text: "ok".into(),
                 details: Value::Null,
                 is_error: false,
-                terminate: false,
             })
         }
     }
@@ -1396,7 +1113,6 @@ mod idempotency_tests {
                 text: "fresh-run".into(),
                 details: Value::Null,
                 is_error: false,
-                terminate: false,
             })
         }
     }

@@ -153,7 +153,6 @@ impl ToolRunner for RemindersListTool {
             text,
             details: serde_json::to_value(&r).unwrap_or(Value::Null),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -291,7 +290,6 @@ impl ToolRunner for ReminderAddTool {
             text,
             details: serde_json::to_value(&r).unwrap_or(Value::Null),
             is_error: false,
-            terminate: false,
         })
     }
 }

@@ -20,6 +20,10 @@ fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
+/// faux 脚本环境变量是进程级的：改它的测试与读它的离线测试互斥
+/// （`offline_provider` 在 run_task 内读 env，并发下会串脚本）。
+static FAUX_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// 隔离的运行时（独立 data_dir/work_dir）。
 fn runtime() -> (Arc<Runtime>, tempfile::TempDir) {
     // 测试一律不碰 Keychain（SecurityAgent 授权弹窗会挂死无头环境，同 contract_api）。
@@ -40,6 +44,7 @@ fn runtime() -> (Arc<Runtime>, tempfile::TempDir) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn task_runs_to_success_offline() {
+    let _env = FAUX_ENV.lock().await;
     let (rt, _tmp) = runtime();
     let task = rt.create_task("离线任务", None).expect("create");
     let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -79,6 +84,9 @@ async fn task_runs_to_success_offline() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn r2_tool_call_stops_at_approval_gate_and_runs_after_grant() {
+    // 批准后的 continue_task 会经 offline_provider 读 faux 环境变量——
+    // 与脚本化环境变量的测试互斥（FAUX_ENV）。
+    let _env = FAUX_ENV.lock().await;
     let (rt, _tmp) = runtime();
     // 让 faux 先发一次 R2 工具调用（bash）——会停在审批闸门。
     // 注：faux 脚本在进程内固定，这里直接构造动作走 Executor，
@@ -177,6 +185,133 @@ async fn idempotent_retry_returns_cached_result() {
         ) => assert_eq!(t1, t2, "同幂等键应返回上次结果"),
         (a, b) => panic!("两次执行结果异常：{a:?} / {b:?}"),
     }
+}
+
+/// loop 路径的 in-flight 审批（ADR-0047）：faux 脚本化一次 R2 工具调用，
+/// octet 准入钩子请求审批并等待；`approve_and_resume` 唤醒后同一 run 续跑
+/// 到成功——不再 terminate-and-resume。
+#[tokio::test(flavor = "multi_thread")]
+async fn loop_path_r2_tool_waits_inflight_and_continues_after_grant() {
+    let _env = FAUX_ENV.lock().await;
+    std::env::set_var("PALLY_FAUX_TOOL", "bash");
+    std::env::set_var("PALLY_FAUX_TOOL_ARGS", r#"{"command":"echo in-flight"}"#);
+    std::env::set_var("PALLY_FAUX_STEPS", "1");
+    std::env::set_var("PALLY_FAUX_TEXT", "闸门后续跑完成");
+    let (rt, _tmp) = runtime();
+    let task = rt.create_task("loop 闸门", None).expect("create");
+    let rt2 = Arc::clone(&rt);
+    let tid = task.id.clone();
+    let runner =
+        tokio::spawn(async move { rt2.run_task(&tid, true, Arc::new(|_| {}), None).await });
+
+    // 轮询到闸门：任务 WaitingApproval 且有待批请求（hook in-flight 等待中）。
+    let mut approval_id = String::new();
+    for _ in 0..200 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if let Ok(Some(cur)) = rt.store.get_task(&task.id) {
+            if cur.state == TaskState::WaitingApproval {
+                if let Some(ap) = rt.approvals.pending(&task.id).expect("pending").first() {
+                    approval_id = ap.id.clone();
+                    break;
+                }
+            }
+        }
+    }
+    assert!(!approval_id.is_empty(), "任务应停在审批闸门");
+
+    // 批准 → 唤醒 hook → 同一 run 续跑（faux 给出最终回复）→ 成功。
+    let decided = rt.approve_and_resume(&approval_id).expect("approve");
+    assert_eq!(
+        decided.status,
+        pally::approval::ApprovalStatus::Approved,
+        "批准生效"
+    );
+    let done = runner.await.expect("join").expect("run completes");
+    assert_eq!(
+        done.state,
+        TaskState::Succeeded,
+        "批准后 in-flight 续跑到成功"
+    );
+    assert!(
+        done.result
+            .as_deref()
+            .unwrap_or_default()
+            .contains("闸门后续跑完成"),
+        "最终回复应来自 faux 脚本：{:?}",
+        done.result
+    );
+
+    // 审计完整：策略判定 + 工具真实执行（记账在 ToolBridge → Executor）。
+    std::env::remove_var("PALLY_FAUX_TOOL");
+    std::env::remove_var("PALLY_FAUX_TOOL_ARGS");
+    std::env::remove_var("PALLY_FAUX_STEPS");
+    std::env::remove_var("PALLY_FAUX_TEXT");
+    let events = rt.store.events(&task.id, None, None).expect("events");
+    let kinds: Vec<String> = events
+        .iter()
+        .map(|e| e.kind.kind_name().to_string())
+        .collect();
+    assert!(kinds.contains(&"policy_evaluated".to_string()), "{kinds:?}");
+    assert!(
+        kinds.contains(&"approval_requested".to_string()),
+        "{kinds:?}"
+    );
+    assert!(kinds.contains(&"approval_decided".to_string()), "{kinds:?}");
+    assert!(kinds.contains(&"tool_started".to_string()), "{kinds:?}");
+    assert!(kinds.contains(&"tool_finished".to_string()), "{kinds:?}");
+}
+
+/// loop 路径的拒绝：`reject_approval` 置 denied + 任务转 rejected + 唤醒运行
+/// 信号中止 in-flight 等待（run 不再继续，终局）。
+#[tokio::test(flavor = "multi_thread")]
+async fn loop_path_rejection_aborts_run_to_rejected() {
+    let _env = FAUX_ENV.lock().await;
+    std::env::set_var("PALLY_FAUX_TOOL", "bash");
+    std::env::set_var("PALLY_FAUX_TOOL_ARGS", r#"{"command":"echo denied"}"#);
+    std::env::set_var("PALLY_FAUX_STEPS", "1");
+    std::env::set_var("PALLY_FAUX_TEXT", "不应到达");
+    let (rt, _tmp) = runtime();
+    let task = rt.create_task("loop 拒绝", None).expect("create");
+    let rt2 = Arc::clone(&rt);
+    let tid = task.id.clone();
+    let runner =
+        tokio::spawn(async move { rt2.run_task(&tid, true, Arc::new(|_| {}), None).await });
+
+    let mut approval_id = String::new();
+    for _ in 0..200 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if let Ok(Some(cur)) = rt.store.get_task(&task.id) {
+            if cur.state == TaskState::WaitingApproval {
+                if let Some(ap) = rt.approvals.pending(&task.id).expect("pending").first() {
+                    approval_id = ap.id.clone();
+                    break;
+                }
+            }
+        }
+    }
+    assert!(!approval_id.is_empty(), "任务应停在审批闸门");
+
+    // 拒绝 → denied + Rejected + 信号唤醒；run 中止，任务终局。
+    let decided = rt
+        .reject_approval(&approval_id, Some("不同意"))
+        .expect("reject");
+    assert_eq!(
+        decided.status,
+        pally::approval::ApprovalStatus::Denied,
+        "拒绝生效"
+    );
+    let done = runner.await.expect("join").expect("run unwinds");
+    assert_eq!(done.state, TaskState::Rejected, "拒绝后任务终局");
+    // bash 不得留下执行痕迹（副作用未发生）。
+    let events = rt.store.events(&task.id, None, None).expect("events");
+    assert!(
+        !events.iter().any(|e| e.kind.kind_name() == "tool_started"),
+        "拒绝的工具不应被执行"
+    );
+    std::env::remove_var("PALLY_FAUX_TOOL");
+    std::env::remove_var("PALLY_FAUX_TOOL_ARGS");
+    std::env::remove_var("PALLY_FAUX_STEPS");
+    std::env::remove_var("PALLY_FAUX_TEXT");
 }
 
 #[tokio::test(flavor = "multi_thread")]

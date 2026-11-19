@@ -93,14 +93,12 @@ impl ToolRunner for CraftBuildTool {
                     "natives": built.natives,
                 }),
                 is_error: false,
-                terminate: false,
             }),
             // 编译失败是模型可修的错误：把编译器的原文（含代码框）回给模型，别丢成异常。
             Err(e) => Ok(ToolOutcome {
                 text: e.to_string(),
                 details: serde_json::json!({ "id": id, "built": false }),
                 is_error: true,
-                terminate: false,
             }),
         }
     }

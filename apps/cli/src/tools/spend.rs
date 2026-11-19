@@ -128,7 +128,6 @@ impl ToolRunner for SpendLogTool {
             .to_string(),
             details: serde_json::json!({ "id": id, "amount": amount, "spent_at": spent_at }),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -187,7 +186,6 @@ impl ToolRunner for SpendSummaryTool {
                 ),
                 details: serde_json::json!({ "days": days, "count": 0 }),
                 is_error: false,
-                terminate: false,
             });
         }
         let total: f64 = rows.iter().map(|(_, a, _, _)| *a).sum();
@@ -227,7 +225,6 @@ impl ToolRunner for SpendSummaryTool {
                 "max_single": { "amount": max_a, "spent_at": max_ts },
             }),
             is_error: false,
-            terminate: false,
         })
     }
 }

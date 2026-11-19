@@ -46,9 +46,7 @@
 - 判定是**确定性**的：只读动作、授权集合、当前时间；不调用模型、无随机分支。
 - 判定与批准是**两件事**：Policy 说「属于 R3、需要人批」，Approval 才记录「人批了这一次」。
 
-**所有工具调用入口都经 `Executor`**：Agent Loop 拿到的是 `Runtime::guarded_toolset`（每个工具被
-`tools::GuardedRunner` 包装，`run()` 一律进 `Executor::execute`），`pally tool` 走 `Runtime::exec_tool`
-同一入口，生态扩展与 MCP 工具同路。不存在绕过策略前置、审批闸门、幂等查重与审计的第二条执行路径。
+**所有工具调用入口都受控**：Agent Loop 的放行在 octet 准入钩子（`engine::PolicyHook`，ADR-0047——判定仍是本文件的确定性规则，需审批时 in-flight 等待人工决定），记账经 `Executor::execute_admitted`；`pally tool` 走 `Runtime::exec_tool`（Executor 完整前置：策略 → 审批闸门 → 幂等 → 审计）。MCP 工具与 Pally Kit 工具同路。不存在绕过策略判定、审批闸门、幂等查重与审计的第二条执行路径。
 
 ---
 
@@ -158,12 +156,12 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
 | `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
 | `craft.build` | R1 | Craft 应用落盘（模型现写的网页写进 `craft/<id>/`；ADR-0037）。**编译链路已取消**：该动作随 TSX 链路一起待清理移除 |
-| `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对后台任务的控制（双 Agent，ADR-0033/0045）：`agent_steer` 把排队消息捞成 steering 注入（失败原样回队首，绝不丢消息），`agent_cancel` 取消。都是**任务级工具**（构造时钉住焦点任务，包 `GuardedRunner` 过全管线），审计落在目标任务的事件流；R1 自动放行留审计。后台任务侧的真实审批闸门照常生效 |
-| `agent.state` | R1 | **已下线**（插件宿主随 ADR-0046 移除）：原插件 `todo` / `goal` / `plan_mode_*` 的本地会话状态类动作；等级保留供历史审计回看 |
+| `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对后台任务的控制（双 Agent，ADR-0033/0045）：`agent_steer` 把排队消息捞成 steering 注入（失败原样回队首，绝不丢消息），`agent_cancel` 取消。都是**任务级工具**（构造时钉住焦点任务，经准入钩子 + 记账管线，ADR-0047），审计落在目标任务的事件流；R1 自动放行留审计。后台任务侧的真实审批闸门照常生效 |
+| `agent.state` | R1 | Pally Kit（ADR-0047）：`todo` / `goal` / `plan_mode_*` / `ask_user` 与 octet 协作工具的 `wait_agent` / `list_agents`——本地会话状态与观察面，自动放行留审计 |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
 | `web.fetch` | R2 | 外部网络动作（`webfetch`）：插件宿主下线后暂无内建工具产出该动作，MCP 侧走 `mcp.call`；逐次确认 |
-| `agent.delegate` | R2 | **已下线**（子代理插件随 ADR-0046 移除）：原 `delegate_task` 的委派动作；等级保留供历史审计回看 |
+| `agent.delegate` | R2 | 子代理委派（ADR-0047，octet 原生 V2 协作运行时）：`spawn_agent` / `followup_task` / `send_message` / `interrupt_agent`——子代理可继续执行任意工具，逐次确认 |
 | `net.share` | R2 | 对外共享 |
 | `federation.send` | R2 | **已下线**（跨用户共享移除，ADR-0005） |
 | `calendar.write` | R2 | 写日历 |
@@ -174,7 +172,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`location_current`→`location.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`todo`/`goal`/`plan_mode_start`/`plan_mode_complete`/`ask_user`→`agent.state`、`webfetch`→`web.fetch`、`delegate_task`→`agent.delegate`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` 是**任务级**工具（构造时钉住当前助理 / 项目，不在全局 `Registry`），经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。`agent_steer` / `agent_cancel` 是**任务级工具**（ADR-0033/0045）：构造时钉住焦点任务（不在全局 `Registry`），经 `GuardedRunner` 过全部策略管线（校验 → 策略 R1 下限 → 幂等 → 审批 → 审计，审计落目标任务）。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`location_current`→`location.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`todo`/`goal`/`plan_mode_start`/`plan_mode_complete`/`ask_user`/`wait_agent`/`list_agents`→`agent.state`、`spawn_agent`/`followup_task`/`send_message`/`interrupt_agent`→`agent.delegate`、`mcp__*`→`mcp.call`，其余工具名即动作类别（`web.fetch` 槽位仍留在 `BASE_RULES`，暂无工具产出）。`soul_note` / `project_note` 是**任务级**工具（构造时钉住当前助理 / 项目，不在全局 `Registry`），与内建工具同管线（准入钩子判定 + `Executor::execute_admitted` 记账）。`agent_steer` / `agent_cancel` 是**任务级工具**（ADR-0033/0045）：构造时钉住焦点任务（不在全局 `Registry`），同管线过校验 → 策略 R1 下限 → 幂等 → 审计，审计落目标任务。
 
 三个必须知道的口径问题：
 
@@ -556,7 +554,7 @@ tool_started.params_hash
 
 | # | 场景 | 期望 | 现状 | 依据 |
 | --- | --- | --- | --- | --- |
-| T-01 | 模型或被诱导的外部事件直接调用工具，绕过审批 | 一切副作用必须过 Policy | **成立**：`run_task` 只把 `guarded_toolset` 交给 Agent Loop——每个工具被 `GuardedRunner` 包住，调用一律进 `Executor::execute`（策略 → 审批闸门 → 幂等 → 审计）；`pally tool` 走 `exec_tool` 同一入口；主动流水线只产出建议、`accept` 才建任务再过同一管线 | `tools::GuardedRunner` |
+| T-01 | 模型或被诱导的外部事件直接调用工具，绕过审批 | 一切副作用必须过 Policy | **成立**：loop 路径的放行在 octet 准入钩子 `engine::PolicyHook`（判定 → in-flight 审批等待，ADR-0047），记账经 `Executor::execute_admitted`；`pally tool` 走 `exec_tool`（Executor 完整前置）；主动流水线只产出建议、`accept` 才建任务再过同一管线 | `engine::PolicyHook` |
 | T-02 | 批准后篡改参数再执行 | 哈希不匹配即失效，必须重新请求 | 执行前校验成立：`execute_approved` 用 `pending_exec` 的持久化参数重算哈希；决定入口传的是存库哈希（自比较），见 §5.4 | `AP-1` |
 | T-03 | 重放同一审批执行第二次副作用 | 同一次批准只能用一次 | 状态幂等 + 幂等缓存 + `pending_exec` **执行前先摘除**（至多一次；重复 `grant` 没有待执行请求可取） | `AP-3` / `ID-1` |
 | T-04 | 审批过期后仍执行 | 过期即拒绝 | **成立**：决定时置 `expired`；`execute_approved` 执行前再复核 `is_expired`，跨越过期点的延迟执行被拒并把审批行置 `expired`（批准后过期 → 任务 `failed`、未执行、Note 落审计） | `AP-2` |

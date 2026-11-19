@@ -49,6 +49,24 @@ pub struct Config {
     pub plugins: PluginsConfig,
     /// 前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
     pub chat: ChatConfig,
+    /// octet 原生委派（ADR-0047）：子代理协作工具（spawn_agent 等）。
+    pub delegation: DelegationConfig,
+}
+
+/// `[delegation]` 配置段：octet 原生委派运行时（ADR-0047）。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(default)]
+pub struct DelegationConfig {
+    /// 启用后每个 run 暴露六个协作工具；派发类（spawn / followup / send /
+    /// interrupt）映射 `agent.delegate`（R2 逐次确认），等待与查看映射
+    /// `agent.state`（R1 自动放行留审计）。
+    pub enabled: bool,
+}
+
+impl Default for DelegationConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 /// `[chat]` 配置段：前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
@@ -140,6 +158,7 @@ impl Default for Config {
             connectors: ConnectorsConfig::default(),
             plugins: PluginsConfig::default(),
             chat: ChatConfig::default(),
+            delegation: DelegationConfig::default(),
         }
     }
 }
@@ -269,6 +288,7 @@ impl Config {
             connectors: Option<ConnectorsConfig>,
             plugins: Option<PluginsConfig>,
             chat: Option<ChatConfig>,
+            delegation: Option<DelegationConfig>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -318,6 +338,9 @@ impl Config {
         }
         if let Some(v) = fc.chat {
             self.chat = v;
+        }
+        if let Some(v) = fc.delegation {
+            self.delegation = v;
         }
         Ok(())
     }

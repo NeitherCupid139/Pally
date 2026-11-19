@@ -123,7 +123,6 @@ impl ToolRunner for PhotosRecentTool {
             text,
             details: serde_json::to_value(&r).unwrap_or(Value::Null),
             is_error: false,
-            terminate: false,
         })
     }
 }

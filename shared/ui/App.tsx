@@ -866,7 +866,7 @@ export function App(): JSX.Element {
     if (!Array.isArray(tasks)) return
     // 审批快照与任务快照可能先后到达：这里一并订阅，审批到达后重新推进会话。
     const approvals = liveApprovals()
-    // 插件 ask_user 的待答问题：同一次 effect 订阅，问题到达即推进对应会话。
+    // ask_user 的待答问题：同一次 effect 订阅，问题到达即推进对应会话。
     const asks = liveAsks()
 
     if (handledTaskIds.size > 500) {
@@ -909,7 +909,7 @@ export function App(): JSX.Element {
       }
     }
 
-    // 插件 ask_user：按 task_id 反查归属助理推提问卡（查不到归属就不推，
+    // ask_user：按 task_id 反查归属助理推提问卡（查不到归属就不推，
     // 问题仍可在任务详情看到）。消失的由卡片 settled 态兜底，不撤消息。
     for (const ask of asks) {
       if (handledAskIds.has(ask.request_id)) continue

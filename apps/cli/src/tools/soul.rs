@@ -83,7 +83,6 @@ impl ToolRunner for SoulNoteTool {
             text: format!("已记进 Soul：{note}"),
             details: serde_json::json!({ "bot": self.bot_id, "note": note.trim() }),
             is_error: false,
-            terminate: false,
         })
     }
 }

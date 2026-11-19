@@ -246,7 +246,6 @@ impl ToolRunner for HealthImportTool {
             ),
             details: serde_json::json!({ "inserted": inserted, "skipped": skipped, "metric": metric }),
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -382,7 +381,6 @@ impl ToolRunner for MoodTool {
             ),
             details,
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -478,7 +476,6 @@ impl ToolRunner for RestingHrTool {
             ),
             details,
             is_error: false,
-            terminate: false,
         })
     }
 }
@@ -559,7 +556,6 @@ impl ToolRunner for SleepTool {
             ),
             details,
             is_error: false,
-            terminate: false,
         })
     }
 }

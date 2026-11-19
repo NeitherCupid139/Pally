@@ -91,7 +91,6 @@ impl ToolRunner for LocationCurrentTool {
                         text: error_text(code).to_string(),
                         details: serde_json::json!({ "ok": false, "reason": code }),
                         is_error: false,
-                        terminate: false,
                     },
                     None => ok_outcome(&fix, now),
                 });
@@ -101,7 +100,6 @@ impl ToolRunner for LocationCurrentTool {
                     text: "任务已取消，没等到定位。".into(),
                     details: serde_json::json!({ "ok": false, "reason": "cancelled" }),
                     is_error: false,
-                    terminate: false,
                 });
             }
             if crate::util::now_ms() >= deadline {
@@ -115,7 +113,6 @@ impl ToolRunner for LocationCurrentTool {
                     ),
                     details: serde_json::json!({ "ok": false, "reason": "host_timeout" }),
                     is_error: false,
-                    terminate: false,
                 });
             }
             tokio::time::sleep(POLL).await;
@@ -151,6 +148,5 @@ fn ok_outcome(fix: &Fix, now: i64) -> ToolOutcome {
             "age_s": age_s,
         }),
         is_error: false,
-        terminate: false,
     }
 }

@@ -10,7 +10,10 @@
 //! - 过期即失效，不允许「永久信任」。
 //! - 同一条审批请求决定一次即封存，重复决定返回首次结果（幂等）。
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 
 use crate::error::{Error, Result};
 use crate::policy::{Action, Risk};
@@ -89,6 +92,9 @@ pub struct Service {
     store: Store,
     /// 默认有效期（秒）。R3 更短，见 `ttl_for`。
     pub default_ttl_secs: i64,
+    /// 决定唤醒器：loop 路径的 in-flight 审批等待（`engine::PolicyHook`）挂在
+    /// 这上面；`decide` 落库后 `notify_waiters`，等待方醒来复检存储。
+    notify: Arc<Notify>,
 }
 
 impl Service {
@@ -96,6 +102,7 @@ impl Service {
         Self {
             store,
             default_ttl_secs: 900,
+            notify: Arc::new(Notify::new()),
         }
     }
 
@@ -228,19 +235,7 @@ impl Service {
             return Ok(req);
         }
         if req.is_expired(now) {
-            req.status = ApprovalStatus::Expired;
-            req.decided_at = Some(now);
-            req.reason = Some("已过期".into());
-            self.store.decide_approval(&req)?;
-            self.store.append_event(
-                &req.task_id,
-                crate::runtime::task::EventKind::ApprovalDecided {
-                    approval_id: req.id.clone(),
-                    approved: false,
-                    reason: Some("expired".into()),
-                },
-            )?;
-            return Ok(req);
+            return self.mark_expired(req, now);
         }
 
         if approved {
@@ -269,7 +264,59 @@ impl Service {
                 reason: reason.map(|s| s.to_string()),
             },
         )?;
+        // 唤醒 in-flight 等待者（loop 路径的 PolicyHook）。
+        self.notify.notify_waiters();
         Ok(req)
+    }
+
+    /// 把一条未决审批标记为过期（决定侧与等待侧共用）。
+    fn mark_expired(&self, mut req: ApprovalRequest, now: i64) -> Result<ApprovalRequest> {
+        req.status = ApprovalStatus::Expired;
+        req.decided_at = Some(now);
+        req.reason = Some("已过期".into());
+        self.store.decide_approval(&req)?;
+        self.store.append_event(
+            &req.task_id,
+            crate::runtime::task::EventKind::ApprovalDecided {
+                approval_id: req.id.clone(),
+                approved: false,
+                reason: Some("expired".into()),
+            },
+        )?;
+        self.notify.notify_waiters();
+        Ok(req)
+    }
+
+    /// 等待一条审批被决定（loop 路径 in-flight 等待的接缝）。
+    ///
+    /// 唤醒来源：本进程 `decide` 的 Notify；每 500ms 兜底复检一次存储
+    /// （跨进程决定也能看见）。到达 `expires_at` 仍未决定时标记过期并返回。
+    pub async fn wait_decided(&self, approval_id: &str) -> Result<ApprovalRequest> {
+        let notify = self.notify.clone();
+        loop {
+            let req = self
+                .get(approval_id)?
+                .ok_or_else(|| Error::approval(format!("审批请求不存在：{approval_id}")))?;
+            if req.status != ApprovalStatus::Pending {
+                return Ok(req);
+            }
+            let now = crate::util::now_ms();
+            if req.is_expired(now) {
+                return self.mark_expired(req, now);
+            }
+            if req.expires_at > 0 {
+                let remain = (req.expires_at - now).min(500) as u64;
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_millis(remain.max(1)),
+                    notify.notified(),
+                )
+                .await;
+            } else {
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_millis(500), notify.notified())
+                        .await;
+            }
+        }
     }
 
     /// 把已过期但未决定的请求标记为过期（启动时调用）。

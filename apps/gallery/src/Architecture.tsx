@@ -178,14 +178,18 @@ export const ARCH_GROUPS: ArchGroup[] = [
 		nodes: [
 			{
 				id: "ext",
-				title: "生态扩展",
-				path: "rpi-* · MCP",
+				title: "外部工具（MCP）",
+				path: "apps/cli/src/mcp/ · ADR-0012",
 				duties: [
-					"rpi-* 生态与 MCP 的标准实现复用（Reuse-First，禁重复造轮子）",
-					"经 wrap_builtin / ToolExecutor 挂策略，一切工具同路过 Executor",
+					"MCP 标准实现复用（Reuse-First，禁重复造轮子）；cdylib 插件宿主已随 ADR-0046 移除",
+					"外挂工具经 ToolExecutor 挂策略，一切工具同路过 Executor",
 				],
-				nonDuties: ["绕过 Executor 的执行入口", "产品级插件挂点（ADR-0014 已下线）"],
-				files: ["apps/cli/src/loop/"],
+				nonDuties: [
+					"绕过 Executor 的执行入口",
+					"产品级插件挂点（ADR-0014 已下线）",
+					"octet 子进程扩展宿主（未启用）",
+				],
+				files: ["apps/cli/src/mcp/"],
 			},
 		],
 	},
@@ -220,8 +224,7 @@ export const ARCH_MERMAID = `flowchart TD
     im["IM 绑定五通道 · 群聊 @"]
   end
 
-  subgraph extG["生态扩展"]
-    rpi["rpi-* 生态"]
+  subgraph extG["外部工具"]
     mcp["MCP"]
   end
 
@@ -242,7 +245,6 @@ export const ARCH_MERMAID = `flowchart TD
   policy --> approval
   policy --> executor
   executor --> store
-  rpi --> executor
   mcp --> executor
   im -->|收发| server
   server -->|推送| desktop`;
