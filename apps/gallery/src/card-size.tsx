@@ -1,20 +1,17 @@
-// 卡片帧的三端档：移动端 / 平板 / 电脑（人工指示 2026-11-18，替代原小 2×2 / 中 4×2）。
-//
-// 档位只约束**卡片帧宽**与卡片示例的形态：移动端 402（手机屏宽口径，卡片整宽
-// 紧凑形态）、平板 567（卡片半宽形态）、电脑 760（桌面 4 列口径 181×4 + 3×12，
-// 卡片整宽宽形态）。高度交给卡片自己——卡片按测得宽度在三档里重排自己
-// （`TodoCard` / `CountdownCard` 的 `size` + measured）。画布（Canvas.tsx）按
-// 这里的档位定卡片帧宽，档位切换住右栏（Inspector 的套件 Tabs）。
-//
-// 所有卡片帧共用同一个档位信号：翻页回来还是上次选的那一档。
+// 卡片尺寸与画廊双尺寸展示工具：
+//   - small:  300 × 300（1:1）
+//   - medium: 600 × 300（2:1）
+// 画廊卡片页默认同屏展示 small 与 medium 两个实例。
 
-import { signal } from "nsh";
+import { Text, View, signal, type JSX } from "nsh";
+import { T } from "../../../shared/components/src/kit/kit";
+import { type WidgetSize } from "../../../shared/components/src/kit/kit-widget";
 import { CATEGORY_NAV } from "./nav";
 
-/** 卡片示例自己的形态口径（半宽紧凑 / 整宽），三端各映射到一档。 */
+/** 卡片示例形态口径（兼容旧版 `"s" | "m"` 与新版 `"small" | "medium"`）。 */
 export type CardSize = "s" | "m";
 
-/** 三端档位。 */
+/** 三端档位（保留兼容导出）。 */
 export type DeviceSize = "mobile" | "tablet" | "desktop";
 
 export const DEVICE_SIZE_SPEC: Record<
@@ -26,34 +23,57 @@ export const DEVICE_SIZE_SPEC: Record<
 	desktop: { label: "电脑", width: 760, card: "m" },
 };
 
-/** 切换顺序（移动端 → 平板 → 电脑）。 */
 export const DEVICE_SIZE_ORDER: DeviceSize[] = ["mobile", "tablet", "desktop"];
 
-/** 当前档位：卡片帧共用，翻页保留。默认电脑档（旧「中 4×2」的宽度口径）。 */
 const deviceSize = signal<DeviceSize>("desktop");
 
-/** 卡片示例拿当前形态用（卡片把自己的 `size` 设成它，就会按端重排）。 */
 export function galleryCardSize(): CardSize {
 	return DEVICE_SIZE_SPEC[deviceSize()].card;
 }
 
-/** 画布 / 工具栏拿当前档位用。 */
 export function galleryDeviceSize(): DeviceSize {
 	return deviceSize();
 }
 
-/** 工具栏的档位切换写这里。 */
 export function setDeviceSize(size: DeviceSize): void {
 	deviceSize.set(size);
 }
 
-/** 档位帧宽（画布帧与测试共用）。 */
 export function cardSlotWidth(size: DeviceSize): number {
 	return DEVICE_SIZE_SPEC[size].width;
 }
 
-/** 拿规格的帧：六个「卡片 · …」分组里的全部条目，加上数据展示里
- *  同样走消息卡围栏的富卡。Mermaid 图表除外——它是按源码画的图，不是内容卡。 */
+/** 画廊双尺寸展示容器：同屏展示 small（300×300）与 medium（600×300）。 */
+export function CardSizes(props: {
+	render: (size: WidgetSize) => JSX.Element;
+	/** 可选分组标题（用于多方案并排页）。 */
+	title?: string;
+}) {
+	return (
+		<View style={{ gap: 10 }}>
+			<If when={!!props.title}>
+				<Text style={{ fontSize: 12, fontWeight: "600", letterSpacing: 0.4, color: T.foreground }}>
+					{props.title}
+				</Text>
+			</If>
+			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
+				<View style={{ gap: 8 }}>
+					<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>
+						Small · 300 × 300
+					</Text>
+					{props.render("small")}
+				</View>
+				<View style={{ gap: 8 }}>
+					<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>
+						Medium · 600 × 300
+					</Text>
+					{props.render("medium")}
+				</View>
+			</View>
+		</View>
+	);
+}
+
 const CARD_PAGES: ReadonlySet<string> = new Set([
 	...CATEGORY_NAV.filter((group) => group.title.startsWith("卡片 ·"))
 		.flatMap((group) => group.items.map((item) => item.id))
@@ -72,7 +92,6 @@ const CARD_PAGES: ReadonlySet<string> = new Set([
 	"agent-screen",
 ]);
 
-/** 这一帧是不是有规格的卡片帧。 */
 export function isCardPage(id: string): boolean {
 	return CARD_PAGES.has(id);
 }

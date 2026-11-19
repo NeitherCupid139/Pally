@@ -14,15 +14,13 @@ import { Button, TextView } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
-import { Input } from "nsh/base"
-import { Btn } from "./ui"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { T } from "../../../components/src/kit/kit"
 import { markdownTableStyles } from "../../../components/src/kit/kit-display"
 import {
-  RecommendationCard,
-  type RecommendationOption,
-} from "../../../components/src/kit/kit-recommendation"
+  ChoiceCard,
+  type ChoiceRecommendation,
+} from "../../../components/src/kit/kit-choice-card"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
@@ -461,7 +459,7 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
   /** 「去审批」钉住的那一条（弹窗关闭即置空）。 */
   const target = signal<LiveApproval | null>(null)
 
-  const optionOf = (a: LiveApproval): RecommendationOption => {
+  const optionOf = (a: LiveApproval): ChoiceRecommendation => {
     const detail = `${a.action} · ${a.resource}`
     return {
       key: a.id,
@@ -498,9 +496,9 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
     <View style={{ width: "100%" }}>
       <If
         when={!!approval()}
-        else={<RecommendationCard title={settledOf().title} note={settledOf().note} testID="approval-card" />}
+        else={<ChoiceCard title={settledOf().title} note={settledOf().note} testID="approval-card" />}
       >
-        <RecommendationCard
+        <ChoiceCard
           title={`需要你确认 · 风险 ${approval()!.risk}`}
           options={[optionOf(approval()!)]}
           onAccept={() => {
@@ -523,17 +521,7 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
  *  卡片翻到「已处理」态，与审批卡的 settled 同型。 */
 function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
   const ask = computed(() => liveAsks().find((a) => a.request_id === props.m().requestId))
-  /** 选项行选中集合（多选可多选；单选选一次即提交）。 */
-  const picked = signal<string[]>([])
-  const draft = signal("")
   const answered = signal(false)
-
-  const submit = (values?: string[], text?: string) => {
-    answerAsk(props.m().requestId, values, text)
-    answered.set(true)
-    picked.set([])
-    draft.set("")
-  }
 
   const uiOf = (): LiveAsk["ui"] => ask()?.ui ?? {}
   const questionText = () => String(uiOf().question ?? "需要你回答")
@@ -545,79 +533,45 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
       <If
         when={!!ask() && !answered()}
         else={
-          <RecommendationCard
+          <ChoiceCard
             title={answered() ? "已回答" : "已处理"}
             note={answered() ? "回答已转给助理。" : "这个问题已关闭或失效。"}
             testID="ask-card"
           />
         }
       >
-        <View style={{ gap: 10 }}>
-          <Text style={{ fontSize: 14, lineHeight: 20, color: T.foreground }}>
-            {questionText()}
-          </Text>
-          <If when={!isInput()}>
-            <View style={{ gap: 6 }}>
-              <Each of={choices()} key={(c: string | undefined) => String(c ?? "")}>
-                {(c) => {
-                  const choice = String(c() ?? "")
-                  const selected = () => picked().includes(choice)
-                  return (
-                    <Btn
-                      variant={selected() ? "primary" : "secondary"}
-                      onClick={() => {
-                        if (uiOf().allow_multiple) {
-                          picked.set(
-                            selected()
-                              ? picked().filter((v) => v !== choice)
-                              : [...picked(), choice],
-                          )
-                        } else {
-                          submit([choice])
-                        }
-                      }}
-                    >
-                      {choice}
-                    </Btn>
-                  )
-                }}
-              </Each>
-              <If when={!!uiOf().allow_multiple}>
-                <View style={{ alignItems: "flex-end" }}>
-                  <Btn
-                    variant="primary"
-                    onClick={() => {
-                      if (picked().length > 0) submit(picked())
-                    }}
-                  >
-                    确定选择
-                  </Btn>
-                </View>
-              </If>
-            </View>
-          </If>
-          <If when={isInput()}>
-            <View style={{ gap: 8 }}>
-              <Input
-                placeholder="输入你的回答…"
-                onChange={({ value }) => draft.set(value)}
-                onSubmit={() => {
-                  if (draft().trim()) submit(undefined, draft().trim())
-                }}
-              />
-              <View style={{ alignItems: "flex-end" }}>
-                <Btn
-                  variant="primary"
-                  onClick={() => {
-                    if (draft().trim()) submit(undefined, draft().trim())
-                  }}
-                >
-                  发送回答
-                </Btn>
-              </View>
-            </View>
-          </If>
-        </View>
+        <ChoiceCard
+          questions={[
+            {
+              q: questionText(),
+              type: isInput() ? "text" : uiOf().allow_multiple ? "check" : "radio",
+              options: choices(),
+              allowCustom: false,
+              placeholder: "输入你的回答…",
+            },
+          ]}
+          labels={{ send: isInput() ? "发送回答" : "确定选择" }}
+          skippable={false}
+          resettable={false}
+          onSubmitted={(answers, custom) => {
+            const text = custom[0]?.trim()
+            if (isInput()) {
+              if (text) {
+                answerAsk(props.m().requestId, undefined, text)
+                answered.set(true)
+              }
+              return
+            }
+            const values = (answers[0] ?? [])
+              .map((idx) => choices()[idx])
+              .filter((v): v is string => typeof v === "string")
+            if (values.length > 0) {
+              answerAsk(props.m().requestId, values)
+              answered.set(true)
+            }
+          }}
+          testID="ask-card"
+        />
       </If>
     </View>
   )
