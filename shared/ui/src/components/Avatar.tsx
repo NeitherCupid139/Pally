@@ -1,12 +1,12 @@
-// Avatar / AppTile —— 助理头像（GrokBot 表情脸）与应用图标瓷片。
+// Avatar / AppTile —— 助理头像（AgentFace 表情脸）与应用图标瓷片。
 //
-// 头像本体走 shared/components 的 `<GrokFace>`：12 张空白脸肖像之一 + 20 套表情
+// 头像本体走 shared/components 的 `<AgentFace>`：12 张空白脸肖像之一 + 20 套表情
 // 之一的眼廓；这里只负责 Look → 底图 / 表情的映射与旧数据兜底。AppTile 保持原有画法。
 
 import { Canvas, Path2D } from "nsh"
 import { View, Text, Image } from "nsh"
 import { APPS, type AppId, type Look, normalizeLook } from "../data"
-import { GrokFace } from "../../../components/src/kit/grok-face"
+import { AgentFace } from "../../../components/src/kit/agent-face"
 import { appIcon, facePortrait } from "../asset-registry"
 
 /** 任务状态 → 表情序号：纯展示映射（取自原站 idle / working / happy / sad 表情池，
@@ -42,7 +42,7 @@ export default function Avatar(props: {
   // 旧数据兜底：存量 bot 可能还是 { entity, color }（读入时也会归一化，这里是双保险）。
   // 归一化留在 JSX 表达式里：组件体只求值一次（C-28），先快照住 look 会让换脸不重绘。
   return (
-    <GrokFace
+    <AgentFace
       size={size()}
       expression={
         (props.state ? STATE_EXPRESSION[props.state() ?? "idle"] : undefined) ??

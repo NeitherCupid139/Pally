@@ -10,8 +10,8 @@
 // 未注册时的兜底是 1×1 透明 png：headless / 未接资源的宿主不崩，只是图不可见。
 
 import type { ImageAsset } from "nsh"
-import type { GrokFacePortrait } from "../../components/src/kit/grok-face"
-import { FACE_BY_ID, FACE_SPECS, type FaceId } from "../../components/src/kit/grok-face-portraits"
+import type { AgentFacePortrait } from "../../components/src/kit/agent-face"
+import { FACE_BY_ID, FACE_SPECS, type FaceId } from "../../components/src/kit/agent-face-portraits"
 import type { AppId } from "./data"
 
 /** 1×1 透明 png（RGBA）：未注册资源时的兜底。 */
@@ -43,7 +43,7 @@ export function setBrandSvgs(map: Partial<Record<string, AssetSource>>): void {
 }
 
 /** 助理头像底图（脸框标定随 spec 走，图未注册时给透明兜底）。 */
-export function facePortrait(id: FaceId): GrokFacePortrait {
+export function facePortrait(id: FaceId): AgentFacePortrait {
   const spec = FACE_BY_ID[id] ?? FACE_SPECS[0]!
   return { label: spec.label, src: (faces && faces[spec.id]) ?? BLANK, face: spec.face }
 }

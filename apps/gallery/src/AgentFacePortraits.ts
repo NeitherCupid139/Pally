@@ -1,12 +1,12 @@
-// 画廊用的肖像底图映射：脸框标定在 shared/components 的 grok-face-portraits.ts，
-// 这里只负责把 id 指到画廊自己的 `src/assets/portraits/*.webp`。
+// Portrait backdrop mapping for Gallery: face-box specs live in shared/components/src/kit/agent-face-portraits.ts.
 
 import type { ImageAsset } from "nsh";
-import type { GrokFacePortrait } from "../../../shared/components/src/kit/grok-face";
+import type { AgentFacePortrait } from "../../../shared/components/src/kit/agent-face";
 import {
 	FACE_SPECS,
 	type FaceId,
-} from "../../../shared/components/src/kit/grok-face-portraits";
+} from "../../../shared/components/src/kit/agent-face-portraits";
+import { MONA_LISA_TSX_PORTRAIT } from "../../../shared/components/src/kit/mona-lisa-portrait";
 
 import monalisa from "./assets/portraits/Monalisa.webp";
 import napoleon from "./assets/portraits/Napoleon.webp";
@@ -21,7 +21,7 @@ import joan from "./assets/portraits/Joan-of-arc.webp";
 import lincoln from "./assets/portraits/Lincoln.webp";
 import meisje from "./assets/portraits/Meisje.webp";
 
-const FACE_IMAGES: Record<FaceId, ImageAsset> = {
+export const FACE_IMAGES: Record<FaceId, ImageAsset> = {
 	monalisa,
 	napoleon,
 	vangogh,
@@ -36,9 +36,17 @@ const FACE_IMAGES: Record<FaceId, ImageAsset> = {
 	meisje,
 };
 
-/** 前四张是本次对话里贴出来的，其余是同一套素材的剩余成员。 */
-export const PORTRAITS: GrokFacePortrait[] = FACE_SPECS.map((spec) => ({
+export const PORTRAITS: AgentFacePortrait[] = FACE_SPECS.map((spec) => ({
 	label: spec.label,
 	src: FACE_IMAGES[spec.id],
 	face: spec.face,
 }));
+
+export const MONA_LISA_IMAGE_PORTRAIT: AgentFacePortrait = PORTRAITS[0]!;
+
+/** All gallery portraits including the procedural TSX Mona Lisa right next to the WebP original. */
+export const GALLERY_PORTRAITS: AgentFacePortrait[] = [
+	MONA_LISA_IMAGE_PORTRAIT,
+	MONA_LISA_TSX_PORTRAIT,
+	...PORTRAITS.slice(1),
+];

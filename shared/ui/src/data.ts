@@ -14,9 +14,9 @@ import type { TimelineStep } from "../../components/src/kit/kit-timeline"
 import type { HabitDay } from "../../components/src/kit/kit-habit"
 import type { MeetingAction } from "../../components/src/kit/kit-meeting"
 import type { SplitExpense } from "../../components/src/kit/kit-split"
-import { FACE_IDS, type FaceId } from "../../components/src/kit/grok-face-portraits"
-import { GROK_FACE_IDS } from "../../components/src/kit/grok-face-data"
-export type { FaceId } from "../../components/src/kit/grok-face-portraits"
+import { FACE_IDS, type FaceId } from "../../components/src/kit/agent-face-portraits"
+import { AGENT_FACE_IDS } from "../../components/src/kit/agent-face-data"
+export type { FaceId } from "../../components/src/kit/agent-face-portraits"
 
 export type AppId =
   | "reminders"
@@ -57,7 +57,7 @@ export interface Look {
 }
 
 /** 默认头像：蒙娜丽莎 + 第一套保留表情。 */
-export const DEFAULT_LOOK: Look = { face: "monalisa", expression: GROK_FACE_IDS[0]! }
+export const DEFAULT_LOOK: Look = { face: "monalisa", expression: AGENT_FACE_IDS[0]! }
 
 const FACE_SET: ReadonlySet<string> = new Set(FACE_IDS)
 
@@ -82,10 +82,10 @@ export const normalizeLook = (raw: {
   color?: string
   shape?: string
 }): Look => {
-  const expression = Math.trunc(raw.expression ?? GROK_FACE_IDS[0]!)
+  const expression = Math.trunc(raw.expression ?? AGENT_FACE_IDS[0]!)
   return {
     face: raw.face && FACE_SET.has(raw.face) ? (raw.face as FaceId) : legacyFace(raw),
-    expression: GROK_FACE_IDS.includes(expression) ? expression : GROK_FACE_IDS[0]!,
+    expression: AGENT_FACE_IDS.includes(expression) ? expression : AGENT_FACE_IDS[0]!,
   }
 }
 

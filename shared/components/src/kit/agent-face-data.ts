@@ -1,14 +1,13 @@
-// GrokBot 原始 25 套表情眼廓数据（229×229 viewBox，每套 2 只眼、每只 48 点）。
+// AgentFace procedural eye-contour dataset (25 base expressions, 229x229 viewBox, 2 eyes x 48 points).
 //
-// 只取 EXPRESSIONS：状态池 / 眨眼节奏 / 颜色 / 形状 / 身体部件 / 配饰 / 快捷动作
-// 一概不带（表情脸与助理头像只用眼廓）。坐标与点数逐字保留，供逐点插值。
+// Preserves exact point counts and coordinates for smooth point-to-point morphing.
 
-export type GrokPoint = [number, number];
-export type GrokRing = GrokPoint[];
-export type GrokExpression = [GrokRing, GrokRing];
+export type AgentPoint = [number, number];
+export type AgentRing = AgentPoint[];
+export type AgentExpression = [AgentRing, AgentRing];
 
-/** 25 套原始表情；索引即原站「表情 NN」。 */
-export const GROK_EXPRESSIONS: GrokExpression[] = [
+/** 25 base expressions indexed by original expression ID. */
+export const AGENT_EXPRESSIONS: AgentExpression[] = [
   // 00
   [
     [[130.36,45.98],[132.71,46.19],[134.98,46.81],[137.11,47.83],[138.97,49.28],[140.47,51.09],[141.68,53.12],[142.73,55.23],[143.76,57.36],[144.78,59.49],[145.79,61.62],[146.79,63.76],[147.76,65.91],[148.71,68.07],[149.63,70.25],[150.52,72.43],[151.37,74.63],[151.99,76.91],[152.1,79.26],[151.64,81.57],[150.59,83.68],[149.04,85.45],[147.1,86.78],[144.9,87.62],[142.56,87.93],[140.22,87.71],[137.98,86.99],[135.93,85.82],[134.17,84.24],[132.78,82.34],[131.69,80.25],[130.77,78.08],[129.87,75.89],[128.94,73.72],[128,71.56],[127.03,69.4],[126.05,67.26],[125.05,65.12],[124.03,62.99],[122.93,60.9],[121.87,58.79],[121.03,56.59],[120.72,54.26],[121.1,51.93],[122.15,49.83],[123.75,48.1],[125.76,46.89],[128.01,46.19]],
@@ -136,10 +135,10 @@ export const GROK_EXPRESSIONS: GrokExpression[] = [
   ],
 ];
 
-/** 人工指定剔除的原站表情序号：03 / 09 / 11 / 12 / 21。 */
+/** Excluded expression IDs: 03 / 09 / 11 / 12 / 21. */
 const EXCLUDED_EXPR = new Set([3, 9, 11, 12, 21]);
 
-/** 保留表情的原站序号；药丸标签、Look.expression 与微调表的键都用它，不重排。 */
-export const GROK_FACE_IDS: number[] = GROK_EXPRESSIONS.map((_, i) => i).filter(
+/** Active expression IDs (20 total); used by pills, Look.expression, and roll overrides. */
+export const AGENT_FACE_IDS: number[] = AGENT_EXPRESSIONS.map((_, i) => i).filter(
 	(i) => !EXCLUDED_EXPR.has(i),
 );

@@ -1,5 +1,5 @@
 // 助理头像用的 12 张空白脸底图：id → 本 app 的 `src/assets/portraits/*.webp`。
-// 脸框标定在 shared/components 的 grok-face-portraits.ts。
+// 脸框标定在 shared/components 的 agent-face-portraits.ts。
 //
 // 本文件是主应用的**资源注册模块**（文件资源随主应用入包）：只把图注册进
 // asset-registry，组件一律经 `asset-registry.ts` 的 facePortrait 读（跨目录
@@ -7,7 +7,7 @@
 // 引一次本文件即生效。
 
 import type { ImageAsset } from "nsh"
-import type { FaceId } from "../../components/src/kit/grok-face-portraits"
+import type { FaceId } from "../../components/src/kit/agent-face-portraits"
 import { setFaceImages } from "./asset-registry"
 
 import monalisa from "./assets/portraits/Monalisa.webp";

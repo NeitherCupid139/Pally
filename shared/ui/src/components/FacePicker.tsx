@@ -3,7 +3,7 @@
 
 import { Image, View } from "nsh"
 import { facePortrait } from "../asset-registry"
-import { FACE_IDS, type FaceId } from "../../../components/src/kit/grok-face-portraits"
+import { FACE_IDS, type FaceId } from "../../../components/src/kit/agent-face-portraits"
 
 export default function FacePicker(props: {
   /** 当前选中肖像（传访问器保持响应式） */
