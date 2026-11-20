@@ -18,6 +18,7 @@ import {
   reduceMotion,
   signal,
   windowSize,
+  type InputRef,
   type JSX,
   type ViewRef,
 } from "nsh"
@@ -38,7 +39,7 @@ import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
-import { BubbleTail, FloatingBubbleRow, VoiceMicButton, VoiceRecorderPanel, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
+import { BubbleTail, FloatingBubbleRow, StreamWord, SwapText, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { T } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
@@ -153,6 +154,7 @@ export async function hydrateDrafts(): Promise<void> {
  *  而历史窗口不该无限长）。相邻重复只留一条——连按两次发送同一句话
  *  不该在上翻时看到两遍。 */
 const SEND_HISTORY = new Map<string, string[]>()
+const SEND_HISTORY_REV = signal(0)
 const MAX_HISTORY = 20
 
 /** 记一条发送历史（相邻重复不记）。 */
@@ -164,10 +166,12 @@ export function pushSendHistory(botId: string, value: string) {
   list.push(trimmed)
   if (list.length > MAX_HISTORY) list.splice(0, list.length - MAX_HISTORY)
   SEND_HISTORY.set(botId, list)
+  SEND_HISTORY_REV.update((n) => n + 1)
 }
 
 /** 取某个助理的发送历史（复制一份，调用方不能改到内部队列）。 */
 export function sendHistory(botId: string): string[] {
+  void SEND_HISTORY_REV()
   return [...(SEND_HISTORY.get(botId) ?? [])]
 }
 
@@ -323,22 +327,31 @@ function Composer(props: {
   /** 任务在跑且输入框为空时，发送键变成停止（不再单独占一行）。 */
   runningTask?: () => RunningTask | null
   onStopTask?: (taskId: string) => void
+  /** 灰色幽灵补全提示（输入框为空时显示，按 Tab 或点提示胶囊补全进输入框）。 */
+  ghostSuggestion?: () => string | null
+  /** 语音体验预设文本（非空时高亮语音按钮，点开自动生成该语音转写）。 */
+  voiceDemoPrompt?: () => string | null
+  /** 语音转写完成后直接发送（新手引导语音体验用）。 */
+  voiceAutoSend?: () => boolean
+  /** 引导渐进解锁控制：未教到的功能锁定不可操作（正常会话缺省全部开放）。 */
+  composerLocks?: () => {
+    textEnabled: boolean
+    voiceEnabled: boolean
+    addEnabled: boolean
+    lockedPlaceholder?: string | null
+  }
+  /** 顶栏「发送历史」回填草稿（nonce 变化时回填并聚焦输入框）。 */
+  historyPick?: () => { text: string; nonce: number } | null
 }) {
+  const textEnabled = () => props.composerLocks?.().textEnabled ?? true
+  const voiceEnabled = () => props.composerLocks?.().voiceEnabled ?? true
+  const addEnabled = () => props.composerLocks?.().addEnabled ?? true
+  const lockedPlaceholder = () => props.composerLocks?.().lockedPlaceholder ?? null
   const text = signal(COMPOSER_DRAFTS.get(props.bot().id) ?? "")
+  const inputRef = signal<InputRef | null>(null)
   const menu = signal(false)
-  /** 发送历史弹层（与「添加」菜单同一套 KitPopover + MenuBody）。 */
-  const historyOpen = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<ViewRef | null>(null)
-  /** 历史弹层的锚点（历史钮的包壳）。 */
-  const historyAnchor = signal<ViewRef | null>(null)
-  /** 语音录制面板是否展开（点击底栏麦克风按钮后切入 VoiceBeam 语音录制卡片）。 */
-  const recording = signal(false)
-  /** 发送键三态：发送 / 停止任务 / 语音输入。 */
-  const mode = computed(() => (text().trim() ? "send" : props.runningTask?.() ? "cancel" : "mic"))
-  const SEND_LABEL = { send: "发送", mic: "语音输入", cancel: "停止任务" } as const
-  const SEND_ICON = { send: "arrow-up", mic: "mic", cancel: "square" } as const
-
   /** 输入框文字的唯一写入口：同步进按助理的草稿（空串清除）。
    *  编辑回填 / 快捷短语 / 手打都走这里，切走再回来不丢；改动合并落盘。 */
   const setText = (v: string) => {
@@ -349,18 +362,49 @@ function Composer(props: {
     scheduleDraftPersist()
   }
 
+  /** 内联语音控制器：光晕（VoiceBeam）、逐字流式字幕（StreamWord）与声波按钮全部直接在输入框内完成。 */
+  const voice = createVoiceController({
+    demoText: props.voiceDemoPrompt,
+    onComplete: (spoken) => {
+      if (props.voiceAutoSend?.()) {
+        props.onSend(spoken)
+        return
+      }
+      setText(text() ? `${text()}${spoken}` : spoken)
+      inputRef()?.focus()
+    },
+  })
+  effect(() => () => voice.dispose())
+  const recording = voice.active
+
+  /** 发送键三态：发送 / 停止任务 / 语音输入（录音中固定显示声波按钮）。 */
+  const mode = computed(() => (recording() ? "mic" : text().trim() ? "send" : props.runningTask?.() ? "cancel" : "mic"))
+  const SEND_LABEL = { send: "发送", mic: "语音输入", cancel: "停止任务" } as const
+  const SEND_ICON = { send: "arrow-up", mic: "mic", cancel: "square" } as const
+
   // 编辑消息：草稿变了就回填输入框（同一文本重复编辑也能再次触发，靠 nonce）。
   effect(() => {
     const d = props.draft?.()
     if (!d) return
-    recording.set(false)
+    voice.cancel()
     setText(d.text)
   })
 
-  // 切助理：换回那个助理留下的草稿（没有就是空框）并收起语音录制面板。
+  // 顶栏发送历史选中：回填输入框并聚焦。
+  let lastHistoryNonce = 0
+  effect(() => {
+    const h = props.historyPick?.()
+    if (!h || h.nonce === lastHistoryNonce) return
+    lastHistoryNonce = h.nonce
+    voice.cancel()
+    setText(h.text)
+    inputRef()?.focus()
+  })
+
+  // 切助理：换回那个助理留下的草稿（没有就是空框）并停止进行中的语音输入。
   effect(() => {
     const id = props.bot().id
-    recording.set(false)
+    voice.cancel()
     text.set(COMPOSER_DRAFTS.get(id) ?? "")
   })
 
@@ -376,6 +420,7 @@ function Composer(props: {
   })
 
   const send = () => {
+    if (!textEnabled()) return
     if (!text().trim()) return
     const value = text().trim()
     props.onSend(value)
@@ -383,10 +428,10 @@ function Composer(props: {
     pushSendHistory(props.bot().id, value)
     setText("")
   }
-  const openVoice = () => {
+  const onPressVoice = () => {
+    if (!voiceEnabled() && !recording()) return
     menu.set(false)
-    historyOpen.set(false)
-    recording.set(true)
+    voice.tapMic()
   }
   // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
@@ -397,6 +442,29 @@ function Composer(props: {
     if (k === "app") setText(text() ? `${text()}帮我把 Notion 连上，这样你就能 ` : "帮我把 Notion 连上，这样你就能 ")
     if (k === "schedule") setText(text() ? `${text()}每周一早上 9 点，` : "每周一早上 9 点，")
   }
+
+  // 幽灵补全：输入框为空、文本输入已解锁且存在预设建议时生效，按 Tab 补全并聚焦输入框。
+  const activeGhost = () =>
+    textEnabled() && text() === "" && !recording()
+      ? (props.ghostSuggestion?.()?.trim() || null)
+      : null
+  const acceptGhost = () => {
+    const suggestion = activeGhost()
+    if (!suggestion) return false
+    setText(suggestion)
+    inputRef()?.focus()
+    return true
+  }
+  effect(() => {
+    if (!activeGhost()) return
+    return keymap.bind(
+      "tab",
+      () => {
+        acceptGhost()
+      },
+      { when: "always" },
+    )
+  })
 
   // 快捷键：mod+enter 发送。**只在输入框有焦点时生效**——此前用的是
   // `when: "always"`，于是焦点在别处的输入框（提问卡的回答框、侧栏重命名、
@@ -446,28 +514,33 @@ function Composer(props: {
           onClose={() => props.onCancelQuote?.()}
         />
       </If>
-      {/* 语音录制卡片：点击麦克风按钮后展开，带 VoiceBeam 底部升起光晕、逐字转写与 5 根声波按钮。 */}
-      <If
-        when={recording()}
-        else={
-          <View
-            style={{
-              borderRadius: 28,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.08)",
-              backgroundColor: T.surface,
-              padding: 8,
-              boxShadow:
-                "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
-            }}
-          >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: text().includes("\n") ? "flex-end" : "center",
-                gap: 8,
-              }}
-            >
+      {/* 统一输入框：语音输入直接在同一胶囊内点亮 VoiceBeam 底部光晕、逐字流式转写与 5 根声波按钮，不切换成独立弹窗卡片。 */}
+      <VoiceBeam
+        level={voice.level}
+        processing={voice.processing}
+        active={voice.beamOpacity}
+        paused={() => !recording()}
+        radius={28}
+        style={{
+          borderWidth: 1,
+          borderColor: recording() ? "rgba(4,133,247,0.22)" : "rgba(0,0,0,0.08)",
+          backgroundColor: T.surface,
+          padding: 8,
+          boxShadow:
+            "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: text().includes("\n") ? "flex-end" : "center",
+            gap: 8,
+          }}
+        >
+          {/* 左侧按钮：常态为「添加」，录音中原地切换为「取消语音」。 */}
+          <If
+            when={recording()}
+            else={
               <View style={{ position: "relative" }}>
                 {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
                     （平台原生按钮没有「图标+文字胶囊」的等价物——
@@ -479,7 +552,11 @@ function Composer(props: {
                     iconOnly
                     variant={3}
                     size="lg"
-                    onPress={() => menu.update((m) => !m)}
+                    disabled={() => !addEnabled()}
+                    onPress={() => {
+                      if (!addEnabled()) return
+                      menu.update((m) => !m)
+                    }}
                   />
                 </View>
                 <KitPopover
@@ -500,125 +577,235 @@ function Composer(props: {
                   />
                 </KitPopover>
               </View>
+            }
+          >
+            <StyledButton
+              label="取消语音输入"
+              icon="x"
+              iconOnly
+              variant={3}
+              size="lg"
+              onPress={() => voice.cancel()}
+            />
+          </If>
 
-              {/* 发送历史：点开列出这个助理最近发过的正文，点一条回填输入框
-                  （发错一句不用手打重输）。没有历史时不显示这颗钮。 */}
-              <If when={sendHistory(props.bot().id).length > 0}>
-                <View style={{ position: "relative" }}>
-                  <View ref={(node) => historyAnchor.set(node)}>
-                    <StyledButton
-                      label="发送历史"
-                      icon="clock"
-                      iconOnly
-                      variant={3}
-                      size="lg"
-                      onPress={() => historyOpen.update((o) => !o)}
-                    />
-                  </View>
-                  <KitPopover
-                    open={historyOpen}
-                    anchor={historyAnchor}
-                    width={300}
-                    placement="top"
-                    align="start"
-                    onClose={() => historyOpen.set(false)}
-                  >
-                    <MenuBody
-                      items={sendHistory(props.bot().id)
-                        .slice()
-                        .reverse()
-                        .map((entry) => ({
-                          label: entry.length > 40 ? `${entry.slice(0, 40)}…` : entry,
-                          icon: "message-circle" as const,
-                        }))}
-                      picked={() => ""}
-                      onPick={(label) => {
-                        const list = sendHistory(props.bot().id)
-                        const hit = list.find((entry) => {
-                          const shown = entry.length > 40 ? `${entry.slice(0, 40)}…` : entry
-                          return shown === label
-                        })
-                        if (!hit) return
-                        historyOpen.set(false)
-                        setText(hit)
-                      }}
-                    />
-                  </KitPopover>
-                </View>
-              </If>
 
-              {/* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
-                  包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */}
-              <View style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}>
-                <Input
-                  multiline
-                  submitBehavior={props.enterToSend() ? "submit" : "newline"}
-                  value={text()}
-                  onChange={({ value }: { value: string }) => setText(value)}
-                  onFocus={() => focused.set(true)}
-                  onBlur={() => focused.set(false)}
-                  placeholder={`给 ${props.bot().name} 发消息`}
-                  onSubmit={(e: { text: string }) => {
-                    void e
-                    send()
-                  }}
-                  style={{
-                    width: "100%",
-                    fontSize: 15.5 * fontScale(),
-                    lineHeight: 22 * fontScale(),
-                    textAlignVertical: "center",
-                    placeholderColor: "rgba(0,0,0,0.35)",
-                  }}
-                />
-              </View>
 
-              {/* 发送键：有字发送 / 跑任务停止 / 空输入显示 5 根声波条语音按钮。 */}
-              <If
-                when={mode() === "mic"}
-                else={
-                  <StyledButton
-                    label={() => SEND_LABEL[mode()]}
-                    icon={() => SEND_ICON[mode()]}
-                    iconOnly
-                    size="lg"
-                    onPress={() => {
-                      const m = mode()
-                      if (m === "send") send()
-                      else if (m === "cancel") {
-                        const t = props.runningTask?.()
-                        if (t) props.onStopTask?.(t.taskId)
-                      }
+          {/* 中间区域：常态是原生 Input（含 Tab 幽灵补全）；录音中原地显示逐字流式转写与状态字幕。 */}
+          <View style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center", position: "relative" }}>
+            <If
+              when={recording()}
+              else={
+                <If
+                  when={textEnabled()}
+                  else={
+                    <View style={{ paddingHorizontal: 4, justifyContent: "center", minHeight: 40 }}>
+                      <Text
+                        style={{
+                          numberOfLines: 1,
+                          fontSize: 14.5 * fontScale(),
+                          lineHeight: 22 * fontScale(),
+                          color: "rgba(0,0,0,0.34)",
+                        }}
+                      >
+                        {lockedPlaceholder() ?? "完成上方引导后即可开始对话…"}
+                      </Text>
+                    </View>
+                  }
+                >
+                <>
+                  <Input
+                    ref={(node) => inputRef.set(node)}
+                    multiline
+                    submitBehavior={props.enterToSend() ? "submit" : "newline"}
+                    value={text()}
+                    onChange={({ value }: { value: string }) => setText(value)}
+                    onFocus={() => focused.set(true)}
+                    onBlur={() => focused.set(false)}
+                    placeholder={
+                      activeGhost()
+                        ? ""
+                        : props.voiceDemoPrompt?.()
+                          ? "点击右侧语音按钮试试语音输入…"
+                          : `给 ${props.bot().name} 发消息`
+                    }
+                    onSubmit={(e: { text: string }) => {
+                      void e
+                      send()
+                    }}
+                    style={{
+                      width: "100%",
+                      fontSize: 15.5 * fontScale(),
+                      lineHeight: 22 * fontScale(),
+                      textAlignVertical: "center",
+                      placeholderColor: "rgba(0,0,0,0.35)",
                     }}
                   />
-                }
+                  {/* 灰色幽灵补全提示：按 Tab 或点击「Tab 补全」即可填入并直接发送 */}
+                  <If when={!!activeGhost()}>
+                    <View
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        pointerEvents: "box-none",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          flexShrink: 1,
+                          numberOfLines: 1,
+                          fontSize: 15.5 * fontScale(),
+                          lineHeight: 22 * fontScale(),
+                          color: "rgba(0,0,0,0.34)",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        {activeGhost() ?? ""}
+                      </Text>
+                      <View
+                        role="button"
+                        accessibilityLabel="按 Tab 补全建议内容"
+                        onPress={() => { acceptGhost() }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 4,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 6,
+                          borderWidth: 1,
+                          borderColor: "rgba(0,0,0,0.12)",
+                          backgroundColor: "rgba(0,0,0,0.04)",
+                          flexShrink: 0,
+                        }}
+                        hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+                        activeStyle={{ transform: [{ scale: 0.96 }] }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.52)" }}>
+                          {"Tab 补全"}
+                        </Text>
+                      </View>
+                    </View>
+                  </If>
+                </>
+                </If>
+              }
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  paddingHorizontal: 4,
+                  paddingVertical: 4,
+                }}
               >
-                <VoiceMicButton
-                  live={() => false}
-                  label={() => "语音输入"}
-                  onPress={openVoice}
-                  size={40}
-                />
-              </If>
-            </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <If
+                    when={voice.tokens().length > 0}
+                    else={
+                      <SwapText
+                        value={() => (voice.live() ? "正在聆听，请说话…" : voice.caption())}
+                        style={{
+                          fontSize: 15 * fontScale(),
+                          lineHeight: 22 * fontScale(),
+                          color: T.muted,
+                        }}
+                      />
+                    }
+                  >
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+                      <Each of={voice.tokens()} key={(w, i) => `${i}:${w}`}>
+                        {(w, i) => (
+                          <StreamWord
+                            text={/^[\u4e00-\u9fff]$/.test(w()) ? w() : `${w()} `}
+                            visible={() => i() < voice.revealedCount()}
+                            style={{
+                              fontSize: 15.5 * fontScale(),
+                              lineHeight: 22 * fontScale(),
+                              color: T.foreground,
+                            }}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+                <If when={voice.tokens().length > 0}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 999,
+                        backgroundColor: voice.live() ? T.accent : T.warning,
+                      }}
+                    />
+                    <SwapText value={voice.caption} />
+                  </View>
+                </If>
+              </View>
+            </If>
           </View>
-        }
-      >
-        <VoiceRecorderPanel
-          botName={() => props.bot().name}
-          autoStart
-          onComplete={(spoken) => {
-            recording.set(false)
-            setText(text() ? `${text()}${spoken}` : spoken)
-          }}
-          onClose={() => recording.set(false)}
-        />
-      </If>
-      {/* 发送键提示：跟着当前 Enter 行为走；空输入且不在编辑 / 录音时才出现，不抢视觉。 */}
-      <If when={text().trim() === "" && !props.editing?.() && !recording()}>
-        <Text style={{ paddingHorizontal: 14, fontSize: 11, lineHeight: 15, color: "rgba(0,0,0,0.35)" }}>
-          {props.enterToSend() ? "Enter 发送 · Shift+Enter 换行" : "⌘+Enter 发送 · Enter 换行"}
-        </Text>
-      </If>
+
+          {/* 发送键：有字发送 / 跑任务停止 / 空输入或录音中显示 5 根声波条语音按钮。 */}
+          <If
+            when={mode() === "mic"}
+            else={
+              <StyledButton
+                label={() => SEND_LABEL[mode()]}
+                icon={() => SEND_ICON[mode()]}
+                iconOnly
+                size="lg"
+                onPress={() => {
+                  const m = mode()
+                  if (m === "send") send()
+                  else if (m === "cancel") {
+                    const t = props.runningTask?.()
+                    if (t) props.onStopTask?.(t.taskId)
+                  }
+                }}
+              />
+            }
+          >
+            <View
+              style={
+                !voiceEnabled() && !recording()
+                  ? {
+                      opacity: 0.35,
+                      pointerEvents: "none",
+                    }
+                  : !recording() && props.voiceDemoPrompt?.()
+                    ? {
+                        borderRadius: 999,
+                        boxShadow: "0 0 0 2px #0890ff",
+                      }
+                    : undefined
+              }
+            >
+              <VoiceMicButton
+                live={() => voice.live() || (voiceEnabled() && !recording() && !!props.voiceDemoPrompt?.())}
+                label={() =>
+                  voice.live()
+                    ? "停止录音"
+                    : props.voiceDemoPrompt?.()
+                      ? "点击体验语音输入"
+                      : "语音输入"
+                }
+                onPress={onPressVoice}
+                size={40}
+              />
+            </View>
+          </If>
+        </View>
+      </VoiceBeam>
     </View>
   )
 }
@@ -693,14 +880,25 @@ export default function Chat(props: {
   pendingJump?: () => string | null
   /** 跳转请求已消费（App 清 pendingJump 用）。 */
   onJumpConsumed?: () => void
-  /** 对话式引导模式：复用同一个对话页，顶栏收起导航按钮并显示「跳过」，消息流内嵌引导卡片。 */
+  /** 对话式引导模式：复用同一个对话页，顶栏收起导航按钮，消息流内嵌引导卡片。 */
   onboarding?: () => boolean
-  /** 引导页右上角「跳过」。 */
-  onSkipOnboarding?: () => void
   /** 引导流内容（直接渲染在消息流内部）。 */
   onboardingContent?: () => JSX.Element
   /** 引导步骤推进计数器：变化时自动滚到底部。 */
   onboardingScrollTick?: () => number
+  /** 灰色幽灵补全提示（按 Tab 补全，引导互动教程用）。 */
+  ghostSuggestion?: () => string | null
+  /** 语音体验预设文本（引导语音教程用）。 */
+  voiceDemoPrompt?: () => string | null
+  /** 语音转写完成后直接发送（引导语音教程用）。 */
+  voiceAutoSend?: () => boolean
+  /** 引导渐进解锁控制：未教到的底栏能力锁定不可操作。 */
+  composerLocks?: () => {
+    textEnabled: boolean
+    voiceEnabled: boolean
+    addEnabled: boolean
+    lockedPlaceholder?: string | null
+  }
   /** 一个助理都没有（跳过引导 / 全删光）：主区给空态引导卡，不显示问候气泡。 */
   noBots?: () => boolean
   /** 空态卡上的「创建第一个助理」。 */
@@ -763,6 +961,10 @@ export default function Chat(props: {
   const indexOpen = signal(false)
   /** 卡片索引里的搜索词：摘要与卡型名都参与匹配，敲字即筛。 */
   const indexQuery = signal("")
+  /** 顶栏左侧「发送历史」弹层状态与锚点，选中一条回填到 Composer。 */
+  const historyOpen = signal(false)
+  const historyAnchor = signal<ViewRef | null>(null)
+  const historyPick = signal<{ text: string; nonce: number } | null>(null)
   let lastBotId = ""
   effect(() => {
     const currentId = bot().id
@@ -772,6 +974,7 @@ export default function Chat(props: {
       cardsOnly.set(false)
       indexOpen.set(false)
       indexQuery.set("")
+      historyOpen.set(false)
     }
   })
   /** 卡片索引（最新在前）：扫全量消息，不受尾部窗口限制——索引的价值就在于
@@ -848,18 +1051,30 @@ export default function Chat(props: {
     return rows
   })
 
-  // 新消息、打字状态、引导推进或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
+  // 新消息、打字状态或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
+    if (props.onboarding?.()) return
     void bot().id
     void bot().messages.length
     void props.typing()
     void props.replying?.()
     void replyHandoff()?.id
-    void props.onboardingScrollTick?.()
     void composerH()
+    if (bot().messages.length === 0 && !props.typing() && !props.replying?.()) return
     const s = scroller()
     if (!s) return
     const t = setTimeout(() => s.scrollToEnd({ animated: true }), 30)
+    return () => clearTimeout(t)
+  })
+
+  // 引导步骤推进 / 互动演示新消息出现时滚到底（ScrollShadow 已在未溢出时锁止，不会误拉滚动条）。
+  effect(() => {
+    if (!props.onboarding?.()) return
+    const tick = props.onboardingScrollTick?.() ?? 0
+    if (tick <= 0) return
+    const s = scroller()
+    if (!s) return
+    const t = setTimeout(() => s.scrollToEnd({ animated: true }), 40)
     return () => clearTimeout(t)
   })
 
@@ -1214,9 +1429,9 @@ export default function Chat(props: {
             position: "relative",
           }}
         >
-          {/* 左：负一屏（引导态隐藏，留出简洁顶栏）。 */}
+          {/* 左：负一屏 + 发送历史（引导态隐藏，留出简洁顶栏）。 */}
           <If when={!props.onboarding?.()}>
-            <View style={{ zIndex: 10, position: "relative" }}>
+            <View style={{ zIndex: 10, position: "relative", flexDirection: "row", alignItems: "center", gap: 4 }}>
               <StyledButton
                 label="负一屏"
                 icon="panel-left"
@@ -1225,6 +1440,49 @@ export default function Chat(props: {
                 size="lg"
                 onPress={props.onHomeScreen}
               />
+              <If when={sendHistory(bot().id).length > 0}>
+                <View style={{ position: "relative" }}>
+                  <View ref={(node) => historyAnchor.set(node)}>
+                    <StyledButton
+                      label="发送历史"
+                      icon="clock"
+                      iconOnly
+                      variant={historyOpen() ? 1 : 3}
+                      size="lg"
+                      onPress={() => historyOpen.update((o) => !o)}
+                    />
+                  </View>
+                  <KitPopover
+                    open={historyOpen}
+                    anchor={historyAnchor}
+                    width={300}
+                    placement="bottom"
+                    align="start"
+                    onClose={() => historyOpen.set(false)}
+                  >
+                    <MenuBody
+                      items={sendHistory(bot().id)
+                        .slice()
+                        .reverse()
+                        .map((entry) => ({
+                          label: entry.length > 40 ? `${entry.slice(0, 40)}…` : entry,
+                          icon: "message-circle" as const,
+                        }))}
+                      picked={() => ""}
+                      onPick={(label) => {
+                        const list = sendHistory(bot().id)
+                        const hit = list.find((entry) => {
+                          const shown = entry.length > 40 ? `${entry.slice(0, 40)}…` : entry
+                          return shown === label
+                        })
+                        if (!hit) return
+                        historyOpen.set(false)
+                        historyPick.set({ text: hit, nonce: Date.now() })
+                      }}
+                    />
+                  </KitPopover>
+                </View>
+              </If>
             </View>
           </If>
 
@@ -1286,21 +1544,9 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：引导态给「跳过」；正式会话给只看卡片 + 卡片索引 + 打开右侧工作面板。 */}
+          {/* 右：正式会话给只看卡片 + 卡片索引 + 打开右侧工作面板；引导态不显示跳过钮。 */}
           <View style={{ flex: 1 }} />
-          <If
-            when={!props.onboarding?.()}
-            else={
-              <View style={{ zIndex: 10, paddingRight: 8 }}>
-                <StyledButton
-                  label="跳过"
-                  variant={4}
-                  size="sm"
-                  onPress={() => props.onSkipOnboarding?.()}
-                />
-              </View>
-            }
-          >
+          <If when={!props.onboarding?.()}>
             <View style={{ zIndex: 10, marginRight: 2 }}>
               <StyledButton
                 label={cardsOnly() ? "显示全部消息" : "只看卡片"}
@@ -1344,6 +1590,7 @@ export default function Chat(props: {
         scrollerRef={(r) => scroller.set(r as never)}
         onNearBottomChange={(near) => nearBottom.set(near)}
         onOffsetChange={(offset) => scrollOffset.set(offset)}
+        scrollbar={!props.onboarding?.()}
         style={{ flex: 1 }}
         contentStyle={{
           // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留
@@ -1352,7 +1599,7 @@ export default function Chat(props: {
           width: "100%",
           alignSelf: "center",
           paddingHorizontal: 8,
-          paddingBottom: composerH(),
+          paddingBottom: props.noBots?.() ? 24 : composerH(),
           paddingTop: 24,
           // 行距取小值：每条气泡下面那行时间 / 操作是**预留**的高度（有鼠标的宿主悬停
           // 才淡入，触屏常显），气泡之间的呼吸由它给，行距再给 16 就空了（2026-11-12
@@ -1669,6 +1916,11 @@ export default function Chat(props: {
               onCancelQuote={props.onCancelQuote}
               runningTask={props.runningTask}
               onStopTask={props.onStopTask}
+              ghostSuggestion={props.ghostSuggestion}
+              voiceDemoPrompt={props.voiceDemoPrompt}
+              voiceAutoSend={props.voiceAutoSend}
+              composerLocks={props.composerLocks}
+              historyPick={() => historyPick()}
             />
           </View>
         </View>
