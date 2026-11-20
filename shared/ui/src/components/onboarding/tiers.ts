@@ -6,12 +6,13 @@ import { DEFAULT_LOOK, INITIAL_CONNECTIONS } from "../../data"
 export interface OnboardingResult {
   apps: AppId[]
   bot?: { name: string; desc: string; look: Look }
+  initialPrompt?: string
 }
 
 export const CHOICES: AppId[] = ["mail", "calendar", "reminders"]
 
 export const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
-export const STEPS = 5
+export const STEPS = 6
 
 export type TierId = "free" | "go" | "plus" | "max"
 

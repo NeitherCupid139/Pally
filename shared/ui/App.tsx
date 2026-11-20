@@ -47,8 +47,8 @@ import CreateGroupDialog from "./src/components/CreateGroupDialog"
 import AssistantGroupsPage, { cancellationIdempotencyKey } from "./src/components/AssistantGroupsPage"
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
-import Onboarding, { type OnboardingResult } from "./src/components/Onboarding"
-import { CHOICES } from "./src/components/onboarding/tiers"
+import Onboarding, { type OnboardingPreview, type OnboardingResult } from "./src/components/Onboarding"
+import { CHOICES, DEFAULT_ASSISTANT } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import SidePanel from "./src/components/SidePanel"
@@ -1083,7 +1083,7 @@ export function App(): JSX.Element {
     desc: string
     look: Look
     soul?: string
-  }) => {
+  }): Promise<string> => {
     const id = uid("b")
     const nb: Bot = {
       id,
@@ -1104,6 +1104,7 @@ export function App(): JSX.Element {
     sideScreen.set("list")
     // Soul 交给 CLI（空串 = 清空；创建时没填就不发）。
     if (d.soul?.trim()) saveSoul(id, d.soul.trim())
+    return id
   }
 
   const togglePin = (id: string) =>
@@ -1293,16 +1294,40 @@ export function App(): JSX.Element {
     onboarded.set(false)
   }
 
-  /** Onboarding 完成：记住连接过的 app，回到主界面，必要时创建首个 Bot。 */
+  /** 对话式引导的实时预览状态（复用同一个 Chat 页顶栏灵动岛与底栏输入）。 */
+  const onboardingPreview = signal<OnboardingPreview>({
+    name: DEFAULT_ASSISTANT.name,
+    desc: DEFAULT_ASSISTANT.desc,
+    look: DEFAULT_ASSISTANT.look,
+  })
+  const onboardingScrollTick = signal(0)
+  const onboardingPrompt = signal<{ text: string; nonce: number } | null>(null)
+  const onboardingBot = computed<Bot>(() => {
+    const p = onboardingPreview()
+    return {
+      id: "onboarding-preview",
+      name: p.name,
+      desc: p.desc,
+      ...p.look,
+      time: "",
+      messages: [],
+    }
+  })
+
+  /** Onboarding 完成：持久化标记，记住连接过的 app，留在同一个对话页（必要时创建首个 Bot 并发送首句）。 */
   const finishOnboarding = (r: OnboardingResult) => {
+    writeOnboarded()
     // 引导里勾选的连接器直接走真实授权（会触发系统权限弹窗）；没勾的不动。
     for (const k of CHOICES) {
       if (r.apps.includes(k)) setConnection(k, true)
     }
     tab.set("home")
     onboarded.set(true)
-    if (r.bot) void create(r.bot)
-    else {
+    if (r.bot) {
+      void create(r.bot).then((id) => {
+        if (r.initialPrompt) sendTo(id, r.initialPrompt)
+      })
+    } else {
       mobileView.set("list")
       // 左栏默认停在助理列表（对话）；负一屏只经左上角按钮 / ⌘K 进（2026-11-15
       // 人工指示）。手机端例外：主区没有会话页可停，左栏落负一屏（待办 / 邮件 /
@@ -1442,14 +1467,7 @@ export function App(): JSX.Element {
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
-    <If
-      when={onboarded() === true}
-      else={
-        <If when={onboarded() === false}>
-          <Onboarding onFinish={finishOnboarding} />
-        </If>
-      }
-    >
+    <If when={onboarded() !== null}>
       <View
         style={{
           flex: 1,
@@ -1475,8 +1493,8 @@ export function App(): JSX.Element {
         // 群组会话时不保留助理选中态：activeId 只用于行高亮。
         activeId={() => (activeGroupId() ? "" : activeId())}
         typing={typing}
-        // 移动端右侧面板占满整行时同帧隐藏（与 Chat 同款，C-39）。
-        visible={() => desktop() || (onList() && !sideOpen())}
+        // 引导态隐藏侧栏；正式态移动端右侧面板占满整行时同帧隐藏（C-39）。
+        visible={() => onboarded() === true && (desktop() || (onList() && !sideOpen()))}
         /** 左栏两屏：助理列表 / 负一屏（原主页内容）。 */
         screen={() => sideScreen()}
         onScreen={(s) => sideScreen.set(s)}
@@ -1501,7 +1519,7 @@ export function App(): JSX.Element {
       />
 
       {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Chat 同款，C-39）。 */}
-      <If when={onList() && tab() === "tasks" && !sideOpen()}>
+      <If when={onboarded() === true && onList() && tab() === "tasks" && !sideOpen()}>
         <TasksPage
           bots={bots}
           typing={typing}
@@ -1511,7 +1529,7 @@ export function App(): JSX.Element {
         />
       </If>
 
-      <If when={onList() && tab() === "settings" && !desktop()}>
+      <If when={onboarded() === true && onList() && tab() === "settings" && !desktop()}>
         <SettingsPage
           prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
@@ -1526,24 +1544,32 @@ export function App(): JSX.Element {
         />
       </If>
 
-      <If when={!!bot()}>
+      {/* 引导与正式会话复用同一个 Chat 页：完成后无缝留在当前对话页并展开侧栏。 */}
+      <If when={onboarded() === false || !!bot()}>
         <Chat
-          bot={() => bot()!}
+          bot={() => (onboarded() === false ? onboardingBot() : bot()!)}
           bots={bots}
-          // 桌面恒显（右侧面板开着只把中间列挤窄）；移动端占满整行时同帧隐藏。
-          visible={() => !activeGroup() && (desktop() || (!onList() && !sideOpen()))}
-          typing={() => !!typing()[bot()!.id]}
-          replying={() => !!chatReplying()[bot()!.id]}
-          replyingMessageIds={() => chatReplyingMessages()[bot()!.id] ?? []}
+          // 引导态全宽展示；正式态桌面恒显、移动端占满整行时同帧隐藏。
+          visible={() => onboarded() === false || (!activeGroup() && (desktop() || (!onList() && !sideOpen())))}
+          typing={() => (onboarded() === false ? false : !!typing()[bot()!.id])}
+          replying={() => (onboarded() === false ? false : !!chatReplying()[bot()!.id])}
+          replyingMessageIds={() => (onboarded() === false ? [] : chatReplyingMessages()[bot()!.id] ?? [])}
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
           onSetBotModel={setBotModel}
           actions={actions}
           onHomeScreen={toggleHomeScreen}
-          onSend={send}
+          onSend={(text) => {
+            if (onboarded() === false) {
+              onboardingPrompt.set({ text, nonce: Date.now() })
+              return
+            }
+            send(text)
+          }}
           onSidePanel={() => toggleSidePanel()}
           sideOpen={() => sideOpen()}
           runningTask={() => {
+            if (onboarded() === false) return null
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
             const first = list[0]
             if (!first || !first.taskId) return null
@@ -1557,6 +1583,17 @@ export function App(): JSX.Element {
           onCancelQuote={() => quoting.set(null)}
           pendingJump={() => pendingJump()}
           onJumpConsumed={() => pendingJump.set(null)}
+          onboarding={() => onboarded() === false}
+          onSkipOnboarding={() => finishOnboarding({ apps: [] })}
+          onboardingScrollTick={() => onboardingScrollTick()}
+          onboardingContent={() => (
+            <Onboarding
+              onFinish={finishOnboarding}
+              onPreviewChange={(preview) => onboardingPreview.set(preview)}
+              onStepAdvance={() => onboardingScrollTick.update((n) => n + 1)}
+              incomingPrompt={() => onboardingPrompt()}
+            />
+          )}
         />
       </If>
 

@@ -18,6 +18,7 @@ import {
   reduceMotion,
   signal,
   windowSize,
+  type JSX,
   type ViewRef,
 } from "nsh"
 import { mergedCardFence, type Bot, type Message } from "../data"
@@ -692,6 +693,14 @@ export default function Chat(props: {
   pendingJump?: () => string | null
   /** 跳转请求已消费（App 清 pendingJump 用）。 */
   onJumpConsumed?: () => void
+  /** 对话式引导模式：复用同一个对话页，顶栏收起导航按钮并显示「跳过」，消息流内嵌引导卡片。 */
+  onboarding?: () => boolean
+  /** 引导页右上角「跳过」。 */
+  onSkipOnboarding?: () => void
+  /** 引导流内容（直接渲染在消息流内部）。 */
+  onboardingContent?: () => JSX.Element
+  /** 引导步骤推进计数器：变化时自动滚到底部。 */
+  onboardingScrollTick?: () => number
 }) {
   const scroller = signal<{
     scrollToEnd: (o?: { animated?: boolean }) => void
@@ -835,13 +844,14 @@ export default function Chat(props: {
     return rows
   })
 
-  // 新消息、打字状态或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
+  // 新消息、打字状态、引导推进或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
     void bot().id
     void bot().messages.length
     void props.typing()
     void props.replying?.()
     void replyHandoff()?.id
+    void props.onboardingScrollTick?.()
     void composerH()
     const s = scroller()
     if (!s) return
@@ -1200,17 +1210,19 @@ export default function Chat(props: {
             position: "relative",
           }}
         >
-          {/* 左：负一屏（原「返回」；主页内容已搬进左栏，见 COMPAT C-123）。 */}
-          <View style={{ zIndex: 10, position: "relative" }}>
-            <StyledButton
-              label="负一屏"
-              icon="panel-left"
-              iconOnly
-              variant={3}
-              size="lg"
-              onPress={props.onHomeScreen}
-            />
-          </View>
+          {/* 左：负一屏（引导态隐藏，留出简洁顶栏）。 */}
+          <If when={!props.onboarding?.()}>
+            <View style={{ zIndex: 10, position: "relative" }}>
+              <StyledButton
+                label="负一屏"
+                icon="panel-left"
+                iconOnly
+                variant={3}
+                size="lg"
+                onPress={props.onHomeScreen}
+              />
+            </View>
+          </If>
 
           {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开模型与上下文；
               展开时由全屏透明层负责收起。 */}
@@ -1225,7 +1237,7 @@ export default function Chat(props: {
             }}
           >
             <View
-              role={islandOpen() ? undefined : "button"}
+              role={islandOpen() || props.onboarding?.() ? undefined : "button"}
               accessibilityLabel={
                 islandOpen()
                   ? `${bot().name} 的动态`
@@ -1233,7 +1245,7 @@ export default function Chat(props: {
                     ? `${bot().name}，任务执行中，点击查看模型与上下文`
                     : `${bot().name}，当前状态：${st().label}，点击查看模型与上下文`
               }
-              onPress={islandOpen() ? undefined : () => islandOpen.set(true)}
+              onPress={islandOpen() || props.onboarding?.() ? undefined : () => islandOpen.set(true)}
               style={{
                 width: islandSize().w,
                 height: islandSize().h,
@@ -1246,9 +1258,9 @@ export default function Chat(props: {
                 position: "relative",
                 ...MOTION_FEEDBACK,
               }}
-              hoverStyle={islandOpen() ? {} : { backgroundColor: "#FCFCFC" }}
-              activeStyle={islandOpen() ? {} : { transform: [{ scale: 0.98 }] }}
-              focusStyle={islandOpen() ? {} : { boxShadow: FOCUS_RING }}
+              hoverStyle={islandOpen() || props.onboarding?.() ? {} : { backgroundColor: "#FCFCFC" }}
+              activeStyle={islandOpen() || props.onboarding?.() ? {} : { transform: [{ scale: 0.98 }] }}
+              focusStyle={islandOpen() || props.onboarding?.() ? {} : { boxShadow: FOCUS_RING }}
             >
               <View
                 style={{
@@ -1270,43 +1282,56 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：只看卡片 + 打开右侧工作面板（推到最右）。面板开着时面板入口钮消失
-              （人工指示 2026-11-10），收起走面板自己的「关闭」钮。 */}
+          {/* 右：引导态给「跳过」；正式会话给只看卡片 + 卡片索引 + 打开右侧工作面板。 */}
           <View style={{ flex: 1 }} />
-          <View style={{ zIndex: 10, marginRight: 2 }}>
-            <StyledButton
-              label={cardsOnly() ? "显示全部消息" : "只看卡片"}
-              icon="layers"
-              iconOnly
-              variant={cardsOnly() ? 1 : 3}
-              size="lg"
-              onPress={() => cardsOnly.update((v) => !v)}
-            />
-          </View>
-          {/* 卡片索引：长对话里把算过的账收成一份可点跳的清单（有卡片才出现）。 */}
-          <If when={cardEntries().length > 0}>
+          <If
+            when={!props.onboarding?.()}
+            else={
+              <View style={{ zIndex: 10, paddingRight: 8 }}>
+                <StyledButton
+                  label="跳过"
+                  variant={4}
+                  size="sm"
+                  onPress={() => props.onSkipOnboarding?.()}
+                />
+              </View>
+            }
+          >
             <View style={{ zIndex: 10, marginRight: 2 }}>
               <StyledButton
-                label="卡片索引"
-                icon="list"
+                label={cardsOnly() ? "显示全部消息" : "只看卡片"}
+                icon="layers"
                 iconOnly
-                variant={indexOpen() ? 1 : 3}
+                variant={cardsOnly() ? 1 : 3}
                 size="lg"
-                onPress={() => (indexOpen() ? closeIndex() : indexOpen.set(true))}
+                onPress={() => cardsOnly.update((v) => !v)}
               />
             </View>
-          </If>
-          <If when={!props.sideOpen()}>
-            <View style={{ zIndex: 10 }}>
-              <StyledButton
-                label="打开右侧面板"
-                icon="panel-right"
-                iconOnly
-                variant={3}
-                size="lg"
-                onPress={props.onSidePanel}
-              />
-            </View>
+            {/* 卡片索引：长对话里把算过的账收成一份可点跳的清单（有卡片才出现）。 */}
+            <If when={cardEntries().length > 0}>
+              <View style={{ zIndex: 10, marginRight: 2 }}>
+                <StyledButton
+                  label="卡片索引"
+                  icon="list"
+                  iconOnly
+                  variant={indexOpen() ? 1 : 3}
+                  size="lg"
+                  onPress={() => (indexOpen() ? closeIndex() : indexOpen.set(true))}
+                />
+              </View>
+            </If>
+            <If when={!props.sideOpen()}>
+              <View style={{ zIndex: 10 }}>
+                <StyledButton
+                  label="打开右侧面板"
+                  icon="panel-right"
+                  iconOnly
+                  variant={3}
+                  size="lg"
+                  onPress={props.onSidePanel}
+                />
+              </View>
+            </If>
           </If>
         </View>
       </View>
@@ -1354,8 +1379,12 @@ export default function Chat(props: {
             </Text>
           </View>
         </If>
+        {/* 引导流直接内嵌在消息流内，完成后无缝留在同一个对话页。 */}
+        <If when={!!props.onboarding?.()}>
+          {props.onboardingContent?.()}
+        </If>
         {/* 空会话不再整页空白：卡片筛选态给空态卡，正常会话给 iMessage 风格轻浮问候气泡 */}
-        <If when={visibleMessages().length === 0 && !typingBubble()}>
+        <If when={!props.onboarding?.() && visibleMessages().length === 0 && !typingBubble()}>
           <If
             when={cardsOnly()}
             else={
@@ -1568,8 +1597,8 @@ export default function Chat(props: {
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
-            {/* 掉线提示：画廊 Kit Alert，放在输入框上方而不是卡片里；恢复在线即消失，故不给关闭钮。 */}
-            <If when={bridgeStatus() !== "online"}>
+            {/* 掉线提示：画廊 Kit Alert，放在输入框上方而不是卡片里；引导中不打断，恢复在线即消失。 */}
+            <If when={!props.onboarding?.() && bridgeStatus() !== "online"}>
               <View style={{ marginBottom: 8 }}>
                 <Alert
                   status="warning"

@@ -4,7 +4,7 @@ const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const VIEW = { network: {}, width: 1280, height: 800 }
 test("视觉冒烟：引导页 → 主界面", async () => {
   const app = await open(ENTRY, VIEW)
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.screenshot("/tmp/pally-onboarding.png")
   await app.press("跳过")
   await app.waitFor("等待处理")
@@ -13,7 +13,7 @@ test("视觉冒烟：引导页 → 主界面", async () => {
 
 test("视觉冒烟：会话页", async () => {
   const app = await open(ENTRY, VIEW)
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor("等待处理")
   await app.press("新建助理或群组")

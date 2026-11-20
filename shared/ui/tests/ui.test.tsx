@@ -162,8 +162,8 @@ test("待办箱采纳 API v3 安全摘要与 can_resume，不从旧任务态推�
 
 test("引导页可渲染，跳过即进入主界面", async () => {
   const app = await open(ENTRY, { network: {} })
-  await app.waitFor("使用 Google 登录")
-  expect(app.shows("使用 Google 登录")).toBe(true)
+  await app.waitFor("创建助理")
+  expect(app.shows("创建助理")).toBe(true)
 
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
@@ -172,7 +172,7 @@ test("引导页可渲染，跳过即进入主界面", async () => {
 
 test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
   const app = await open(ENTRY, { width: 900, height: 520, network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
@@ -188,7 +188,7 @@ test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
 
 test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", async () => {
   const app = await open(ENTRY, { network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
@@ -209,7 +209,7 @@ test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", as
 
 test("右侧工作面板是一页工作台 + 底部入口，子页可进可回", async () => {
   const app = await open(ENTRY, { network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
@@ -280,7 +280,7 @@ test("对话页灵动岛展开是模型选择 + 操作确认 + 上下文（不�
   // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏加号菜单的「招募助理」进，
   // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
@@ -397,24 +397,49 @@ test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题
   expect(tasks[1].title).toBe("临时任务")
 })
 
-test("未登录可以跳过登录继续，但套餐页只开放 Free", async () => {
+test("对话式引导：创建 → 连接 → 登录（未登录只开放 Free）→ 订阅 → 导入 → 场景卡片", async () => {
   const app = await open(ENTRY, { network: {} })
-  await app.waitFor("使用 Google 登录")
+  // 步骤 0：对话创建助理
+  await app.waitFor("创建助理")
+  await app.press("创建助理")
 
-  // 第 1 步：不登录也能继续（登录只是可选）
-  await app.press("跳过登录，继续")
+  // 步骤 1：连接应用
   await app.waitFor("连接你的应用")
   await app.press("跳过，不连应用")
-  await app.waitFor("选择订阅套餐")
 
-  // 未登录：提示只有 Free，且默认档位不是付费档
+  // 步骤 2：登录账户（可选）
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过登录，继续")
+
+  // 步骤 3：选择订阅套餐（未登录只开放 Free）
+  await app.waitFor("选择订阅套餐")
   expect(app.texts().join(" ")).toContain("只能选择 Free")
   expect(app.shows("继续使用 Free")).toBe(true)
 
-  // 点付费档 → 回第 1 步登录，档位不被选中
+  // 点付费档 → 回到登录卡，档位不被选中
   await app.press("Plus 套餐")
   await app.waitFor("使用 Google 登录")
   expect(app.shows("继续使用 Plus")).toBe(false)
+
+  // 跳过登录继续走完：订阅 Free → 导入模型 → 展示天气/股票/待办场景卡片 → 进入对话
+  await app.press("跳过登录，继续")
+  await app.waitFor("继续使用 Free")
+  await app.press("继续使用 Free")
+
+  // 步骤 4：导入模型
+  await app.waitFor("接入你的模型")
+  await app.press("使用内置默认模型")
+
+  // 步骤 5：场景卡片展示（天气 / 股票 / 待办）
+  await app.waitFor("开始使用")
+  const showcase = app.texts().join(" ")
+  expect(showcase).toContain("上海")
+  expect(showcase).toContain("Apple")
+  expect(showcase).toContain("今天的待办")
+
+  await app.press("开始使用")
+  await app.waitFor(HOME_MARK)
+  expect(app.shows("你创建了 Nova")).toBe(true)
 })
 
 const WEATHER_VIEW = {
@@ -3241,7 +3266,7 @@ test("日期分隔线与引用头：按本地日历日分组，引用块折行�
 
 test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退出，连接手机入口独立", async () => {
   const app = await open(ENTRY, { width: 900, height: 520, network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
@@ -3260,7 +3285,7 @@ test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退�
 
 test("权限中心与诊断分节可达，诊断仅在用户点击后运行", async () => {
   const app = await open(ENTRY, { width: 900, height: 520, network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
   await app.press("账户菜单")
@@ -3289,7 +3314,7 @@ test("账户用量汇总只累加真实日记录中的调用与 token", () => {
 
 test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧授权说明", async () => {
   const app = await open(ENTRY, { width: 900, height: 420, network: {} })
-  await app.waitFor("使用 Google 登录")
+  await app.waitFor("创建助理")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
