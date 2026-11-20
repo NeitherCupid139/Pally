@@ -366,9 +366,11 @@ function Skeleton(props: { width?: number; height: number; circle?: boolean }) {
 			style={{
 				width: props.circle ? props.height : props.width,
 				height: props.height,
-				borderRadius: props.circle ? props.height / 2 : 4,								backgroundColor: T.defaultSoft,
+				borderRadius: props.circle ? props.height / 2 : 4,
+				backgroundColor: T.defaultSoft,
 				animationName: "pulse",
-				animationDuration: "1.5s",
+				animationDuration: "1s",
+				animationTimingFunction: "linear",
 				animationIterationCount: "infinite",
 				alignSelf: props.width === undefined ? "stretch" : "flex-start",
 			}}

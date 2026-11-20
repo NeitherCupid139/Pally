@@ -18,12 +18,13 @@
 // `MenuBody` / `MenuEntry` 已导出（2026-10-27）：app 的菜单不再自绘——`shared/ui`
 // 的侧边栏 bot 菜单与 Composer「添加」菜单都直接复用它。
 
-import { Text, View, effect, signal, type DimensionValue, type JSX, type ViewStyle, type ViewRef } from "nsh";
+import { LayoutAnimation, Text, View, effect, reduceMotion, signal, type DimensionValue, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
+import { TCssEase, TDuration, TEase, badgePopMotion, enterMotion } from "./motion";
 
 // ---------------------------------------------------------------------------
 // Breadcrumbs
@@ -318,13 +319,36 @@ function PaginationDemo() {
 // Tabs
 // ---------------------------------------------------------------------------
 
-/** 过渡参数（tabs.css）：指示器 translate 250ms `--ease-out-fluid`；tab 的
- * color / opacity 150ms `--ease-smooth`（= ease）。 */
+/** 过渡参数（对齐 transitions.dev 16-tabs-sliding）：指示器 translate 250ms smooth-out；
+ * tab 文字色 / 透明度 150ms ease-in-out。 */
 const INDICATOR_MOTION: { duration: number; easing: Easing } = {
-	duration: 250,
-	easing: [0.32, 0.72, 0, 1],
+	duration: TDuration.fast,
+	easing: TEase.smoothOut,
 };
-const TAB_MOTION: { duration: number; easing: Easing } = { duration: 150, easing: "ease" };
+const TAB_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.inOut };
+
+/** 03-notification-badge：红点弹出（scale 0 → 1，500ms bounce）。 */
+function TabBadgeDot(props: { borderColor: string }) {
+	const pop = badgePopMotion();
+	return (
+		<View
+			style={[
+				{
+					position: "absolute",
+					top: -2,
+					right: -4,
+					width: 7,
+					height: 7,
+					borderRadius: 999,
+					backgroundColor: "#FF3B30",
+					borderWidth: 1,
+					borderColor: props.borderColor,
+				},
+				pop.style,
+			]}
+		/>
+	);
+}
 
 /** Tabs：根 w-full max-w-md（448）gap 8；
  * list-container default 底、圆角 radius×2.5 = 20；list p 4；tab `w-full`
@@ -412,10 +436,17 @@ function Tabs(props: {
 		} else if (allMeasured && target !== current && target >= 0 && target < props.tabs.length) {
 			const previous = current;
 			current = target;
-			shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
-			tone[previous]?.timing(0, TAB_MOTION);
-			tone[target]?.timing(1, TAB_MOTION);
-			dim[target]?.timing(1, TAB_MOTION);
+			if (reduceMotion()) {
+				shift.set(xs[target]! - xs[0]!);
+				tone[previous]?.set(0);
+				tone[target]?.set(1);
+				dim[target]?.set(1);
+			} else {
+				shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
+				tone[previous]?.timing(0, TAB_MOTION);
+				tone[target]?.timing(1, TAB_MOTION);
+				dim[target]?.timing(1, TAB_MOTION);
+			}
 		}
 	});
 
@@ -426,10 +457,17 @@ function Tabs(props: {
 		internalActive.set(index);
 		const xs = origins.map((origin) => origin());
 		if (xs.every((x) => x !== null) && xs[index] !== undefined) {
-			shift.timing(xs[index]! - xs[0]!, INDICATOR_MOTION);
-			tone[previous]?.timing(0, TAB_MOTION);
-			tone[index]?.timing(1, TAB_MOTION);
-			dim[index]?.timing(1, TAB_MOTION);
+			if (reduceMotion()) {
+				shift.set(xs[index]! - xs[0]!);
+				tone[previous]?.set(0);
+				tone[index]?.set(1);
+				dim[index]?.set(1);
+			} else {
+				shift.timing(xs[index]! - xs[0]!, INDICATOR_MOTION);
+				tone[previous]?.timing(0, TAB_MOTION);
+				tone[index]?.timing(1, TAB_MOTION);
+				dim[index]?.timing(1, TAB_MOTION);
+			}
 		}
 		props.onChange?.(index);
 	};
@@ -497,19 +535,7 @@ function Tabs(props: {
 							color={getActive() === index ? T.accent : palette().muted}
 						/>
 						<If when={typeof props.badges?.[index] === "function" ? (props.badges[index] as () => boolean)() : !!props.badges?.[index]}>
-							<View
-								style={{
-									position: "absolute",
-									top: -2,
-									right: -4,
-									width: 7,
-									height: 7,
-									borderRadius: 999,
-									backgroundColor: "#FF3B30",
-									borderWidth: 1,
-									borderColor: palette().pill,
-								}}
-							/>
+							<TabBadgeDot borderColor={palette().pill} />
 						</If>
 					</View>
 				) : (
@@ -786,12 +812,24 @@ function DropdownDemo() {
 // Disclosure / DisclosureGroup
 // ---------------------------------------------------------------------------
 
-/** 单条 Disclosure：触发行 + p 8 正文。 */
+/** 单条 Disclosure（对齐 transitions.dev 21-accordion：chevron scaleY 250ms smooth-out 翻转 + 内容淡入）。 */
+function DisclosureBody(props: { body: string }) {
+	const enter = enterMotion(4, TDuration.fast);
+	return (
+		<View style={enter.style}>
+			<Text style={{ padding: space.x2, fontSize: text.sm.size, color: T.muted }}>{props.body}</Text>
+		</View>
+	);
+}
+
 function Disclosure(props: { title: string; body: string; open: () => boolean; onToggle: () => void }) {
-	const tree = (expanded: boolean) => (
+	return (
 		<View>
 			<Button
-				onPress={props.onToggle}
+				onPress={() => {
+					if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
+					props.onToggle();
+				}}
 				accessibilityLabel={props.title}
 				style={{ flexDirection: "row", alignItems: "center", paddingVertical: space.x3, gap: space.x3 }}
 				hoverStyle={{}}
@@ -799,21 +837,21 @@ function Disclosure(props: { title: string; body: string; open: () => boolean; o
 				<Text style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 					{props.title}
 				</Text>
-				<If when={expanded} else={<Icons name="chevron-down" size={16} color={T.muted} />}>
-					<View style={{ transform: [{ rotate: "180deg" }] }}>
-						<Icons name="chevron-down" size={16} color={T.muted} />
-					</View>
-				</If>
+				<View
+					style={{
+						transform: [{ scaleY: props.open() ? -1 : 1 }],
+						transitionProperty: "transform",
+						transitionDuration: TDuration.fast,
+						transitionTimingFunction: TCssEase.smoothOut,
+					}}
+				>
+					<Icons name="chevron-down" size={16} color={T.muted} />
+				</View>
 			</Button>
-			<If when={expanded}>
-				<Text style={{ padding: space.x2, fontSize: text.sm.size, color: T.muted }}>{props.body}</Text>
+			<If when={props.open()}>
+				<DisclosureBody body={props.body} />
 			</If>
 		</View>
-	);
-	return (
-		<If when={props.open()} else={tree(false)}>
-			{tree(true)}
-		</If>
 	);
 }
 

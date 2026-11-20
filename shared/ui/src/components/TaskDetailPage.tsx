@@ -36,7 +36,7 @@ import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Icons } from "../../../components/src/Icons"
-import { EASE_TRAVEL } from "../../../components/src/kit/motion"
+import { EASE_TRAVEL, TDuration } from "../../../components/src/kit/motion"
 import {
   bridgeCommand,
   cancelTask,
@@ -92,9 +92,9 @@ function planForResult(raw: string): CardPlan {
   return plan
 }
 
-/** 进场 / 退场时长（位移走 travel 曲线）。 */
-const PUSH_IN_MS = 260
-const PUSH_OUT_MS = 200
+/** 进场 / 退场时长（对齐 transitions.dev 08-page-side-by-side：进 250ms / 退 150ms smooth-out）。 */
+const PUSH_IN_MS = TDuration.fast
+const PUSH_OUT_MS = TDuration.quick
 
 /** 任务状态 → 中文标签与色调（与 Tasks 页 `CLI_KIND` 同口径）。 */
 const STATE_LABEL: Record<string, { label: string; fg: string; bg: string }> = {

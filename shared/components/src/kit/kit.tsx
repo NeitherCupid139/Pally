@@ -9,7 +9,7 @@ import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
-import { FOCUS_RING, MOTION_FEEDBACK, SPIN_DURATION } from "./motion";
+import { FOCUS_RING, MOTION_FEEDBACK, SPIN_DURATION, TDuration, dropdownEnterMotion, tooltipEnterMotion } from "./motion";
 
 /** 浅色档：套件主题色板。 */
 const T_LIGHT = {
@@ -362,6 +362,17 @@ export function DemoBlock(props: {
  * Overlay **不继承触发器宽度**，固定宽的直接给数；随容器撑满的（stretch）
  * 按所在容器算好传定值。菜单内容（MenuBody / SuggestPopover / DatePickerBody
  * 等）是自带底色阴影的整卡，不用再包样式。 */
+/** 锚定浮层表面：每次挂载按 transitions.dev 05-menu-dropdown 入场（scale 0.97→1，250ms）。 */
+function PopoverSurface(props: { placement: Placement; style?: ViewStyle; children: JSX.Element | JSX.Element[] }) {
+	const offsetY = props.placement === "top" ? 4 : -4;
+	const enter = dropdownEnterMotion(offsetY);
+	return (
+		<View style={[props.style ?? {}, enter.style]}>
+			{props.children}
+		</View>
+	);
+}
+
 export function KitPopover(props: {
 	open: () => boolean;
 	anchor: () => ViewRef | null;
@@ -374,18 +385,21 @@ export function KitPopover(props: {
 	style?: ViewStyle;
 	children: JSX.Element | JSX.Element[];
 }) {
+	const placement = props.placement ?? "bottom";
 	return (
 		<If when={props.open() && !!props.anchor()}>
 			<Overlay
 				anchor={props.anchor() ?? null}
-				placement={props.placement ?? "bottom"}
+				placement={placement}
 				align={props.align ?? "start"}
 				offset={props.offset ?? 6}
 				onPressOutside={props.onClose}
 				onCancel={props.onClose}
-				style={{ width: props.width, ...(props.style ?? {}) }}
+				style={{ width: props.width }}
 			>
-				{props.children}
+				<PopoverSurface placement={placement} style={props.style}>
+					{props.children}
+				</PopoverSurface>
 			</Overlay>
 		</If>
 	);
@@ -476,6 +490,7 @@ export function KitTooltip(props: {
 	// 箭头在气泡朝向触发器的那一侧：top 气泡在上箭头在下、left 气泡在左箭头在右，
 	// bottom / right 反之（箭头排在前面）。
 	const arrowFirst = placement === "bottom" || placement === "right";
+	const tipEnter = tooltipEnterMotion();
 	return (
 		<View
 			style={{ alignSelf: "flex-start", ...(props.triggerStyle ?? {}) }}
@@ -484,14 +499,14 @@ export function KitTooltip(props: {
 					placement={placement}
 					align={props.align ?? "center"}
 					offset={offset}
-					delay={props.delay ?? 0}
+					delay={props.delay ?? TDuration.micro}
 					disabled={props.disabled}
 					style={{ flexDirection: vertical ? "column" : "row", alignItems: "center" }}
 				>
 					<If when={arrow && arrowFirst}>
 						<TooltipArrow placement={placement} />
 					</If>
-					<View style={{ ...tooltipBubble(), ...(props.style ?? {}) }}>
+					<View style={[tooltipBubble(), props.style ?? {}, tipEnter.style]}>
 						<If when={typeof props.content === "string"} else={props.content}>
 							<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, color: T.foreground }}>
 								{props.content}

@@ -30,7 +30,7 @@ import {
 import { Button } from "nsh/base"
 import { Icons, type IconsName } from "../Icons"
 import { DemoBlock, KitTooltip, Spinner, T, TShadow } from "./kit"
-import { EASE_ARRIVAL, FOCUS_RING, loopValue, MOTION_FEEDBACK } from "./motion"
+import { EASE_ARRIVAL, FOCUS_RING, loopValue, MOTION_FEEDBACK, TCssEase, TDuration } from "./motion"
 
 export type ThinkingVariant = "steps" | "reasoning" | "search" | "coding"
 
@@ -79,7 +79,7 @@ export interface ThinkingRow {
 	href?: string
 }
 
-const EASE = "cubic-bezier(0.23, 1, 0.32, 1)"
+const EASE = TCssEase.smoothOut
 
 const toneColor = (tone?: ToolChipTone) =>
 	tone === "add" ? T.success : tone === "del" ? T.danger : T.muted
@@ -199,10 +199,10 @@ export function DiffChip(props: {
 	const enter = createMotion({
 		enter: {
 			keyframes: { opacity: [0, 1], translateY: [6, 0] },
-			duration: 250,
+			duration: TDuration.fast,
 			easing: EASE_ARRIVAL,
 		},
-		delay: props.index * 80,
+		delay: props.index * TDuration.stagger,
 	})
 	const d = () => props.diff()
 	return (
@@ -315,10 +315,10 @@ function ThinkingRowView(props: {
 	const enter = createMotion({
 		enter: {
 			keyframes: { opacity: [0, 1], translateY: [8, 0] },
-			duration: 320,
+			duration: TDuration.fast,
 			easing: EASE_ARRIVAL,
 		},
-		delay: props.index * 120,
+		delay: props.index * TDuration.stagger,
 	})
 	const row = () => props.row()
 	const hovered = signal(false)
@@ -621,7 +621,7 @@ export function ThinkingTrace(props: ThinkingTraceProps) {
 
 	const selectedId = signal<string | null>(null)
 	const lineH = signal(0)
-	const shimmer = loopValue(0, { from: 0.5, to: 1, duration: 1400 })
+	const shimmer = loopValue(0, { from: 0.45, to: 1, duration: 2000 })
 	const diffs = () => props.diffs?.() ?? []
 
 	return (
@@ -678,9 +678,9 @@ export function ThinkingTrace(props: ThinkingTraceProps) {
 					</If>
 					<View
 						style={{
-							transform: [{ rotate: expanded() ? "180deg" : "0deg" }],
+							transform: [{ scaleY: expanded() ? -1 : 1 }],
 							transitionProperty: "transform",
-							transitionDuration: 300,
+							transitionDuration: TDuration.fast,
 							transitionTimingFunction: EASE,
 						}}
 					>

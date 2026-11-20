@@ -18,12 +18,13 @@
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
 import { Input as NshInput } from "nsh/base";
-import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type ViewRef } from "nsh";
+import { Text, View, effect, reduceMotion, signal, type Align, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
+import { TDuration, TEase } from "./motion";
 
 // focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框
 // 宿主的水平裁切（文字滚动用）切掉左右两段——宽度设死时外圈没有留位。
@@ -1218,15 +1219,11 @@ function InputOTPDemo() {
  * stroke-dashoffset 150ms linear 15ms 的近似——Icon 画不了 stroke，指示
  * 子树持久挂载走 opacity 淡入（进入方向带 15ms 延迟）。切换由动画值驱动
  * 单棵持久子树完成（If 双实例换的是新节点、建不出过渡），与 Switch 同路数。 */
-const CHECK_BLOOM_MOTION: { duration: number; easing: Easing } = { duration: 100, easing: "linear" };
-const CHECK_BLOOM_FADE: { duration: number; easing: Easing } = { duration: 200, easing: "linear" };
-const CHECK_EDGE_MOTION: { duration: number; easing: Easing } = { duration: 200, easing: "easeOut" };
+const CHECK_BLOOM_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
+const CHECK_BLOOM_FADE: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
+const CHECK_EDGE_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
 
-/** 复选框：控件 16 圆角 6，未选中白底 +
- * field 影（hover 淡入 1px 浅边框——hover 变边框走外层 View 收 hover +
- * 动画值内圈层），选中/半选 accent 底绽开 + 白勾（10、stroke 2.5）/白杠 12
- * 淡入；invalid 未选 = danger 内圈、选中/半选 = danger 底白指示；secondary
- * 档无影。 */
+/** 复选框（对齐 transitions.dev 25-checkbox-check：150ms 填充、350ms 勾画 / 150ms 取消、smooth-out）。 */
 function Checkbox(props: {
 	selected?: () => boolean;
 	indeterminate?: boolean;
@@ -1254,6 +1251,15 @@ function Checkbox(props: {
 	effect(() => {
 		const on = (props.selected?.() ?? false) || props.indeterminate === true;
 		const over = props.disabled !== true && hovered();
+		if (reduceMotion()) {
+			bloomOpa.set(on ? 1 : 0);
+			bloomScale.set(on ? 1 : 0);
+			hoverTint.set(over && on ? 1 : 0);
+			edgeOpa.set(over && !on && props.invalid !== true ? 1 : 0);
+			badOpa.set(props.invalid === true && !on ? 1 : 0);
+			markOpa.set(on ? 1 : 0);
+			return;
+		}
 		bloomOpa.timing(on ? 1 : 0, CHECK_BLOOM_FADE);
 		bloomScale.timing(on ? 1 : 0, CHECK_BLOOM_MOTION);
 		hoverTint.timing(over && on ? 1 : 0, CHECK_EDGE_MOTION);
@@ -1261,7 +1267,7 @@ function Checkbox(props: {
 		badOpa.timing(props.invalid === true && !on ? 1 : 0, CHECK_EDGE_MOTION);
 		markOpa.timing(
 			on ? 1 : 0,
-			on ? { duration: 150, easing: "linear", delay: 15 } : { duration: 200, easing: "linear" },
+			on ? { duration: TDuration.medium, easing: TEase.smoothOut } : { duration: TDuration.quick, easing: TEase.smoothOut },
 		);
 	});
 	return (
@@ -2301,14 +2307,13 @@ function SelectDemo() {
 	);
 }
 
-/** Switch 动效（switch.css 的 transition 声明）：拇指位移 300ms
- * `--ease-out-fluid`、轨道底色 250ms `--ease-smooth`（= ease）——悬停变色
- * 走同一条 transition，用同一参数。 */
+/** Switch 动效（对齐 transitions.dev 27-toggle）：拇指位移 350ms 轻微过冲回弹
+ * `--toggle-ease` [0.34, 1.35, 0.64, 1]，轨道底色 150ms smooth-out。 */
 const SWITCH_THUMB_MOTION: { duration: number; easing: Easing } = {
-	duration: 300,
-	easing: [0.32, 0.72, 0, 1],
+	duration: TDuration.medium,
+	easing: TEase.toggle,
 };
-const SWITCH_TINT_MOTION: { duration: number; easing: Easing } = { duration: 250, easing: "ease" };
+const SWITCH_TINT_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
 
 /** Switch 三档尺寸（switch.css 桌面档）：轨 32×16 / 40×20 / 48×24，
  * 拇指 19×14 / 22×16 / 26×20。 */
@@ -2322,7 +2327,7 @@ const SWITCH_SIZE = {
  * field 影；size 三档、标签可在轨道前后（labelBefore）、拇指内可放开/关
  * 图标（With Icons）、选中轨道底色可覆盖（彩色档）。
  * 切换是动画值驱动的单棵持久子树——If 双实例切换换的是新节点、建不出
- * 过渡，style 派生值又会冻结：拇指 translateX 300ms、轨道染色 250ms；
+ * 过渡，style 派生值又会冻结：拇指 translateX 350ms 过冲回弹、轨道染色 150ms；
  * 悬停色 = 轨内两张 absolute 色层的动画 opacity（hover 事件只有 View 有，
  * 所以外包一层 View 收 onMouseEnter/Out）。 */
 function Switch(props: {
@@ -2355,6 +2360,13 @@ function Switch(props: {
 	effect(() => {
 		const on = props.checked();
 		const over = props.disabled !== true && hovered();
+		if (reduceMotion()) {
+			slide.set(on ? 1 : 0);
+			tint.set(on ? 1 : 0);
+			offHover.set(over && !on ? 1 : 0);
+			onHover.set(over && on ? 1 : 0);
+			return;
+		}
 		slide.timing(on ? 1 : 0, SWITCH_THUMB_MOTION);
 		tint.timing(on ? 1 : 0, SWITCH_TINT_MOTION);
 		offHover.timing(over && !on ? 1 : 0, SWITCH_TINT_MOTION);

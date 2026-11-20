@@ -27,8 +27,9 @@ import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, KitTooltip, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { Avatar, Chip } from "./kit-display";
+import { backdropEnterMotion, modalEnterMotion, toastEnterMotion } from "./motion";
 
-/** 浮层卡通用框。 */
+/** 浮层卡通用框（06-modal：每次挂载从 scale 0.96 → 1，250ms smooth-out 入场）。 */
 function OverlayCard(props: {
 	children: JSX.Element | JSX.Element[];
 	width?: number;
@@ -36,17 +37,48 @@ function OverlayCard(props: {
 	/** 满幅：占满背景幕内容区（背景幕边距保留），同 AlertDialog 的 cover 档。 */
 	cover?: boolean;
 }) {
+	const enter = modalEnterMotion();
 	return (
 		<View
-			style={{
-				gap: space.x2,
-				width: props.cover ? "100%" : props.width,
-				height: props.cover ? "100%" : undefined,
-				padding: props.padding ?? space.x6,
-				borderRadius: 24,
-				backgroundColor: T.surface,
-				boxShadow: TShadow.overlay,
-			}}
+			style={[
+				{
+					gap: space.x2,
+					width: props.cover ? "100%" : props.width,
+					height: props.cover ? "100%" : undefined,
+					padding: props.padding ?? space.x6,
+					borderRadius: 24,
+					backgroundColor: T.surface,
+					boxShadow: TShadow.overlay,
+				},
+				enter.style,
+			]}
+		>
+			{props.children}
+		</View>
+	);
+}
+
+/** 模态框背景幕：150ms smooth-out 淡入。 */
+function ModalBackdrop(props: {
+	justifyContent?: "flex-start" | "flex-end" | "center";
+	dimmed?: boolean;
+	children: JSX.Element | JSX.Element[];
+}) {
+	const fade = backdropEnterMotion();
+	return (
+		<View
+			style={[
+				{
+					width: windowSize().width,
+					height: windowSize().height,
+					flexDirection: "column",
+					alignItems: "center",
+					justifyContent: props.justifyContent ?? "center",
+					padding: space.x10,
+					backgroundColor: props.dimmed === false ? "transparent" : T.backdrop,
+				},
+				{ opacity: fade.opacity },
+			]}
 		>
 			{props.children}
 		</View>
@@ -78,21 +110,11 @@ function Modal(props: {
 	return (
 		<If when={props.open()}>
 			<Overlay onCancel={props.onClose}>
-				<View
-					style={{
-						width: windowSize().width,
-						height: windowSize().height,
-						flexDirection: "column",
-						alignItems: "center",
-						justifyContent: "center",
-						padding: space.x10,
-						backgroundColor: T.backdrop,
-					}}
-				>
+				<ModalBackdrop>
 					<OverlayCard width={props.width} padding={props.padding} cover={props.cover}>
 						{props.children}
 					</OverlayCard>
-				</View>
+				</ModalBackdrop>
 			</Overlay>
 		</If>
 	);
@@ -201,28 +223,11 @@ function AlertDialog(props: {
 	return (
 		<If when={props.open()}>
 			<Overlay>
-				<View
-					style={{
-						width: windowSize().width,
-						height: windowSize().height,
-						flexDirection: "column",
-						alignItems: "center",
-						justifyContent:
-							placement === "top" ? "flex-start" : placement === "bottom" ? "flex-end" : "center",
-						padding: space.x10,
-						backgroundColor: dimmed ? T.backdrop : "transparent",
-					}}
+				<ModalBackdrop
+					justifyContent={placement === "top" ? "flex-start" : placement === "bottom" ? "flex-end" : "center"}
+					dimmed={dimmed}
 				>
-					<View
-						style={{
-							width: size === "cover" ? "100%" : (width ?? undefined),
-							height: size === "cover" ? "100%" : undefined,
-							padding: space.x6,
-							borderRadius: 24,
-							backgroundColor: T.surface,
-							boxShadow: TShadow.overlay,
-						}}
-					>
+					<OverlayCard width={width ?? undefined} cover={size === "cover"}>
 						<View style={{ position: "absolute", right: 16, top: 16 }}>
 							<CloseButton onPress={() => props.onOpenChange(false)} />
 						</View>
@@ -279,8 +284,8 @@ function AlertDialog(props: {
 							</If>
 						</View>
 						</If>
-					</View>
-				</View>
+					</OverlayCard>
+				</ModalBackdrop>
 			</Overlay>
 		</If>
 	);
@@ -1130,24 +1135,28 @@ function mkToastQueue() {
  * 顶对齐）] gap 6、px 16 py 12、圆角 24、bg-surface + overlay 影；标题
  * 14/20 medium（variant 色）、描述 14/20 muted；右上角 CloseButton 出角
  * (−4,−4)、悬停卡片才显（onMouseEnter/Out + 信号 + If）。 */
-function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: number) => void }) {
+function ToastCard(props: { item: ToastItem; width: number; fromTop?: boolean; onDismiss: (id: number) => void }) {
 	const hovered = signal(false);
+	const enter = toastEnterMotion(props.fromTop);
 	const style = () => TOAST_STYLE[props.item.variant ?? "default"];
 	return (
 		<View
 			onMouseEnter={() => hovered.set(true)}
 			onMouseLeave={() => hovered.set(false)}
-			style={{
-				flexDirection: "row",
-				alignItems: "flex-start",
-				gap: 6,
-				width: props.width,
-				paddingHorizontal: 16,
-				paddingVertical: 12,
-				borderRadius: 24,
-				backgroundColor: T.surface,
-				boxShadow: TShadow.overlay,
-			}}
+			style={[
+				{
+					flexDirection: "row",
+					alignItems: "flex-start",
+					gap: 6,
+					width: props.width,
+					paddingHorizontal: 16,
+					paddingVertical: 12,
+					borderRadius: 24,
+					backgroundColor: T.surface,
+					boxShadow: TShadow.overlay,
+				},
+				enter.style,
+			]}
 		>
 			<View style={{ padding: 4 }}>
 				<Icons name={props.item.indicator ?? style().icon} size={16} color={style().indicator} />
@@ -1213,6 +1222,7 @@ function ToastRegion(props: {
 							<ToastCard
 								item={item()}
 								width={Math.min(460, windowSize().width - 32)}
+								fromTop={atTop}
 								onDismiss={props.onDismiss}
 							/>
 						)}

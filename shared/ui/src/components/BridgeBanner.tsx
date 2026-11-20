@@ -12,12 +12,12 @@ import { Text, View } from "nsh"
 import { bridgeStatus } from "../bridge"
 import { Icons } from "../../../components/src/Icons"
 import { StyledButton } from "../../../components/src/kit/kit"
-import { enterMotion } from "../../../components/src/kit/motion"
+import { toastEnterMotion } from "../../../components/src/kit/motion"
 import { Spinner } from "./Spinner"
 
-/** 横幅本体单独成件：只在状态出现时挂载，入场动效才有因。 */
+/** 横幅本体单独成件：只在状态出现时挂载，按 transitions.dev 22-toast 从顶部落入。 */
 function BannerBody(props: { connecting: () => boolean; onDismiss: () => void }) {
-  const enter = enterMotion(-6, 240)
+  const enter = toastEnterMotion(true)
   return (
     <View
       style={[
