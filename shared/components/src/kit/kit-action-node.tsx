@@ -18,7 +18,8 @@
 // 4. 只留一个命中矩形（demo 原是两块拼的 L 形——卡面区域反正被 zIndex 1 的
 //    卡自己盖住，一块等价）。
 
-import { View, effect, platform, reduceMotion, signal, type JSX } from "nsh";
+import { View, createAnimatedValue, effect, platform, reduceMotion, signal, type JSX } from "nsh";
+import { TDuration, TEase } from "./motion";
 import { Icons, type IconsName } from "../Icons";
 import { StyledButton, T } from "./kit";
 
@@ -314,6 +315,109 @@ export function ActionFan(props: {
  *  行为；2026-11-15 人工指示：不用描边透明档）36×36，与扇形几何对齐。反馈态
  *  （复制成功换图标 / 变绿等）由调用方给访问器——`icon` / `label` / `color`
  *  都收访问器。 */
+/** 扇钮图标切换动效：图标名或颜色变化时（如放大 ↔ 缩小、复制 → 已复制），
+ *  旧图标缩放淡出、新图标带轻微弹性缩放淡入；reduceMotion 下直切。 */
+function AnimatedFanIcon(props: {
+	icon: IconsName | (() => IconsName)
+	color?: () => string | undefined
+}) {
+	const readIcon = (): IconsName =>
+		typeof props.icon === "function" ? props.icon() : props.icon;
+	const readColor = (): string => props.color?.() ?? T.muted;
+
+	const current = signal<{ name: IconsName; color: string }>({
+		name: readIcon(),
+		color: readColor(),
+	});
+	const previous = signal<{ name: IconsName; color: string } | null>(null);
+	const inOpacity = createAnimatedValue(1);
+	const inScale = createAnimatedValue(1);
+	const outOpacity = createAnimatedValue(0);
+	const outScale = createAnimatedValue(0.45);
+	let clearTimer: ReturnType<typeof setTimeout> | null = null;
+
+	effect(() => {
+		const nextName = readIcon();
+		const nextColor = readColor();
+		const cur = current();
+		if (nextName === cur.name && nextColor === cur.color) return;
+
+		if (clearTimer !== null) {
+			clearTimeout(clearTimer);
+			clearTimer = null;
+		}
+
+		if (reduceMotion()) {
+			previous.set(null);
+			current.set({ name: nextName, color: nextColor });
+			inOpacity.set(1);
+			inScale.set(1);
+			outOpacity.set(0);
+			return;
+		}
+
+		previous.set(cur);
+		current.set({ name: nextName, color: nextColor });
+
+		outOpacity.set(1);
+		outScale.set(1);
+		void outOpacity.timing(0, { duration: TDuration.quick, easing: TEase.out });
+		void outScale.timing(0.45, { duration: TDuration.quick, easing: TEase.out });
+
+		inOpacity.set(0);
+		inScale.set(0.42);
+		void inOpacity.timing(1, { duration: TDuration.fast, easing: TEase.smoothOut });
+		void inScale.timing(1, { duration: 280, easing: TEase.toggle });
+
+		clearTimer = setTimeout(() => {
+			previous.set(null);
+			clearTimer = null;
+		}, 290);
+	});
+
+	effect(() => () => {
+		if (clearTimer !== null) {
+			clearTimeout(clearTimer);
+			clearTimer = null;
+		}
+	});
+
+	return (
+		<View style={{ width: 16, height: 16, position: "relative", alignItems: "center", justifyContent: "center" }}>
+			<If when={previous() !== null}>
+				<View
+					accessibilityElementsHidden
+					style={{
+						position: "absolute",
+						left: 0,
+						top: 0,
+						width: 16,
+						height: 16,
+						alignItems: "center",
+						justifyContent: "center",
+						opacity: outOpacity,
+						transform: [{ scale: outScale }],
+					}}
+				>
+					<Icons name={previous()!.name} size={16} weight={2} color={previous()!.color} />
+				</View>
+			</If>
+			<View
+				style={{
+					width: 16,
+					height: 16,
+					alignItems: "center",
+					justifyContent: "center",
+					opacity: inOpacity,
+					transform: [{ scale: inScale }],
+				}}
+			>
+				<Icons name={current().name} size={16} weight={2} color={current().color} />
+			</View>
+		</View>
+	);
+}
+
 export function ActionFanButton(props: {
 	label: string | (() => string)
 	icon: IconsName | (() => IconsName)
@@ -325,14 +429,7 @@ export function ActionFanButton(props: {
 	return (
 		<StyledButton
 			label={props.label}
-			lead={
-				<Icons
-					name={typeof props.icon === "function" ? props.icon() : props.icon}
-					size={16}
-					weight={2}
-					color={props.color?.() ?? T.muted}
-				/>
-			}
+			lead={<AnimatedFanIcon icon={props.icon} color={props.color} />}
 			iconOnly
 			size="md"
 			variant={2}

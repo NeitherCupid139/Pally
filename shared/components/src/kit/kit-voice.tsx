@@ -247,13 +247,15 @@ export function VoiceBeam(props: {
 	processing: AnimatedValue;
 	/** 激活态控制整体显隐（0..1，原生 AnimatedValue）。 */
 	active?: AnimatedValue;
+	/** 暂停着色器时钟（未录音时零 GPU 开销）。 */
+	paused?: () => boolean;
 	radius?: number;
 	style?: ViewStyle;
 	children?: JSX.Element | JSX.Element[];
 }) {
 	const radius = props.radius ?? 24;
 	const dark = () => (colorScheme() === "dark" ? 1 : 0);
-	const still = () => reduceMotion();
+	const paused = () => reduceMotion() || !!props.paused?.();
 
 	return (
 		<View
@@ -302,7 +304,7 @@ export function VoiceBeam(props: {
 				>
 					<Shader
 						source={VOICE_BEAM_WGSL}
-						paused={still()}
+						paused={paused()}
 						uniforms={{
 							level: props.level,
 							processing: props.processing,
@@ -536,21 +538,36 @@ export function tokenizeTranscript(text: string): string[] {
 	return out;
 }
 
-export function VoiceRecorderPanel(props: {
-	botName: () => string;
-	/** 录音完成并拿到转写结果：写入输入框或直发。 */
+export interface VoiceController {
+	phase: () => VoicePhase;
+	active: () => boolean;
+	live: () => boolean;
+	caption: () => string;
+	tokens: () => string[];
+	revealedCount: () => number;
+	demoMode: () => boolean;
+	level: AnimatedValue;
+	processing: AnimatedValue;
+	beamOpacity: AnimatedValue;
+	start: () => void;
+	tapMic: () => void;
+	cancel: () => void;
+	dispose: () => void;
+}
+
+/** 语音输入状态机（供内联输入框与独立录音卡共用：含 Speech 识别、演示模式、光晕电平与思考态过渡）。 */
+export function createVoiceController(options: {
+	demoText?: () => string | null;
 	onComplete: (text: string) => void;
-	/** 关闭录音面板回到文字输入。 */
-	onClose: () => void;
-	/** 自动开始聆听（点麦克风按钮进来时为 true）。 */
-	autoStart?: boolean;
-}) {
+	onCancel?: () => void;
+}): VoiceController {
 	const phase = signal<VoicePhase>("idle");
 	const tokens = signal<string[]>([]);
 	const revealedCount = signal(0);
 	const demoMode = signal(false);
 	const level = createAnimatedValue(0.06);
-	const proc = createAnimatedValue(0);
+	const processing = createAnimatedValue(0);
+	const beamOpacity = createAnimatedValue(0);
 
 	let session: SpeechSession | null = null;
 	let timers: ReturnType<typeof setTimeout>[] = [];
@@ -591,6 +608,12 @@ export function VoiceRecorderPanel(props: {
 		);
 	};
 
+	const resetBeam = () => {
+		void processing.timing(0, { duration: 220, easing: EASE_SMOOTH_OUT });
+		void level.timing(0.06, { duration: 220, easing: EASE_SMOOTH_OUT });
+		void beamOpacity.timing(0, { duration: 220, easing: EASE_SMOOTH_OUT });
+	};
+
 	const startLevelPulse = () => {
 		if (reduceMotion()) {
 			level.set(0.42);
@@ -615,41 +638,56 @@ export function VoiceRecorderPanel(props: {
 		clearTimers();
 		phase.set("thinking");
 		void level.timing(0.14, { duration: 240, easing: EASE_SMOOTH_OUT });
-		void proc.timing(1, { duration: 260, easing: EASE_SMOOTH_OUT });
+		void processing.timing(1, { duration: 260, easing: EASE_SMOOTH_OUT });
 		later(() => {
-			void proc.timing(0, { duration: 260, easing: EASE_SMOOTH_OUT });
-			void level.timing(0.06, { duration: 260, easing: EASE_SMOOTH_OUT });
+			resetBeam();
 			phase.set("idle");
+			tokens.set([]);
+			revealedCount.set(0);
 			const trimmed = finalText.trim();
-			if (trimmed) props.onComplete(trimmed);
-		}, 1200);
+			if (trimmed) options.onComplete(trimmed);
+		}, reduceMotion() ? 220 : 850);
 	};
 
-	const startDemo = () => {
+	const startDemo = (customText?: string) => {
+		const words = customText ? tokenizeTranscript(customText) : DEMO_WORDS;
+		const fullText = customText ?? DEMO_WORDS.join("");
 		demoMode.set(true);
 		clearTimers();
-		tokens.set(DEMO_WORDS);
+		tokens.set(words);
 		revealedCount.set(0);
 		phase.set("listening");
-		void proc.timing(0, { duration: 180, easing: EASE_SMOOTH_OUT });
+		void beamOpacity.timing(1, { duration: 220, easing: EASE_SMOOTH_OUT });
+		void processing.timing(0, { duration: 180, easing: EASE_SMOOTH_OUT });
 		startLevelPulse();
-		DEMO_WORDS.forEach((_, i) => {
-			later(() => revealedCount.set(i + 1), 360 + i * DEMO_WORD_MS);
+		if (reduceMotion()) {
+			revealedCount.set(words.length);
+			later(() => finishThinking(fullText), 180);
+			return;
+		}
+		words.forEach((_, i) => {
+			later(() => revealedCount.set(i + 1), 240 + i * DEMO_WORD_MS);
 		});
 		later(
-			() => finishThinking(DEMO_WORDS.join("")),
-			360 + DEMO_WORDS.length * DEMO_WORD_MS + 500,
+			() => finishThinking(fullText),
+			240 + words.length * DEMO_WORD_MS + 360,
 		);
 	};
 
-	const startListening = () => {
+	const start = () => {
 		clearTimers();
 		stopSession(true);
 		tokens.set([]);
 		revealedCount.set(0);
 		demoMode.set(false);
+		const scripted = options.demoText?.()?.trim();
+		if (scripted) {
+			startDemo(scripted);
+			return;
+		}
 		phase.set("listening");
-		void proc.timing(0, { duration: 180, easing: EASE_SMOOTH_OUT });
+		void beamOpacity.timing(1, { duration: 220, easing: EASE_SMOOTH_OUT });
+		void processing.timing(0, { duration: 180, easing: EASE_SMOOTH_OUT });
 		startLevelPulse();
 
 		// 优先走 NSH 原生 Speech API；未授权或平台不支持时平滑切到语音动效演示
@@ -682,7 +720,7 @@ export function VoiceRecorderPanel(props: {
 						} else {
 							clearTimers();
 							phase.set("idle");
-							void level.timing(0.06, { duration: 200, easing: EASE_SMOOTH_OUT });
+							resetBeam();
 						}
 					});
 				} catch {
@@ -694,7 +732,7 @@ export function VoiceRecorderPanel(props: {
 			});
 	};
 
-	const onTapMic = () => {
+	const tapMic = () => {
 		if (phase() === "listening") {
 			if (session) {
 				stopSession(false);
@@ -704,27 +742,74 @@ export function VoiceRecorderPanel(props: {
 				finishThinking(tokens().join(""));
 			}
 		} else if (phase() === "idle") {
-			startListening();
+			start();
 		}
 	};
 
-	const onCancel = () => {
+	const cancel = () => {
 		clearTimers();
 		stopSession(true);
-		props.onClose();
+		phase.set("idle");
+		tokens.set([]);
+		revealedCount.set(0);
+		resetBeam();
+		options.onCancel?.();
 	};
 
-	effect(() => {
-		if (props.autoStart !== false) startListening();
-		return () => {
-			mounted = false;
-			clearTimers();
-			stopSession(true);
-		};
-	});
+	const dispose = () => {
+		mounted = false;
+		clearTimers();
+		stopSession(true);
+	};
 
-	const live = () => phase() === "listening";
-	const caption = () => VOICE_CAPTIONS[phase()];
+	return {
+		phase,
+		active: () => phase() !== "idle",
+		live: () => phase() === "listening",
+		caption: () => VOICE_CAPTIONS[phase()],
+		tokens,
+		revealedCount,
+		demoMode,
+		level,
+		processing,
+		beamOpacity,
+		start,
+		tapMic,
+		cancel,
+		dispose,
+	};
+}
+
+export function VoiceRecorderPanel(props: {
+	botName: () => string;
+	/** 录音完成并拿到转写结果：写入输入框或直发。 */
+	onComplete: (text: string) => void;
+	/** 关闭录音面板回到文字输入。 */
+	onClose: () => void;
+	/** 自动开始聆听（点麦克风按钮进来时为 true）。 */
+	autoStart?: boolean;
+	/** 预设演示文本（新手引导语音体验用）：非空时跳过麦克风权限直接逐字生成该文本。 */
+	demoText?: () => string | null;
+}) {
+	const ctrl = createVoiceController({
+		demoText: props.demoText,
+		onComplete: props.onComplete,
+		onCancel: props.onClose,
+	});
+	effect(() => {
+		if (props.autoStart !== false) ctrl.start();
+		return () => ctrl.dispose();
+	});
+	const phase = ctrl.phase;
+	const tokens = ctrl.tokens;
+	const revealedCount = ctrl.revealedCount;
+	const demoMode = ctrl.demoMode;
+	const level = ctrl.level;
+	const proc = ctrl.processing;
+	const live = ctrl.live;
+	const caption = ctrl.caption;
+	const onTapMic = ctrl.tapMic;
+	const onCancel = ctrl.cancel;
 
 	return (
 		<VoiceBeam

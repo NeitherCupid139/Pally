@@ -1104,6 +1104,10 @@ function ScrollShadow(props: {
 	visibility?: "auto" | "both" | "top" | "bottom" | "left" | "right" | "none";
 	/** 藏原生滚动条（Hide Scroll Bar 档）。 */
 	scrollbar?: boolean;
+	/** 允许滚出边界后回弹（默认 false；内容未溢出时一律关闭）。 */
+	bounces?: boolean;
+	/** 显式开关滚动手势（缺省按内容是否溢出视口自动启停）。 */
+	scrollable?: boolean;
 	/** 渐隐层颜色，默认 T.surface。 */
 	edge?: string;
 	/** 渐隐层上端颜色（宿主底色是渐变时用；缺省 = `edge`）。 */
@@ -1127,6 +1131,9 @@ function ScrollShadow(props: {
 	const offset = signal(0);
 	const viewLen = signal(0);
 	const contentLen = signal(0);
+	/** 内容确实超出视口（留 1px 容差防子像素误判）才允许滚动与回弹。 */
+	const canScroll = () => viewLen() > 0 && contentLen() > viewLen() + 1;
+	let scrollNode: { scrollTo?: (o: { x?: number; y?: number; animated?: boolean }) => void } | null = null;
 	const startFade = createAnimatedValue(0);
 	const endFade = createAnimatedValue(0);
 	let lastVisibility = "";
@@ -1135,8 +1142,16 @@ function ScrollShadow(props: {
 	// 初始视为「在底部」（首帧未滚动），只在离底时首次汇报 false。
 	let lastNearBottom = true;
 	effect(() => {
-		const pos = offset();
-		const max = Math.max(0, contentLen() - viewLen());
+		const view = viewLen();
+		const max = Math.max(0, contentLen() - view);
+		const rawPos = offset();
+		// 内容变短或切到短会话后若偏移悬在末尾之外，立即收回到合法上限（无溢出即回 0）。
+		if (view > 0 && rawPos > max + 1) {
+			offset.set(max);
+			props.onOffsetChange?.(max);
+			scrollNode?.scrollTo?.(vertical ? { y: max, animated: false } : { x: max, animated: false });
+		}
+		const pos = Math.min(rawPos, max);
 		const vis = props.visibility ?? "auto";
 		const startName = vertical ? "top" : "left";
 		const endName = vertical ? "bottom" : "right";
@@ -1179,18 +1194,23 @@ function ScrollShadow(props: {
 			]}
 		>
 			<Scroll
-				ref={props.scrollerRef}
+				ref={(node) => {
+					scrollNode = node as typeof scrollNode;
+					props.scrollerRef?.(node);
+				}}
 				horizontal={!vertical}
-				scrollbar={props.scrollbar}
+				scrollbar={props.scrollbar === false ? false : canScroll()}
+				scrollable={props.scrollable ?? canScroll()}
+				bounces={canScroll() ? (props.bounces ?? false) : false}
 				onScroll={(e) => {
-					const next = vertical ? e.offset.y : e.offset.x;
+					const next = Math.max(0, vertical ? e.offset.y : e.offset.x);
 					if (Math.abs(next - offset()) >= 1) {
 						offset.set(next);
 						props.onOffsetChange?.(next);
 					}
 				}}
 				onLayout={({ bounds }) => viewLen.set(vertical ? bounds.size.height : bounds.size.width)}
-				style={{ flex: 1 }}
+				style={{ flex: 1, minHeight: 0, minWidth: 0 }}
 			>
 				<View
 					onLayout={({ bounds }) => contentLen.set(vertical ? bounds.size.height : bounds.size.width)}

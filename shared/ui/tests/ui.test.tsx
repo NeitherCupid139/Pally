@@ -3810,7 +3810,7 @@ test("对话卡片响应式尺寸：宽屏支持中卡、窄屏自动降小卡�
   // 标准小/中卡与 ready 天气支持切换；地图 / 图表 / 小票 / 专注计时与未就绪天气不切换。
   expect(isResizableCardMessage({ id: "c1", kind: "card", card: { type: "todo", data: { title: "待办", items: [{ text: "买菜" }] } } })).toBe(true)
   expect(isResizableCardMessage({ id: "c2", kind: "card", card: { type: "download", data: { title: "下载", size: 10, sizeUnit: "GB", speed: 100, speedUnit: "Mbps" } } })).toBe(true)
-  expect(isResizableCardMessage({ id: "c3", kind: "card", card: { type: "map", data: { markers: [{ lat: 0, lng: 0, label: "A" }] } } })).toBe(false)
+  expect(isResizableCardMessage({ id: "c3", kind: "card", card: { type: "map", data: { markers: [{ id: "m1", title: "A", lat: 0, lon: 0 }] } } })).toBe(false)
   expect(isResizableCardMessage({ id: "c4", kind: "card", card: { type: "mermaid", data: { code: "flowchart LR\nA-->B" } } })).toBe(false)
   expect(isResizableCardMessage({ id: "w1", kind: "weather", city: "上海", days: 1, state: "ready", data: WEATHER_VIEW as unknown as WeatherView })).toBe(true)
   expect(isResizableCardMessage({ id: "w2", kind: "weather", city: "上海", days: 1, state: "loading" })).toBe(false)

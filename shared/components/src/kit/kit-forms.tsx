@@ -85,6 +85,13 @@ function Input(props: {
 		height: props.multiline ? 72 : 36,
 		width: props.width,
 		paddingHorizontal: space.x3,
+		...(props.multiline
+			? {
+					paddingVertical: space.x2_5,
+					lineHeight: text.sm.line,
+					textAlignVertical: "top" as const,
+				}
+			: {}),
 		borderRadius: 12,
 		backgroundColor: props.secondary ? T.defaultBg : T.surface,
 		boxShadow: props.secondary ? undefined : TShadow.field,
