@@ -86,22 +86,15 @@ test("标签页：页面 = shared/ui 真组件活预览（可独立挂载的页�
 	expect(texts).toContain("引导");
 	expect(texts).toContain("任务");
 	expect(texts).toContain("设置");
-	expect(texts).toContain("卡片一览");
+	expect(texts).not.toContain("卡片一览");
 	expect(texts).toContain("待接");
 	expect(texts.some((line) => line.includes("待接入"))).toBe(true);
 	expect(texts).toContain("移动端");
 	expect(texts).toContain("桌面端");
 	expect(texts).toContain("复制");
 
-	await app.press("label:页面 卡片一览");
-	const cards = app.texts();
-	expect(cards).toContain("本机取数");
-	expect(cards).toContain("按场景");
-	await app.press("label:移动端");
-	await app.press("label:桌面端");
-
 	await app.press("label:页面 引导");
-	expect(app.texts().some((line) => line.includes("继续"))).toBe(true);
+	expect(app.texts().some((line) => line.includes("创建助理"))).toBe(true);
 
 	await app.press("label:页面 设置");
 	expect(app.texts().some((line) => line.includes("关于") || line.includes("语言"))).toBe(true);
@@ -113,9 +106,9 @@ test("标签页：页面 = shared/ui 真组件活预览（可独立挂载的页�
 	expect(app.texts().some((line) => line.includes("待接入") && line.includes("任务"))).toBe(true);
 
 	await app.press("label:搜索");
-	await app.type("label:搜索框", "卡片");
-	await app.press("label:搜索 卡片一览");
-	expect(app.texts()).toContain("本机取数");
+	await app.type("label:搜索框", "设置");
+	await app.press("label:搜索 设置");
+	expect(app.texts().some((line) => line.includes("关于") || line.includes("语言"))).toBe(true);
 
 	await app.press("label:标签 组件");
 	expect(app.texts()).toContain("Button");
@@ -131,9 +124,14 @@ test("标签页：架构 = Mermaid 总览 + 子系统详情", async () => {
 
 	await app.press("label:架构 策略引擎");
 	texts = app.texts();
+	expect(texts.some((line) => line.includes("策略引擎 架构图"))).toBe(true);
+	expect(texts).toContain("返回总览");
 	expect(texts).toContain("负责什么");
 	expect(texts).toContain("不负责什么");
 	expect(texts.some((line) => line.includes("只能收紧"))).toBe(true);
+
+	await app.press("label:架构 架构总览");
+	expect(app.texts().some((line) => line.includes("Pally 架构总览"))).toBe(true);
 
 	await app.press("label:搜索");
 	await app.type("label:搜索框", "存储");

@@ -4,18 +4,20 @@
 // 向 asset-registry 注册头像 / 角标 / 品牌标，真组件照常渲染。
 //
 // 右栏顶部提供「移动端 / 桌面端」Tabs 切换预览视口尺寸，并同步覆盖 `shared/ui` 的
-// `useIsDesktop()`，让引导页、设置页（移动端 `SettingsPage` / 桌面端 `SettingsDialog`）
-// 与卡片一览按对应端形态实时重排。
+// `useIsDesktop()`，让引导页与设置页（移动端 `SettingsPage` / 桌面端 `SettingsDialog`）
+// 按对应端形态实时重排。
 
 import { Clipboard, signal, Text, View } from "nsh"
 import { Button } from "nsh/base"
 import { color, radius, space, text } from "../../../shared/components/src/kit/tokens"
+import { Icons } from "../../../shared/components/src/Icons"
 import { StyledButton } from "../../../shared/components/src/kit/kit"
+import { Badge } from "../../../shared/components/src/kit/kit-display"
+import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls"
 import { Tabs } from "../../../shared/components/src/kit/kit-navigation"
 import { setAppIcons, setBrandSvgs, setFaceImages } from "../../../shared/ui/src/asset-registry"
 import { setDesktopOverride } from "../../../shared/ui/src/lib"
 import { APP_ICONS, BRAND_SVGS, FACE_IMAGES } from "./ui-assets.gen"
-import CardsGallery from "../../../shared/ui/src/components/CardsGallery"
 import Onboarding from "../../../shared/ui/src/components/Onboarding"
 import { SettingsDialog, SettingsPage } from "../../../shared/ui/src/components/Settings"
 import {
@@ -41,16 +43,26 @@ const VIEWPORT_LABELS = ["移动端", "桌面端"]
 const MOBILE_FRAME_WIDTH = 390
 const MOBILE_FRAME_MAX_HEIGHT = 844
 
+export interface PageEntry {
+	id: string;
+	label: string;
+	ready: boolean;
+}
+
 /** 左栏页面清单：shared/ui 主应用里真实存在的页面。ready = 能在画廊独立
  *  挂载；待接的页面要主应用会话管线的 App 层状态（不是资源问题）。 */
-export const PAGES: { id: string; label: string; ready: boolean }[] = [
+export const PAGES: PageEntry[] = [
 	{ id: "chat", label: "会话（主界面）", ready: false },
 	{ id: "onboarding", label: "引导", ready: true },
 	{ id: "tasks", label: "任务", ready: false },
 	{ id: "settings", label: "设置", ready: true },
 	{ id: "new-bot", label: "新建助理", ready: false },
-	{ id: "cards", label: "卡片一览", ready: true },
 	{ id: "panel", label: "工作面板", ready: false },
+];
+
+const PAGE_GROUPS: { title: string; items: PageEntry[] }[] = [
+	{ title: "已接入", items: PAGES.filter((p) => p.ready) },
+	{ title: "待接入", items: PAGES.filter((p) => !p.ready) },
 ];
 
 /** 待接页面的如实原因（一页一句；资源问题已由接缝解决，剩下的都是
@@ -64,6 +76,8 @@ const UNWIRED_NOTES: Record<string, string> = {
 
 const selected = signal("chat");
 const viewport = signal<PageViewport>("desktop");
+/** 分组折叠状态；默认全部展开，与组件侧边栏一致。 */
+const expandedPageGroups = signal<Record<string, boolean>>({});
 
 /** 切换页面预览的端档，并同步更新 shared/ui 的桌面/移动断点覆盖。 */
 export function setPageViewport(next: PageViewport): void {
@@ -92,48 +106,115 @@ const setPref = (key: keyof Prefs, value: Prefs[keyof Prefs]) =>
 
 // ---------------------------------------------------------------------------
 
+/** 左栏：可折叠的页面分组树（与组件侧边栏 LayersPanel 同款设计）。 */
 function PagesList(props: { selected: () => string; onSelect: (id: string) => void }) {
+	const groupOpen = (title: string) => {
+		const v = expandedPageGroups()[title];
+		return v !== undefined ? v : true;
+	};
+	const toggleGroup = (title: string) =>
+		expandedPageGroups.update((map) => ({
+			...map,
+			[title]: !(map[title] !== undefined ? map[title] : true),
+		}));
+
 	return (
 		<View style={{ width: LAYERS_WIDTH, flexShrink: 0, backgroundColor: color.card, borderRightWidth: 1, borderColor: color.border }}>
-			<View style={{ paddingHorizontal: space.x2, paddingTop: space.x3, paddingBottom: space.x1_5 }}>
-				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.5, color: color.mutedForeground }}>页面</Text>
-			</View>
-			<View style={{ paddingHorizontal: space.x2, paddingBottom: space.x3, gap: 1 }}>
-				{PAGES.map((page) => {
-					const active = () => props.selected() === page.id;
+			<ScrollShadow
+				style={{ flex: 1, minHeight: 0 }}
+				edge={color.card}
+				scrollbar={false}
+				contentStyle={{ paddingHorizontal: space.x2, paddingVertical: space.x2, gap: 2 }}
+			>
+				{PAGE_GROUPS.map((group) => {
+					const active = () => group.items.some((item) => item.id === props.selected());
+					const open = () => groupOpen(group.title);
 					return (
-						<Button
-							onPress={() => props.onSelect(page.id)}
-							accessibilityLabel={`页面 ${page.label}`}
-							style={{
-								flexDirection: "row",
-								alignItems: "center",
-								gap: space.x2,
-								paddingHorizontal: space.x2,
-								paddingVertical: 6,
-								borderRadius: radius.md,
-								backgroundColor: active() ? color.rowActive : "transparent",
-							}}
-							hoverStyle={{ backgroundColor: active() ? color.rowActive : color.accent }}
-						>
-							<Text
+						<View style={{ gap: 1 }}>
+							<Button
+								onPress={() => toggleGroup(group.title)}
+								accessibilityLabel={`页面分组 ${group.title}`}
 								style={{
-									flex: 1,
-									fontSize: 12,
-									fontWeight: active() ? "600" : "400",
-									color: active() ? color.foreground : color.mutedForeground,
-									numberOfLines: 1,
+									flexDirection: "row",
+									alignItems: "center",
+									gap: space.x1_5,
+									paddingHorizontal: space.x1_5,
+									paddingVertical: 6,
+									borderRadius: radius.md,
+									backgroundColor: active() ? color.rowActive : "transparent",
 								}}
+								hoverStyle={{ backgroundColor: active() ? color.rowActive : color.accent }}
 							>
-								{page.label}
-							</Text>
-							<If when={!page.ready}>
-								<Text style={{ fontSize: 10, fontFamily: "monospace", color: color.mutedForeground }}>待接</Text>
+								<If when={open()} else={<Icons name="chevron-right" size={13} color={color.iconMuted} />}>
+									<Icons name="chevron-down" size={13} color={color.iconMuted} />
+								</If>
+								<Text
+									style={{
+										flex: 1,
+										fontSize: text.sm.size,
+										fontWeight: active() ? "600" : "500",
+										color: active() ? color.foreground : color.secondaryForeground,
+										numberOfLines: 1,
+									}}
+								>
+									{group.title}
+								</Text>
+								<Badge standalone size="sm" variant="soft">
+									{group.items.length}
+								</Badge>
+							</Button>
+							<If when={open()}>
+								<View style={{ paddingLeft: space.x2, gap: 1 }}>
+									<Each of={group.items} key={(page) => page.id}>
+										{(page) => {
+											const itemActive = () => props.selected() === page().id;
+											return (
+												<Button
+													onPress={() => props.onSelect(page().id)}
+													accessibilityLabel={`页面 ${page().label}`}
+													style={{
+														flexDirection: "row",
+														alignItems: "center",
+														gap: space.x2,
+														paddingLeft: space.x1 + 14,
+														paddingRight: space.x2,
+														paddingVertical: 6,
+														borderRadius: radius.md,
+														backgroundColor: itemActive() ? color.rowActive : "transparent",
+													}}
+													hoverStyle={{ backgroundColor: itemActive() ? color.rowActive : color.accent }}
+												>
+													<Icons
+														name="panels-top-left"
+														size={12}
+														color={itemActive() ? color.foreground : color.iconMuted}
+													/>
+													<Text
+														style={{
+															flex: 1,
+															fontSize: 12,
+															fontWeight: itemActive() ? "600" : "400",
+															color: itemActive() ? color.foreground : color.secondaryForeground,
+															numberOfLines: 1,
+														}}
+													>
+														{page().label}
+													</Text>
+													<If when={!page().ready}>
+														<Text style={{ fontSize: 10, fontFamily: "monospace", color: color.mutedForeground }}>
+															待接
+														</Text>
+													</If>
+												</Button>
+											);
+										}}
+									</Each>
+								</View>
 							</If>
-						</Button>
+						</View>
 					);
 				})}
-			</View>
+			</ScrollShadow>
 		</View>
 	);
 }
@@ -169,7 +250,16 @@ function PagePreview(props: {
 	const renderBody = (mode: PageViewport) => {
 		switch (id()) {
 			case "onboarding":
-				return <Onboarding onFinish={() => {}} />;
+				return (
+					<ScrollShadow
+						style={{ flex: 1, minHeight: 0 }}
+						edge={color.background}
+						scrollbar={false}
+						contentStyle={{ padding: space.x4 }}
+					>
+						<Onboarding onFinish={() => {}} />
+					</ScrollShadow>
+				);
 			case "settings":
 				return mode === "desktop" ? (
 					<View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", padding: space.x5, backgroundColor: color.muted }}>
@@ -180,8 +270,6 @@ function PagePreview(props: {
 				) : (
 					<SettingsPage {...settingsProps} />
 				);
-			case "cards":
-				return <CardsGallery />;
 			default:
 				return null;
 		}
@@ -231,7 +319,7 @@ function PagePreview(props: {
 						</Text>
 						<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: color.mutedForeground }}>
 							{UNWIRED_NOTES[id()] ?? "这个页面还不能在画廊独立挂载。"}
-							资源已不是问题——卡片一览 / 引导 / 设置已挂真组件。
+							资源已不是问题——引导 / 设置已挂真组件。
 						</Text>
 					</View>
 				</View>
