@@ -131,6 +131,7 @@ import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSti
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
 import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
+import { BubbleTail, FloatingBubbleRow, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { INK_BODY, INK_MUTED, fontScale } from "../theme"
 
 export interface Actions {
@@ -324,31 +325,33 @@ export function TypingBubble(props: { label?: () => string }) {
   const enter = enterMotion(6, 240)
   const label = () => (props.label?.() ?? "").trim()
   return (
-    <View
-      accessible
-      role="text"
-      accessibilityLabel={label() ? label() : "助理正在回复"}
-      style={[
-        {
-          alignSelf: "flex-start",
-          borderRadius: 20,
-          backgroundColor: "#F4F4F1",
-          paddingHorizontal: 16,
-          paddingVertical: 10,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-        },
-        enter.style,
-      ]}
-    >
-      <GooDots />
-      <If when={!!label()}>
-        <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.55)" }}>
-          {label()}
-        </Text>
-      </If>
-    </View>
+    <FloatingBubbleRow floating style={{ alignSelf: "flex-start", paddingLeft: 8 }}>
+      <View style={[{ position: "relative" }, enter.style]}>
+        <BubbleTail side="left" color={voiceBubbleBg} />
+        <View
+          accessible
+          role="text"
+          accessibilityLabel={label() ? label() : "助理正在回复"}
+          style={{
+            alignSelf: "flex-start",
+            borderRadius: 18,
+            backgroundColor: voiceBubbleBg(),
+            paddingHorizontal: 14,
+            paddingVertical: 9,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <GooDots />
+          <If when={!!label()}>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: T.muted }}>
+              {label()}
+            </Text>
+          </If>
+        </View>
+      </View>
+    </FloatingBubbleRow>
   )
 }
 
@@ -586,11 +589,10 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
     alignSelf: "flex-start",
     maxWidth: "100%",
     flexShrink: 1,
-    borderRadius: 20,
-    borderTopLeftRadius: 6,
-    backgroundColor: "#F4F4F1",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    borderRadius: 18,
+    backgroundColor: voiceBubbleBg(),
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   }
   return (
     <View style={{ width: "100%", gap: 10 }}>
@@ -1881,10 +1883,6 @@ function UserView(props: {
     void editSwapOpacity.keyframes([1, 0.25, 1], { duration: 380, easing: EASE_ARRIVAL })
     void editSwapScale.keyframes([1, 0.965, 1], { duration: 380, easing: EASE_ARRIVAL })
   })
-  // 收角只在**换行**时（2026-11-15 人工指示）：单行 = 普通圆角矩形（四角 20），
-  // 多行才把靠话筒一侧收成 6。换不换行按气泡实高量：单行 ≈ 行高 22.5 + 上下
-  // padding 20 ≈ 43，两行起 ≈ 65，55 干净分开；圆角不影响布局，不会来回抖。
-  const wrapped = signal(false)
   return (
     // 外层列挂悬停（悬停范围含行下时间）；操作列与气泡垂直居中——时间移到
     // 行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。
@@ -1901,8 +1899,8 @@ function UserView(props: {
           alignItems: "center",
         }}
       >
-        <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-end" }}>
-          {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切。
+        <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-end", paddingRight: 8 }}>
+          {/* 相对包壳：iMessage 弧尾与贴纸是气泡的兄弟节点，不被气泡 overflow 裁切。
               操作钮 = ActionNode 扇（2026-11-15 人工指示）：悬停沿左上角弧线展开
               （触屏常开），不再有常驻操作侧栏。 */}
           <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
@@ -1948,62 +1946,70 @@ function UserView(props: {
             >
             {props.m().text && (
               <View
-                onLayout={({ bounds }) => wrapped.set(Math.ceil(bounds.size.height) > 55)}
                 style={{
+                  position: "relative",
                   maxWidth: "100%",
                   minWidth: 0,
                   flexShrink: 1,
-                  overflow: "hidden",
-                  borderRadius: 20,
-                  borderTopRightRadius: wrapped() ? 6 : 20,
-                  // 用户气泡 = 套件 accent 蓝（浅色档，与 kit T.accent 同源）。
-                  backgroundColor: "#0485F7",
-                  paddingHorizontal: 16,
-                  paddingVertical: 10,
                   opacity: editSwapOpacity,
                   transform: [{ scale: editSwapScale }],
                 }}
               >
-                {/* 引用 chip：发送时正文带同一份 blockquote（给 CLI 看出处），气泡里
-                    把它掐掉换成可点的引用条——点按跳回被引消息。掐头与拼头走同一个
-                    quotePrefix，前后必然咬合；手改过正文的（对不上）原样显示。 */}
-                <If when={props.m().quote}>
-                  <View
-                    role="button"
-                    accessibilityLabel={`引用 ${props.m().quote!.who}，点按跳回原消息`}
-                    onPress={() => props.onJumpQuote?.(props.m().quote!.id)}
-                    style={{
-                      alignSelf: "stretch",
-                      borderRadius: 12,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      marginBottom: 7,
-                      backgroundColor: "rgba(255,255,255,0.22)",
-                      cursor: "pointer",
-                    }}
-                    hoverStyle={{ backgroundColor: "rgba(255,255,255,0.32)" }}
-                    activeStyle={{ transform: [{ scale: 0.98 }] }}
-                  >
-                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: "rgba(255,255,255,0.92)" }}>
-                      {`引用 ${props.m().quote!.who}`}
-                    </Text>
-                    <Text style={{ fontSize: 12, lineHeight: 16, numberOfLines: 1, color: "rgba(255,255,255,0.75)" }}>
-                      {props.m().quote!.text.split("\n").find((l) => l.trim() !== "") ?? ""}
-                    </Text>
-                  </View>
-                </If>
-                <Text
+                <BubbleTail side="right" color={() => T.accent} />
+                <View
                   style={{
-                    fontSize: 15 * fontScale(),
-                    lineHeight: 22.5 * fontScale(),
-                    color: "#fff",
                     maxWidth: "100%",
                     minWidth: 0,
                     flexShrink: 1,
+                    overflow: "hidden",
+                    borderRadius: 18,
+                    // 用户气泡 = 套件 accent 蓝（映射自 --stage-accent）。
+                    backgroundColor: T.accent,
+                    paddingHorizontal: 14,
+                    paddingVertical: 9,
                   }}
                 >
-                  {stripQuotePrefix(props.m().text, props.m().quote)}
-                </Text>
+                  {/* 引用 chip：发送时正文带同一份 blockquote（给 CLI 看出处），气泡里
+                      把它掐掉换成可点的引用条——点按跳回被引消息。掐头与拼头走同一个
+                      quotePrefix，前后必然咬合；手改过正文的（对不上）原样显示。 */}
+                  <If when={props.m().quote}>
+                    <View
+                      role="button"
+                      accessibilityLabel={`引用 ${props.m().quote!.who}，点按跳回原消息`}
+                      onPress={() => props.onJumpQuote?.(props.m().quote!.id)}
+                      style={{
+                        alignSelf: "stretch",
+                        borderRadius: 12,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        marginBottom: 7,
+                        backgroundColor: "rgba(255,255,255,0.22)",
+                        cursor: "pointer",
+                      }}
+                      hoverStyle={{ backgroundColor: "rgba(255,255,255,0.32)" }}
+                      activeStyle={{ transform: [{ scale: 0.98 }] }}
+                    >
+                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: "rgba(255,255,255,0.92)" }}>
+                        {`引用 ${props.m().quote!.who}`}
+                      </Text>
+                      <Text style={{ fontSize: 12, lineHeight: 16, numberOfLines: 1, color: "rgba(255,255,255,0.75)" }}>
+                        {props.m().quote!.text.split("\n").find((l) => l.trim() !== "") ?? ""}
+                      </Text>
+                    </View>
+                  </If>
+                  <Text
+                    style={{
+                      fontSize: 15 * fontScale(),
+                      lineHeight: 22 * fontScale(),
+                      color: T.accentFg,
+                      maxWidth: "100%",
+                      minWidth: 0,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {stripQuotePrefix(props.m().text, props.m().quote)}
+                  </Text>
+                </View>
               </View>
             )}
             </ActionFan>
@@ -2081,14 +2087,9 @@ function BotView(props: {
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("bot", windowSize().width)
-  // 收角只在**换行**时（2026-11-15 人工指示，与用户气泡同规则）：单行 = 普通
-  // 圆角矩形。灰底不变；高度口径同 UserView（单行 ≈ 43 / 两行起 ≈ 65）。
-  const wrapped = signal(false)
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   const stickerPickerOpen = signal(false)
-  /** 扇上的操作：贴纸 / 复制 / 引用，会话页再加「重新生成」（任务详情没有重跑入口）。
-   *  数量在挂载时固定（ActionFan 按 acts.length 排弧），两页各自静态。 */
   /** 扇上的操作：贴纸 / 复制 / 引用，会话页再加「重新生成」（任务详情没有重跑入口）。
    *  弧上颗数在挂载时固定（ActionFan 按 acts.length 排弧），两页各自静态。 */
   const botFanActs = (): ActionFanAct[] => {
@@ -2177,8 +2178,8 @@ function BotView(props: {
           alignItems: "center",
         }}
       >
-        <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start" }}>
-          {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
+        <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start", paddingLeft: 8 }}>
+          {/* 相对包壳：iMessage 弧尾与贴纸是气泡的兄弟节点，不被气泡 overflow 裁切 */}
           <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           {/* 操作钮 = ActionNode 扇（2026-11-15 人工指示）：悬停沿右上角弧线展开
               （触屏常开）；贴贴纸的选择器锚在扇钮上，飞行起点照旧量页面坐标。 */}
@@ -2186,48 +2187,49 @@ function BotView(props: {
             corner="tr"
             acts={botFanActs()}
           >
-          <View
-            onLayout={({ bounds }) => wrapped.set(Math.ceil(bounds.size.height) > 55)}
-            style={{
-              // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
-              // maxWidth / minWidth 会让「气泡按内容、内容按气泡」互相等待，
-              // 长回复被压成极窄一条（2026-11-10 人工报）。父列已有 78% / 620
-              // 封顶，这里占满即可；CoreText 也只有在确定宽度下才硬断长 URL。
-              width: "100%",
-              maxWidth: "100%",
-              minWidth: 0,
-              flexShrink: 1,
-              overflow: "hidden",
-              borderRadius: 20,
-              borderTopLeftRadius: wrapped() ? 6 : 20,
-              backgroundColor: "#F4F4F1",
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-            }}
-          >
-            <TextView
-              markdown={props.m().text}
-              selectable
-              links="open"
-              // 代码块右上角的复制钮（平台内置行为：复制后短暂显示勾）。
-              // 此前没挂，聊天里的代码块只能整段选中复制。
-              codeBlockActions={[{ id: "copy" }]}
-              style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
-              styles={{
-                ...markdownTableStyles(),
-                root: {
-                  fontSize: 15 * fontScale(),
-                  lineHeight: 22.5 * fontScale(),
-                  color: "rgba(0,0,0,0.9)",
-                  maxWidth: "100%",
-                  minWidth: 0,
-                },
-                // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
-                // 否则宽表格 / 长代码行会把气泡撑到栏宽之外（表格键见共享函数）。
-                codeBlock: { maxWidth: "100%", minWidth: 0 },
-                codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
+          <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+            <BubbleTail side="left" color={voiceBubbleBg} />
+            <View
+              style={{
+                // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
+                // maxWidth / minWidth 会让「气泡按内容、内容按气泡」互相等待，
+                // 长回复被压成极窄一条（2026-11-10 人工报）。父列已有 78% / 620
+                // 封顶，这里占满即可；CoreText 也只有在确定宽度下才硬断长 URL。
+                width: "100%",
+                maxWidth: "100%",
+                minWidth: 0,
+                flexShrink: 1,
+                overflow: "hidden",
+                borderRadius: 18,
+                backgroundColor: voiceBubbleBg(),
+                paddingHorizontal: 14,
+                paddingVertical: 9,
               }}
-            />
+            >
+              <TextView
+                markdown={props.m().text}
+                selectable
+                links="open"
+                // 代码块右上角的复制钮（平台内置行为：复制后短暂显示勾）。
+                // 此前没挂，聊天里的代码块只能整段选中复制。
+                codeBlockActions={[{ id: "copy" }]}
+                style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
+                styles={{
+                  ...markdownTableStyles(),
+                  root: {
+                    fontSize: 15 * fontScale(),
+                    lineHeight: 22 * fontScale(),
+                    color: T.foreground,
+                    maxWidth: "100%",
+                    minWidth: 0,
+                  },
+                  // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
+                  // 否则宽表格 / 长代码行会把气泡撑到栏宽之外（表格键见共享函数）。
+                  codeBlock: { maxWidth: "100%", minWidth: 0 },
+                  codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
+                }}
+              />
+            </View>
           </View>
           </ActionFan>
           <MessageSticker
