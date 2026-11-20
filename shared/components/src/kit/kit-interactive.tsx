@@ -580,6 +580,167 @@ export function Celebration(props: CelebrationProps) {
 	);
 }
 
+/** 全屏礼花彩屑浮层：不拦截点击（pointerEvents: "none"），trigger 数值递增时
+ *  从屏幕底部左/中/右三处礼炮同步迸发彩屑并飘落，全部落出屏幕后自动清空画布。 */
+export function FullscreenCelebration(props: {
+	/** 递增即触发一次全屏礼花迸发（0 = 空闲不触发）。 */
+	trigger: () => number;
+	count?: number;
+}) {
+	const count = props.count ?? 120;
+	const colors = [
+		"#0285ff",
+		"#17a34a",
+		"#eab308",
+		"#f97316",
+		"#a855f7",
+		"#ec4899",
+		"#22d3ee",
+		"#ef4444",
+	];
+
+	let particles: ConfettiParticle[] = [];
+	const box = { w: 0, h: 0 };
+	const active = signal(false);
+	const frame = signal(0);
+	let last = 0;
+	let timer: ReturnType<typeof setInterval> | null = null;
+	let seenTrigger = 0;
+
+	const stop = () => {
+		if (timer !== null) {
+			clearInterval(timer);
+			timer = null;
+		}
+		last = 0;
+		particles = [];
+		active.set(false);
+		frame.update((n) => n + 1);
+	};
+
+	const spawn = () => {
+		const w = box.w || 1200;
+		const h = box.h || 800;
+		const origins = [
+			{ x: w * 0.16, y: h * 0.92, spreadX: [3, 14], upY: [-19, -11] },
+			{ x: w * 0.5, y: h * 0.88, spreadX: [-11, 11], upY: [-21, -12] },
+			{ x: w * 0.84, y: h * 0.92, spreadX: [-14, -3], upY: [-19, -11] },
+		];
+		particles = Array.from({ length: count }, (_, i) => {
+			const o = origins[i % origins.length]!;
+			const vx = o.spreadX[0] + Math.random() * (o.spreadX[1] - o.spreadX[0]);
+			const vy = o.upY[0] + Math.random() * (o.upY[1] - o.upY[0]);
+			return {
+				x: o.x + (Math.random() - 0.5) * 40,
+				y: o.y + (Math.random() - 0.5) * 20,
+				vx,
+				vy,
+				size: Math.random() * 6 + 5,
+				color: colors[Math.floor(Math.random() * colors.length)]!,
+				rotation: Math.random() * Math.PI * 2,
+				vRot: (Math.random() - 0.5) * 0.28,
+				shape: Math.random() > 0.32 ? "rect" : "circle",
+			};
+		});
+	};
+
+	const burst = () => {
+		if (reduceMotion()) return;
+		active.set(true);
+		setTimeout(() => {
+			spawn();
+			frame.update((n) => n + 1);
+			if (timer !== null) clearInterval(timer);
+			last = 0;
+			timer = setInterval(() => {
+				const now = performance.now();
+				const dt = last ? Math.min(2.5, Math.max(0.2, (now - last) / 16.67)) : 1;
+				last = now;
+				const limit = (box.h || 900) + 40;
+				let alive = false;
+				for (const p of particles) {
+					p.vy += 0.28 * dt;
+					p.vx *= Math.pow(0.988, dt);
+					p.x += p.vx * dt;
+					p.y += p.vy * dt;
+					p.rotation += p.vRot * dt;
+					if (p.y < limit) alive = true;
+				}
+				if (!alive) {
+					stop();
+					return;
+				}
+				frame.update((n) => n + 1);
+			}, 16);
+		}, 24);
+	};
+
+	effect(() => {
+		const n = props.trigger();
+		if (n <= 0 || n === seenTrigger) return;
+		seenTrigger = n;
+		burst();
+	});
+
+	effect(() => () => {
+		if (timer !== null) {
+			clearInterval(timer);
+			timer = null;
+		}
+	});
+
+	return (
+		<If when={active()}>
+			<View
+				style={{
+					position: "absolute",
+					top: 0,
+					right: 0,
+					bottom: 0,
+					left: 0,
+					zIndex: 80,
+					pointerEvents: "none",
+				}}
+			>
+				<Canvas
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						width: "100%",
+						height: "100%",
+						pointerEvents: "none",
+					}}
+					draw={(ctx) => {
+						const w = ctx.canvas.width;
+						const h = ctx.canvas.height;
+						box.w = w;
+						box.h = h;
+						frame();
+						ctx.clearRect(0, 0, w, h);
+						for (const p of particles) {
+							ctx.save();
+							ctx.translate(p.x, p.y);
+							ctx.rotate(p.rotation);
+							ctx.fillStyle = p.color;
+							if (p.shape === "rect") {
+								ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 1.6);
+							} else {
+								ctx.beginPath();
+								ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+								ctx.fill();
+							}
+							ctx.restore();
+						}
+					}}
+				/>
+			</View>
+		</If>
+	);
+}
+
 // ---------------------------------------------------------------------------
 // 演示组件
 // ---------------------------------------------------------------------------

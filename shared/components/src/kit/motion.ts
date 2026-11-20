@@ -141,6 +141,26 @@ export function enterMotion(distance: number = REVEAL_OFFSET, duration: number =
   })
 }
 
+/** 聊天气泡入场（助理左侧 / 用户右侧）：轻微缩放 + 上浮 + 侧向滑入 + 淡入。
+ *  与 transitions.dev 令牌（--duration-medium / --ease-smooth-out）对齐，
+ *  开启「减少动态效果」时自动直达终态。 */
+export function bubbleEnterMotion(side: "left" | "right"): Motion {
+  const fromX = side === "left" ? -TDistance.base : TDistance.base
+  const fromY = side === "left" ? 14 : 16
+  return createMotion({
+    enter: {
+      keyframes: {
+        opacity: [0, 1],
+        translateX: [fromX, 0],
+        translateY: [fromY, 0],
+        scale: [0.93, 1],
+      },
+      duration: side === "left" ? TDuration.medium : 320,
+      easing: TEase.smoothOut,
+    },
+  })
+}
+
 /** 06-modal：模态框从中心放大入场（scale 0.96 → 1，250ms smooth-out）。 */
 export function modalEnterMotion(): Motion {
   return createMotion({
