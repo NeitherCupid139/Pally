@@ -37,12 +37,17 @@ function flattenNav(group: NavGroup): NavItem[] {
 	return out;
 }
 
-const ALL_NAV: { item: NavItem; group: string }[] = CATEGORY_NAV.flatMap((group) =>
-	flattenNav(group).map((item) => ({ item, group: group.title })),
-);
+const COMPONENT_NAV: { item: NavItem; group: string }[] = CATEGORY_NAV
+	.filter((group) => group.section === "components")
+	.flatMap((group) => flattenNav(group).map((item) => ({ item, group: group.title })));
+
+const CARD_NAV: { item: NavItem; group: string }[] = CATEGORY_NAV
+	.filter((group) => group.section === "cards")
+	.flatMap((group) => flattenNav(group).map((item) => ({ item, group: group.title })));
 
 const PLACEHOLDER: Record<GalleryTab, string> = {
 	components: "搜索全部组件…",
+	cards: "搜索全部卡片…",
 	pages: "搜索页面…",
 	architecture: "搜索子系统…",
 };
@@ -74,14 +79,15 @@ export function SearchPanel(props: SearchPanelProps) {
 
 	const results = (): SearchRow[] => {
 		const tab = props.tab();
-		if (tab === "components") {
-			return ALL_NAV.filter(({ item, group }) => hit(item.label) || hit(item.id) || hit(group))
+		if (tab === "components" || tab === "cards") {
+			const list = tab === "cards" ? CARD_NAV : COMPONENT_NAV;
+			return list.filter(({ item, group }) => hit(item.label) || hit(item.id) || hit(group))
 				.slice(0, 30)
 				.map(({ item, group }) => ({
 					label: item.label,
 					subtitle: item.id,
 					category: group,
-					icon: "component",
+					icon: tab === "cards" ? "layers" : "component",
 					pick: () => props.onPickComponent(item.id),
 				}));
 		}

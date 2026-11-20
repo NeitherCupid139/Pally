@@ -37,13 +37,20 @@ function App() {
 	// ---- 标签 ----
 	const tab = signal<GalleryTab>("components");
 
-	// ---- 工作台状态（组件标签） ----
-	const firstId = CATEGORY_NAV[0]?.items[0]?.id ?? "kit-button";
-	const activeId = signal(firstId);
-	const pageTitle = signal(groupOf(firstId));
+	// ---- 工作台状态（组件 / 卡片各自记忆当前选中项） ----
+	const firstCompId = CATEGORY_NAV.find((g) => g.section === "components")?.items[0]?.id ?? "kit-button";
+	const firstCardId = CATEGORY_NAV.find((g) => g.section === "cards")?.items[0]?.id ?? "create-assistant-card";
+	const activeCompId = signal(firstCompId);
+	const activeCardId = signal(firstCardId);
+	const compGroupTitle = signal(groupOf(firstCompId));
+	const cardGroupTitle = signal(groupOf(firstCardId));
 	const preview = signal<Preview>("desktop");
 	const canvasBg = signal("");
 	const searchOpen = signal(false);
+
+	const activeSection = () => (tab() === "cards" ? "cards" : "components");
+	const activeId = () => (tab() === "cards" ? activeCardId() : activeCompId());
+	const pageTitle = () => (tab() === "cards" ? cardGroupTitle() : compGroupTitle());
 
 	// ---- 行为 ----
 	/** 切换移动端 / 桌面端：组件端档与卡片端档同步。 */
@@ -52,11 +59,16 @@ function App() {
 		setDeviceSize(mode === "mobile" ? "mobile" : "desktop");
 	};
 
-	/** 选中某个组件在居中舞台查看。 */
+	/** 选中某个组件或卡片在居中舞台查看。 */
 	const pickComponent = (id: string) => {
 		const group = groupOf(id);
-		if (group && group !== pageTitle()) pageTitle.set(group);
-		activeId.set(id);
+		if (tab() === "cards") {
+			if (group && group !== cardGroupTitle()) cardGroupTitle.set(group);
+			activeCardId.set(id);
+		} else {
+			if (group && group !== compGroupTitle()) compGroupTitle.set(group);
+			activeCompId.set(id);
+		}
 	};
 
 	/** 切标签；进架构标签时清掉上次的节点选中。 */
@@ -95,10 +107,11 @@ function App() {
 					onPickPage={(id) => selectPage(id)}
 					onPickArch={(id) => selectArchNode(id)}
 				/>
-				{/* 组件：居中舞台工作台 */}
-				<If when={tab() === "components"}>
+				{/* 组件 / 卡片：共用同一套三栏居中舞台工作台，左栏按当前标签分流 */}
+				<If when={tab() === "components" || tab() === "cards"}>
 					<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
 						<LayersPanel
+							section={activeSection}
 							pageTitle={pageTitle}
 							selected={() => [activeId()]}
 							onOpen={(id) => pickComponent(id)}

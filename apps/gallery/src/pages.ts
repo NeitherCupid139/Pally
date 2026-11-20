@@ -151,6 +151,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"m-text": "文本：不同字阶的文字样式。",
 	"m-pressable-feedback": "按压反馈：按下时轻微缩放。",
 	// ---- 卡片组件 ----
+	"create-assistant-card": "创建助理卡：动态气泡轮换展示助理形象，引导创建新助理。",
 	"todo-card": "待办卡：展示任务清单与完成状态。",
 	"countdown-card": "日期卡：倒数日 / 日期间隔 / 周数三种日期读数。",
 	"habit-card": "习惯打卡卡：展示多日打卡记录与连续天数。",

@@ -7,12 +7,13 @@ import { color, radius, space, text } from "../../../shared/components/src/kit/t
 import { StyledButton } from "../../../shared/components/src/kit/kit";
 import { titleBar } from "nsh/desktop";
 
-export type GalleryTab = "components" | "pages" | "architecture";
+export type GalleryTab = "components" | "cards" | "pages" | "architecture";
 
 export const TITLEBAR_HEIGHT = 40;
 
 const TABS: { id: GalleryTab; label: string }[] = [
 	{ id: "components", label: "组件" },
+	{ id: "cards", label: "卡片" },
 	{ id: "pages", label: "页面" },
 	{ id: "architecture", label: "架构" },
 ];

@@ -5,14 +5,12 @@
 //（没有 m-* 的沿用原演示），并按手机宽度渲染示例；文档标题 / 描述 / 复制与
 // 清单都不动。清单里没有平台档 badge，也没有平台过滤：所有组件永远同列。
 //
-// Native（宿主注册原生组件）档 2026-10-25 按人工指示整体移除（清单与示例删净，
-// 历史见 git）；图标的宿主探针分流仍在，套件图标在 Pally 宿主里照样切 SF Symbol。
-// 更早的 Primitive（nsh 层 1 原语）/ Base（nsh/base）两档也是同日移除的——
-// 套件页已覆盖其上层复刻。
-//
-// 条目是代码标识符，走 mono 样式；页面内容在 `pages.ts` 里按同一批 id 生成。
-// Kit 清单按 Pally 套件页组织（react 全量 + react-native 全量两套文档页），
-// 套件自绘实现（`src/kit-*.tsx`）。
+// 分区约定：
+//   - `section: "components"` — 基础组件与交互控件
+//   - `section: "cards"`      — 信息卡片（双尺寸 small 300×300 / medium 600×300）
+// 卡片按业务场景细分为 11 个子类，所有卡片统一收口到 `section: "cards"`。
+
+import type { IconsName } from "../../../shared/components/src/Icons";
 
 export interface NavItem {
 	/** 唯一 id（也是页面 key）。 */
@@ -29,14 +27,24 @@ export interface NavItem {
 /** 右侧文档面板的预览尺寸：桌面宽栏 / 移动窄栏（侧栏顶部切换）。 */
 export type Preview = "desktop" | "mobile";
 
+/** 侧栏一级分区：基础组件 / 信息卡片。 */
+export type NavSection = "components" | "cards";
+
 export interface NavGroup {
 	title: string;
+	section: NavSection;
+	icon: IconsName;
 	items: NavItem[];
 }
 
 export const CATEGORY_NAV: NavGroup[] = [
+	// =========================================================================
+	// 基础组件
+	// =========================================================================
 	{
 		title: "按钮",
+		section: "components",
+		icon: "mouse-pointer-click",
 		items: [
 			{ id: "kit-button", label: "Button", mono: true, mobile: "m-button" },
 			{ id: "kit-button-group", label: "ButtonGroup", mono: true },
@@ -48,6 +56,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "表单",
+		section: "components",
+		icon: "square-pen",
 		items: [
 			{ id: "kit-input", label: "Input", mono: true, mobile: "m-input" },
 			{ id: "kit-text-field", label: "TextField", mono: true, mobile: "m-text-field" },
@@ -72,6 +82,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "控件",
+		section: "components",
+		icon: "sliders-horizontal",
 		items: [
 			{ id: "kit-slider", label: "Slider", mono: true, mobile: "m-slider" },
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
@@ -85,136 +97,23 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "agent-face", label: "AgentFace", mono: true },
 		],
 	},
-		{
-			title: "数据展示",
-			items: [
-				{ id: "kit-badge", label: "Badge", mono: true },
+	{
+		title: "数据展示",
+		section: "components",
+		icon: "chart-column",
+		items: [
+			{ id: "kit-badge", label: "Badge", mono: true },
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
-				{ id: "agent-screen", label: "AgentScreen", mono: true },
-				{ id: "stock-card", label: "StockCard", mono: true },
-				{ id: "heart-rate-card", label: "HeartRateCard", mono: true },
-				{ id: "event-card", label: "EventCard", mono: true },
-				{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
-				{ id: "boarding-pass", label: "BoardingPass", mono: true },
-				{ id: "japanese-receipt", label: "小票卡片" },
-				{ id: "mail-card", label: "MailCard", mono: true },
-				{ id: "parcel-card", label: "ParcelCard", mono: true },
-				{ id: "cart-card", label: "CartCard", mono: true },
-			],
-		},
-	{
-		title: "卡片 · 日程与效率",
-		items: [
-			{ id: "todo-card", label: "TodoCard", mono: true },
-			{ id: "countdown-card", label: "DateCard", mono: true },
-			{ id: "habit-card", label: "HabitCard", mono: true },
-			{ id: "timeline-card", label: "TimelineCard", mono: true },
-			{ id: "meeting-card", label: "MeetingCard", mono: true },
-			{ id: "worldclock-card", label: "WorldClockCard", mono: true },
-			{ id: "month-card", label: "MonthCard", mono: true },
-			{ id: "eta-card", label: "EtaCard", mono: true },
-		],
-	},
-	{
-		title: "卡片 · 财务与消费",
-		items: [
-			{ id: "fx-card", label: "FxCard", mono: true },
-			{ id: "split-card", label: "BillCard", mono: true },
-			{ id: "expense-card", label: "ExpenseCard", mono: true },
-			{ id: "budget-card", label: "BudgetCard", mono: true },
-			{ id: "loan-card", label: "DebtCard", mono: true },
-			{ id: "savings-card", label: "SavingsCard", mono: true },
-			{ id: "unitprice-card", label: "UnitPriceCard", mono: true },
-			{ id: "fuel-card", label: "FuelCard", mono: true },
-			{ id: "salary-card", label: "PayCard", mono: true },
-			{ id: "discount-card", label: "DiscountCard", mono: true },
-			{ id: "vat-card", label: "VatCard", mono: true },
-			{ id: "inflate-card", label: "InflateCard", mono: true },
-			{ id: "subscription-card", label: "SubscriptionCard", mono: true },
-			{ id: "roi-card", label: "RoiCard", mono: true },
-		],
-	},
-	{
-					title: "卡片 · 生活与出行",
-			items: [
-				{ id: "weather-card", label: "WeatherCard", mono: true },
-				{ id: "trip-card", label: "TripCard", mono: true },
-			{ id: "recipe-card", label: "RecipeCard", mono: true },
-			{ id: "music-card", label: "MusicCard", mono: true },
-			{ id: "sleep-card", label: "SleepCard", mono: true },
-			{ id: "sun-card", label: "SunCard", mono: true },
-			{ id: "aqi-card", label: "AqiCard", mono: true },
-			{ id: "age-card", label: "AgeCard", mono: true },
-			{ id: "water-card", label: "WaterCard", mono: true },
-			{ id: "distance-card", label: "DistanceCard", mono: true },
-			{ id: "pregnancy-card", label: "PregnancyCard", mono: true },
-			{ id: "idcard-card", label: "IdCardCard", mono: true },
-			{ id: "paint-card", label: "MaterialCard", mono: true },
-			{ id: "power-card", label: "PowerCard", mono: true },
-			{ id: "parking-card", label: "ParkingCard", mono: true },
-			{ id: "luggage", label: "LuggageCard", mono: true },
-		],
-	},
-	{
-		title: "卡片 · 健康与运动",
-		items: [
-			{ id: "bmi-card", label: "BmiCard", mono: true },
-			{ id: "workout-card", label: "WorkoutCard", mono: true },
-			{ id: "tdee-card", label: "TdeeCard", mono: true },
-			{ id: "burn-card", label: "BurnCard", mono: true },
-			{ id: "pace-card", label: "PaceCard", mono: true },
-			{ id: "caffeine-card", label: "CaffeineCard", mono: true },
-			{ id: "steps-card", label: "StepsCard", mono: true },
-			{ id: "deficit-card", label: "DeficitCard", mono: true },
-			{ id: "bodyfat-card", label: "BodyFatCard", mono: true },
-			{ id: "onerepmax-card", label: "OneRepMaxCard", mono: true },
-			{ id: "macros-card", label: "MacrosCard", mono: true },
-		],
-	},
-	{
-		title: "卡片 · 学习与开发",
-		items: [
-			{ id: "translate-card", label: "TranslateCard", mono: true },
-			{ id: "word-card", label: "WordCard", mono: true },
-			{ id: "snippet-card", label: "SnippetCard", mono: true },
-			{ id: "gitdiff-card", label: "GitDiffCard", mono: true },
-			{ id: "shortcut-card", label: "ShortcutCard", mono: true },
-			{ id: "password-card", label: "PasswordCard", mono: true },
-			{ id: "cron-card", label: "CronCard", mono: true },
-			{ id: "qr-card", label: "QrCard", mono: true },
-			{ id: "regex-card", label: "RegexCard", mono: true },
-			{ id: "textstats-card", label: "TextStatsCard", mono: true },
-			{ id: "element-card", label: "ElementCard", mono: true },
-			{ id: "download-card", label: "DownloadCard", mono: true },
-			{ id: "grade-card", label: "GradeCard", mono: true },
-			{ id: "target-card", label: "TargetCard", mono: true },
-			{ id: "subnet-card", label: "SubnetCard", mono: true },
 			{ id: "mermaid-diagram", label: "MermaidDiagram", mono: true },
-		],
-	},
-	{
-		title: "卡片 · 决策与通用",
-		items: [
-			{ id: "compare-card", label: "RankCard", mono: true },
-			{ id: "goal-card", label: "GoalCard", mono: true },
-			{ id: "palette-card", label: "PaletteCard", mono: true },
-			{ id: "chart-card", label: "ChartCard", mono: true },
-			{ id: "convert-card", label: "RepCard", mono: true },
-			{ id: "links-card", label: "LinksCard", mono: true },
-			{ id: "quote-card", label: "QuoteCard", mono: true },
-			{ id: "pick-card", label: "PickCard", mono: true },
-			{ id: "quiz-card", label: "QuizCard", mono: true },
-			{ id: "percent-card", label: "PercentCard", mono: true },
-			{ id: "ratio-card", label: "RatioCard", mono: true },
-			{ id: "calc-card", label: "CalcCard", mono: true },
-			{ id: "playback-card", label: "PlaybackCard", mono: true },
-			{ id: "contrast-card", label: "ContrastCard", mono: true },
+			{ id: "agent-screen", label: "AgentScreen", mono: true },
 		],
 	},
 	{
 		title: "布局",
+		section: "components",
+		icon: "layout-dashboard",
 		items: [
 			{ id: "kit-card", label: "Card", mono: true, mobile: "m-card" },
 			{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
@@ -226,6 +125,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "媒体",
+		section: "components",
+		icon: "image",
 		items: [
 			{ id: "kit-avatar", label: "Avatar", mono: true, mobile: "m-avatar" },
 			{ id: "kit-avatar-group", label: "AvatarGroup", mono: true },
@@ -234,6 +135,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "导航",
+		section: "components",
+		icon: "navigation",
 		items: [
 			{ id: "kit-accordion", label: "Accordion", mono: true, mobile: "m-accordion" },
 			{ id: "kit-breadcrumbs", label: "Breadcrumbs", mono: true },
@@ -249,6 +152,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "反馈",
+		section: "components",
+		icon: "bell",
 		items: [
 			{ id: "kit-alert", label: "Alert", mono: true, mobile: "m-alert" },
 			{ id: "kit-meter", label: "Meter", mono: true },
@@ -261,6 +166,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "浮层",
+		section: "components",
+		icon: "panels-top-left",
 		items: [
 			{ id: "kit-modal", label: "Modal", mono: true },
 			{ id: "kit-drawer", label: "Drawer", mono: true },
@@ -273,6 +180,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "日期与时间",
+		section: "components",
+		icon: "calendar",
 		items: [
 			{ id: "kit-calendar", label: "Calendar", mono: true },
 			{ id: "kit-range-calendar", label: "RangeCalendar", mono: true },
@@ -284,6 +193,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "颜色",
+		section: "components",
+		icon: "palette",
 		items: [
 			{ id: "kit-color-area", label: "ColorArea", mono: true },
 			{ id: "kit-color-slider", label: "ColorSlider", mono: true },
@@ -293,11 +204,15 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "图标",
+		section: "components",
+		icon: "sparkles",
 		// 图标桌面与移动同一张页（没有两种形态）→ 不给 `mobile` 指针。
 		items: [{ id: "icons", label: "Icons", mono: true }],
 	},
 	{
 		title: "交互",
+		section: "components",
+		icon: "hand",
 		items: [
 			{ id: "kit-chart", label: "Chart", mono: true },
 			{ id: "kit-carousel", label: "Carousel", mono: true },
@@ -312,6 +227,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "排版与工具",
+		section: "components",
+		icon: "type",
 		items: [
 			{ id: "kit-typography", label: "Typography", mono: true },
 			{ id: "markdown", label: "Markdown", mono: true },
@@ -319,6 +236,175 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-scroll-shadow", label: "ScrollShadow", mono: true, mobile: "m-scroll-shadow" },
 			{ id: "m-text", label: "Text", mono: true },
 			{ id: "m-pressable-feedback", label: "PressableFeedback", mono: true },
+		],
+	},
+
+	// =========================================================================
+	// 信息卡片（按业务场景细分，全量收口）
+	// =========================================================================
+	{
+		title: "日程与效率",
+		section: "cards",
+		icon: "calendar-check",
+		items: [
+			{ id: "create-assistant-card", label: "CreateAssistantCard", mono: true },
+			{ id: "todo-card", label: "TodoCard", mono: true },
+			{ id: "event-card", label: "EventCard", mono: true },
+			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
+			{ id: "meeting-card", label: "MeetingCard", mono: true },
+			{ id: "mail-card", label: "MailCard", mono: true },
+			{ id: "timeline-card", label: "TimelineCard", mono: true },
+			{ id: "countdown-card", label: "DateCard", mono: true },
+			{ id: "habit-card", label: "HabitCard", mono: true },
+			{ id: "month-card", label: "MonthCard", mono: true },
+			{ id: "worldclock-card", label: "WorldClockCard", mono: true },
+			{ id: "eta-card", label: "EtaCard", mono: true },
+		],
+	},
+	{
+		title: "消费与购物",
+		section: "cards",
+		icon: "shopping-bag",
+		items: [
+			{ id: "cart-card", label: "CartCard", mono: true },
+			{ id: "parcel-card", label: "ParcelCard", mono: true },
+			{ id: "japanese-receipt", label: "ViennaReceipt", mono: true },
+			{ id: "split-card", label: "BillCard", mono: true },
+			{ id: "expense-card", label: "ExpenseCard", mono: true },
+			{ id: "subscription-card", label: "SubscriptionCard", mono: true },
+			{ id: "discount-card", label: "DiscountCard", mono: true },
+			{ id: "unitprice-card", label: "UnitPriceCard", mono: true },
+		],
+	},
+	{
+		title: "理财与税费",
+		section: "cards",
+		icon: "wallet",
+		items: [
+			{ id: "stock-card", label: "StockCard", mono: true },
+			{ id: "fx-card", label: "FxCard", mono: true },
+			{ id: "budget-card", label: "BudgetCard", mono: true },
+			{ id: "savings-card", label: "SavingsCard", mono: true },
+			{ id: "loan-card", label: "DebtCard", mono: true },
+			{ id: "roi-card", label: "RoiCard", mono: true },
+			{ id: "salary-card", label: "PayCard", mono: true },
+			{ id: "vat-card", label: "VatCard", mono: true },
+			{ id: "inflate-card", label: "InflateCard", mono: true },
+		],
+	},
+	{
+		title: "出行与交通",
+		section: "cards",
+		icon: "plane",
+		items: [
+			{ id: "boarding-pass", label: "BoardingPass", mono: true },
+			{ id: "trip-card", label: "TripCard", mono: true },
+			{ id: "luggage", label: "LuggageCard", mono: true },
+			{ id: "distance-card", label: "DistanceCard", mono: true },
+			{ id: "fuel-card", label: "FuelCard", mono: true },
+			{ id: "parking-card", label: "ParkingCard", mono: true },
+		],
+	},
+	{
+		title: "天气与环境",
+		section: "cards",
+		icon: "sun",
+		items: [
+			{ id: "weather-card", label: "WeatherCard", mono: true },
+			{ id: "sun-card", label: "SunCard", mono: true },
+			{ id: "aqi-card", label: "AqiCard", mono: true },
+		],
+	},
+	{
+		title: "生活与居家",
+		section: "cards",
+		icon: "house",
+		items: [
+			{ id: "recipe-card", label: "RecipeCard", mono: true },
+			{ id: "music-card", label: "MusicCard", mono: true },
+			{ id: "playback-card", label: "PlaybackCard", mono: true },
+			{ id: "power-card", label: "PowerCard", mono: true },
+			{ id: "paint-card", label: "MaterialCard", mono: true },
+			{ id: "age-card", label: "AgeCard", mono: true },
+			{ id: "idcard-card", label: "IdCardCard", mono: true },
+			{ id: "quote-card", label: "QuoteCard", mono: true },
+		],
+	},
+	{
+		title: "健康与体征",
+		section: "cards",
+		icon: "heart",
+		items: [
+			{ id: "heart-rate-card", label: "HeartRateCard", mono: true },
+			{ id: "sleep-card", label: "SleepCard", mono: true },
+			{ id: "water-card", label: "WaterCard", mono: true },
+			{ id: "caffeine-card", label: "CaffeineCard", mono: true },
+			{ id: "bmi-card", label: "BmiCard", mono: true },
+			{ id: "bodyfat-card", label: "BodyFatCard", mono: true },
+			{ id: "macros-card", label: "MacrosCard", mono: true },
+			{ id: "pregnancy-card", label: "PregnancyCard", mono: true },
+		],
+	},
+	{
+		title: "运动与健身",
+		section: "cards",
+		icon: "dumbbell",
+		items: [
+			{ id: "workout-card", label: "WorkoutCard", mono: true },
+			{ id: "steps-card", label: "StepsCard", mono: true },
+			{ id: "pace-card", label: "PaceCard", mono: true },
+			{ id: "burn-card", label: "BurnCard", mono: true },
+			{ id: "tdee-card", label: "TdeeCard", mono: true },
+			{ id: "deficit-card", label: "DeficitCard", mono: true },
+			{ id: "onerepmax-card", label: "OneRepMaxCard", mono: true },
+		],
+	},
+	{
+		title: "开发与效率工具",
+		section: "cards",
+		icon: "code",
+		items: [
+			{ id: "snippet-card", label: "SnippetCard", mono: true },
+			{ id: "gitdiff-card", label: "GitDiffCard", mono: true },
+			{ id: "regex-card", label: "RegexCard", mono: true },
+			{ id: "cron-card", label: "CronCard", mono: true },
+			{ id: "subnet-card", label: "SubnetCard", mono: true },
+			{ id: "password-card", label: "PasswordCard", mono: true },
+			{ id: "shortcut-card", label: "ShortcutCard", mono: true },
+			{ id: "qr-card", label: "QrCard", mono: true },
+			{ id: "download-card", label: "DownloadCard", mono: true },
+		],
+	},
+	{
+		title: "学习与知识",
+		section: "cards",
+		icon: "book-open",
+		items: [
+			{ id: "translate-card", label: "TranslateCard", mono: true },
+			{ id: "word-card", label: "WordCard", mono: true },
+			{ id: "element-card", label: "ElementCard", mono: true },
+			{ id: "grade-card", label: "GradeCard", mono: true },
+			{ id: "target-card", label: "TargetCard", mono: true },
+			{ id: "quiz-card", label: "QuizCard", mono: true },
+			{ id: "textstats-card", label: "TextStatsCard", mono: true },
+		],
+	},
+	{
+		title: "设计、数据与计算",
+		section: "cards",
+		icon: "calculator",
+		items: [
+			{ id: "chart-card", label: "ChartCard", mono: true },
+			{ id: "compare-card", label: "RankCard", mono: true },
+			{ id: "goal-card", label: "GoalCard", mono: true },
+			{ id: "pick-card", label: "PickCard", mono: true },
+			{ id: "links-card", label: "LinksCard", mono: true },
+			{ id: "palette-card", label: "PaletteCard", mono: true },
+			{ id: "contrast-card", label: "ContrastCard", mono: true },
+			{ id: "calc-card", label: "CalcCard", mono: true },
+			{ id: "percent-card", label: "PercentCard", mono: true },
+			{ id: "ratio-card", label: "RatioCard", mono: true },
+			{ id: "convert-card", label: "RepCard", mono: true },
 		],
 	},
 ];

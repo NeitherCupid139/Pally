@@ -121,6 +121,7 @@ import { StickerDemo } from "./Sticker";
 import { AgentFaceDemo } from "./AgentFaceDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
 import { StepPlayerDemo } from "./StepPlayer";
+import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
 import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
@@ -592,6 +593,8 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-thinking": ThinkingTraceDemo,
 	// ---- Task rows ----
 	"kit-taskrows": TaskRowsDemo,
+	// ---- Create Assistant Card ----
+	"create-assistant-card": CreateAssistantCardDemo,
 	// ---- Weather Day Switcher ----
 	"weather-card": WeatherCardDemo,
 	// ---- Stock Candle Chart ----

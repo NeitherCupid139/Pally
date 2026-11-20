@@ -75,20 +75,8 @@ export function CardSizes(props: {
 }
 
 const CARD_PAGES: ReadonlySet<string> = new Set([
-	...CATEGORY_NAV.filter((group) => group.title.startsWith("卡片 ·"))
-		.flatMap((group) => group.items.map((item) => item.id))
-		.filter((id) => id !== "mermaid-diagram"),
-	"stock-card",
-	"heart-rate-card",
-	"event-card",
-	"calendar-day-card",
-	"boarding-pass",
-	"japanese-receipt",
-	"mail-card",
-	"parcel-card",
-	"cart-card",
-	"recommendation-card",
-	"ask-card",
+	...CATEGORY_NAV.filter((group) => group.section === "cards")
+		.flatMap((group) => group.items.map((item) => item.id)),
 	"agent-screen",
 ]);
 
