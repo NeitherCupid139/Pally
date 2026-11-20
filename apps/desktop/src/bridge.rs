@@ -1661,6 +1661,7 @@ fn spawn_browser_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                             std::cmp::Reverse(r["updated_at"].as_i64().unwrap_or(0))
                         });
                         let payload = serde_json::json!({ "sessions": rows }).to_string();
+                        let idle = rows.is_empty();
                         if payload != last {
                             ctx.emit(
                                 "browserSessions",
@@ -1668,7 +1669,7 @@ fn spawn_browser_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                             );
                             last = payload;
                         }
-                        std::thread::sleep(BROWSER_POLL);
+                        std::thread::sleep(if idle { BROWSER_POLL_IDLE } else { BROWSER_POLL });
                         continue;
                     }
                     Err(_) => {
@@ -1795,21 +1796,149 @@ fn poll_once(
     }
 }
 
-/// 探测到新事件后重拉全部列表并序列化成快照。
+/// 探测到新事件后并发重拉全部列表并序列化成快照。
 fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
-    // `brief=1`：轮询只要状态与标题，`result` 截为预览（详情走 task.show，
-    // 不为每 2s 一次的全量快照拖整段回复文本）。
-    let mut tasks = ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false)?;
-    let mut approvals = ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false)?;
-    // ask_user 的待答问题（Pally Kit，ADR-0047）；端点失败按空表兜底。
-    let asks_data = match ipc::request(ep, "GET", "/v1/ask/pending", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Array(Vec::new()),
-    };
-    let task_inbox_data = match ipc::request(ep, "GET", "/v1/task/inbox", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
+    // 先并发拉取两个必需核心端点（CLI 不可达时立刻失败，不发其余 14 个请求）。
+    let (tasks_res, approvals_res) = std::thread::scope(|s| {
+        let t = s.spawn(|| ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false));
+        let a = s.spawn(|| ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false));
+        (
+            t.join().unwrap_or_else(|_| Err("task/list 线程异常".into())),
+            a.join().unwrap_or_else(|_| Err("approval/list 线程异常".into())),
+        )
+    });
+    let mut tasks = tasks_res?;
+    let mut approvals = approvals_res?;
+
+    // 其余 14 个可降级端点按相关性分组并发拉取，避免串行等待累加延迟。
+    let (
+        (asks_data, task_inbox_data, suggestions_data),
+        (mail_data, reminders_data, calendar_data),
+        (fed_inbox_data, fed_peers_data, resources_data, deliverables_data),
+        (account_data, mut connectors_data, notifications_data, chat_data),
+    ) = std::thread::scope(|s| {
+        let g1 = s.spawn(|| {
+            let asks = match ipc::request(ep, "GET", "/v1/ask/pending", None, false) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Array(Vec::new()),
+            };
+            let inbox = match ipc::request(ep, "GET", "/v1/task/inbox", None, false) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let suggestions =
+                match ipc::request(ep, "GET", "/v1/suggest/list?limit=20", None, false) {
+                    Ok(mut res) => res["data"].take(),
+                    Err(_) => serde_json::Value::Null,
+                };
+            (asks, inbox, suggestions)
+        });
+        let g2 = s.spawn(|| {
+            let mail = match ipc::request(
+                ep,
+                "GET",
+                "/v1/connector/mail/list?limit=5&unread_only=true",
+                None,
+                false,
+            ) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let reminders = match ipc::request(
+                ep,
+                "GET",
+                "/v1/connector/reminders/list?limit=10",
+                None,
+                false,
+            ) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let calendar = match ipc::request(
+                ep,
+                "GET",
+                "/v1/connector/calendar/list?limit=10",
+                None,
+                false,
+            ) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            (mail, reminders, calendar)
+        });
+        let g3 = s.spawn(|| {
+            let fed_inbox =
+                match ipc::request(ep, "GET", "/v1/federation/inbox?limit=20", None, false) {
+                    Ok(mut res) => res["data"].take(),
+                    Err(_) => serde_json::Value::Null,
+                };
+            let fed_peers = match ipc::request(ep, "GET", "/v1/federation/peers", None, false) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let resources = match ipc::request(ep, "GET", "/v1/resources", None, false) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let deliverables =
+                match ipc::request(ep, "GET", "/v1/deliverables?limit=20", None, false) {
+                    Ok(mut res) => res["data"].take(),
+                    Err(_) => serde_json::Value::Null,
+                };
+            (fed_inbox, fed_peers, resources, deliverables)
+        });
+        let g4 = s.spawn(|| {
+            let account = match ipc::request(ep, "GET", "/v1/account/session", None, false) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let connectors = match ipc::request(ep, "GET", "/v1/connectors", None, false) {
+                Ok(mut res) => res["data"].take(),
+                Err(_) => serde_json::Value::Null,
+            };
+            let notifications =
+                match ipc::request(ep, "GET", "/v1/notifications/pending?limit=20", None, true) {
+                    Ok(mut res) => match res["data"]["notifications"].take() {
+                        serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+                        _ => serde_json::Value::Array(Vec::new()),
+                    },
+                    Err(_) => serde_json::Value::Null,
+                };
+            let chat = match ipc::request(ep, "GET", "/v1/chat/messages?limit=50", None, false) {
+                Ok(mut res) => match res["data"]["messages"].take() {
+                    serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+                    _ => serde_json::Value::Array(Vec::new()),
+                },
+                Err(_) => serde_json::Value::Null,
+            };
+            (account, connectors, notifications, chat)
+        });
+        (
+            g1.join().unwrap_or((
+                serde_json::Value::Array(Vec::new()),
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            )),
+            g2.join().unwrap_or((
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            )),
+            g3.join().unwrap_or((
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            )),
+            g4.join().unwrap_or((
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            )),
+        )
+    });
+
     // API 契约：GET /v1/task/list 响应 data = { "tasks": [TaskView...] }。
     // 使用 take() 避免每次轮询都对数组做冗余深拷贝。
     let tasks_data = match tasks["data"]["tasks"].take() {
@@ -1823,97 +1952,9 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
         _ => serde_json::Value::Array(Vec::new()),
     };
-    let mail_data = match ipc::request(
-        ep,
-        "GET",
-        "/v1/connector/mail/list?limit=5&unread_only=true",
-        None,
-        false,
-    ) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    let reminders_data = match ipc::request(
-        ep,
-        "GET",
-        "/v1/connector/reminders/list?limit=10",
-        None,
-        false,
-    ) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    let calendar_data = match ipc::request(
-        ep,
-        "GET",
-        "/v1/connector/calendar/list?limit=10",
-        None,
-        false,
-    ) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    let suggestions_data = match ipc::request(ep, "GET", "/v1/suggest/list?limit=20", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    // P2.4：联邦收件箱（跨 Bot 共享的信封，含加密解密后的字段）。
-    let fed_inbox_data = match ipc::request(ep, "GET", "/v1/federation/inbox?limit=20", None, false)
-    {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    // P2.1/P2.5：已登记对端与持续规则（联邦面板用）。
-    let fed_peers_data = match ipc::request(ep, "GET", "/v1/federation/peers", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    // 本机资源（模型 / 插件 / 工具 / 存储的只读事实）：右侧工作面板「资源」页用，
-    // 取代此前的本地示例；端点不碰 Keychain，不含密钥。
-    let resources_data = match ipc::request(ep, "GET", "/v1/resources", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    // 交付文件（最近任务最终回复里引用、且在工作区产出的文件）：右侧面板「资源」页。
-    // 列表页也只取最近 20 个，快照里不带无界的历史。
-    let deliverables_data = match ipc::request(ep, "GET", "/v1/deliverables?limit=20", None, false)
-    {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    // 账户登录态（只给身份事实，token 不下发模块）。
-    let account_data = match ipc::request(ep, "GET", "/v1/account/session", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
-    // 连接器授权状态（Mail / Calendar / Reminders）：便宜接口，不发探测；
-    // 设置页的「已连接」与首页连接提示都读这一段。
-    let mut connectors_data = match ipc::request(ep, "GET", "/v1/connectors", None, false) {
-        Ok(mut res) => res["data"].take(),
-        Err(_) => serde_json::Value::Null,
-    };
     // 位置开关（ADR-0043）是本壳的事实（系统授权在壳里过，CLI 不知道）：
     // 注进 connectors 段，模块与其它连接器一样看「已连接 / 可用」。
     crate::location::inject_connector(&mut connectors_data);
-    // 桌面通知 feed（CLI 已按免打扰/频率上限判定）；原生专用。
-    // 快照里只放数组，模块/通知层不关心端点信封。
-    let notifications_data =
-        match ipc::request(ep, "GET", "/v1/notifications/pending?limit=20", None, true) {
-            Ok(mut res) => match res["data"]["notifications"].take() {
-                serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
-                _ => serde_json::Value::Array(Vec::new()),
-            },
-            Err(_) => serde_json::Value::Null,
-        };
-    // 对话 feed（双 Agent 主 Bot，ADR-0033）：最近 50 条 assistant 行。
-    // 首条即时回复经 `chatMessages` 事件先到，模块按 seq 去重。
-    let chat_data = match ipc::request(ep, "GET", "/v1/chat/messages?limit=50", None, false) {
-        Ok(mut res) => match res["data"]["messages"].take() {
-            serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
-            _ => serde_json::Value::Array(Vec::new()),
-        },
-        Err(_) => serde_json::Value::Null,
-    };
     Ok(json!({
         "tasks": tasks_data,
         "task_inbox": task_inbox_data,
