@@ -5,6 +5,7 @@
   "build": 1,
   "capabilities": {
     "clipboard": true,
+    "application": true,
     "network": {
       "hosts": [
         "images.unsplash.com",

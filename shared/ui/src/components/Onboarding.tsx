@@ -8,9 +8,8 @@
 // 4. 导入模型（一键导入本机 pi / OpenCode / Codex，或用内置默认）
 // 5. 展示几个场景卡片（天气 / 股票 / 待办）+ 快捷开聊
 
-import { Text, View, effect, signal } from "nsh"
-import { Input } from "nsh/base"
-import type { AppId, Look } from "../data"
+import { Clipboard, Text, View, createAnimatedValue, effect, reduceMotion, signal } from "nsh"
+import type { AppId, Look, Sticker } from "../data"
 import { APPS, APP_SCOPES } from "../data"
 import {
   accountError,
@@ -30,19 +29,27 @@ import {
   openBillingCheckout,
   requestModelImportScan,
 } from "../bridge"
+import { facePortrait } from "../asset-registry"
 import { sleep, useIsDesktop } from "../lib"
 import { fontScale } from "../theme"
 import { StyledButton, T } from "../../../components/src/kit/kit"
+import { FACE_SPECS } from "../../../components/src/kit/agent-face-portraits"
+import { CreateAssistantCard } from "../../../components/src/kit/kit-create-assistant"
+import { ParticleDissolve } from "../../../components/src/kit/kit-dissolve"
+import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
+import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
 import { BubbleTail, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { StockCard } from "../../../components/src/kit/kit-stock"
-import { TodoCard } from "../../../components/src/kit/kit-todo"
 import { Icons } from "../../../components/src/Icons"
 import { AgentIcon } from "../../../components/src/agent-icon"
-import { FOCUS_RING, MOTION_FEEDBACK, enterMotion } from "../../../components/src/kit/motion"
-import Avatar, { AppTile } from "./Avatar"
-import FacePicker from "./FacePicker"
+import { FOCUS_RING, MOTION_FEEDBACK, bubbleEnterMotion, panelRevealMotion } from "../../../components/src/kit/motion"
+import { AppTile } from "./Avatar"
+import { TypingBubble } from "./Messages"
+import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
+import NewBotDialog from "./NewBotDialog"
+import { ResponsiveWidgetCard } from "./ResponsiveCard"
 import {
   CHOICES,
   DEFAULT_APPS,
@@ -61,10 +68,10 @@ import {
   type SignInProviderId,
 } from "./onboarding/badge-card"
 import {
-  ONBOARDING_PROMPTS,
   ONBOARDING_STOCK,
-  ONBOARDING_TODO,
+  ONBOARDING_VOICE_STOCK_PROMPT,
   ONBOARDING_WEATHER,
+  ONBOARDING_WEATHER_PROMPT,
 } from "./onboarding/scenarios"
 
 export interface OnboardingPreview {
@@ -73,61 +80,315 @@ export interface OnboardingPreview {
   look: Look
 }
 
-/** 引导中的助手气泡：与 Messages.tsx 的 BotView 视觉一致。 */
-function BotBubble(props: { text: () => string }) {
-  const enter = enterMotion(6, 220)
+export interface OnboardingComposerHint {
+  ghostSuggestion: string | null
+  voiceDemoPrompt: string | null
+  voiceAutoSend: boolean
+  /** 文本输入与发送是否已解锁（教到文字输入后才开放）。 */
+  textEnabled: boolean
+  /** 语音输入按钮是否已解锁（教到语音输入后才开放）。 */
+  voiceEnabled: boolean
+  /** 左侧「+」按钮是否已解锁（引导中未教该菜单，保持锁定）。 */
+  addEnabled: boolean
+  /** 锁定态下输入框内的引导提示文案。 */
+  lockedPlaceholder?: string | null
+}
+
+type TutorialStage =
+  | "weather_prompt"
+  | "bubble_actions"
+  | "card_resize"
+  | "voice_prompt"
+  | "welcome"
+  | "dissolving"
+type RevealStage = "pause" | "thinking" | "text" | "card"
+type WeatherPhase = "idle" | "pause" | "thinking" | "text" | "card" | "followup_thinking" | "done"
+type BubbleTeachPhase = "idle" | "prompt" | "thinking_next" | "done"
+type CardTeachPhase = "idle" | "prompt" | "thinking_next" | "done"
+type StockPhase = "idle" | "pause" | "thinking" | "text" | "card" | "welcome_thinking" | "welcome_text" | "done"
+
+/** 每一步的思考阶段队列（模拟真实思考 + 工具/数据准备过程）。 */
+const STEP_THINKING_BEATS: Record<number, Array<{ label: string; ms: number }>> = {
+  0: [
+    { label: "正在唤醒 Pally…", ms: 750 },
+    { label: "思考中…", ms: 750 },
+  ],
+  1: [
+    { label: "思考中…", ms: 800 },
+    { label: "正在准备应用连接…", ms: 950 },
+  ],
+  2: [
+    { label: "思考中…", ms: 1450 },
+  ],
+  3: [
+    { label: "思考中…", ms: 750 },
+    { label: "正在整理订阅方案…", ms: 950 },
+  ],
+  4: [
+    { label: "正在扫描本机模型配置…", ms: 1100 },
+    { label: "正在整理可用模型…", ms: 850 },
+  ],
+  5: [
+    { label: "正在初始化助理…", ms: 900 },
+    { label: "正在准备互动演示…", ms: 900 },
+  ],
+}
+
+/** 引导中的卡片 / 按钮入场壳：与 StepCard 同口径，平滑上浮淡入。 */
+function CardReveal(props: { children: unknown }) {
+  const enter = panelRevealMotion(12)
+  return <View style={[{ width: "100%" }, enter.style]}>{props.children as never}</View>
+}
+
+/** 逐条粒子消散槽：进入 dissolving 后按 order 错峰逐个化为粒子并卸载，
+ *  让消息流像气泡一个个飘散一样自然收回到顶部。 */
+function DissolveSlot(props: {
+  active: () => boolean
+  order: number
+  children: unknown
+}) {
+  const progress = createAnimatedValue(0)
+  const gone = signal(false)
+  let started = false
+  effect(() => {
+    if (!props.active() || started) return
+    started = true
+    const delay = reduceMotion() ? 0 : props.order * 110
+    const duration = reduceMotion() ? 140 : 520
+    void (async () => {
+      if (delay > 0) await sleep(delay)
+      await progress.timing(1, { duration, easing: [0.22, 1, 0.36, 1] })
+      gone.set(true)
+    })()
+  })
+  return (
+    <If when={!gone()}>
+      <ParticleDissolve active={props.active} progress={progress} style={{ width: "100%" }}>
+        {props.children as never}
+      </ParticleDissolve>
+    </If>
+  )
+}
+
+/** 引导气泡 ActionFan 内的复制按钮：点击复制后展示绿色勾选反馈再收起扇面。 */
+function OnboardingFanCopy(props: {
+  text: () => string
+  close: () => void
+  setPinned?: (pinned: boolean) => void
+}) {
+  const state = signal<"idle" | "done" | "failed">("idle")
+  let closeTimer: ReturnType<typeof setTimeout> | null = null
+  const copy = () => {
+    props.setPinned?.(true)
+    void Clipboard.writeText(props.text())
+      .then(() => {
+        state.set("done")
+        if (closeTimer !== null) clearTimeout(closeTimer)
+        closeTimer = setTimeout(() => {
+          props.setPinned?.(false)
+          props.close()
+          closeTimer = null
+          setTimeout(() => state.set("idle"), 250)
+        }, 850)
+      })
+      .catch(() => {
+        state.set("failed")
+        if (closeTimer !== null) clearTimeout(closeTimer)
+        closeTimer = setTimeout(() => {
+          props.setPinned?.(false)
+          props.close()
+          closeTimer = null
+          setTimeout(() => state.set("idle"), 250)
+        }, 1200)
+      })
+  }
+  return (
+    <ActionFanButton
+      label={() => (state() === "done" ? "已复制" : state() === "failed" ? "重试复制" : "复制")}
+      icon={() => (state() === "done" ? "check" : "copy")}
+      color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : undefined)}
+      onPress={copy}
+    />
+  )
+}
+
+/** 引导中的助手气泡：与 Messages.tsx 的 BotView 视觉一致；教到气泡操作后才解锁右上角 ActionFan（贴贴纸 / 复制 / 引用）。 */
+function BotBubble(props: {
+  text: () => string
+  actionsEnabled?: () => boolean
+  onActionUsed?: () => void
+}) {
+  const enter = bubbleEnterMotion("left")
+  const sticker = signal<Sticker | undefined>(undefined)
+  const pickFlight = signal<StickerPick | null>(null)
+  const stickerPickerOpen = signal(false)
+  const quoted = signal(false)
+  const unlocked = () => props.actionsEnabled?.() ?? false
+
+  const acts: ActionFanAct[] = [
+    {
+      id: "stick",
+      label: "贴贴纸",
+      pinned: () => stickerPickerOpen(),
+      node: (_close, setPinned) => (
+        <StickerAddButton
+          tone="fan"
+          align="start"
+          onOpenChange={(isOpen) => {
+            stickerPickerOpen.set(isOpen)
+            setPinned?.(isOpen)
+          }}
+          onStick={(emoji, origin) => {
+            stickerPickerOpen.set(false)
+            setPinned?.(false)
+            if (sticker()?.e === emoji) {
+              sticker.set(undefined)
+              return
+            }
+            pickFlight.set(origin ?? null)
+            sticker.set({ e: emoji, by: "me" })
+            props.onActionUsed?.()
+          }}
+        />
+      ),
+    },
+    {
+      id: "copy",
+      label: "复制",
+      node: (close, setPinned) => (
+        <OnboardingFanCopy
+          text={props.text}
+          close={() => {
+            close()
+            props.onActionUsed?.()
+          }}
+          setPinned={setPinned}
+        />
+      ),
+    },
+    {
+      id: "quote",
+      label: "引用",
+      node: (close, setPinned) => (
+        <ActionFanButton
+          label={() => (quoted() ? "已复制引用" : "引用")}
+          icon={() => (quoted() ? "check" : "reply")}
+          color={() => (quoted() ? "#1F8A47" : undefined)}
+          onPress={() => {
+            setPinned?.(true)
+            void Clipboard.writeText(`> ${props.text()}`).catch(() => {})
+            quoted.set(true)
+            props.onActionUsed?.()
+            setTimeout(() => {
+              setPinned?.(false)
+              close()
+              setTimeout(() => quoted.set(false), 250)
+            }, 650)
+          }}
+        />
+      ),
+    },
+  ]
+
+  const bubbleBody = () => (
+    <View style={{ position: "relative" }}>
+      <BubbleTail side="left" color={voiceBubbleBg} />
+      <View
+        style={{
+          borderRadius: 18,
+          backgroundColor: voiceBubbleBg(),
+          paddingHorizontal: 14,
+          paddingVertical: 9,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 15 * fontScale(),
+            lineHeight: 22 * fontScale(),
+            color: T.foreground,
+          }}
+        >
+          {props.text()}
+        </Text>
+      </View>
+    </View>
+  )
+
   return (
     <View style={[{ alignSelf: "flex-start", maxWidth: 560, paddingLeft: 8 }, enter.style]}>
       <View style={{ position: "relative" }}>
-        <BubbleTail side="left" color={voiceBubbleBg} />
-        <View
-          style={{
-            borderRadius: 18,
-            backgroundColor: voiceBubbleBg(),
-            paddingHorizontal: 14,
-            paddingVertical: 9,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 15 * fontScale(),
-              lineHeight: 22 * fontScale(),
-              color: T.foreground,
-            }}
-          >
-            {props.text()}
-          </Text>
-        </View>
+        <If when={unlocked()} else={bubbleBody()}>
+          <ActionFan corner="tr" acts={acts}>
+            {bubbleBody()}
+          </ActionFan>
+        </If>
+        <MessageSticker
+          sticker={() => sticker()}
+          onRemove={() => sticker.set(undefined)}
+          pick={pickFlight}
+        />
       </View>
     </View>
   )
 }
 
-/** 引导中的用户确认气泡：与 Messages.tsx 的 UserView 视觉一致。 */
-function UserBubble(props: { text: () => string }) {
-  const enter = enterMotion(6, 220)
+/** 引导中的用户确认气泡：与 Messages.tsx 的 UserView 视觉一致；教到气泡操作后才解锁左上角 ActionFan。 */
+function UserBubble(props: {
+  text: () => string
+  actionsEnabled?: () => boolean
+  onActionUsed?: () => void
+}) {
+  const enter = bubbleEnterMotion("right")
+  const unlocked = () => props.actionsEnabled?.() ?? false
+  const acts: ActionFanAct[] = [
+    {
+      id: "copy",
+      label: "复制",
+      node: (close, setPinned) => (
+        <OnboardingFanCopy
+          text={props.text}
+          close={() => {
+            close()
+            props.onActionUsed?.()
+          }}
+          setPinned={setPinned}
+        />
+      ),
+    },
+  ]
+
+  const bubbleBody = () => (
+    <View style={{ position: "relative" }}>
+      <BubbleTail side="right" color={() => T.accent} />
+      <View
+        style={{
+          borderRadius: 18,
+          backgroundColor: T.accent,
+          paddingHorizontal: 14,
+          paddingVertical: 9,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 15 * fontScale(),
+            lineHeight: 22 * fontScale(),
+            color: T.accentFg,
+          }}
+        >
+          {props.text()}
+        </Text>
+      </View>
+    </View>
+  )
+
   return (
     <View style={[{ alignSelf: "flex-end", maxWidth: 520, paddingRight: 8, marginTop: 2 }, enter.style]}>
       <View style={{ position: "relative" }}>
-        <BubbleTail side="right" color={() => T.accent} />
-        <View
-          style={{
-            borderRadius: 18,
-            backgroundColor: T.accent,
-            paddingHorizontal: 14,
-            paddingVertical: 9,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 15 * fontScale(),
-              lineHeight: 22 * fontScale(),
-              color: T.accentFg,
-            }}
-          >
-            {props.text()}
-          </Text>
-        </View>
+        <If when={unlocked()} else={bubbleBody()}>
+          <ActionFan corner="tl" acts={acts}>
+            {bubbleBody()}
+          </ActionFan>
+        </If>
       </View>
     </View>
   )
@@ -135,7 +396,7 @@ function UserBubble(props: { text: () => string }) {
 
 /** 消息流里的交互卡片壳。 */
 function StepCard(props: { children: unknown; maxWidth?: number }) {
-  const enter = enterMotion(8, 240)
+  const enter = panelRevealMotion(12)
   return (
     <View
       style={[
@@ -166,19 +427,24 @@ export default function Onboarding(props: {
   onFinish: (r: OnboardingResult) => void
   /** 实时同步当前正在创建的助理信息给 Chat 顶栏灵动岛。 */
   onPreviewChange?: (preview: OnboardingPreview) => void
+  /** 实时同步底栏输入框的引导提示（Tab 补全 / 语音演示）。 */
+  onComposerHintChange?: (hint: OnboardingComposerHint) => void
   /** 步骤推进时通知 Chat 滚到底部。 */
   onStepAdvance?: () => void
+  /** 欢迎收尾时触发全屏礼花庆祝。 */
+  onCelebrate?: () => void
   /** 用户在底部输入框发送文本时的传入（nonce 变化触发消费）。 */
   incomingPrompt?: () => { text: string; nonce: number } | null
+  /** 当前回车发送偏好（默认 true），用于在引导教程里提示对应快捷键。 */
+  enterToSend?: () => boolean
 }) {
   const desktop = () => useIsDesktop()
   const step = signal(0)
 
-  // 0. 助理属性
-  const name = signal(DEFAULT_ASSISTANT.name)
-  const desc = signal(DEFAULT_ASSISTANT.desc)
-  const lk = signal<Look>(DEFAULT_ASSISTANT.look)
-  const descH = signal(54)
+  // 0. 创建助理：未创建前以 Pally 身份问候，点「创建助理」卡片弹出与主应用一致的 NewBotDialog 弹窗
+  const createdBot = signal<OnboardingPreview | null>(null)
+  const createOpen = signal(false)
+  const portraits = FACE_SPECS.map((spec) => facePortrait(spec.id))
 
   // 1. 连接应用
   const apps = signal<AppId[]>(DEFAULT_APPS)
@@ -195,21 +461,68 @@ export default function Onboarding(props: {
   const applyingId = signal<string | null>(null)
   const finalizing = signal(false)
 
-  const bot = (): OnboardingPreview => ({
-    name: name().trim() || "Nova",
-    desc: desc().trim() || "本地个人智能体",
-    look: lk(),
-  })
+  const bot = (): OnboardingPreview => createdBot() ?? DEFAULT_ASSISTANT
 
   // 实时把助理名称 / 形象同步给 Chat 顶栏灵动岛
   effect(() => {
     props.onPreviewChange?.(bot())
   })
 
+  // 当前步骤的真实节奏揭示：用户确认气泡先落地 → 自然阅读停顿 → 多阶段思考加载 → 助理文字气泡 → 阅读停顿 → 交互卡片。
+  const revealStage = signal<RevealStage>(reduceMotion() ? "card" : "pause")
+  const stepThinkingLabel = signal("思考中…")
+  let stepSeqGen = 0
+
+  const runStepReveal = (target: number, withPause: boolean) => {
+    const gen = ++stepSeqGen
+    if (reduceMotion()) {
+      revealStage.set("card")
+      props.onStepAdvance?.()
+      return
+    }
+    void (async () => {
+      revealStage.set("pause")
+      props.onStepAdvance?.()
+      await sleep(withPause ? 480 : 320)
+      if (gen !== stepSeqGen) return
+      const beats = STEP_THINKING_BEATS[target] ?? [{ label: "思考中…", ms: 1400 }]
+      revealStage.set("thinking")
+      for (const beat of beats) {
+        stepThinkingLabel.set(beat.label)
+        props.onStepAdvance?.()
+        await sleep(beat.ms)
+        if (gen !== stepSeqGen) return
+      }
+      revealStage.set("text")
+      props.onStepAdvance?.()
+      await sleep(target === 0 ? 850 : 780)
+      if (gen !== stepSeqGen) return
+      revealStage.set("card")
+      props.onStepAdvance?.()
+    })()
+  }
+
+  // 首屏步骤 0 也走一次真实唤醒思考 → 打招呼 → 创建助理卡片的节奏
+  if (!reduceMotion()) {
+    runStepReveal(0, false)
+  }
+
+  const stepHasText = (n: number) =>
+    step() > n || (step() === n && (revealStage() === "text" || revealStage() === "card"))
+  const stepHasCard = (n: number) => step() === n && revealStage() === "card"
+  const stepIsThinking = (n: number) => step() === n && revealStage() === "thinking"
+
   const goStep = (n: number) => {
+    const prev = step()
     const target = Math.max(0, Math.min(STEPS - 1, n))
     step.set(target)
-    props.onStepAdvance?.()
+    if (target <= prev) {
+      stepSeqGen += 1
+      revealStage.set("card")
+      props.onStepAdvance?.()
+      return
+    }
+    runStepReveal(target, true)
   }
 
   const accountEmail = () => signIn()?.email ?? "未登录"
@@ -285,10 +598,166 @@ export default function Onboarding(props: {
     goStep(4)
   }
 
+  // 5. 互动式新手教程（渐进解锁）：
+  //    Tab 补全查天气 → 解锁并体验气泡悬停操作 → 解锁并体验卡片缩放 → 解锁语音查股票 → 欢迎 + 全屏礼花 → 逐个气泡粒子消散进入正式对话
+  const tutorialStage = signal<TutorialStage>("weather_prompt")
+  const weatherUserText = signal<string | null>(null)
+  const weatherPhase = signal<WeatherPhase>("idle")
+  const weatherThinkingLabel = signal("思考中…")
+  const bubbleTeachPhase = signal<BubbleTeachPhase>("idle")
+  const cardTeachPhase = signal<CardTeachPhase>("idle")
+  const stockUserText = signal<string | null>(null)
+  const stockPhase = signal<StockPhase>("idle")
+  const stockThinkingLabel = signal("思考中…")
+
+  const isDissolving = () => tutorialStage() === "dissolving"
+  const bubbleActionsEnabled = () =>
+    step() === 5 &&
+    (tutorialStage() === "bubble_actions" ||
+      tutorialStage() === "card_resize" ||
+      tutorialStage() === "voice_prompt" ||
+      tutorialStage() === "welcome")
+  const cardResizeEnabled = () =>
+    step() === 5 &&
+    (tutorialStage() === "card_resize" ||
+      tutorialStage() === "voice_prompt" ||
+      tutorialStage() === "welcome")
+
+  const handleBubbleActionTried = () => {
+    if (tutorialStage() !== "bubble_actions" || bubbleTeachPhase() !== "prompt") return
+    if (reduceMotion()) {
+      bubbleTeachPhase.set("done")
+      cardTeachPhase.set("prompt")
+      tutorialStage.set("card_resize")
+      props.onStepAdvance?.()
+      return
+    }
+    bubbleTeachPhase.set("thinking_next")
+    props.onStepAdvance?.()
+    void (async () => {
+      await sleep(420)
+      props.onStepAdvance?.()
+      await sleep(1050)
+      bubbleTeachPhase.set("done")
+      cardTeachPhase.set("prompt")
+      tutorialStage.set("card_resize")
+      props.onStepAdvance?.()
+    })()
+  }
+
+  const handleCardResizeTried = () => {
+    if (tutorialStage() !== "card_resize" || cardTeachPhase() !== "prompt") return
+    if (reduceMotion()) {
+      cardTeachPhase.set("done")
+      tutorialStage.set("voice_prompt")
+      props.onStepAdvance?.()
+      return
+    }
+    cardTeachPhase.set("thinking_next")
+    props.onStepAdvance?.()
+    void (async () => {
+      await sleep(420)
+      props.onStepAdvance?.()
+      await sleep(1050)
+      cardTeachPhase.set("done")
+      tutorialStage.set("voice_prompt")
+      props.onStepAdvance?.()
+    })()
+  }
+
+  // 根据当前引导阶段严格控制底栏渐进解锁（未教到的功能保持锁定）
+  effect(() => {
+    if (step() !== 5 || revealStage() !== "card") {
+      props.onComposerHintChange?.({
+        ghostSuggestion: null,
+        voiceDemoPrompt: null,
+        voiceAutoSend: false,
+        textEnabled: false,
+        voiceEnabled: false,
+        addEnabled: false,
+        lockedPlaceholder: "完成上方引导后即可开始对话…",
+      })
+      return
+    }
+    const stage = tutorialStage()
+    if (stage === "weather_prompt" && !weatherUserText()) {
+      props.onComposerHintChange?.({
+        ghostSuggestion: ONBOARDING_WEATHER_PROMPT,
+        voiceDemoPrompt: null,
+        voiceAutoSend: false,
+        textEnabled: true,
+        voiceEnabled: false,
+        addEnabled: false,
+        lockedPlaceholder: null,
+      })
+    } else if (stage === "bubble_actions") {
+      props.onComposerHintChange?.({
+        ghostSuggestion: null,
+        voiceDemoPrompt: null,
+        voiceAutoSend: false,
+        textEnabled: false,
+        voiceEnabled: false,
+        addEnabled: false,
+        lockedPlaceholder: "悬停在上方回复气泡上，点一个快捷按钮试试…",
+      })
+    } else if (stage === "card_resize") {
+      props.onComposerHintChange?.({
+        ghostSuggestion: null,
+        voiceDemoPrompt: null,
+        voiceAutoSend: false,
+        textEnabled: false,
+        voiceEnabled: false,
+        addEnabled: false,
+        lockedPlaceholder: "把鼠标移到天气卡片右上角，切换一下卡片大小…",
+      })
+    } else if (stage === "voice_prompt" && !stockUserText()) {
+      props.onComposerHintChange?.({
+        ghostSuggestion: null,
+        voiceDemoPrompt: ONBOARDING_VOICE_STOCK_PROMPT,
+        voiceAutoSend: true,
+        textEnabled: false,
+        voiceEnabled: true,
+        addEnabled: false,
+        lockedPlaceholder: "点击右下角高亮的语音按钮试试语音输入…",
+      })
+    } else if (stage === "welcome") {
+      props.onComposerHintChange?.({
+        ghostSuggestion: null,
+        voiceDemoPrompt: null,
+        voiceAutoSend: false,
+        textEnabled: true,
+        voiceEnabled: true,
+        addEnabled: false,
+        lockedPlaceholder: null,
+      })
+    } else {
+      props.onComposerHintChange?.({
+        ghostSuggestion: null,
+        voiceDemoPrompt: null,
+        voiceAutoSend: false,
+        textEnabled: false,
+        voiceEnabled: false,
+        addEnabled: false,
+        lockedPlaceholder: "助理正在回复…",
+      })
+    }
+  })
+
   const handleFinish = async (initialPrompt?: string) => {
     if (finalizing()) return
     finalizing.set(true)
-    await sleep(160)
+    tutorialStage.set("dissolving")
+    props.onComposerHintChange?.({
+      ghostSuggestion: null,
+      voiceDemoPrompt: null,
+      voiceAutoSend: false,
+      textEnabled: false,
+      voiceEnabled: false,
+      addEnabled: false,
+      lockedPlaceholder: "正在进入正式对话…",
+    })
+    // 等待气泡与卡片从下到上逐个化为粒子消散完毕，视图自然收回到顶部
+    await sleep(reduceMotion() ? 200 : 2950)
     props.onFinish({
       apps: apps(),
       bot: bot(),
@@ -296,19 +765,91 @@ export default function Onboarding(props: {
     })
   }
 
-  // 支持用户在底部输入框直接打字交互：第 0 步可直接起名，第 5 步直接发第一条消息进入正式对话
+  // 第 5 步消费底栏发送：依次驱动「查天气 → 体验气泡与卡片操作 → 语音查股票 → 欢迎礼花与逐个消散」
   let lastPromptNonce = 0
   effect(() => {
     const incoming = props.incomingPrompt?.()
     if (!incoming || incoming.nonce === lastPromptNonce) return
     lastPromptNonce = incoming.nonce
     const text = incoming.text.trim()
-    if (!text) return
-    const s = step()
-    if (s === 0) {
-      name.set(text.slice(0, 24))
-      goStep(1)
-    } else if (s === 5) {
+    if (!text || step() !== 5) return
+    const stage = tutorialStage()
+    if (stage === "weather_prompt" && !weatherUserText()) {
+      weatherUserText.set(text)
+      if (reduceMotion()) {
+        weatherPhase.set("done")
+        bubbleTeachPhase.set("prompt")
+        tutorialStage.set("bubble_actions")
+        props.onStepAdvance?.()
+        return
+      }
+      weatherPhase.set("pause")
+      props.onStepAdvance?.()
+      void (async () => {
+        await sleep(480)
+        weatherThinkingLabel.set("思考中…")
+        weatherPhase.set("thinking")
+        props.onStepAdvance?.()
+        await sleep(850)
+        weatherThinkingLabel.set("正在查询上海实时天气…")
+        props.onStepAdvance?.()
+        await sleep(1350)
+        weatherPhase.set("text")
+        props.onStepAdvance?.()
+        await sleep(750)
+        weatherPhase.set("card")
+        props.onStepAdvance?.()
+        await sleep(1250)
+        weatherPhase.set("followup_thinking")
+        props.onStepAdvance?.()
+        await sleep(1050)
+        weatherPhase.set("done")
+        bubbleTeachPhase.set("prompt")
+        tutorialStage.set("bubble_actions")
+        props.onStepAdvance?.()
+      })()
+      return
+    }
+    if (stage === "voice_prompt" && !stockUserText()) {
+      stockUserText.set(text)
+      if (reduceMotion()) {
+        stockPhase.set("done")
+        tutorialStage.set("welcome")
+        props.onCelebrate?.()
+        props.onStepAdvance?.()
+        return
+      }
+      stockPhase.set("pause")
+      props.onStepAdvance?.()
+      void (async () => {
+        await sleep(480)
+        stockThinkingLabel.set("思考中…")
+        stockPhase.set("thinking")
+        props.onStepAdvance?.()
+        await sleep(850)
+        stockThinkingLabel.set("正在查询 AAPL 实时行情…")
+        props.onStepAdvance?.()
+        await sleep(1450)
+        stockPhase.set("text")
+        props.onStepAdvance?.()
+        await sleep(750)
+        stockPhase.set("card")
+        props.onStepAdvance?.()
+        await sleep(1350)
+        stockPhase.set("welcome_thinking")
+        props.onStepAdvance?.()
+        await sleep(1150)
+        stockPhase.set("welcome_text")
+        tutorialStage.set("welcome")
+        props.onCelebrate?.()
+        props.onStepAdvance?.()
+        await sleep(800)
+        stockPhase.set("done")
+        props.onStepAdvance?.()
+      })()
+      return
+    }
+    if (stage === "welcome") {
       void handleFinish(text)
     }
   })
@@ -320,110 +861,87 @@ export default function Onboarding(props: {
 
   return (
     <View style={{ width: "100%", gap: 10, paddingBottom: 16 }}>
-      {/* ==================== 步骤 0：对话创建助理 ==================== */}
-      <BotBubble text={() => "你好！我是 Pally。先帮我起个名字、挑个形象，我就正式上岗啦。"} />
+      {/* 与主应用一致的创建助理弹窗（NewBotDialog），点创建助理卡片打开 */}
+      <Modal
+        open={() => createOpen()}
+        onClose={() => createOpen.set(false)}
+        width={480}
+        padding={0}
+      >
+        <NewBotDialog
+          onClose={() => createOpen.set(false)}
+          onCreate={(b) => {
+            createOpen.set(false)
+            createdBot.set({
+              name: b.name,
+              desc: b.desc || "本地个人智能体",
+              look: b.look,
+            })
+            goStep(1)
+          }}
+        />
+      </Modal>
 
-      <If when={step() === 0}>
-        <StepCard>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Avatar look={lk()} size={42} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                {name().trim() || "未命名助理"}
-              </Text>
-              <Text style={{ numberOfLines: 1, fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.45)" }}>
-                {desc().trim() || "本地个人智能体"}
-              </Text>
-            </View>
-            <View
-              style={{
-                paddingHorizontal: 9,
-                paddingVertical: 3,
-                borderRadius: 999,
-                backgroundColor: "rgba(0,0,0,0.05)",
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
-                1 / 5
-              </Text>
-            </View>
-          </View>
+      {/* ==================== 步骤 0：Pally 打招呼 + 创建助理卡片 ==================== */}
+      <If when={stepIsThinking(0)}>
+        <TypingBubble label={() => stepThinkingLabel()} />
+      </If>
+      <If when={stepHasText(0)}>
+        <DissolveSlot active={isDissolving} order={21}>
+          <BotBubble
+            text={() => "你好！我是 Pally。先来创建你的第一位专属助理吧，选个喜欢的形象、定好职责就能马上开始协作。"}
+            actionsEnabled={bubbleActionsEnabled}
+            onActionUsed={handleBubbleActionTried}
+          />
+        </DissolveSlot>
+      </If>
 
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>助理名称</Text>
-            <Input
-              value={name()}
-              onChange={({ value }: { value: string }) => name.set(value)}
-              placeholder="例如：Nova"
-              style={{
-                height: 36,
-                borderRadius: 10,
-                backgroundColor: "#F7F7F6",
-                paddingHorizontal: 12,
-                fontSize: 14,
-                placeholderColor: "rgba(0,0,0,0.35)",
-              }}
-            />
-          </View>
-
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>职能职责</Text>
-            <Input
-              multiline
-              value={desc()}
-              onChange={({ value }: { value: string }) => desc.set(value)}
-              onContentSizeChange={({ size }) =>
-                descH.set(Math.min(104, Math.max(54, size.height + 16)))
-              }
-              placeholder="例如：日程与邮件管家 · 梳理待办并主动提醒"
-              style={{
-                height: descH(),
-                paddingTop: 8,
-                paddingBottom: 8,
-                paddingHorizontal: 12,
-                borderRadius: 10,
-                backgroundColor: "#F7F7F6",
-                fontSize: 14,
-                lineHeight: 20,
-                placeholderColor: "rgba(0,0,0,0.35)",
-              }}
-            />
-          </View>
-
-          <View style={{ gap: 8 }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>选择形象</Text>
-            <FacePicker
-              face={() => lk().face}
-              onChange={(next) => lk.update((l) => ({ ...l, face: next }))}
-              size={36}
-              center
-            />
-          </View>
-
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
-            <StyledButton
-              label="创建助理"
-              variant={0}
-              size="md"
-              onPress={() => goStep(1)}
-            />
-          </View>
-        </StepCard>
+      <If when={stepHasCard(0)}>
+        <CardReveal>
+          <ResponsiveWidgetCard
+            cornerRadius={28}
+            paddingLeft={8}
+            paddingTop={4}
+            showFan={() => false}
+            render={(size) => (
+              <CreateAssistantCard
+                size={size}
+                portraits={portraits}
+                onAction={() => createOpen.set(true)}
+              />
+            )}
+          />
+        </CardReveal>
       </If>
 
       <If when={step() > 0}>
-        <UserBubble text={() => `就叫 ${bot().name} 吧`} />
+        <DissolveSlot active={isDissolving} order={20}>
+          <UserBubble
+            text={() => `已创建助理 ${bot().name}`}
+            actionsEnabled={bubbleActionsEnabled}
+            onActionUsed={handleBubbleActionTried}
+          />
+        </DissolveSlot>
       </If>
 
       {/* ==================== 步骤 1：连接你的应用 ==================== */}
       <If when={step() >= 1}>
-        <BotBubble
-          text={() =>
-            `你好，我是 ${bot().name}！把常用应用连上后，我就能帮你读邮件、看日程、管待办。不连也能先继续。`
-          }
-        />
+        <If when={stepIsThinking(1)}>
+          <TypingBubble label={() => stepThinkingLabel()} />
+        </If>
+        <If when={stepHasText(1)}>
+          <DissolveSlot active={isDissolving} order={19}>
+            <BotBubble
+              text={() =>
+                `你好，我是 ${bot().name}！把常用应用连上后，我就能帮你读邮件、看日程、管待办。不连也能先继续。`
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+        </If>
 
-        <If when={step() === 1}>
+        <If when={stepHasCard(1)}>
           <StepCard>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
@@ -523,15 +1041,32 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 1}>
-          <UserBubble text={connectedSummary} />
+          <DissolveSlot active={isDissolving} order={18}>
+            <UserBubble
+              text={connectedSummary}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
         </If>
       </If>
 
       {/* ==================== 步骤 2：登录账户 ==================== */}
       <If when={step() >= 2}>
-        <BotBubble text={() => "要顺便登录 Pally 账号吗？登录后可以跨设备同步，也能解锁付费套餐。"} />
+        <If when={stepIsThinking(2)}>
+          <TypingBubble label={() => stepThinkingLabel()} />
+        </If>
+        <If when={stepHasText(2)}>
+          <DissolveSlot active={isDissolving} order={17}>
+            <BotBubble
+              text={() => "要顺便登录 Pally 账号吗？登录后可以跨设备同步，也能解锁付费套餐。"}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+        </If>
 
-        <If when={step() === 2}>
+        <If when={stepHasCard(2)}>
           <StepCard maxWidth={440}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
@@ -622,15 +1157,32 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 2}>
-          <UserBubble text={() => (signIn() ? `已登录 ${accountEmail()}` : "先跳过登录")} />
+          <DissolveSlot active={isDissolving} order={16}>
+            <UserBubble
+              text={() => (signIn() ? `已登录 ${accountEmail()}` : "先跳过登录")}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
         </If>
       </If>
 
       {/* ==================== 步骤 3：选择订阅套餐 ==================== */}
       <If when={step() >= 3}>
-        <BotBubble text={() => "挑一个适合你的订阅方案吧，随时可以调整或取消。"} />
+        <If when={stepIsThinking(3)}>
+          <TypingBubble label={() => stepThinkingLabel()} />
+        </If>
+        <If when={stepHasText(3)}>
+          <DissolveSlot active={isDissolving} order={15}>
+            <BotBubble
+              text={() => "挑一个适合你的订阅方案吧，随时可以调整或取消。"}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+        </If>
 
-        <If when={step() === 3}>
+        <If when={stepHasCard(3)}>
           <StepCard maxWidth={620}>
             <View
               style={{
@@ -780,19 +1332,34 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 3}>
-          <UserBubble text={() => `继续使用 ${currentTier().title} 套餐`} />
+          <DissolveSlot active={isDissolving} order={14}>
+            <UserBubble
+              text={() => `继续使用 ${currentTier().title} 套餐`}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
         </If>
       </If>
 
       {/* ==================== 步骤 4：导入本机模型 ==================== */}
       <If when={step() >= 4}>
-        <BotBubble
-          text={() =>
-            "如果电脑上已经配置了 pi、OpenCode 或 Codex，可以直接一键导入模型和密钥（只存本机钥匙串）；不导入就用内置默认模型。"
-          }
-        />
+        <If when={stepIsThinking(4)}>
+          <TypingBubble label={() => stepThinkingLabel()} />
+        </If>
+        <If when={stepHasText(4)}>
+          <DissolveSlot active={isDissolving} order={13}>
+            <BotBubble
+              text={() =>
+                "如果电脑上已经配置了 pi、OpenCode 或 Codex，可以直接一键导入模型和密钥（只存本机钥匙串）；不导入就用内置默认模型。"
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+        </If>
 
-        <If when={step() === 4}>
+        <If when={stepHasCard(4)}>
           <StepCard>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
@@ -953,106 +1520,257 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 4}>
-          <UserBubble
-            text={() =>
-              modelImportState().appliedId ? "已导入本机模型配置" : "使用内置默认模型"
-            }
-          />
+          <DissolveSlot active={isDissolving} order={12}>
+            <UserBubble
+              text={() =>
+                modelImportState().appliedId ? "已导入本机模型配置" : "使用内置默认模型"
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
         </If>
       </If>
 
-      {/* ==================== 步骤 5：场景卡片展示（天气 / 股票 / 待办） ==================== */}
+      {/* ==================== 步骤 5：渐进式互动教程（文字查天气 → 气泡操作 → 卡片缩放 → 语音查股票 → 欢迎全屏礼花 + 逐条粒子消散） ==================== */}
       <If when={step() >= 5}>
-        <BotBubble
-          text={() =>
-            `全部准备就绪！以后直接在这里和我聊就行，像查天气、看股票行情、理待办这类事，我会直接生成交互卡片给你：`
-          }
-        />
-
-        {/* 场景卡片直接展示在消息流里，支持直接点击切换预报日 / K线周期 / 勾选待办 */}
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "flex-start",
-            gap: 14,
-            paddingLeft: 8,
-            paddingVertical: 6,
-          }}
-        >
-          <WeatherCard
-            place={ONBOARDING_WEATHER.place}
-            days={ONBOARDING_WEATHER.days}
-            current={ONBOARDING_WEATHER.current}
-            size="small"
-            testID="onboarding-weather-card"
-          />
-          <StockCard
-            name={ONBOARDING_STOCK.name}
-            pair={ONBOARDING_STOCK.pair}
-            price={ONBOARDING_STOCK.price}
-            periods={ONBOARDING_STOCK.periods}
-            size="small"
-            testID="onboarding-stock-card"
-          />
-          <View style={{ width: 300, maxWidth: "100%" }}>
-            <TodoCard
-              title={ONBOARDING_TODO.title}
-              items={ONBOARDING_TODO.items}
-              footer={ONBOARDING_TODO.footer}
+        <If when={stepIsThinking(5)}>
+          <TypingBubble label={() => stepThinkingLabel()} />
+        </If>
+        <If when={stepHasText(5)}>
+          <DissolveSlot active={isDissolving} order={11}>
+            <BotBubble
+              text={() =>
+                "模型已就绪！先来试一下发消息——输入框里已经帮你预置好了问题，按 Tab 补全后直接发送试试看："
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
             />
-          </View>
-        </View>
+          </DissolveSlot>
+        </If>
 
-        <BotBubble
-          text={() => "想先试哪一个？点下面任意一句，或者直接在底部输入你想问的问题就可以开始。"}
-        />
+        {/* 阶段 1：用户发送天气查询 → 思考加载 → 回复文字 → 天气卡片 */}
+        <If when={weatherUserText() !== null}>
+          <DissolveSlot active={isDissolving} order={10}>
+            <UserBubble
+              text={() => weatherUserText() ?? ""}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+          <If when={weatherPhase() === "thinking"}>
+            <TypingBubble label={() => weatherThinkingLabel()} />
+          </If>
+          <If
+            when={
+              weatherPhase() === "text" ||
+              weatherPhase() === "card" ||
+              weatherPhase() === "followup_thinking" ||
+              weatherPhase() === "done"
+            }
+          >
+            <DissolveSlot active={isDissolving} order={9}>
+              <BotBubble
+                text={() =>
+                  "上海今天晴朗，当前 22°C，体感很舒适，下面是最新的天气卡片："
+                }
+                actionsEnabled={bubbleActionsEnabled}
+                onActionUsed={handleBubbleActionTried}
+              />
+            </DissolveSlot>
+          </If>
+          <If
+            when={
+              weatherPhase() === "card" ||
+              weatherPhase() === "followup_thinking" ||
+              weatherPhase() === "done"
+            }
+          >
+            <DissolveSlot active={isDissolving} order={8}>
+              <CardReveal>
+                <ResponsiveWidgetCard
+                  paddingLeft={8}
+                  paddingTop={2}
+                  paddingBottom={4}
+                  showFan={cardResizeEnabled}
+                  onToggleSize={() => handleCardResizeTried()}
+                  render={(size) => (
+                    <WeatherCard
+                      place={ONBOARDING_WEATHER.place}
+                      days={ONBOARDING_WEATHER.days}
+                      current={ONBOARDING_WEATHER.current}
+                      size={size}
+                      testID="onboarding-weather-card"
+                    />
+                  )}
+                />
+              </CardReveal>
+            </DissolveSlot>
+          </If>
+          <If when={weatherPhase() === "followup_thinking"}>
+            <TypingBubble label={() => "思考中…"} />
+          </If>
+        </If>
 
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 8,
-            paddingLeft: 8,
-            paddingTop: 2,
-          }}
-        >
-          <Each of={ONBOARDING_PROMPTS} key={(p) => p}>
-            {(prompt) => (
-              <View
-                role="button"
-                accessibilityLabel={prompt()}
-                onPress={() => void handleFinish(prompt())}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(0,0,0,0.05)",
-                  ...MOTION_FEEDBACK,
-                }}
-                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.09)" }}
-                activeStyle={{ backgroundColor: "rgba(0,0,0,0.13)", transform: [{ scale: 0.97 }] }}
-                focusStyle={{ boxShadow: FOCUS_RING }}
-              >
-                <Icons name="message-circle" size={12} color="rgba(0,0,0,0.55)" />
-                <Text style={{ fontSize: 13, lineHeight: 18, color: "#050505" }}>{prompt()}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
+        {/* 阶段 2：解锁并引导体验气泡悬停操作（贴贴纸 / 复制 / 引用） */}
+        <If when={bubbleTeachPhase() !== "idle"}>
+          <DissolveSlot active={isDissolving} order={7}>
+            <BotBubble
+              text={() =>
+                "把鼠标移到上面的回复气泡上试试——悬停后右上角会展开快捷操作，可以贴贴纸表情、复制内容或引用回复。点一个试试看："
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+          <If when={bubbleTeachPhase() === "prompt"}>
+            <View style={{ paddingLeft: 8, alignItems: "flex-start" }}>
+              <StyledButton
+                label="跳过气泡体验"
+                variant={4}
+                size="sm"
+                onPress={handleBubbleActionTried}
+              />
+            </View>
+          </If>
+          <If when={bubbleTeachPhase() === "thinking_next"}>
+            <TypingBubble label={() => "思考中…"} />
+          </If>
+        </If>
 
-        <View style={{ paddingLeft: 8, paddingTop: 6, alignItems: "flex-start" }}>
-          <StyledButton
-            label={() => (finalizing() ? "正在进入…" : "开始使用")}
-            variant={0}
-            size="lg"
-            onPress={() => void handleFinish()}
-          />
-        </View>
+        {/* 阶段 3：解锁并引导体验卡片右上角缩放 */}
+        <If when={cardTeachPhase() !== "idle"}>
+          <DissolveSlot active={isDissolving} order={6}>
+            <BotBubble
+              text={() =>
+                "很好！再试试卡片交互——把鼠标移到上面天气卡片的右上角，点一下可以切换大 / 小两种尺寸："
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+          <If when={cardTeachPhase() === "prompt"}>
+            <View style={{ paddingLeft: 8, alignItems: "flex-start" }}>
+              <StyledButton
+                label="跳过卡片缩放体验"
+                variant={4}
+                size="sm"
+                onPress={handleCardResizeTried}
+              />
+            </View>
+          </If>
+          <If when={cardTeachPhase() === "thinking_next"}>
+            <TypingBubble label={() => "思考中…"} />
+          </If>
+        </If>
+
+        {/* 阶段 4：解锁语音输入，演示语音查股票 */}
+        <If when={cardTeachPhase() === "done"}>
+          <DissolveSlot active={isDissolving} order={5}>
+            <BotBubble
+              text={() =>
+                "气泡和卡片操作都掌握了！再来试一下语音输入吧——点一下右下角高亮的语音按钮，会自动为你演示语音查苹果股票行情。"
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+        </If>
+
+        <If when={stockUserText() !== null}>
+          <DissolveSlot active={isDissolving} order={4}>
+            <UserBubble
+              text={() => stockUserText() ?? ""}
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+          <If when={stockPhase() === "thinking"}>
+            <TypingBubble label={() => stockThinkingLabel()} />
+          </If>
+          <If
+            when={
+              stockPhase() === "text" ||
+              stockPhase() === "card" ||
+              stockPhase() === "welcome_thinking" ||
+              stockPhase() === "welcome_text" ||
+              stockPhase() === "done"
+            }
+          >
+            <DissolveSlot active={isDissolving} order={3}>
+              <BotBubble
+                text={() =>
+                  "苹果（AAPL）当前报 $228.60，今日上涨 2.15%，下面是实时行情卡片："
+                }
+                actionsEnabled={bubbleActionsEnabled}
+                onActionUsed={handleBubbleActionTried}
+              />
+            </DissolveSlot>
+          </If>
+          <If
+            when={
+              stockPhase() === "card" ||
+              stockPhase() === "welcome_thinking" ||
+              stockPhase() === "welcome_text" ||
+              stockPhase() === "done"
+            }
+          >
+            <DissolveSlot active={isDissolving} order={2}>
+              <CardReveal>
+                <ResponsiveWidgetCard
+                  paddingLeft={8}
+                  paddingTop={2}
+                  paddingBottom={4}
+                  showFan={cardResizeEnabled}
+                  render={(size) => (
+                    <StockCard
+                      name={ONBOARDING_STOCK.name}
+                      pair={ONBOARDING_STOCK.pair}
+                      price={ONBOARDING_STOCK.price}
+                      periods={ONBOARDING_STOCK.periods}
+                      size={size}
+                      testID="onboarding-stock-card"
+                    />
+                  )}
+                />
+              </CardReveal>
+            </DissolveSlot>
+          </If>
+          <If when={stockPhase() === "welcome_thinking"}>
+            <TypingBubble label={() => "思考中…"} />
+          </If>
+        </If>
+
+        {/* 阶段 5：完成全部互动后正式欢迎 + 全屏礼花，点「开始使用」后逐个气泡粒子消散回到顶部 */}
+        <If when={tutorialStage() === "welcome" || tutorialStage() === "dissolving"}>
+          <DissolveSlot active={isDissolving} order={1}>
+            <BotBubble
+              text={() =>
+                `新手教程全部完成！欢迎来到 Pally，现在你可以正式开始使用了。小提示：${
+                  (props.enterToSend?.() ?? true)
+                    ? "Enter 发送 · Shift+Enter 换行"
+                    : "⌘+Enter 发送 · Enter 换行"
+                }，之后也可以在设置里随时切换。`
+              }
+              actionsEnabled={bubbleActionsEnabled}
+              onActionUsed={handleBubbleActionTried}
+            />
+          </DissolveSlot>
+          <If when={stockPhase() === "done" || tutorialStage() === "dissolving"}>
+            <DissolveSlot active={isDissolving} order={0}>
+              <CardReveal>
+                <View style={{ paddingLeft: 8, paddingTop: 6, alignItems: "flex-start" }}>
+                  <StyledButton
+                    label={() => (finalizing() ? "正在进入…" : "开始使用")}
+                    variant={0}
+                    size="lg"
+                    onPress={() => void handleFinish()}
+                  />
+                </View>
+              </CardReveal>
+            </DissolveSlot>
+          </If>
+        </If>
       </If>
     </View>
   )

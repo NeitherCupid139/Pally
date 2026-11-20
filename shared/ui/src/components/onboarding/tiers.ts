@@ -98,9 +98,9 @@ export const TIERS: SubscriptionTier[] = [
   },
 ]
 
-/** 引导页里那个助理（与订阅档无关）：用户可改名字与外观，默认就是这一套。 */
+/** 引导页初始问候实体（未创建专属助理前用 Pally 身份打招呼）。 */
 export const DEFAULT_ASSISTANT = {
-  name: "Nova",
+  name: "Pally",
   desc: "本地个人智能体 · 日程、邮件与待办都交给它",
   look: DEFAULT_LOOK,
 }

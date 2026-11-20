@@ -12,6 +12,7 @@
 
 import { announce, computed, effect, setColorScheme, signal, untracked, View, type JSX } from "nsh"
 import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
+import { FullscreenCelebration } from "../components/src/kit/kit-interactive"
 import { Modal } from "../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../components/src/native"
 import {
@@ -47,7 +48,7 @@ import CreateGroupDialog from "./src/components/CreateGroupDialog"
 import AssistantGroupsPage, { cancellationIdempotencyKey } from "./src/components/AssistantGroupsPage"
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
-import Onboarding, { type OnboardingPreview, type OnboardingResult } from "./src/components/Onboarding"
+import Onboarding, { type OnboardingComposerHint, type OnboardingPreview, type OnboardingResult } from "./src/components/Onboarding"
 import { CHOICES, DEFAULT_ASSISTANT } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
@@ -175,8 +176,8 @@ export function App(): JSX.Element {
   // NSH 0.5 移除了 Window.setTitleBar：主窗口属性统一走 currentWindow().set。
   // 52pt 是 AppKit 统一工具栏的标题栏高度，红绿灯中心因此落在 26pt。
   // 桌面壳会自己在原生窗口上再设一遍（隐藏标题文字 + 52pt 工具栏），且 NSH 0.6.0 起
-  // 主窗口 API 受 `application` 能力闸门约束——最小权限宿主不授此能力，这里只作
-  // 开发宿主（`nsh run ui`）的尽力声明，权限拒绝时静默跳过（COMPAT C-24）。
+  // 主窗口 API 受 `application` 能力闸门约束——`shared/ui/nsh.json` 声明 `application: true`
+  // 供开发宿主（`nsh run ui`）隐藏标题栏；最小权限桌面壳不授此能力，权限拒绝时静默跳过（COMPAT C-24）。
   if (desktopShell) {
     try {
       currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
@@ -1308,7 +1309,17 @@ export function App(): JSX.Element {
     look: DEFAULT_ASSISTANT.look,
   })
   const onboardingScrollTick = signal(0)
+  const onboardingCelebrateTick = signal(0)
   const onboardingPrompt = signal<{ text: string; nonce: number } | null>(null)
+  const onboardingComposerHint = signal<OnboardingComposerHint>({
+    ghostSuggestion: null,
+    voiceDemoPrompt: null,
+    voiceAutoSend: false,
+    textEnabled: false,
+    voiceEnabled: false,
+    addEnabled: false,
+    lockedPlaceholder: "完成上方引导后即可开始对话…",
+  })
   const onboardingBot = computed<Bot>(() => {
     const p = onboardingPreview()
     return {
@@ -1394,6 +1405,7 @@ export function App(): JSX.Element {
           快照永不轮询（2026-11-02 实测：iOS 聊天发送后 CLI 无任务）。
           挂在引导页之外，保证首启的「一键导入模型」也能收到数据（C-30）。 */}
       <PallyBridgeView />
+      <FullscreenCelebration trigger={() => onboardingCelebrateTick()} />
       {/* 能力探针：宿主注册的原生组件名单（`PallyComponentsCapability`）。
           不挂它 `hasNative(...)` 恒为 false —— 地图卡与 Mermaid 卡会**静默**
           走 TSX 兜底，宿主那两个 WKWebView 组件永远不生效（2026-11-14 修）。
@@ -1407,10 +1419,11 @@ export function App(): JSX.Element {
       />
       {/* 设置 / 新建 bot：画廊 Modal 卡（P0.15 的原生窗口已撤）。props 一律
           内联 accessor 调用，卡内开关改动经 signal 即时回显（C-28）。
-          `open` 都再判一次 `onboarded()`：引导页在时这两张卡一律不许出现
-          （它们挂在壳外，不参与引导页的卸载）。 */}
+          引导态桌面端左栏已常驻（662cfc0），头像菜单里的「设置」随时可点，
+          因此设置弹窗不再受 `onboarded() === true` 拦截（`replayOnboarding` /
+          `resetAll` 自己会调 `closeDialog()` 收起它）；新建助理仍仅在引导完成后开放。 */}
       <Modal
-        open={() => onboarded() === true && dialog() === "settings"}
+        open={() => dialog() === "settings"}
         onClose={closeDialog}
         width={880}
         padding={0}
@@ -1599,14 +1612,34 @@ export function App(): JSX.Element {
           pendingJump={() => pendingJump()}
           onJumpConsumed={() => pendingJump.set(null)}
           onboarding={() => onboarded() === false}
-          onSkipOnboarding={() => finishOnboarding({ apps: [] })}
           onboardingScrollTick={() => onboardingScrollTick()}
+          ghostSuggestion={() => (onboarded() === false ? onboardingComposerHint().ghostSuggestion : null)}
+          voiceDemoPrompt={() => (onboarded() === false ? onboardingComposerHint().voiceDemoPrompt : null)}
+          voiceAutoSend={() => onboarded() === false && onboardingComposerHint().voiceAutoSend}
+          composerLocks={() =>
+            onboarded() === false
+              ? {
+                  textEnabled: onboardingComposerHint().textEnabled,
+                  voiceEnabled: onboardingComposerHint().voiceEnabled,
+                  addEnabled: onboardingComposerHint().addEnabled,
+                  lockedPlaceholder: onboardingComposerHint().lockedPlaceholder,
+                }
+              : {
+                  textEnabled: true,
+                  voiceEnabled: true,
+                  addEnabled: true,
+                  lockedPlaceholder: null,
+                }
+          }
           onboardingContent={() => (
             <Onboarding
               onFinish={finishOnboarding}
               onPreviewChange={(preview) => onboardingPreview.set(preview)}
+              onComposerHintChange={(hint) => onboardingComposerHint.set(hint)}
               onStepAdvance={() => onboardingScrollTick.update((n) => n + 1)}
+              onCelebrate={() => onboardingCelebrateTick.update((n) => n + 1)}
               incomingPrompt={() => onboardingPrompt()}
+              enterToSend={() => prefs().enterToSend}
             />
           )}
         />

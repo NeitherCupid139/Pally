@@ -116,6 +116,9 @@ export const ONBOARDING_TODO: {
   footer: "示例卡片 · 可直接勾选体验",
 }
 
+export const ONBOARDING_WEATHER_PROMPT = "今天上海天气怎么样？"
+export const ONBOARDING_VOICE_STOCK_PROMPT = "帮我看看苹果今天的股票行情"
+
 export const ONBOARDING_PROMPTS = [
   "查一下今天天气",
   "看看苹果最近股价走势",
