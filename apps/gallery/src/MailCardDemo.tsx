@@ -1,8 +1,6 @@
-// 画廊里的 MailCard 活示例。
+// 画廊里的 MailCard 活示例（Apple Mail Widget 风格）。
 //
-// 数据只放在画廊（开发用、不进生产路径）：`shared/components/src/kit/kit-mail.tsx`
-// 的组件只负责渲染，发件人、正文与附件都由这里给。两段示例是同一份数据、同一颗
-// 组件：窄版固定 360，宽版交给容器（文档栏宽），到 620 以上自己切成双栏。
+// 同屏展示 small（300×300 收件箱小组件 + 点入快捷阅读）与 medium（600×300 双栏列表 + 阅读区）。
 
 import { signal } from "nsh";
 import { CardSizes } from "./card-size";
