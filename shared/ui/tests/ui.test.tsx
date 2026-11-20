@@ -99,8 +99,6 @@ import { dayDividerLabel, messageRowLayout, sameLocalDay } from "../src/message-
 import { previousUserPrompt, quotePrefix, stripQuotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
-/** 卡片一览页的独立入口（挂载与问一问回显见 cards-entry.tsx）。 */
-const CARDS_ENTRY = new URL("./cards-entry.tsx", import.meta.url).pathname
 /** 主界面就绪标记 = 左栏那枚加号（两种形态都有）：桌面首屏是助理列表（2026-11-15
  *  起不再自动进负一屏，看板只在按钮 / ⌘K 之后出现），移动端首屏落在负一屏。 */
 const HOME_MARK = "新建助理或群组"
@@ -3238,40 +3236,6 @@ test("日期分隔线与引用头：按本地日历日分组，引用块折行�
   expect(stripQuotePrefix(sent, { who: "小艾", at: new Date(2026, 10, 17, 14, 2).getTime(), text: "第一行\n第二行" })).toBe("帮我看看这条")
   expect(stripQuotePrefix("手改过的正文", { who: "小艾", text: "第一行" })).toBe("手改过的正文")
   expect(stripQuotePrefix("普通消息", undefined)).toBe("普通消息")
-})
-
-test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
-  const app = await open(CARDS_ENTRY, { width: 420, height: 780, network: {} })
-
-  // 三组卡型的代表样例都在页面上（滚动前可见的头部区域即可断言的子集）。
-  for (const mark of ["任务回复里的卡片", "本机取数的卡", "来自工具与连接器", "助理生成的卡"]) {
-    expect(app.shows(mark)).toBe(true)
-  }
-  await app.press("问一问：上海这周天气怎么样？")
-  await app.waitFor("已问：上海这周天气怎么样？")
-
-  // 分类筛选只隐藏本页展示：切到「助理生成」后本机取数段不可达，切回「全部」恢复。
-  await app.press("筛选：助理生成")
-  expect(app.shows("本机取数的卡")).toBe(false)
-  expect(app.shows("来自工具与连接器")).toBe(false)
-  expect(app.shows("助理生成的卡")).toBe(true)
-  await app.press("筛选：全部")
-  expect(app.shows("本机取数的卡")).toBe(true)
-
-  // 分组切换：切到「按场景」后按 6 个语义分组展示，并支持折叠与全部收起。
-  await app.press("分组：按场景")
-  expect(app.shows("本机取数的卡")).toBe(false)
-  for (const groupTitle of ["日程与效率", "财务与消费", "生活与出行", "健康与运动", "学习与开发", "决策与通用"]) {
-    expect(app.shows(groupTitle)).toBe(true)
-  }
-  await app.press("全部收起")
-  expect(app.shows("全部展开")).toBe(true)
-  expect(app.shows("上海这周天气怎么样？")).toBe(false)
-
-  // 搜索按名称与说明过滤卡样：折叠态下搜关键词仍会自动展开命中分组，只剩命中的那条。
-  await app.type("text:搜索卡片", "股市")
-  expect(app.shows("股市")).toBe(true)
-  expect(app.shows("汇率")).toBe(false)
 })
 
 

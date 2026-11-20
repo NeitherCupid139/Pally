@@ -1,11 +1,12 @@
 // SidePanel —— 右侧停靠工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）。
 //
 // 2026-11-12 人工指示：去掉「本机 / 资源」标签页，两页内容合成一条工作台；
-// 面板底部放入口（工作台 + 任务 / 记忆 / 应用 / 通讯 / 卡片），点进去像导航栈一样换页。
+// 面板底部放入口（工作台 + 任务 / 记忆 / 应用 / 通讯），点进去像导航栈一样换页。
 
-import { PanResponder, effect, signal, Text, View } from "nsh"
+import { PanResponder, effect, signal, Text, View, type JSX } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
+import { pageSlideMotion } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { AppId, Bot } from "../data"
 import type { LiveTask, TaskResumeResult } from "../bridge"
@@ -18,24 +19,28 @@ import {
   AppsPage,
   CommsPage,
 } from "./SidePanelTabs"
-import CardsPage from "./CardsGallery"
 import TaskDetailPage from "./TaskDetailPage"
 
-export type SidePanelPage = "tasks" | "memory" | "apps" | "comms" | "cards"
+export type SidePanelPage = "tasks" | "memory" | "apps" | "comms"
 
 const PAGES: { id: SidePanelPage; label: string; icon: IconsName }[] = [
   { id: "tasks", label: "任务", icon: "list-checks" },
   { id: "memory", label: "记忆", icon: "book" },
   { id: "apps", label: "应用", icon: "plug" },
   { id: "comms", label: "通讯", icon: "message-circle" },
-  { id: "cards", label: "卡片", icon: "layers" },
 ]
 
-/** 底部入口：工作台（page = null）+ 五页。 */
+/** 底部入口：工作台（page = null）+ 四页。 */
 const TABS: { id: SidePanelPage | "home"; label: string; icon: IconsName }[] = [
   { id: "home", label: "工作台", icon: "house" },
   ...PAGES,
 ]
+
+/** 08-page-side-by-side：子页切入时的 8pt 平移 + 淡入（250ms smooth-out）。 */
+function PageSlot(props: { children: JSX.Element }) {
+  const enter = pageSlideMotion(1)
+  return <View style={[{ flex: 1, minHeight: 0 }, enter.style]}>{props.children}</View>
+}
 
 /* ------------------------------------------------------------------ 面板 */
 
@@ -58,8 +63,6 @@ export default function SidePanel(props: {
   resumeResult: () => TaskResumeResult | null
   /** 需要用户处理的任务数（底部任务入口的红点）。 */
   taskBadge?: () => number
-  /** 「卡片一览」页的问一问：把示例问题交给当前助理（App 关面板并发送）。 */
-  onAsk?: (text: string) => void
 }) {
   const isDesk = () => (typeof props.desktop === "function" ? (props.desktop as () => boolean)() : !!props.desktop)
 
@@ -199,30 +202,29 @@ export default function SidePanel(props: {
           </View>
         </View>
 
-        {/* 页面栈：一次只挂一页（离开即卸载，页面内的临时状态随之清掉）。 */}
+        {/* 页面栈：一次只挂一页（离开即卸载，切入按 08-page-side-by-side 平移淡入）。 */}
         <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
           <If when={page() === null}>
-            <Overview bot={props.bot} />
+            <PageSlot><Overview bot={props.bot} /></PageSlot>
           </If>
           <If when={page() === "tasks"}>
-            <TasksPage
-              onOpen={(t) => detail.set(t)}
-              onContinue={props.onContinueTask}
-              onResume={props.onResumeTask}
-              resumeResult={props.resumeResult}
-            />
+            <PageSlot>
+              <TasksPage
+                onOpen={(t) => detail.set(t)}
+                onContinue={props.onContinueTask}
+                onResume={props.onResumeTask}
+                resumeResult={props.resumeResult}
+              />
+            </PageSlot>
           </If>
           <If when={page() === "memory"}>
-            <MemoryPage bot={props.bot} />
+            <PageSlot><MemoryPage bot={props.bot} /></PageSlot>
           </If>
           <If when={page() === "apps"}>
-            <AppsPage connections={props.connections} setConnection={props.setConnection} />
+            <PageSlot><AppsPage connections={props.connections} setConnection={props.setConnection} /></PageSlot>
           </If>
           <If when={page() === "comms"}>
-            <CommsPage bot={props.bot} bots={props.bots} />
-          </If>
-          <If when={page() === "cards"}>
-            <CardsPage onAsk={props.onAsk} />
+            <PageSlot><CommsPage bot={props.bot} bots={props.bots} /></PageSlot>
           </If>
 
           {/* 任务详情：铺满内容区的一层页面（bare：返回在顶栏；底色与面板同源，
@@ -242,7 +244,7 @@ export default function SidePanel(props: {
           <Tabs
             tabs={TABS.map((item) => item.label)}
             icons={TABS.map((item) => item.icon)}
-            badges={[false, () => (props.taskBadge?.() ?? 0) > 0, false, false, false, false]}
+            badges={[false, () => (props.taskBadge?.() ?? 0) > 0, false, false, false]}
             active={() => {
               const index = TABS.findIndex((item) =>
                 item.id === "home" ? page() === null : page() === item.id,
