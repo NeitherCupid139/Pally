@@ -3,7 +3,7 @@
 import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
 import { botActivityFromTasks, botStateFromTasks, cardIndex, draftsToPayload, parseDraftsPayload, replyAfterWork, workingStatusLabel } from "../src/components/Chat"
-import { followUpsFor } from "../src/components/Messages"
+import { followUpsFor, isResizableCardMessage } from "../src/components/Messages"
 import { connectorApps, type Bot } from "../src/data"
 import { preview } from "../src/components/Sidebar"
 import { fontScaleFactor } from "../src/theme"
@@ -95,7 +95,7 @@ import { overtimeReport } from "../../components/src/kit/kit-overtime"
 import { paintReport } from "../../components/src/kit/kit-paint"
 import { deficitReport } from "../../components/src/kit/kit-deficit"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
-import { dayDividerLabel, messageRowLayout, sameLocalDay } from "../src/message-layout"
+import { CARD_MEDIUM_MIN_WIDTH, canFitMediumCard, dayDividerLabel, messageRowLayout, resolveWidgetCardSize, sameLocalDay } from "../src/message-layout"
 import { previousUserPrompt, quotePrefix, stripQuotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
@@ -3791,4 +3791,27 @@ test("对比度 / 1RM / 宏量 / 子网 / 回本 围栏解析与确定性派生"
   )
   expect(bad.cards.length).toBe(0)
   expect(bad.text).toContain("```contrast")
+})
+
+test("对话卡片响应式尺寸：宽屏支持中卡、窄屏自动降小卡，非标准尺寸卡片不显示缩放切换", () => {
+  expect(CARD_MEDIUM_MIN_WIDTH).toBe(600)
+  expect(canFitMediumCard(599)).toBe(false)
+  expect(canFitMediumCard(600)).toBe(true)
+
+  // 偏好中卡：宽度够时渲染中卡，宽度变窄自动切小卡，宽度恢复后自动切回中卡。
+  expect(resolveWidgetCardSize("medium", 720)).toBe("medium")
+  expect(resolveWidgetCardSize("medium", 520)).toBe("small")
+  expect(resolveWidgetCardSize("medium", 600)).toBe("medium")
+
+  // 手动收起为小卡后，宽屏仍保持小卡；再切回中卡才恢复中卡。
+  expect(resolveWidgetCardSize("small", 800)).toBe("small")
+  expect(resolveWidgetCardSize("small", 420)).toBe("small")
+
+  // 标准小/中卡与 ready 天气支持切换；地图 / 图表 / 小票 / 专注计时与未就绪天气不切换。
+  expect(isResizableCardMessage({ id: "c1", kind: "card", card: { type: "todo", data: { title: "待办", items: [{ text: "买菜" }] } } })).toBe(true)
+  expect(isResizableCardMessage({ id: "c2", kind: "card", card: { type: "download", data: { title: "下载", size: 10, sizeUnit: "GB", speed: 100, speedUnit: "Mbps" } } })).toBe(true)
+  expect(isResizableCardMessage({ id: "c3", kind: "card", card: { type: "map", data: { markers: [{ lat: 0, lng: 0, label: "A" }] } } })).toBe(false)
+  expect(isResizableCardMessage({ id: "c4", kind: "card", card: { type: "mermaid", data: { code: "flowchart LR\nA-->B" } } })).toBe(false)
+  expect(isResizableCardMessage({ id: "w1", kind: "weather", city: "上海", days: 1, state: "ready", data: WEATHER_VIEW as unknown as WeatherView })).toBe(true)
+  expect(isResizableCardMessage({ id: "w2", kind: "weather", city: "上海", days: 1, state: "loading" })).toBe(false)
 })
