@@ -12,6 +12,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type ExpenseVariant = 1 | 2 | 3;
 
@@ -32,6 +33,8 @@ export interface ExpenseCardProps {
 	note?: string;
 	/** 设计档：1 深色账本（默认）/ 2 小票 / 3 占比条。 */
 	variant?: ExpenseVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -70,7 +73,7 @@ export function ExpenseCard(props: ExpenseCardProps) {
 	const total = expenseTotal(props.items);
 	const moneyWith = (n: number) => `${cur}${money(n)}`;
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const maxAmount = Math.max(...props.items.map((item) => item.amount), 1);
 	const accessibility = `记账 ${props.title}，${props.items.length} 笔，合计 ${moneyWith(total)}`;
 

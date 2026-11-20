@@ -13,6 +13,7 @@
 import { Text, View, type TextStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type BmiVariant = 1 | 2 | 3;
 
@@ -29,6 +30,8 @@ export interface BmiCardProps {
 	note?: string;
 	/** 设计档：1 读数（默认）/ 2 深色体检 / 3 体检单。 */
 	variant?: BmiVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -167,8 +170,8 @@ export function BmiCard(props: BmiCardProps) {
 	const [lo, hi] = bmiHealthyRange(props.height);
 	const color = LEVEL_COLOR[level];
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
-	const trackWidth = width - 48;
+	const frame = widgetFrameStyle(props.size, props.width);
+	const trackWidth = (typeof frame.width === "number" ? frame.width : 300) - 48;
 	const accessibility = `健康指标 ${props.title ?? ""}，身高 ${props.height} cm，体重 ${props.weight} kg，BMI ${bmi}，${level}`;
 
 	if (variant === 2) {
@@ -178,8 +181,7 @@ export function BmiCard(props: BmiCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: INK,
@@ -250,8 +252,7 @@ export function BmiCard(props: BmiCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -321,8 +322,7 @@ export function BmiCard(props: BmiCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: T.surface,

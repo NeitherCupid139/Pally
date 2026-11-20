@@ -9,6 +9,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface CronFields {
 	min: Set<number>;
@@ -152,6 +153,8 @@ export interface CronCardProps {
 	desc?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -168,7 +171,7 @@ export function CronCard(props: CronCardProps) {
 			role="group"
 			accessibilityLabel={`Cron ${props.expr}${props.desc ? `，${props.desc}` : ""}`}
 			style={{
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				maxWidth: "100%",
 				borderRadius: 24,
 				overflow: "hidden",

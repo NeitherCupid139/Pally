@@ -26,6 +26,7 @@ import { Button } from "nsh/base";
 import { Icons, type IconsName } from "../Icons";
 import { MONO } from "./tokens";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 /** 一条物流更新（时间 / 描述 / 可选地点）。 */
 export interface ParcelEvent {
@@ -52,6 +53,8 @@ export interface ParcelCardProps {
 	from?: string;
 	/** 收件地。 */
 	to?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -479,6 +482,7 @@ export function ParcelCard(props: ParcelCardProps) {
 			.catch(() => {});
 	};
 
+	const medium = isMediumWidget(props.size);
 	const isDark = () => colorScheme() === "dark";
 	const brand = resolveCarrierBrand(props.carrier);
 	const stage = resolveStage(props.status, latest?.text);
@@ -492,12 +496,14 @@ export function ParcelCard(props: ParcelCardProps) {
 			accessibilityLabel={`快递 ${props.carrier} ${props.tracking} ${props.status}`}
 			style={{
 				...CARD,
-				width: props.width ?? 348,
+				...widgetFrameStyle(props.size, props.width),
+				flexDirection: medium ? "row" : "column",
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.05), 0 12px 36px -6px rgba(0,0,0,0.08), 0 2px 6px 0 rgba(0,0,0,0.04)",
 			}}
 		>
+			<View style={{ width: medium ? 292 : "100%", flexShrink: 0, justifyContent: "space-between" }}>
 			{/* 顶栏：承运商实体印章 + 运单号（点击可复制） + 实时状态胶囊 */}
 			<View style={HEADER}>
 				<View style={{ ...BRAND_SEAL, backgroundColor: brand.bg }}>
@@ -821,38 +827,11 @@ export function ParcelCard(props: ParcelCardProps) {
 				</View>
 			</View>
 
-			{/* 面单撕线（左右半圆票孔 + 虚线分隔） */}
-			<View style={PERF_WRAP} accessibilityElementsHidden>
-				<View
-					style={{
-						...PERF_NOTCH,
-						left: -8,
-						backgroundColor: T.background,
-						boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.05)",
-					}}
-				/>
-				<View
-					style={{
-						marginHorizontal: 18,
-						flexDirection: "row",
-						justifyContent: "space-between",
-						alignItems: "center",
-					}}
-				>
-					{PERF_DASHES.map(() => (
-						<View style={{ width: 5, height: 1, backgroundColor: T.border }} />
-					))}
-				</View>
-				<View
-					style={{
-						...PERF_NOTCH,
-						right: -8,
-						backgroundColor: T.background,
-						boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.05)",
-					}}
-				/>
 			</View>
-
+			<If when={medium}>
+				<View style={{ width: 1, marginVertical: 18, backgroundColor: T.surfaceSeparator }} />
+			</If>
+			<View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
 			{/* 物流时间轴标题行 */}
 			<View
 				style={{
@@ -1077,6 +1056,7 @@ export function ParcelCard(props: ParcelCardProps) {
 					})}
 				</Scroll>
 			</If>
+			</View>
 		</View>
 	);
 }

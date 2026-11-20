@@ -13,6 +13,7 @@
 import { Text, View, type TextStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type MonthVariant = 1 | 2 | 3;
 export type MonthMarkKind = "holiday" | "deadline" | "birthday" | "milestone";
@@ -36,6 +37,8 @@ export interface MonthCardProps {
 	note?: string;
 	/** 设计档：1 极简网格（默认）/ 2 深色月历 / 3 纸面月历。 */
 	variant?: MonthVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -130,7 +133,7 @@ export function MonthCard(props: MonthCardProps) {
 	const year = grid?.year ?? 0;
 	const mon = grid ? grid.monthIndex + 1 : 1;
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 336;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const accessibility = `月历 ${props.month}，${props.marks.length} 个标记`;
 
 	if (variant === 2) {
@@ -140,8 +143,7 @@ export function MonthCard(props: MonthCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: INK,
@@ -248,8 +250,7 @@ export function MonthCard(props: MonthCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -367,8 +368,7 @@ export function MonthCard(props: MonthCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: T.surface,

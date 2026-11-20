@@ -39,6 +39,7 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { DemoBlock, T, TShadow } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 动效常量：CSS 自定义属性逐一落地
@@ -424,10 +425,13 @@ export interface CalendarDayCardProps {
 	/** 初始选中的天（默认周四）。 */
 	defaultIndex?: number;
 	onSelectDay?: (index: number, day: CalendarDay) => void;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 }
 
 export function CalendarDayCard(props: CalendarDayCardProps) {
+	const medium = isMediumWidget(props.size);
 	const days = props.days ?? DEFAULT_DAYS;
 	const still = () => reduceMotion();
 	const active = signal(Math.min(days.length - 1, Math.max(0, props.defaultIndex ?? 3)));
@@ -540,152 +544,186 @@ export function CalendarDayCard(props: CalendarDayCardProps) {
 		</View>
 	);
 
+	const tabH = medium ? CD_TAB_H : 42;
+	const dateHead = (
+		<View style={{ flexDirection: "column", gap: 2 }}>
+			<SoftText
+				text={headerDay}
+				still={still}
+				style={{ fontSize: medium ? 28 : 20, lineHeight: medium ? 34 : 25, fontWeight: "500", color: CD_STAGE.fg }}
+			/>
+			<View style={{ flexDirection: "row", alignItems: "flex-start", flexWrap: "wrap" }}>
+				<SoftText
+					text={headerDate}
+					still={still}
+					style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}
+				/>
+				<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> · </Text>
+				<SoftText
+					text={headerCount}
+					still={still}
+					style={{
+						fontSize: 12,
+						lineHeight: 16,
+						color: CD_STAGE.muted,
+						fontVariant: ["tabular-nums"],
+					}}
+				/>
+				<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> 场会议</Text>
+			</View>
+		</View>
+	);
+
+	const weekStrip = (
+		<View
+			style={{
+				position: "relative",
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 2,
+				padding: 4,
+				borderRadius: 14,
+				backgroundColor: T.hoverTint,
+			}}
+		>
+			<View
+				style={{
+					position: "absolute",
+					top: 4,
+					left: 0,
+					height: tabH,
+					width: pillRect().w,
+					borderRadius: CD_TAB_RADIUS,
+					backgroundColor: CD_STAGE.surface,
+					boxShadow: TShadow.surface,
+					transform: [{ translateX: pillRect().x }],
+					zIndex: 0,
+					pointerEvents: "none",
+					...(still() || !pillReady()
+						? {}
+						: {
+								transitionProperty: "transform, width",
+								transitionDuration: CD_MOTION.tabsDur,
+								transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+							}),
+				}}
+			/>
+			<Each of={days} key={(d, i) => i}>
+				{(day, idx) => {
+					const selected = () => idx() === active();
+					return (
+						<View
+							onLayout={({ bounds }) =>
+								onTabLayout(idx(), bounds.origin.x, bounds.size.width)
+							}
+							style={{ flex: 1, minWidth: 0, zIndex: 1 }}
+						>
+							<Button
+								onPress={() => selectDay(idx())}
+								accessibilityLabel={`${day().label}，${day().dateLabel}`}
+								selected={selected()}
+								style={{
+									width: "100%",
+									height: tabH,
+									borderRadius: CD_TAB_RADIUS,
+									flexDirection: "column",
+									alignItems: "center",
+									justifyContent: "center",
+									gap: 1,
+									backgroundColor: "transparent",
+									...(still()
+										? {}
+										: {
+												transitionProperty: "transform, background-color",
+												transitionDuration: CD_MOTION.pressDur,
+												transitionTimingFunction:
+													"cubic-bezier(0.22, 1, 0.36, 1)",
+											}),
+								}}
+								hoverStyle={selected() ? undefined : { backgroundColor: T.hoverTint }}
+								activeStyle={{
+									transform: [{ scale: still() ? 1 : CD_MOTION.tabPressScale }],
+								}}
+								focusStyle={{
+									boxShadow: `0 0 0 2px ${CD_STAGE.surface}, 0 0 0 4px ${CD_STAGE.accent}`,
+								}}
+							>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: CD_STAGE.muted }}>
+									{day().dow}
+								</Text>
+								<Text
+									style={{
+										fontSize: medium ? 15 : 13.5,
+										lineHeight: medium ? 20 : 17,
+										color: CD_STAGE.fg,
+										fontVariant: ["tabular-nums"],
+									}}
+								>
+									{`${day().num}`}
+								</Text>
+							</Button>
+						</View>
+					);
+				}}
+			</Each>
+		</View>
+	);
+
+	const scheduleStack = (
+		<View style={{ position: "relative", flex: 1, minHeight: 0, height: maxHeight() || undefined }}>
+			<Each of={days} key={(d, i) => i}>
+				{(day, idx) => page(day(), idx(), () => idx() === active())}
+			</Each>
+		</View>
+	);
+
 	return (
 		<View
 			role="group"
 			accessibilityLabel="日历"
-			style={{ ...CD_CARD, width: props.width ?? 300 }}
+			style={{
+				...CD_CARD,
+				...widgetFrameStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				gap: medium ? 20 : 10,
+				flexDirection: medium ? "row" : "column",
+			}}
 		>
-			{/* 日期头：星期 / 日期 · 场数 */}
-			<View style={{ flexDirection: "column", gap: 4 }}>
-				<SoftText
-					text={headerDay}
-					still={still}
-					style={{ fontSize: 28, lineHeight: 34, fontWeight: "500", color: CD_STAGE.fg }}
-				/>
-				<View style={{ flexDirection: "row", alignItems: "flex-start", flexWrap: "wrap" }}>
-					<SoftText
-						text={headerDate}
-						still={still}
-						style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}
-					/>
-					<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> · </Text>
-					<SoftText
-						text={headerCount}
-						still={still}
-						style={{
-							fontSize: 12,
-							lineHeight: 16,
-							color: CD_STAGE.muted,
-							fontVariant: ["tabular-nums"],
-						}}
-					/>
-					<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> 场会议</Text>
-				</View>
-			</View>
-
-			{/* 周条：滑动药丸 + 5 天 */}
-			<View
-				style={{
-					position: "relative",
-					flexDirection: "row",
-					alignItems: "center",
-					gap: 2,
-					padding: 4,
-					borderRadius: 16,
-					backgroundColor: T.hoverTint,
-				}}
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+						{dateHead}
+						{weekStrip}
+						{scheduleStack}
+					</View>
+				}
 			>
-				<View
-					style={{
-						position: "absolute",
-						top: 4,
-						left: 0,
-						height: CD_TAB_H,
-						width: pillRect().w,
-						borderRadius: CD_TAB_RADIUS,
-						backgroundColor: CD_STAGE.surface,
-						boxShadow: TShadow.surface,
-						transform: [{ translateX: pillRect().x }],
-						zIndex: 0,
-						pointerEvents: "none",
-						...(still() || !pillReady()
-							? {}
-							: {
-									transitionProperty: "transform, width",
-									transitionDuration: CD_MOTION.tabsDur,
-									transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-								}),
-					}}
-				/>
-				<Each of={days} key={(d, i) => i}>
-					{(day, idx) => {
-						const selected = () => idx() === active();
-						return (
-							<View
-								onLayout={({ bounds }) =>
-									onTabLayout(idx(), bounds.origin.x, bounds.size.width)
-								}
-								style={{ flex: 1, minWidth: 0, zIndex: 1 }}
-							>
-								<Button
-									onPress={() => selectDay(idx())}
-									accessibilityLabel={`${day().label}，${day().dateLabel}`}
-									selected={selected()}
-									style={{
-										width: "100%",
-										height: CD_TAB_H,
-										borderRadius: CD_TAB_RADIUS,
-										flexDirection: "column",
-										alignItems: "center",
-										justifyContent: "center",
-										gap: 2,
-										backgroundColor: "transparent",
-										...(still()
-											? {}
-											: {
-													transitionProperty: "transform, background-color",
-													transitionDuration: CD_MOTION.pressDur,
-													transitionTimingFunction:
-														"cubic-bezier(0.22, 1, 0.36, 1)",
-												}),
-									}}
-									hoverStyle={selected() ? undefined : { backgroundColor: T.hoverTint }}
-									activeStyle={{
-										transform: [{ scale: still() ? 1 : CD_MOTION.tabPressScale }],
-									}}
-									focusStyle={{
-										boxShadow: `0 0 0 2px ${CD_STAGE.surface}, 0 0 0 4px ${CD_STAGE.accent}`,
-									}}
-								>
-									<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}>
-										{day().dow}
-									</Text>
-									<Text
-										style={{
-											fontSize: 15,
-											lineHeight: 20,
-											color: CD_STAGE.fg,
-											fontVariant: ["tabular-nums"],
-										}}
-									>
-										{`${day().num}`}
-									</Text>
-								</Button>
-							</View>
-						);
-					}}
-				</Each>
-			</View>
-
-			{/* 日程：5 页叠放，滑入 / 化开；容器取最高页高 */}
-			<View style={{ position: "relative", height: maxHeight() || undefined }}>
-				<Each of={days} key={(d, i) => i}>
-					{(day, idx) => page(day(), idx(), () => idx() === active())}
-				</Each>
-			</View>
+				<View style={{ width: 236, flexShrink: 0, justifyContent: "space-between" }}>
+					{dateHead}
+					{weekStrip}
+				</View>
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+				<View style={{ flex: 1, minWidth: 0, minHeight: 0, justifyContent: "center" }}>
+					{scheduleStack}
+				</View>
+			</If>
 		</View>
 	);
 }
 
-/** 画廊示例：默认一周五天的数据只用于演示。 */
+/** 画廊示例：同屏展示 small（300×300）与 medium（600×300）。 */
 export function CalendarDayCardDemo() {
 	return (
-		<DemoBlock title="日历日卡">
-			<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 20 }}>
-				<CalendarDayCard />
-				<CalendarDayCard width={400} />
+		<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 24 }}>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Small · 300 × 300</Text>
+				<CalendarDayCard size="small" />
 			</View>
-		</DemoBlock>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Medium · 600 × 300</Text>
+				<CalendarDayCard size="medium" />
+			</View>
+		</View>
 	);
 }

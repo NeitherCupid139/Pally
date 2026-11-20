@@ -6,6 +6,7 @@
 import { Scroll, Text, View, signal, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface TripItem {
 	/** 时间 / 时段（「09:00」「上午」；缺省不显示）。 */
@@ -32,6 +33,8 @@ export interface TripCardProps {
 	days: TripDay[];
 	/** 贴士（缺省不显示）。 */
 	tips?: string[];
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -76,7 +79,7 @@ export function TripCard(props: TripCardProps) {
 			accessibilityLabel={`行程 ${props.title}，共 ${props.days.length} 天`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

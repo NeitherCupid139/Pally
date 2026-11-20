@@ -15,6 +15,7 @@
 import { Text, View, signal } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type CountdownVariant = 1 | 2 | 3;
 
@@ -29,8 +30,8 @@ export interface CountdownCardProps {
 	tag?: string;
 	/** 设计档：1 深色巨字（默认）/ 2 撕页日历 / 3 柔和读数。 */
 	variant?: CountdownVariant;
-	/** 卡片规格：小 2×2（收紧）/ 中 4×2（整宽横排）。缺省 = 应用里的常规卡。 */
-	size?: "s" | "m";
+	/** 卡片规格：small（300×300）/ medium（600×300），兼容 s / m。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -93,11 +94,10 @@ export function CountdownCard(props: CountdownCardProps) {
 	const left = daysUntil(props.date);
 	const target = parseLocalDate(props.date);
 	const variant = props.variant ?? 1;
-	/** 实测宽度 + 规格：小档收紧字号与内边距，中档整宽横排（窄屏仍竖排）。 */
-	const measured = signal(0);
-	const compact = () => props.size === "s";
-	const wide = () => props.size === "m" && measured() >= 560;
-	const width = () => props.width ?? (props.size ? "100%" : 300);
+	const medium = isMediumWidget(props.size);
+	const compact = () => !medium;
+	const wide = () => medium;
+	const frame = () => widgetFrameStyle(props.size, props.width);
 	const pad = () => (compact() ? 18 : 24);
 	const radius = () => (compact() ? 20 : 24);
 	const weekday = target ? WEEKDAYS[target.getDay()] : "";
@@ -116,10 +116,9 @@ export function CountdownCard(props: CountdownCardProps) {
 				testID={props.testID ?? "countdown-card"}
 				role="group"
 				accessibilityLabel={accessibility}
-				onLayout={({ bounds }) => measured.set(bounds.size.width)}
 				style={{
-					width: width(),
-					maxWidth: "100%",
+					...frame(),
+					justifyContent: "space-between",
 					padding: pad(),
 					borderRadius: radius(),
 					backgroundColor: T.surface,
@@ -382,10 +381,9 @@ export function CountdownCard(props: CountdownCardProps) {
 				testID={props.testID ?? "countdown-card"}
 				role="group"
 				accessibilityLabel={accessibility}
-				onLayout={({ bounds }) => measured.set(bounds.size.width)}
 				style={{
-					width: width(),
-					maxWidth: "100%",
+					...frame(),
+					justifyContent: "space-between",
 					padding: pad(),
 					borderRadius: radius(),
 					backgroundColor: T.surface,
@@ -506,10 +504,9 @@ export function CountdownCard(props: CountdownCardProps) {
 			testID={props.testID ?? "countdown-card"}
 			role="group"
 			accessibilityLabel={accessibility}
-			onLayout={({ bounds }) => measured.set(bounds.size.width)}
 			style={{
-				width: width(),
-				maxWidth: "100%",
+				...frame(),
+				justifyContent: "space-between",
 				padding: pad(),
 				borderRadius: radius(),
 				backgroundColor: INK,

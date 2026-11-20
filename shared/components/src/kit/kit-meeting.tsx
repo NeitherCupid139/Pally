@@ -12,6 +12,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type MeetingVariant = 1 | 2 | 3;
 
@@ -36,6 +37,8 @@ export interface MeetingCardProps {
 	note?: string;
 	/** 设计档：1 深色纪要（默认）/ 2 纸面会议记录 / 3 编号笔记。 */
 	variant?: MeetingVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -68,7 +71,7 @@ export function MeetingCard(props: MeetingCardProps) {
 	const actions = props.actions ?? [];
 	const attendees = props.attendees ?? [];
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const accessibility = `纪要 ${props.title}，${props.points.length} 条要点，${actions.length} 条行动项`;
 
 	if (variant === 2) {
@@ -78,8 +81,7 @@ export function MeetingCard(props: MeetingCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -167,8 +169,7 @@ export function MeetingCard(props: MeetingCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -253,8 +254,7 @@ export function MeetingCard(props: MeetingCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: INK,

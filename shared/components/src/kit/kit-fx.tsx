@@ -12,6 +12,7 @@
 import { Text, View, type TextStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type FxVariant = 1 | 2 | 3;
 
@@ -30,6 +31,8 @@ export interface FxCardProps {
 	date?: string;
 	/** 设计档：1 深色汇率牌（默认）/ 2 兑换票 / 3 双栏。 */
 	variant?: FxVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -71,7 +74,7 @@ function rateText(n: number): string {
 
 export function FxCard(props: FxCardProps) {
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const accessibility = `汇率 ${props.from} 兑 ${props.to}，${money(props.amount)} 兑换 ${money(props.converted)}`;
 
 	if (variant === 2) {
@@ -81,8 +84,7 @@ export function FxCard(props: FxCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -157,8 +159,7 @@ export function FxCard(props: FxCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -234,8 +235,7 @@ export function FxCard(props: FxCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: INK,

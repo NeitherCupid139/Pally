@@ -9,6 +9,7 @@ import { Clipboard, Canvas, Text, View, signal, type CanvasRenderingContext2D, t
 import { Icons } from "../Icons";
 import { encodeQr } from "./qr-encode";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface QrCardProps {
 	/** 要编码的内容（链接 / 文本；解析层保证编码器容量内）。 */
@@ -17,6 +18,8 @@ export interface QrCardProps {
 	label?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -80,7 +83,7 @@ export function QrCard(props: QrCardProps) {
 			accessibilityLabel={`二维码 ${props.label ?? ""}，内容可在卡上复制`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

@@ -34,6 +34,7 @@ import { Button, TextView } from "nsh/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { enterMotion } from "./motion";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 数据
@@ -92,6 +93,8 @@ export interface MailCardProps {
 	onMarkAllRead?: () => void;
 	/** 点单封的「标记已读」时回调（index）。 */
 	onMarkRead?: (index: number) => void;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	testID?: string;
 }
 
@@ -670,9 +673,10 @@ export function MailCard(props: MailCardProps) {
 	const lastIndex = signal(start >= 0 ? start : 0);
 	const unreadCount = () => items().reduce((n, item) => n + (item.unread ? 1 : 0), 0);
 
-	// 宽度实测：数字 width 直接当首帧答案，百分比 / auto 等宿主量完再切双栏。
-	const measured = signal(typeof props.width === "number" ? props.width : 0);
-	const split = () => measured() >= SPLIT_MIN;
+	const medium = isMediumWidget(props.size);
+	// 宽度实测：medium 直接双栏，否则数字 width ≥ SPLIT_MIN 切双栏。
+	const measured = signal(typeof props.width === "number" ? props.width : medium ? 600 : 300);
+	const split = () => medium || measured() >= SPLIT_MIN;
 	const tintOf = (index: number) => items()[index]?.color ?? MAIL_TINTS[index % MAIL_TINTS.length];
 
 	const press = (index: number) => {
@@ -694,10 +698,10 @@ export function MailCard(props: MailCardProps) {
 
 	const cardStyle: ViewStyle = {
 		...M_CARD,
-		width: props.width ?? 360,
+		...widgetFrameStyle(props.size, typeof props.width === "number" ? props.width : undefined),
 		backgroundColor: T.surface,
 	};
-	if (split()) cardStyle.height = props.height ?? SPLIT_H;
+	if (props.height !== undefined) cardStyle.height = props.height;
 
 	if (items().length === 0) {
 		return (

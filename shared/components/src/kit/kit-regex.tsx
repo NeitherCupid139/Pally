@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface RegexCardProps {
 	/** 正则表达式（解析层保证可编译）。 */
@@ -20,6 +21,8 @@ export interface RegexCardProps {
 	samples: string[];
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -103,7 +106,7 @@ export function RegexCard(props: RegexCardProps) {
 			accessibilityLabel={`正则测试 ${props.pattern}，示例 ${props.samples.length} 条，匹配结果由界面求值`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

@@ -15,6 +15,7 @@
 import { Text, View, type TextStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 import { parseYmdTime } from "./date-ymd";
 
 export type DateDiffVariant = 1 | 2 | 3;
@@ -30,6 +31,8 @@ export interface DateDiffCardProps {
 	note?: string;
 	/** 设计档：1 读数（默认）/ 2 深色周刻度 / 3 间隔票。 */
 	variant?: DateDiffVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -98,7 +101,7 @@ const INK_LINE = "rgba(250,250,250,0.10)";
 export function DateDiffCard(props: DateDiffCardProps) {
 	const r = dateDiffReport(props.from, props.to);
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const days = r?.days ?? 0;
 	const dotted = (s: string) => s.replace(/-/g, ".");
 	const accessibility = `${props.from} 到 ${props.to} 相隔 ${days} 天，其中工作日 ${r?.workdays ?? 0} 天`;
@@ -110,8 +113,7 @@ export function DateDiffCard(props: DateDiffCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: INK,
@@ -193,8 +195,7 @@ export function DateDiffCard(props: DateDiffCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -267,8 +268,7 @@ export function DateDiffCard(props: DateDiffCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: T.surface,

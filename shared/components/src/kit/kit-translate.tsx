@@ -7,6 +7,7 @@
 import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface TranslateCardProps {
 	/** 原文。 */
@@ -17,6 +18,8 @@ export interface TranslateCardProps {
 	from?: string;
 	/** 目标语言。 */
 	to: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -49,7 +52,7 @@ export function TranslateCard(props: TranslateCardProps) {
 			accessibilityLabel={`翻译到${props.to}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

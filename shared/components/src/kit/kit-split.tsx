@@ -8,6 +8,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 /** 一笔账：payer 必须在 people 里（解析层保证），金额 > 0。 */
 export interface SplitExpense {
@@ -24,6 +25,8 @@ export interface SplitCardProps {
 	people: string[];
 	/** 账目，1–20 笔（解析层保证）。 */
 	expenses: SplitExpense[];
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -141,7 +144,7 @@ export function SplitCard(props: SplitCardProps) {
 			accessibilityLabel={`分账 ${props.title}，${props.people.length} 人，合计 ${moneyWith(settle?.total ?? 0)}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

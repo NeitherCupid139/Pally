@@ -12,6 +12,7 @@
 
 import {
 	Canvas,
+	Scroll,
 	Text,
 	View,
 	type CanvasRenderingContext2D,
@@ -20,6 +21,7 @@ import {
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 数据定义
@@ -246,9 +248,11 @@ const fmt = (n: number) => n.toFixed(2);
 
 export function ViennaReceipt(props: {
 	data: VrReceiptData;
+	size?: WidgetSizeInput;
 	width?: DimensionValue;
 	testID?: string;
 }) {
+	const medium = isMediumWidget(props.size);
 	const d = props.data;
 
 	return (
@@ -256,13 +260,13 @@ export function ViennaReceipt(props: {
 			testID={props.testID ?? "receipt-ui"}
 			role="group"
 			accessibilityLabel={`${d.store} 的小票`}
-			style={[RECEIPT_CONTAINER, { width: props.width ?? 316 }]}
+			style={[RECEIPT_CONTAINER, widgetFrameStyle(props.size, typeof props.width === "number" ? props.width : undefined)]}
 		>
 			{/* 顶部锯齿边缘 */}
 			<Canvas style={ZIG_CANVAS} draw={drawZigTop} />
 
 			{/* 纸质小票正文 */}
-			<View style={PAPER_BODY}>
+			<Scroll scrollbar={false} style={{ flex: 1, minHeight: 0 }} contentStyle={{ ...PAPER_BODY, paddingHorizontal: medium ? 24 : 18, paddingVertical: 14 }}>
 				{/* 抬头 */}
 				<View style={{ alignItems: "center", marginBottom: 12 }}>
 					<Text
@@ -485,7 +489,7 @@ export function ViennaReceipt(props: {
 						</Text>
 					</If>
 				</View>
-			</View>
+			</Scroll>
 
 			{/* 底部锯齿边缘 */}
 			<Canvas style={ZIG_CANVAS} draw={drawZigBottom} />

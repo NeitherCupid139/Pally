@@ -8,6 +8,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface ScorecardItem {
 	/** 评分项（「沟通表达」）。 */
@@ -27,6 +28,8 @@ export interface ScorecardCardProps {
 	verdict?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -61,7 +64,7 @@ export function ScorecardCard(props: ScorecardCardProps) {
 			accessibilityLabel={`评分 ${props.title ?? ""}，${props.items.length} 项，合计 ${fmt(totals.score)} / ${fmt(totals.max)}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

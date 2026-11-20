@@ -42,6 +42,7 @@ import {
 import { Button } from "nsh/base";
 import { DemoBlock, KitPopover, T } from "./kit";
 import { Icons } from "../Icons";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 动效常量：CSS 自定义属性逐一落地
@@ -282,24 +283,28 @@ function BpmDigits(props: { value: () => number; still: () => boolean }) {
 // 心电网格 + 扫掠波形
 // ---------------------------------------------------------------------------
 
-function drawGrid(cx: CanvasRenderingContext2D) {
+function drawGrid(cx: CanvasRenderingContext2D, w: number, h: number) {
 	cx.lineWidth = 1;
 	cx.strokeStyle = HR_STAGE.border;
-	for (let i = 1; i < 10; i++) {
+	const cols = w > 280 ? 12 : 10;
+	const rows = h > 120 ? 6 : 4;
+	for (let i = 1; i < cols; i++) {
 		cx.beginPath();
-		cx.moveTo(i * 26, 0);
-		cx.lineTo(i * 26, CHART_H);
+		cx.moveTo((i * w) / cols, 0);
+		cx.lineTo((i * w) / cols, h);
 		cx.stroke();
 	}
-	for (let j = 1; j < 4; j++) {
+	for (let j = 1; j < rows; j++) {
 		cx.beginPath();
-		cx.moveTo(0, j * 20);
-		cx.lineTo(CHART_W, j * 20);
+		cx.moveTo(0, (j * h) / rows);
+		cx.lineTo(w, (j * h) / rows);
 		cx.stroke();
 	}
 }
 
-function drawTrail(cx: CanvasRenderingContext2D, dash: AnimatedValue | null) {
+function drawTrail(cx: CanvasRenderingContext2D, dash: AnimatedValue | null, w: number, h: number) {
+	cx.save();
+	cx.scale(w / CHART_W, h / CHART_H);
 	const path = new Path2D(ECG_PATH);
 	cx.lineWidth = 2;
 	cx.lineCap = "round";
@@ -315,6 +320,7 @@ function drawTrail(cx: CanvasRenderingContext2D, dash: AnimatedValue | null) {
 		cx.setLineDash([]);
 	}
 	cx.stroke(path);
+	cx.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -329,6 +335,8 @@ export interface HeartRateCardProps {
 	initialMode?: HeartRange;
 	/** 初始 bpm（默认 72，落在静息区间）。 */
 	defaultBpm?: number;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 }
 
@@ -451,6 +459,10 @@ export function HeartRateCard(props: HeartRateCardProps) {
 		</Button>
 	);
 
+	const medium = isMediumWidget(props.size);
+	const ecgW = medium ? 316 : 260;
+	const ecgH = medium ? 228 : 66;
+
 	const ecg = () => (
 		<Each of={[ecgGen()]} key={(g) => g}>
 			{() => {
@@ -467,11 +479,11 @@ export function HeartRateCard(props: HeartRateCardProps) {
 				}
 				return (
 					<Canvas
-						style={{ width: CHART_W, height: CHART_H, alignSelf: "center" }}
+						style={{ width: ecgW, height: ecgH, alignSelf: "center" }}
 						draw={(cx) => {
-							cx.clearRect(0, 0, CHART_W, CHART_H);
-							drawGrid(cx);
-							drawTrail(cx, still() ? null : dash);
+							cx.clearRect(0, 0, ecgW, ecgH);
+							drawGrid(cx, ecgW, ecgH);
+							drawTrail(cx, still() ? null : dash, ecgW, ecgH);
 						}}
 					/>
 				);
@@ -479,68 +491,113 @@ export function HeartRateCard(props: HeartRateCardProps) {
 		</Each>
 	);
 
-	return (
-		<View style={{ ...HR_CARD, width: props.width ?? 300 }} role="group" accessibilityLabel="心率">
-			{/* 顶栏：返回 | 标题 | 区间菜单 */}
-			<View style={HR_TOP}>
-				{iconBtn("chevron-left", "返回", () => props.onBack?.())}
-				<Text style={HR_TITLE}>心率</Text>
-				<View
-					ref={(node) => menuAnchor.set(node)}
-					style={{ position: "relative" }}
-				>
-					{iconBtn(
-						"ellipsis",
-						menuMounted() ? "收起心率区间菜单" : "心率区间菜单",
-						() => (menuMounted() ? closeMenu() : openMenu()),
-						menuMounted(),
-					)}
-				</View>
+	const topBar = (
+		<View style={HR_TOP}>
+			{iconBtn("chevron-left", "返回", () => props.onBack?.())}
+			<Text style={HR_TITLE}>心率</Text>
+			<View
+				ref={(node) => menuAnchor.set(node)}
+				style={{ position: "relative" }}
+			>
+				{iconBtn(
+					"ellipsis",
+					menuMounted() ? "收起心率区间菜单" : "心率区间菜单",
+					() => (menuMounted() ? closeMenu() : openMenu()),
+					menuMounted(),
+				)}
 			</View>
+		</View>
+	);
 
-			{/* 读数：bpm 逐位弹入 */}
-			<View style={HR_NUM}>
-				<BpmDigits value={bpm} still={still} />
-				<Text style={HR_UNIT}>bpm</Text>
-			</View>
+	const bpmBlock = (
+		<View style={{ ...HR_NUM, marginTop: medium ? 8 : 4, marginBottom: medium ? 8 : 2, justifyContent: medium ? "flex-start" : "center" }}>
+			<BpmDigits value={bpm} still={still} />
+			<Text style={HR_UNIT}>bpm</Text>
+		</View>
+	);
 
-			{/* 心电：网格 + 扫掠波形 */}
-			<View style={HR_CHART_BOX} accessibilityElementsHidden>
-				{ecg()}
-			</View>
-
-			{/* 核心强度 */}
-			<View style={HR_SECTION}>
-				<Text style={{ fontSize: 16, lineHeight: 22, fontWeight: "500", marginBottom: 8 }}>
-					核心强度
-				</Text>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					{[
-						["当前", "1.6"],
-						["平均", "2.2"],
-						["最大", "4.2"],
-					].map(([cap, val]) => (
-						<View style={{ flex: 1, minWidth: 0, gap: 0 }}>
-							<Text style={{ fontSize: 12, lineHeight: 16, color: HR_STAGE.muted }}>{cap}</Text>
-							<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 4 }}>
-								<Text
-									style={{
-										fontSize: 13,
-										lineHeight: 20,
-										color: HR_STAGE.fg,
-										fontVariant: ["tabular-nums"],
-									}}
-								>
-									{val}
-								</Text>
-								<Text style={{ fontSize: 12, lineHeight: 20, color: HR_STAGE.muted }}>
-									秒/次
-								</Text>
-							</View>
+	const statsBlock = (
+		<View style={{ marginTop: medium ? 0 : 4, paddingHorizontal: medium ? 0 : 4 }}>
+			<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "500", marginBottom: 4, color: HR_STAGE.fg }}>
+				核心强度
+			</Text>
+			<View style={{ flexDirection: "row", gap: 8 }}>
+				{[
+					["当前", "1.6"],
+					["平均", "2.2"],
+					["最大", "4.2"],
+				].map(([cap, val]) => (
+					<View style={{ flex: 1, minWidth: 0, gap: 0 }}>
+						<Text style={{ fontSize: 11, lineHeight: 14, color: HR_STAGE.muted }}>{cap}</Text>
+						<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 3 }}>
+							<Text
+								style={{
+									fontSize: 13,
+									lineHeight: 18,
+									fontWeight: "600",
+									color: HR_STAGE.fg,
+									fontVariant: ["tabular-nums"],
+								}}
+							>
+								{val}
+							</Text>
+							<Text style={{ fontSize: 10.5, lineHeight: 17, color: HR_STAGE.muted }}>
+								秒/次
+							</Text>
 						</View>
-					))}
-				</View>
+					</View>
+				))}
 			</View>
+		</View>
+	);
+
+	return (
+		<View
+			style={{
+				...HR_CARD,
+				...widgetFrameStyle(props.size, props.width),
+				paddingTop: medium ? 18 : 14,
+				paddingHorizontal: medium ? 20 : 16,
+				paddingBottom: medium ? 18 : 14,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
+				justifyContent: medium ? undefined : "space-between",
+			}}
+			role="group"
+			accessibilityLabel="心率"
+		>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{bpmBlock}
+						<View style={{ ...HR_CHART_BOX, paddingVertical: 4 }} accessibilityElementsHidden>
+							{ecg()}
+						</View>
+						{statsBlock}
+					</View>
+				}
+			>
+				<View style={{ width: 224, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					{bpmBlock}
+					{statsBlock}
+				</View>
+				<View
+					style={{
+						...HR_CHART_BOX,
+						flex: 1,
+						minWidth: 0,
+						borderRadius: 16,
+						alignItems: "center",
+						justifyContent: "center",
+					}}
+					accessibilityElementsHidden
+				>
+					{ecg()}
+				</View>
+			</If>
 
 			{/* 区间菜单：Overlay 承载（点外部 / ESC 收起），内容层自己做开合缩放 */}
 			<KitPopover
@@ -581,13 +638,18 @@ export function HeartRateCard(props: HeartRateCardProps) {
 	);
 }
 
-/** 画廊示例：一张卡即可（返回按钮在示例里不做事）。 */
+/** 画廊示例：同屏展示 small（300×300）与 medium（600×300）。 */
 export function HeartRateCardDemo() {
 	return (
-		<DemoBlock title="心率监测">
-			<View style={{ alignSelf: "flex-start" }}>
-				<HeartRateCard />
+		<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Small · 300 × 300</Text>
+				<HeartRateCard size="small" />
 			</View>
-		</DemoBlock>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Medium · 600 × 300</Text>
+				<HeartRateCard size="medium" />
+			</View>
+		</View>
 	);
 }

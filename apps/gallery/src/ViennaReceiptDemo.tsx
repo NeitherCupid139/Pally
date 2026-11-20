@@ -1,7 +1,7 @@
 // 画廊里的维也纳收据卡活示例（替代旧版消费账单卡）。
 
-import { View } from "nsh";
 import { ViennaReceipt, type VrReceiptData } from "../../../shared/components/src/kit/kit-vienna-receipt";
+import { CardSizes } from "./card-size";
 
 /** 画廊演示用的收据数据——维也纳 Neubau Print & Copy 打印店。 */
 const DEMO_RECEIPT: VrReceiptData = {
@@ -48,12 +48,14 @@ const DEMO_RECEIPT: VrReceiptData = {
 
 export function ViennaReceiptDemo() {
 	return (
-		<View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>
-			<ViennaReceipt
-				data={DEMO_RECEIPT}
-				width={316}
-				testID="vienna-receipt-demo"
-			/>
-		</View>
+		<CardSizes
+			render={(size) => (
+				<ViennaReceipt
+					size={size}
+					data={DEMO_RECEIPT}
+					testID={size === "small" ? "vienna-receipt-demo" : "vienna-receipt-demo-medium"}
+				/>
+			)}
+		/>
 	);
 }

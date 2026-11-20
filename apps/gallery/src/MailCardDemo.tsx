@@ -4,8 +4,8 @@
 // 的组件只负责渲染，发件人、正文与附件都由这里给。两段示例是同一份数据、同一颗
 // 组件：窄版固定 360，宽版交给容器（文档栏宽），到 620 以上自己切成双栏。
 
-import { View, signal } from "nsh";
-import { DemoBlock } from "../../../shared/components/src/kit/kit";
+import { signal } from "nsh";
+import { CardSizes } from "./card-size";
 import { MailCard, type MailItem } from "../../../shared/components/src/kit/kit-mail";
 
 const MAILS: MailItem[] = [
@@ -177,28 +177,17 @@ export function MailCardDemo() {
 		);
 
 	return (
-		<View style={{ gap: 24, alignSelf: "stretch" }}>
-			<DemoBlock title="窄版：行内展开">
-				<View style={{ alignSelf: "flex-start" }}>
-					<MailCard
-						items={mails}
-						initialOpen={0}
-						onMarkAllRead={markAllRead}
-						onMarkRead={markRead}
-						testID="mail-card"
-					/>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="宽版：收件箱 + 阅读双栏">
+		<CardSizes
+			render={(size) => (
 				<MailCard
+					size={size}
 					items={mails}
 					initialOpen={0}
-					width="100%"
 					onMarkAllRead={markAllRead}
 					onMarkRead={markRead}
-					testID="mail-card-wide"
+					testID={size === "small" ? "mail-card" : "mail-card-wide"}
 				/>
-			</DemoBlock>
-		</View>
+			)}
+		/>
 	);
 }

@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface RadixCardProps {
 	/** 数值（安全整数）。 */
@@ -18,6 +19,8 @@ export interface RadixCardProps {
 	base?: number;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -94,7 +97,7 @@ export function RadixCard(props: RadixCardProps) {
 			accessibilityLabel={`数值 ${props.value} 的二进制、八进制、十进制与十六进制表示${bits ? `，位宽 ${bits} 位` : ""}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

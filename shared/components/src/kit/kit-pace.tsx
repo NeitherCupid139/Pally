@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface PaceCardProps {
 	/** 标题（「今天的 10 公里」）。 */
@@ -20,6 +21,8 @@ export interface PaceCardProps {
 	durationSec: number;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -94,7 +97,7 @@ export function PaceCard(props: PaceCardProps) {
 			accessibilityLabel={`配速 ${props.distanceKm} 公里用时 ${r.durationText}，配速每公里 ${r.paceText}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

@@ -4,9 +4,8 @@
 // 的组件只负责渲染。生成器按原示例同一套参数（固定种子，四个周期各自
 // 可复现）：1H / 1D / 1W / 1M，各 24 根，末价同为 4812.40。
 
-import { Text, View, signal } from "nsh";
 import { StockCard, type StockCandle, type StockPeriod } from "../../../shared/components/src/kit/kit-stock";
-import { color } from "../../../shared/components/src/kit/tokens";
+import { CardSizes } from "./card-size";
 
 /** 末价（四个周期共用）。 */
 const END = 4812.4;
@@ -92,19 +91,18 @@ const PERIODS: StockPeriod[] = Object.keys(SPECS).map((key) => {
 });
 
 export function StockCardDemo() {
-	const picked = signal("1D");
-	const caption = () => PERIODS.find((p) => p.key === picked())?.caption ?? "";
-	const label = () => PERIODS.find((p) => p.key === picked())?.label ?? "";
 	return (
-		<View style={{ gap: 12, alignSelf: "flex-start" }}>
-			<StockCard
-				name="Nova"
-				pair="NVA / USD"
-				price={END}
-				periods={PERIODS}
-				onPeriodChange={(key) => picked.set(key)}
-				testID="stock-card"
-			/>
-		</View>
+		<CardSizes
+			render={(size) => (
+				<StockCard
+					size={size}
+					name="Nova"
+					pair="NVA / USD"
+					price={END}
+					periods={PERIODS}
+					testID={size === "small" ? "stock-card" : "stock-card-medium"}
+				/>
+			)}
+		/>
 	);
 }

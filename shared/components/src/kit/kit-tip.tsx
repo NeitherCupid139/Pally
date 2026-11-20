@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface TipCardProps {
 	/** 标题（「这顿火锅」）。 */
@@ -24,6 +25,8 @@ export interface TipCardProps {
 	currency?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -96,7 +99,7 @@ export function TipCard(props: TipCardProps) {
 			accessibilityLabel={`账单 ${currency}${props.bill}，${rateText}，${props.people} 人，每人 ${r?.perPersonText ?? "—"}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

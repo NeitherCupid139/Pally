@@ -11,6 +11,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface InflateCardProps {
 	/** 标题（「婚礼预算」）。 */
@@ -27,6 +28,8 @@ export interface InflateCardProps {
 	currency?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -90,7 +93,7 @@ export function InflateCard(props: InflateCardProps) {
 			accessibilityLabel={`${currency}${moneyText(props.amount)} 按 ${rateText} 年通胀 ${props.years} 年，${mode === "later" ? "相当于" : "折合今天"} ${currency}${r?.equivalentText ?? "—"}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

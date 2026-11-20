@@ -12,6 +12,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type BudgetVariant = 1 | 2 | 3;
 
@@ -35,6 +36,8 @@ export interface BudgetCardProps {
 	note?: string;
 	/** 设计档：1 总览（默认）/ 2 深色仪表 / 3 预算表。 */
 	variant?: BudgetVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -77,7 +80,7 @@ export function BudgetCard(props: BudgetCardProps) {
 	const over = remaining < 0;
 	const overall = totals.budget > 0 ? Math.min(100, (totals.spent / totals.budget) * 100) : 0;
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const accessibility = `预算 ${props.title ?? ""}，共 ${props.items.length} 类`;
 
 	if (variant === 2) {

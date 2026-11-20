@@ -27,6 +27,7 @@ import {
 } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 /** 清单里的一行。 */
 export interface TodoItem {
@@ -45,9 +46,8 @@ export interface TodoCardProps {
 	items: TodoItem[];
 	/** 页脚备注（「3 条来自提醒事项」这类来源说明）。 */
 	footer?: string;
-	/** 卡片规格：小 2×2（半宽：收紧排布、只露前 2 项）/ 中 4×2（整宽：
-	 *  两列排条目）。缺省 = 应用里的常规卡（仍按宽度自适应）。 */
-	size?: "s" | "m";
+	/** 卡片规格：small（300×300）/ medium（600×300），兼容 s / m。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -290,12 +290,11 @@ export function TodoCard(props: TodoCardProps) {
 	const complete = items.length > 0 && open === 0;
 	const firstOpen = items.findIndex((item) => !item.done);
 
-	/** 实测宽度：中档整宽时条目两列排，窄屏（手机预览）仍单列。 */
-	const measured = signal(0);
-	const compact = () => props.size === "s";
-	const wide = () => props.size === "m" && measured() >= 560;
+	const medium = isMediumWidget(props.size);
+	const compact = () => !medium;
+	const wide = () => medium;
 	const padX = () => (compact() ? 16 : 20);
-	/** 小档只露前两项：2×2 是「一眼看完」的规格，剩下的交给「还有 N 项」。 */
+	/** 小档只露前两项：300×300 一眼看完，剩下的交给「还有 N 项」。 */
 	const shown = () => (compact() ? items.slice(0, 2) : items);
 	const hidden = () => items.length - shown().length;
 
@@ -304,11 +303,11 @@ export function TodoCard(props: TodoCardProps) {
 			testID={props.testID ?? "todo-card"}
 			role="group"
 			accessibilityLabel={`待办 ${props.title}，共 ${items.length} 项，已完成 ${done} 项`}
-			onLayout={({ bounds }) => measured.set(bounds.size.width)}
 			style={{
 				...CARD,
-				width: props.width ?? (props.size ? "100%" : 336),
-				borderRadius: compact() ? 22 : 28,
+				...widgetFrameStyle(props.size, props.width),
+				justifyContent: "space-between",
+				borderRadius: compact() ? 22 : 26,
 				backgroundColor: TD.paper,
 				backgroundImage: TD.paperGradient,
 				borderWidth: 1,

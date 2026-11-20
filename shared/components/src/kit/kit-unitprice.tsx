@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface UnitPriceItem {
 	/** 商品名（「有机牛奶」）。 */
@@ -31,6 +32,8 @@ export interface UnitPriceCardProps {
 	items: UnitPriceItem[];
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -109,7 +112,7 @@ export function UnitPriceCard(props: UnitPriceCardProps) {
 			accessibilityLabel={`比价 ${props.title ?? ""}，共 ${sortedRows.length} 件商品，单位价由界面按规格折算`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

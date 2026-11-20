@@ -48,6 +48,7 @@ import {
 } from "nsh";
 import { T } from "./kit";
 import { Tabs } from "./kit-navigation";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 动效常量：CSS 自定义属性逐一落地
@@ -195,9 +196,9 @@ interface CandleGeom {
 }
 
 /** 一个周期的蜡烛 → 像素几何。 */
-function geomOf(period: StockPeriod, w: number): CandleGeom[] {
+function geomOf(period: StockPeriod, w: number, h: number): CandleGeom[] {
 	const n = period.candles.length;
-	if (n === 0 || w <= 0) return [];
+	if (n === 0 || w <= 0 || h <= 0) return [];
 	let max = -Infinity;
 	let min = Infinity;
 	for (const k of period.candles) {
@@ -205,7 +206,7 @@ function geomOf(period: StockPeriod, w: number): CandleGeom[] {
 		if (k.l < min) min = k.l;
 	}
 	const span = max - min || 1;
-	const y = (v: number) => SC_PAD + ((max - v) / span) * (SC_CHART_H - SC_PAD * 2);
+	const y = (v: number) => SC_PAD + ((max - v) / span) * (h - SC_PAD * 2);
 	const step = w / n;
 	return period.candles.map((k, i) => {
 		const top = y(Math.max(k.o, k.c));
@@ -435,12 +436,17 @@ export function StockCard(props: {
 	periods: StockPeriod[];
 	/** 初始周期键；缺省优先 1D，再退回第一项。 */
 	initial?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
+	width?: number;
 	/** 用户切周期时回调。 */
 	onPeriodChange?: (key: string) => void;
 	testID?: string;
 }) {
+	const medium = isMediumWidget(props.size);
+	const chartH = medium ? 260 : 104;
 	const periods = props.periods;
-	if (periods.length === 0) return <View testID={props.testID} style={SC_CARD} />;
+	if (periods.length === 0) return <View testID={props.testID} style={{ ...SC_CARD, ...widgetFrameStyle(props.size, props.width) }} />;
 
 	const periodOf = (key: string): StockPeriod => periods.find((p) => p.key === key) ?? periods[0];
 	const initialKey = props.initial && periods.some((p) => p.key === props.initial)
@@ -471,7 +477,7 @@ export function StockCard(props: {
 		const key = activeKey();
 		const w = chartW();
 		if (w <= 0) return;
-		const next = geomOf(periodOf(key), w);
+		const next = geomOf(periodOf(key), w, chartH);
 		const keyChanged = key !== lastKey;
 		const widthChanged = w !== lastW;
 		if (!keyChanged && !widthChanged) return;
@@ -575,7 +581,7 @@ export function StockCard(props: {
 		const w = chartW();
 		// 读一次版本信号：几何变了要重录，否则重放的还是旧系数。
 		if (geomVersion() < 0 || w <= 0) return;
-		const h = SC_CHART_H;
+		const h = chartH;
 		ctx.clearRect(0, 0, w, h);
 
 		// 三条网格：左右两端透明（原 `.cc-grid` 的 linear-gradient）。
@@ -643,56 +649,92 @@ export function StockCard(props: {
 		outputRange: [BADGE_INK[0], BADGE_INK[1]],
 	});
 
+	const headBlock = (
+		<View style={SC_HEAD}>
+			<View style={SC_ID}>
+				<Text style={SC_NAME}>{props.name}</Text>
+				<Text style={SC_PAIR}>{props.pair}</Text>
+			</View>
+			<View style={{ ...SC_BADGE, backgroundColor: badgeFill }}>
+				<StockSoftText
+					swap={change}
+					style={{ ...SC_BADGE_TEXT, color: badgeInk }}
+					testID="stock-change"
+				/>
+			</View>
+		</View>
+	);
+
+	const priceBlock = (
+		<View style={SC_PRICE_BLOCK}>
+			<Text style={{ ...SC_PRICE, fontSize: medium ? 30 : 24, lineHeight: medium ? 36 : 30 }} testID="stock-price">
+				{shownPrice()}
+			</Text>
+			<StockSoftText swap={caption} style={SC_CAPTION} testID="stock-caption" />
+		</View>
+	);
+
+	const chartBlock = (
+		<View
+			style={{ ...SC_CHART, height: chartH, flex: medium ? 1 : undefined, minWidth: 0 }}
+			accessibilityElementsHidden
+			onLayout={({ bounds }) => {
+				if (chartW() !== bounds.size.width) chartW.set(bounds.size.width);
+			}}
+			onMouseMove={(e) => scrubTo(e.position.x)}
+			onMouseLeave={() => release()}
+			{...pan.panHandlers}
+		>
+			<Canvas style={{ width: "100%", height: chartH }} draw={draw} />
+		</View>
+	);
+
+	const tabsBlock = (
+		<Tabs
+			size="sm"
+			tone="dark"
+			label="周期"
+			width="100%"
+			tabs={periods.map((p) => p.label)}
+			active={() => Math.max(0, periods.findIndex((p) => p.key === activeKey()))}
+			onChange={(i) => select(periods[i].key)}
+		/>
+	);
+
 	return (
 		<View
 			testID={props.testID ?? "stock-card"}
 			role="group"
 			accessibilityLabel={`${props.name} 价格图表`}
-			style={SC_CARD}
+			style={{
+				...SC_CARD,
+				...widgetFrameStyle(props.size, props.width),
+				padding: medium ? 20 : 18,
+				gap: medium ? 20 : 10,
+				flexDirection: medium ? "row" : "column",
+				justifyContent: medium ? undefined : "space-between",
+			}}
 		>
-			<View style={SC_HEAD}>
-				<View style={SC_ID}>
-					<Text style={SC_NAME}>{props.name}</Text>
-					<Text style={SC_PAIR}>{props.pair}</Text>
-				</View>
-				<View style={{ ...SC_BADGE, backgroundColor: badgeFill }}>
-					<StockSoftText
-						swap={change}
-						style={{ ...SC_BADGE_TEXT, color: badgeInk }}
-						testID="stock-change"
-					/>
-				</View>
-			</View>
-
-			<View style={SC_PRICE_BLOCK}>
-				<Text style={SC_PRICE} testID="stock-price">
-					{shownPrice()}
-				</Text>
-				<StockSoftText swap={caption} style={SC_CAPTION} testID="stock-caption" />
-			</View>
-
-			<View
-				style={SC_CHART}
-				accessibilityElementsHidden
-				onLayout={({ bounds }) => {
-					if (chartW() !== bounds.size.width) chartW.set(bounds.size.width);
-				}}
-				onMouseMove={(e) => scrubTo(e.position.x)}
-				onMouseLeave={() => release()}
-				{...pan.panHandlers}
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between", gap: 10 }}>
+						{headBlock}
+						{priceBlock}
+						{chartBlock}
+						{tabsBlock}
+					</View>
+				}
 			>
-				<Canvas style={{ width: "100%", height: SC_CHART_H }} draw={draw} />
-			</View>
-
-			<Tabs
-				size="sm"
-				tone="dark"
-				label="周期"
-				width="100%"
-				tabs={periods.map((p) => p.label)}
-				active={() => Math.max(0, periods.findIndex((p) => p.key === activeKey()))}
-				onChange={(i) => select(periods[i].key)}
-			/>
+				<View style={{ width: 216, flexShrink: 0, justifyContent: "space-between" }}>
+					<View style={{ gap: 16 }}>
+						{headBlock}
+						{priceBlock}
+					</View>
+					{tabsBlock}
+				</View>
+				{chartBlock}
+			</If>
 		</View>
 	);
 }

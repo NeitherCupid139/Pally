@@ -11,6 +11,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 /** 文件大小单位（十进制）。 */
 export const DOWNLOAD_SIZE_UNITS = ["KB", "MB", "GB", "TB"] as const;
@@ -33,6 +34,8 @@ export interface DownloadCardProps {
 	speedUnit?: DownloadSpeedUnit;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	cardSize?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -106,7 +109,7 @@ export function DownloadCard(props: DownloadCardProps) {
 			accessibilityLabel={`${props.size} ${sizeUnit} 的文件按 ${props.speed} ${speedUnit} 理论需要 ${r?.durationText ?? ""}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.cardSize, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

@@ -15,6 +15,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type EtaVariant = 1 | 2 | 3;
 
@@ -107,7 +108,7 @@ export function EtaCard(props: {
 }) {
 	const r = etaReport(props.depart, props.legs);
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const accessibility = `${props.depart} 出发，路上 ${r?.totalText ?? "—"}，${r?.crossesMidnight ? "次日" : ""} ${r?.arriveText ?? "—"} 到`;
 	const total = r?.totalMin ?? 0;
 
@@ -118,8 +119,7 @@ export function EtaCard(props: {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: INK,
@@ -212,8 +212,7 @@ export function EtaCard(props: {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -282,8 +281,7 @@ export function EtaCard(props: {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: T.surface,

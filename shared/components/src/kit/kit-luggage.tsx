@@ -24,6 +24,8 @@ import {
 	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
+import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 const STAGE_W = 300;
 const STAGE_H = 260;
@@ -271,7 +273,8 @@ function Spec(props: { label: string; value: string; updating: () => boolean }) 
 	);
 }
 
-export function LuggageCard(props: { style?: ViewStyle }) {
+export function LuggageCard(props: { size?: WidgetSizeInput; width?: number; style?: ViewStyle }) {
+	const medium = isMediumWidget(props.size);
 	const active = signal(1); // 选中档位（Medium）
 	const shown = signal(1); // 展示数据的档位：慢 120ms 换字，让透明度下沉盖住跳变
 	const updating = signal(false);
@@ -314,14 +317,15 @@ export function LuggageCard(props: { style?: ViewStyle }) {
 			role="group"
 			accessibilityLabel="行李箱尺寸选择"
 			style={{
-				width: 400,
+				...widgetFrameStyle(props.size, props.width),
 				alignSelf: "flex-start",
-				borderRadius: 38,
+				borderRadius: 28,
 				borderWidth: 1,
 				borderColor: "rgba(255, 255, 255, 0.7)",
-				paddingHorizontal: 28,
-				paddingTop: 28,
-				paddingBottom: 24,
+				paddingHorizontal: medium ? 26 : 18,
+				paddingTop: medium ? 20 : 14,
+				paddingBottom: medium ? 18 : 12,
+				justifyContent: "space-between",
 				backgroundImage: "linear-gradient(180deg, #faf9f7 0%, #f3f2ef 100%)",
 				boxShadow:
 					"0 24px 60px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
@@ -426,7 +430,18 @@ export function LuggageCard(props: { style?: ViewStyle }) {
 	);
 }
 
-/** 画廊示例：整卡自带交互，直接挂载。 */
+/** 画廊示例：同屏展示 small（300×300）与 medium（600×300）。 */
 export function LuggageDemo() {
-	return <LuggageCard />;
+	return (
+		<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Small · 300 × 300</Text>
+				<LuggageCard size="small" />
+			</View>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Medium · 600 × 300</Text>
+				<LuggageCard size="medium" />
+			</View>
+		</View>
+	);
 }

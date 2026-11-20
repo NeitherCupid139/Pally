@@ -51,6 +51,7 @@ import {
 import { Button } from "nsh/base";
 import { Icons, type IconsName } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 动效常量：CSS 自定义属性逐一落地
@@ -295,10 +296,14 @@ export function WeatherCard(props: {
 	current?: WeatherCurrent;
 	/** 初始选中的下标。 */
 	initial?: number;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
+	width?: number;
 	/** 用户点某一天时回调。 */
 	onSelect?: (index: number) => void;
 	testID?: string;
 }) {
+	const medium = isMediumWidget(props.size);
 	const days = props.days;
 	// 没有逐日预报时给空态文案——此前渲染成一张纯空白卡（300pt 宽的空气）。
 	if (days.length === 0) {
@@ -307,9 +312,11 @@ export function WeatherCard(props: {
 				testID={props.testID}
 				style={{
 					...WX_CARD,
+					...widgetFrameStyle(props.size, props.width),
 					paddingHorizontal: 16,
 					paddingVertical: 18,
 					alignItems: "center",
+					justifyContent: "center",
 					gap: 6,
 				}}
 			>
@@ -849,25 +856,23 @@ export function WeatherCard(props: {
 		</View>
 	);
 
-	return (
-		<View testID={props.testID ?? "weather-card"} style={WX_CARD}>
-			<View style={WX_BG} accessibilityElementsHidden>
-				{WX_SKY_ORDER.map((key, k) => skyLayer(key, k))}
-			</View>
-
-			<View style={tabbed ? WX_BODY : { ...WX_BODY, paddingBottom: 24 }} role="group" accessibilityLabel={`${props.place} 天气预报`}>
+	const summaryBody = (
+		<View style={{ paddingHorizontal: medium ? 22 : 20, paddingTop: medium ? 20 : 18, paddingBottom: medium ? 20 : tabbed ? 0 : 18, flex: medium ? undefined : 1, width: medium ? 248 : undefined, flexShrink: 0, justifyContent: "space-between" }} role="group" accessibilityLabel={`${props.place} 天气预报`}>
+			<View>
 				<Text style={WX_PLACE}>{props.place}</Text>
 				<View style={{ height: 16 }}>{dayName}</View>
-				<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 8 }}>
+				<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: medium ? 12 : 6 }}>
 					<View style={{ flex: 1, flexDirection: "row", alignItems: "baseline" }}>
-						{digitGroup(tempText, tempGen, tempSame, WX_TEMP)}
-						<Text style={WX_TEMP}>°</Text>
+						{digitGroup(tempText, tempGen, tempSame, { ...WX_TEMP, fontSize: medium ? 60 : 52, lineHeight: medium ? 68 : 60 })}
+						<Text style={{ ...WX_TEMP, fontSize: medium ? 60 : 52, lineHeight: medium ? 68 : 60 }}>°</Text>
 					</View>
-					<View style={{ width: 64, height: 64, flex: "none" }}>
+					<View style={{ width: medium ? 64 : 54, height: medium ? 64 : 54, flex: "none" }}>
 						{WX_ICONS.map((key, k) => iconLayer(key, k))}
 					</View>
 				</View>
-				<View style={{ marginTop: 4 }}>{condition}</View>
+			</View>
+			<View style={{ gap: 2 }}>
+				{condition}
 				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 2 }}>
 					<Text style={WX_HL}>H:</Text>
 					{digitGroup(hiText, hiGen, hiSame, WX_HL)}
@@ -876,15 +881,79 @@ export function WeatherCard(props: {
 					<Text style={WX_HL}>°</Text>
 				</View>
 				<If when={currentLine() !== null}>
-					<Text style={{ ...WX_HL, marginTop: 4, numberOfLines: 1 }}>{currentLine()}</Text>
+					<Text style={{ ...WX_HL, marginTop: 2, numberOfLines: 1 }}>{currentLine()}</Text>
 				</If>
 			</View>
+		</View>
+	);
 
-			{tabbed && (
-				<View style={WX_TABS} role="tablist">
-					{days.map((d, i) => tab(d, i))}
+	return (
+		<View
+			testID={props.testID ?? "weather-card"}
+			style={{
+				...WX_CARD,
+				...widgetFrameStyle(props.size, props.width),
+				flexDirection: medium ? "row" : "column",
+				justifyContent: medium ? undefined : "space-between",
+			}}
+		>
+			<View style={WX_BG} accessibilityElementsHidden>
+				{WX_SKY_ORDER.map((key, k) => skyLayer(key, k))}
+			</View>
+
+			{summaryBody}
+
+			<If
+				when={medium}
+				else={
+					tabbed ? (
+						<View style={{ ...WX_TABS, marginTop: 10 }} role="tablist">
+							{days.map((d, i) => tab(d, i))}
+						</View>
+					) : <View />
+				}
+			>
+				<View style={{ width: 1, marginVertical: 20, backgroundColor: alpha(WX_STAGE.onAccent, 0.16) }} />
+				<View style={{ flex: 1, minWidth: 0, padding: 18, justifyContent: "space-between", gap: 10 }}>
+					<View style={{ gap: 5 }}>
+						{days.slice(0, 5).map((d, i) => {
+							const selected = () => active() === i;
+							const iconName = (d.icon === "bolt" ? "zap" : d.icon === "rain" ? "cloud" : d.icon) as IconsName;
+							return (
+								<Button
+									onPress={() => select(i)}
+									accessibilityLabel={`${d.day} ${d.cond} ${d.lo}° 到 ${d.hi}°`}
+									style={{
+										flexDirection: "row",
+										alignItems: "center",
+										gap: 10,
+										paddingHorizontal: 10,
+										paddingVertical: 5,
+										borderRadius: 10,
+										backgroundColor: selected() ? WX.tabPill : alpha(WX_STAGE.fg, 0.1),
+									}}
+								>
+									<Text style={{ width: 40, fontSize: 12, lineHeight: 16, fontWeight: selected() ? "700" : "500", color: WX.fg }}>
+										{d.tab}
+									</Text>
+									<Icons name={iconName} size={14} color={d.icon === "sun" || d.icon === "bolt" ? WX.sun : WX.fg} />
+									<Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: WX.muted, numberOfLines: 1 }}>
+										{d.cond}
+									</Text>
+									<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: WX.fg, fontVariant: ["tabular-nums"] }}>
+										{`${d.lo}° / ${d.hi}°`}
+									</Text>
+								</Button>
+							);
+						})}
+					</View>
+					<If when={tabbed}>
+						<View style={{ ...WX_TABS, marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 }} role="tablist">
+							{days.map((d, i) => tab(d, i))}
+						</View>
+					</If>
 				</View>
-			)}
+			</If>
 		</View>
 	);
 }

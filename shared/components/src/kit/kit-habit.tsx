@@ -12,6 +12,7 @@
 import { Canvas, Clipboard, Text, View, effect, signal } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type HabitVariant = 1 | 2 | 3;
 
@@ -30,6 +31,8 @@ export interface HabitCardProps {
 	note?: string;
 	/** 设计档：1 深色连击（默认）/ 2 纸面打卡表 / 3 完成率。 */
 	variant?: HabitVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -143,7 +146,7 @@ export function HabitCard(props: HabitCardProps) {
 	const total = ordered.length;
 	const ratio = total === 0 ? 0 : done / total;
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 
 	// 点打卡格复制日期；一颗格一个复制态，1.6s 回弹。
 	const copied = signal<string | null>(null);
@@ -169,8 +172,7 @@ export function HabitCard(props: HabitCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -227,8 +229,7 @@ export function HabitCard(props: HabitCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -320,8 +321,7 @@ export function HabitCard(props: HabitCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: INK,

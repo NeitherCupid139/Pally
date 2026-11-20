@@ -43,6 +43,7 @@ import {
 import { Button } from "nsh/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 动效常量
@@ -430,8 +431,12 @@ export function BoardingPass(props: {
 	onToggleStatus?: (delayed: boolean) => void;
 	/** loading 结束、进入 done 时回调。 */
 	onCheckIn?: () => void;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
+	width?: number;
 	testID?: string;
 }) {
+	const medium = isMediumWidget(props.size);
 	const d = props.data ?? BP_DEFAULT_DATA;
 	const initial = props.initialState ?? "idle";
 	const state = signal<CheckState>(initial);
@@ -639,9 +644,14 @@ export function BoardingPass(props: {
 			testID={props.testID ?? "boarding-pass"}
 			role="group"
 			accessibilityLabel={`登机牌，${d.from.city}到${d.to.city}`}
-			style={BP_CARD}
+			style={{
+				...BP_CARD,
+				...widgetFrameStyle(props.size, props.width),
+				flexDirection: medium ? "row" : "column",
+				justifyContent: "space-between",
+			}}
 		>
-			<View style={BP_TOP}>
+			<View style={{ ...BP_TOP, flex: medium ? 1 : undefined, justifyContent: medium ? "space-between" : undefined, paddingVertical: medium ? 20 : 12, paddingHorizontal: medium ? 22 : 18 }}>
 				<View style={BP_HEAD}>
 					<Text style={BP_FLIGHT}>{`${d.flight} · ${d.date}`}</Text>
 					<Button
@@ -706,17 +716,24 @@ export function BoardingPass(props: {
 				</View>
 			</View>
 
-			<View style={BP_PERF} accessibilityElementsHidden>
-				<View style={{ ...BP_NOTCH, left: -10 }} />
-				<View style={BP_PERF_ROW}>
-					<Each of={PERF_DASHES} key={(i) => i}>
-						{() => <View style={{ width: 4, height: 1, backgroundColor: BP.border }} />}
-					</Each>
-				</View>
-				<View style={{ ...BP_NOTCH, right: -10 }} />
-			</View>
+			<If
+				when={medium}
+				else={
+					<View style={{ ...BP_PERF, height: 12 }} accessibilityElementsHidden>
+						<View style={{ ...BP_NOTCH, left: -10 }} />
+						<View style={BP_PERF_ROW}>
+							<Each of={PERF_DASHES} key={(i) => i}>
+								{() => <View style={{ width: 4, height: 1, backgroundColor: BP.border }} />}
+							</Each>
+						</View>
+						<View style={{ ...BP_NOTCH, right: -10 }} />
+					</View>
+				}
+			>
+				<View style={{ width: 1, marginVertical: 18, backgroundColor: BP.border }} />
+			</If>
 
-			<View style={BP_BOTTOM}>
+			<View style={{ ...BP_BOTTOM, width: medium ? 264 : undefined, flexShrink: 0, justifyContent: "space-between", paddingVertical: medium ? 20 : 12, paddingHorizontal: medium ? 22 : 18 }}>
 				<View style={BP_GRID}>
 					<View style={BP_GRID_CELL}>
 						<Text style={BP_DT}>登机口</Text>

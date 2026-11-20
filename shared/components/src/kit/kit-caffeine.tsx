@@ -11,6 +11,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 /** 一次摄入。 */
 export interface CaffeineIntake {
@@ -31,6 +32,8 @@ export interface CaffeineCardProps {
 	bedtime?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -123,7 +126,7 @@ export function CaffeineCard(props: CaffeineCardProps) {
 			accessibilityLabel={`今天摄入咖啡因 ${r?.totalMg ?? 0} 毫克，${r?.bedtime ?? ""} 就寝时体内约剩 ${r?.residualMg ?? 0} 毫克，${r?.bandText ?? ""}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

@@ -11,6 +11,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface PowerCardProps {
 	/** 标题（「空调开一晚」）。 */
@@ -25,6 +26,8 @@ export interface PowerCardProps {
 	count?: number;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -115,7 +118,7 @@ export function PowerCard(props: PowerCardProps) {
 			accessibilityLabel={`${props.watts} 瓦${count > 1 ? ` × ${count} 台` : ""}每天 ${hours} 小时，每月电费约 ${r ? moneyText(r.costMonth) : "—"} 元`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

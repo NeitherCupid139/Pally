@@ -12,6 +12,7 @@
 import { Scroll, Text, View } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type TimelineVariant = 1 | 2 | 3;
 
@@ -32,6 +33,8 @@ export interface TimelineCardProps {
 	note?: string;
 	/** 设计档：1 深色轨道（默认）/ 2 横向步进 / 3 变更日志。 */
 	variant?: TimelineVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -52,7 +55,7 @@ const INK_NEXT = "#5b9dff";
 
 export function TimelineCard(props: TimelineCardProps) {
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 336;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const doneCount = props.items.filter((s) => s.done).length;
 	const total = props.items.length;
 	const firstOpen = props.items.findIndex((s) => !s.done);
@@ -66,8 +69,7 @@ export function TimelineCard(props: TimelineCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -154,8 +156,7 @@ export function TimelineCard(props: TimelineCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -241,8 +242,7 @@ export function TimelineCard(props: TimelineCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: INK,

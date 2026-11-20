@@ -42,6 +42,7 @@ import {
 import { Button } from "nsh/base";
 import { DemoBlock, T } from "./kit";
 import { Icons } from "../Icons";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
 // 动效常量：CSS 自定义属性逐一落地
@@ -433,10 +434,13 @@ export interface EventCardProps {
 	onDirections?: () => void;
 	onJoin?: () => void;
 	onDeclineChange?: (declined: boolean) => void;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 }
 
 export function EventCard(props: EventCardProps) {
+	const medium = isMediumWidget(props.size);
 	const attendees = props.attendees ?? DEFAULT_ATTENDEES;
 	const still = () => reduceMotion();
 
@@ -574,336 +578,357 @@ export function EventCard(props: EventCardProps) {
 		props.onDeclineChange?.(next);
 	};
 
-	return (
-		<View style={{ ...EV_CARD, width: props.width ?? 300 }} role="group" accessibilityLabel={props.title ?? "活动"}>
-			{/* 地图头：淡色插图 + 限位针 */}
-			<View style={{ position: "relative", height: MAP_H, overflow: "hidden" }} accessibilityElementsHidden>
-				<View style={{ opacity: 0.5 }}>
-					{/* 卡变宽时地图横向铺满：按实际绘制宽拉伸 300 宽的原图，高度不动。 */}
-					<Canvas
-						style={{ width: "100%", height: MAP_H }}
-						draw={(cx, box) => {
-							cx.save();
-							cx.scale(box.width / MAP_W, 1);
-							drawMap(cx);
-							cx.restore();
-						}}
-					/>
-				</View>
+	const mapBanner = (
+		<View style={{ position: "relative", height: medium ? 96 : 62, overflow: "hidden" }} accessibilityElementsHidden>
+			<View style={{ opacity: 0.5 }}>
+				<Canvas
+					style={{ width: "100%", height: medium ? 96 : 62 }}
+					draw={(cx, box) => {
+						cx.save();
+						cx.scale(box.width / MAP_W, (medium ? 96 : 62) / MAP_H);
+						drawMap(cx);
+						cx.restore();
+					}}
+				/>
+			</View>
+			<View
+				style={{
+					position: "absolute",
+					left: "50%",
+					top: "42%",
+					width: 12,
+					height: 12,
+					marginLeft: -6,
+					marginTop: -6,
+				}}
+			>
 				<View
 					style={{
 						position: "absolute",
-						left: "50%",
-						top: "42%",
-						width: 14,
-						height: 14,
-						marginLeft: -7,
-						marginTop: -7,
-					}}
-				>
-					<View
-						style={{
-							position: "absolute",
-							left: -14,
-							top: -14,
-							width: 42,
-							height: 42,
-							borderRadius: 21,
-							backgroundColor: alpha(EV_DATE_RED, 0.16),
-						}}
-					/>
-					<View
-						style={{
-							position: "absolute",
-							left: 0,
-							top: 0,
-							width: 14,
-							height: 14,
-							borderRadius: 7,
-							backgroundColor: EV_DATE_RED,
-							boxShadow: `0 0 0 3px ${EV_STAGE.surface}, 0 2px 6px rgba(0,0,0,0.2)`,
-						}}
-					/>
-				</View>
-			</View>
-
-			<View style={EV_BODY}>
-				{/* 日期牌（Apple Calendar 风） */}
-				<View
-					accessibilityLabel={`${props.date ?? 14} 日，${props.day ?? "周四"}`}
-					style={{
-						marginTop: -28,
-						width: 56,
-						height: 56,
-						borderRadius: 12,
-						backgroundColor: EV_STAGE.surface,
-						boxShadow: EV_MATERIAL_SHADOW,
-						alignItems: "center",
-						justifyContent: "center",
-					}}
-				>
-					<Text style={{ fontSize: 12, lineHeight: 16, color: EV_DATE_RED }}>{props.day ?? "周四"}</Text>
-					<Text
-						style={{
-							fontSize: 28,
-							lineHeight: 34,
-							marginTop: -4,
-							color: EV_STAGE.fg,
-							fontVariant: ["tabular-nums"],
-						}}
-					>
-						{`${props.date ?? 14}`}
-					</Text>
-				</View>
-
-				<Text
-					style={{
-						marginTop: 12,
-						fontSize: 28,
-						lineHeight: 34,
-						fontWeight: "500",
-						color: EV_STAGE.fg,
-					}}
-				>
-					{props.title ?? "发布评审"}
-				</Text>
-
-				{/* 时间 / 地点 */}
-				<View style={{ marginTop: 8, flexDirection: "column", gap: 4 }}>
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<Icons name="clock" size={16} color={EV_STAGE.muted} />
-						<Text
-							style={{
-								numberOfLines: 1,
-								flex: 1,
-								minWidth: 0,
-								fontSize: 13,
-								lineHeight: 20,
-								color: EV_STAGE.muted,
-							}}
-						>
-							{props.time ?? "14:00 – 15:00 · Google Meet"}
-						</Text>
-					</View>
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<Icons name="map-pin" size={16} color={EV_STAGE.muted} />
-						<Text
-							style={{
-								numberOfLines: 1,
-								flex: 1,
-								minWidth: 0,
-								fontSize: 13,
-								lineHeight: 20,
-								color: EV_STAGE.muted,
-							}}
-						>
-							{props.place ?? "市场街 210 号 4 号工作室"}
-						</Text>
-						<View
-							role="button"
-							accessibilityLabel={props.directionsLabel ?? "路线"}
-							onPress={() => props.onDirections?.()}
-							onMouseEnter={() => learnHover.set(true)}
-							onMouseLeave={() => learnHover.set(false)}
-							style={{
-								flexShrink: 0,
-								flexDirection: "row",
-								alignItems: "center",
-								gap: 2,
-								paddingVertical: 2,
-								cursor: "pointer",
-							}}
-						>
-							<Text
-								style={{
-									fontSize: 13,
-									lineHeight: 20,
-									fontWeight: "500",
-									color: EV_STAGE.accent,
-								}}
-							>
-								{props.directionsLabel ?? "路线"}
-							</Text>
-							<LearnChevron color={EV_STAGE.accent} hovered={learnHover} still={still} />
-						</View>
-					</View>
-				</View>
-
-				{/* 分隔线 */}
-				<View
-					style={{
-						height: 1,
-						marginTop: 12,
-						marginBottom: 4,
-						backgroundImage: EV_DIVIDER,
+						left: -12,
+						top: -12,
+						width: 36,
+						height: 36,
+						borderRadius: 18,
+						backgroundColor: alpha(EV_DATE_RED, 0.16),
 					}}
 				/>
-
-				{/* 参会者手风琴 */}
-				<Button
-					onPress={togglePeople}
-					accessibilityLabel={peopleOpen() ? "收起参会者" : "展开参会者"}
-					selected={peopleOpen()}
+				<View
 					style={{
-						marginHorizontal: -12,
-						paddingHorizontal: 12,
-						paddingVertical: 8,
-						borderRadius: 12,
+						position: "absolute",
+						left: 0,
+						top: 0,
+						width: 12,
+						height: 12,
+						borderRadius: 6,
+						backgroundColor: EV_DATE_RED,
+						boxShadow: `0 0 0 3px ${EV_STAGE.surface}, 0 2px 6px rgba(0,0,0,0.2)`,
+					}}
+				/>
+			</View>
+		</View>
+	);
+
+	const datePlate = (
+		<View
+			accessibilityLabel={`${props.date ?? 14} 日，${props.day ?? "周四"}`}
+			style={{
+				marginTop: medium ? -24 : -20,
+				width: medium ? 48 : 42,
+				height: medium ? 48 : 42,
+				borderRadius: 11,
+				backgroundColor: EV_STAGE.surface,
+				boxShadow: EV_MATERIAL_SHADOW,
+				alignItems: "center",
+				justifyContent: "center",
+			}}
+		>
+			<Text style={{ fontSize: 10.5, lineHeight: 13, color: EV_DATE_RED }}>{props.day ?? "周四"}</Text>
+			<Text
+				style={{
+					fontSize: medium ? 22 : 19,
+					lineHeight: medium ? 26 : 22,
+					marginTop: -2,
+					color: EV_STAGE.fg,
+					fontVariant: ["tabular-nums"],
+				}}
+			>
+				{`${props.date ?? 14}`}
+			</Text>
+		</View>
+	);
+
+	const metaBlock = (
+		<View style={{ marginTop: medium ? 8 : 6, flexDirection: "column", gap: 3 }}>
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+				<Icons name="clock" size={14} color={EV_STAGE.muted} />
+				<Text
+					style={{
+						numberOfLines: 1,
+						flex: 1,
+						minWidth: 0,
+						fontSize: 12,
+						lineHeight: 17,
+						color: EV_STAGE.muted,
+					}}
+				>
+					{props.time ?? "14:00 – 15:00 · Google Meet"}
+				</Text>
+			</View>
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+				<Icons name="map-pin" size={14} color={EV_STAGE.muted} />
+				<Text
+					style={{
+						numberOfLines: 1,
+						flex: 1,
+						minWidth: 0,
+						fontSize: 12,
+						lineHeight: 17,
+						color: EV_STAGE.muted,
+					}}
+				>
+					{props.place ?? "市场街 210 号 4 号工作室"}
+				</Text>
+				<View
+					role="button"
+					accessibilityLabel={props.directionsLabel ?? "路线"}
+					onPress={() => props.onDirections?.()}
+					onMouseEnter={() => learnHover.set(true)}
+					onMouseLeave={() => learnHover.set(false)}
+					style={{
+						flexShrink: 0,
 						flexDirection: "row",
 						alignItems: "center",
-						gap: 8,
-						...(still()
-							? {}
-							: {
-									transitionProperty: "background-color",
-									transitionDuration: EV_MOTION.pressDur,
-									transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-								}),
+						gap: 2,
+						paddingVertical: 1,
+						cursor: "pointer",
 					}}
-					hoverStyle={{ backgroundColor: T.hoverTint }}
 				>
-					<Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 20, color: EV_STAGE.fg }}>
-						参会者
-					</Text>
 					<Text
 						style={{
-							fontSize: 13,
-							lineHeight: 20,
-							color: EV_STAGE.muted,
-							fontVariant: ["tabular-nums"],
+							fontSize: 12,
+							lineHeight: 17,
+							fontWeight: "500",
+							color: EV_STAGE.accent,
 						}}
 					>
-						{`${attendees.length} 人参加`}
+						{props.directionsLabel ?? "路线"}
 					</Text>
-					<View
-						style={{
-							transform: [{ scaleY: peopleOpen() ? -1 : 1 }],
-							...(still()
-								? {}
-								: {
-										transitionProperty: "transform",
-										transitionDuration: EV_MOTION.accChevron,
-										transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-									}),
-						}}
-					>
-						<Icons name="chevron-down" size={16} color={EV_STAGE.muted} />
-					</View>
-				</Button>
-
-				<View style={{ height: peopleOpen() ? undefined : 0, overflow: "hidden" }}>
-					<View style={{ position: "relative" }}>
-						<View style={{ opacity: peopleP }}>{peopleRow(true)}</View>
-						<If when={!still()}>
-							<View
-								accessibilityElementsHidden
-								style={{
-									position: "absolute",
-									left: 0,
-									right: 0,
-									top: 0,
-									opacity: peopleP.sub(1).mul(-1),
-									filter: `blur(2px)`,
-									pointerEvents: "none",
-								}}
-							>
-								{peopleRow(false)}
-							</View>
-						</If>
-					</View>
-				</View>
-
-				{/* 动作：加入通话 / 拒绝 */}
-				<View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-					<Button
-						onPress={startJoin}
-						accessibilityLabel={joinText()}
-						style={{
-							flex: 1,
-							minWidth: 0,
-							height: 36,
-							borderRadius: 40,
-							paddingHorizontal: 12,
-							flexDirection: "row",
-							alignItems: "center",
-							justifyContent: "center",
-							gap: 6,
-							backgroundColor: EV_STAGE.accent,
-							boxShadow: EV_CTA_SHADOW,
-							...(still()
-								? {}
-								: {
-										transitionProperty: "transform, background-color",
-										transitionDuration: EV_MOTION.pressDur,
-										transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-									}),
-						}}
-						hoverStyle={{ backgroundColor: T.accentHover }}
-						activeStyle={{ transform: [{ scale: still() ? 1 : EV_MOTION.pressScale }] }}
-					>
-						<Icons name="play" size={16} color={EV_STAGE.onAccent} />
-						<EventSwapText
-							text={joinText}
-							still={still}
-							style={{
-								fontSize: 13,
-								lineHeight: 20,
-								fontWeight: "500",
-								color: EV_STAGE.onAccent,
-							}}
-							align="center"
-						/>
-					</Button>
-					<Button
-						onPress={toggleDecline}
-						accessibilityLabel={declined() ? "已拒绝，点击撤销" : "拒绝"}
-						style={{
-							flexShrink: 0,
-							height: 36,
-							borderRadius: 40,
-							paddingHorizontal: 12,
-							flexDirection: "row",
-							alignItems: "center",
-							justifyContent: "center",
-							backgroundColor: declined() ? T.dangerSoft : T.hoverTint,
-							...(still()
-								? {}
-								: {
-										transitionProperty: "transform, background-color",
-										transitionDuration: EV_MOTION.declineDur,
-										transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-									}),
-						}}
-						hoverStyle={{
-							backgroundColor: declined() ? T.dangerSoftHover : T.surfaceSeparator,
-						}}
-						activeStyle={{ transform: [{ scale: still() ? 1 : EV_MOTION.pressScale }] }}
-					>
-						<MorphText
-							text={() => (declined() ? props.declinedLabel ?? "已拒绝" : props.declineLabel ?? "拒绝")}
-							still={still}
-							style={{
-								fontSize: 13,
-								lineHeight: 20,
-								fontWeight: "500",
-								color: declined() ? T.dangerSoftFg : EV_STAGE.fg,
-							}}
-						/>
-					</Button>
+					<LearnChevron color={EV_STAGE.accent} hovered={learnHover} still={still} />
 				</View>
 			</View>
 		</View>
 	);
+
+	const actionsRow = (
+		<View style={{ flexDirection: "row", gap: 8, marginTop: medium ? 0 : 8 }}>
+			<Button
+				onPress={startJoin}
+				accessibilityLabel={joinText()}
+				style={{
+					flex: 1,
+					minWidth: 0,
+					height: medium ? 36 : 32,
+					borderRadius: 40,
+					paddingHorizontal: 12,
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "center",
+					gap: 6,
+					backgroundColor: EV_STAGE.accent,
+					boxShadow: EV_CTA_SHADOW,
+					...(still()
+						? {}
+						: {
+								transitionProperty: "transform, background-color",
+								transitionDuration: EV_MOTION.pressDur,
+								transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+							}),
+				}}
+				hoverStyle={{ backgroundColor: T.accentHover }}
+				activeStyle={{ transform: [{ scale: still() ? 1 : EV_MOTION.pressScale }] }}
+			>
+				<Icons name="play" size={14} color={EV_STAGE.onAccent} />
+				<EventSwapText
+					text={joinText}
+					still={still}
+					style={{
+						fontSize: 12.5,
+						lineHeight: 18,
+						fontWeight: "500",
+						color: EV_STAGE.onAccent,
+					}}
+					align="center"
+				/>
+			</Button>
+			<Button
+				onPress={toggleDecline}
+				accessibilityLabel={declined() ? "已拒绝，点击撤销" : "拒绝"}
+				style={{
+					flexShrink: 0,
+					height: medium ? 36 : 32,
+					borderRadius: 40,
+					paddingHorizontal: 12,
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "center",
+					backgroundColor: declined() ? T.dangerSoft : T.hoverTint,
+					...(still()
+						? {}
+						: {
+								transitionProperty: "transform, background-color",
+								transitionDuration: EV_MOTION.declineDur,
+								transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+							}),
+				}}
+				hoverStyle={{
+					backgroundColor: declined() ? T.dangerSoftHover : T.surfaceSeparator,
+				}}
+				activeStyle={{ transform: [{ scale: still() ? 1 : EV_MOTION.pressScale }] }}
+			>
+				<MorphText
+					text={() => (declined() ? props.declinedLabel ?? "已拒绝" : props.declineLabel ?? "拒绝")}
+					still={still}
+					style={{
+						fontSize: 12.5,
+						lineHeight: 18,
+						fontWeight: "500",
+						color: declined() ? T.dangerSoftFg : EV_STAGE.fg,
+					}}
+				/>
+			</Button>
+		</View>
+	);
+
+	return (
+		<View
+			style={{
+				...EV_CARD,
+				...widgetFrameStyle(props.size, props.width),
+				flexDirection: medium ? "row" : "column",
+			}}
+			role="group"
+			accessibilityLabel={props.title ?? "活动"}
+		>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						<View>
+							{mapBanner}
+							<View style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
+								{datePlate}
+								<Text
+									style={{
+										marginTop: 8,
+										fontSize: 20,
+										lineHeight: 25,
+										fontWeight: "600",
+										color: EV_STAGE.fg,
+										numberOfLines: 1,
+									}}
+								>
+									{props.title ?? "发布评审"}
+								</Text>
+								{metaBlock}
+								<View style={{ height: 1, marginTop: 8, marginBottom: 4, backgroundImage: EV_DIVIDER }} />
+								<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 2 }}>
+									<Text style={{ fontSize: 12, lineHeight: 16, color: EV_STAGE.muted }}>
+										{`参会者 · ${attendees.length} 人参加`}
+									</Text>
+									<View style={{ flexDirection: "row" }}>
+										{attendees.slice(0, 3).map((person, i) => avatar(person, i, false))}
+									</View>
+								</View>
+								{actionsRow}
+							</View>
+						</View>
+					</View>
+				}
+			>
+				<View style={{ width: 280, flexShrink: 0 }}>
+					{mapBanner}
+					<View style={{ paddingHorizontal: 20, paddingBottom: 18, flex: 1, justifyContent: "space-between" }}>
+						<View>
+							{datePlate}
+							<Text
+								style={{
+									marginTop: 10,
+									fontSize: 24,
+									lineHeight: 30,
+									fontWeight: "600",
+									color: EV_STAGE.fg,
+									numberOfLines: 1,
+								}}
+							>
+								{props.title ?? "发布评审"}
+							</Text>
+							{metaBlock}
+						</View>
+					</View>
+				</View>
+				<View style={{ width: 1, marginVertical: 20, backgroundColor: T.surfaceSeparator }} />
+				<View style={{ flex: 1, minWidth: 0, padding: 20, justifyContent: "space-between" }}>
+					<View style={{ gap: 8 }}>
+						<Button
+							onPress={togglePeople}
+							accessibilityLabel={peopleOpen() ? "收起参会者" : "展开参会者"}
+							selected={peopleOpen()}
+							style={{
+								marginHorizontal: -8,
+								paddingHorizontal: 8,
+								paddingVertical: 6,
+								borderRadius: 10,
+								flexDirection: "row",
+								alignItems: "center",
+								gap: 8,
+							}}
+							hoverStyle={{ backgroundColor: T.hoverTint }}
+						>
+							<Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 20, fontWeight: "600", color: EV_STAGE.fg }}>
+								参会者
+							</Text>
+							<Text style={{ fontSize: 12, lineHeight: 16, color: EV_STAGE.muted, fontVariant: ["tabular-nums"] }}>
+								{`${attendees.length} 人参加`}
+							</Text>
+						</Button>
+						{peopleRow(true)}
+						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+							{attendees.map((person) => (
+								<View
+									style={{
+										paddingHorizontal: 9,
+										paddingVertical: 4,
+										borderRadius: 999,
+										backgroundColor: alpha(person.bg, 0.55),
+									}}
+								>
+									<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "500", color: person.fg }}>
+										{person.name}
+									</Text>
+								</View>
+							))}
+						</View>
+					</View>
+					{actionsRow}
+				</View>
+			</If>
+		</View>
+	);
 }
 
-/** 画廊示例：默认数据只用于演示。 */
+/** 画廊示例：同屏展示 small（300×300）与 medium（600×300）。 */
 export function EventCardDemo() {
 	return (
-		<DemoBlock title="活动卡">
-			<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 20 }}>
-				<EventCard />
-				<EventCard width={400} />
+		<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 24 }}>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Small · 300 × 300</Text>
+				<EventCard size="small" />
 			</View>
-		</DemoBlock>
+			<View style={{ gap: 8 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>Medium · 600 × 300</Text>
+				<EventCard size="medium" />
+			</View>
+		</View>
 	);
 }

@@ -12,6 +12,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 /** 内置活动表：键是围栏里的活动名，值是 MET 值与展示名。 */
 export const BURN_ACTIVITIES: Record<string, { met: number; label: string }> = {
@@ -40,6 +41,8 @@ export interface BurnCardProps {
 	weightKg: number;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -89,7 +92,7 @@ export function BurnCard(props: BurnCardProps) {
 			accessibilityLabel={`${r?.label ?? props.activity} ${props.minutes} 分钟消耗约 ${r?.kcal ?? 0} 千卡`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

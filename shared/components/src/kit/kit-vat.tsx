@@ -11,6 +11,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface VatCardProps {
 	/** 标题（「这张发票」）。 */
@@ -25,6 +26,8 @@ export interface VatCardProps {
 	currency?: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -83,7 +86,7 @@ export function VatCard(props: VatCardProps) {
 			accessibilityLabel={`${mode === "invent" ? "含税" : "不含税"}价 ${currency}${moneyText(props.amount)}，税率 ${rateText}，税额 ${r ? moneyText(r.tax) : "—"}，不含税 ${r ? moneyText(r.net) : "—"}，含税 ${r ? moneyText(r.gross) : "—"}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",

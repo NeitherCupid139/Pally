@@ -1,14 +1,12 @@
 // 画廊里的 Weather Day Switcher 活示例。
 //
 // 数据只放在画廊（开发用、不进生产路径）：`shared/components/src/kit/kit-weather.tsx`
-// 里的组件只负责渲染，数字由调用方给。主 app 的天气卡是首方消息卡：宿主从
-// CLI `GET /v1/weather` 取回结构化数据，模块侧用同一个 WeatherCard 渲染
-// （指令格式见 shared/ui/src/weather-directive.ts），不放示例数据（COMPAT C-26）。
+// 里的组件只负责渲染，数字由调用方给。
 
-import { Text, View, signal } from "nsh";
+import { View, signal } from "nsh";
 import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
 import { WeatherCard, type WeatherDay } from "../../../shared/components/src/kit/kit-weather";
-import { color } from "../../../shared/components/src/kit/tokens";
+import { CardSizes } from "./card-size";
 
 /** 演示用的旧金山七天预报，仅作画廊演示。 */
 const DAYS: WeatherDay[] = [
@@ -26,24 +24,25 @@ const SPANS = [1, 3, 5, 7];
 
 export function WeatherCardDemo() {
 	const spanIndex = signal(SPANS.indexOf(5));
-	const picked = signal(0);
-	// 卡片按挂载时的天数建标签与动画值，换跨度要整张重建（选中日随之回到第一天）。
-	const card = (span: number) => (
-		<WeatherCard place="旧金山" days={DAYS.slice(0, span)} onSelect={(i) => picked.set(i)} testID="weather-card" />
-	);
 	return (
-		<View style={{ gap: 12, alignSelf: "flex-start" }}>
+		<View style={{ gap: 14, alignSelf: "flex-start" }}>
 			<Tabs
 				size="sm"
 				tabs={SPANS.map((n) => `${n} 日`)}
 				active={() => spanIndex()}
-				onChange={(i) => {
-					spanIndex.set(i);
-					picked.set(0);
-				}}
+				onChange={(i) => spanIndex.set(i)}
 				width={300}
 			/>
-			{card(SPANS[spanIndex()])}
+			<CardSizes
+				render={(size) => (
+					<WeatherCard
+						size={size}
+						place="旧金山"
+						days={DAYS.slice(0, SPANS[spanIndex()])}
+						testID={size === "small" ? "weather-card" : "weather-card-medium"}
+					/>
+				)}
+			/>
 		</View>
 	);
 }

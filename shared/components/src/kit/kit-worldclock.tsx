@@ -12,6 +12,7 @@
 
 import { Canvas, Text, View } from "nsh";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type WorldClockVariant = 1 | 2 | 3;
 
@@ -33,6 +34,8 @@ export interface WorldClockCardProps {
 	note?: string;
 	/** 设计档：1 深色时刻表（默认）/ 2 三栏对照 / 3 表盘对照。 */
 	variant?: WorldClockVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -163,7 +166,7 @@ export function WorldClockCard(props: WorldClockCardProps) {
 	const local = localOffsetHours(now);
 	const rows = worldclockRows(props.items, now, local);
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const me = props.me ?? "本机";
 	const reference = `${me} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 	const accessibility = `时区对照 ${props.title ?? ""}，共 ${props.items.length} 个城市`;
@@ -175,8 +178,7 @@ export function WorldClockCard(props: WorldClockCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -256,8 +258,7 @@ export function WorldClockCard(props: WorldClockCardProps) {
 				role="group"
 				accessibilityLabel={accessibility}
 				style={{
-					width,
-					maxWidth: "100%",
+					...frame,
 					padding: 24,
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -318,8 +319,7 @@ export function WorldClockCard(props: WorldClockCardProps) {
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				width,
-				maxWidth: "100%",
+				...frame,
 				padding: 24,
 				borderRadius: 24,
 				backgroundColor: INK,

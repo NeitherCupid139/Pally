@@ -16,6 +16,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 import { parseYmd } from "./date-ymd";
 
 export type WeekNumVariant = 1 | 2 | 3;
@@ -27,6 +28,8 @@ export interface WeekNumCardProps {
 	note?: string;
 	/** 设计档：1 周牌（默认）/ 2 深色周历 / 3 周档案。 */
 	variant?: WeekNumVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -118,7 +121,7 @@ function YearQuarters(props: { week: number }) {
 export function WeekNumCard(props: WeekNumCardProps) {
 	const r = weeknumReport(props.date);
 	const variant = props.variant ?? 1;
-	const width = props.width ?? 300;
+	const frame = widgetFrameStyle(props.size, props.width);
 	const accessibility = `${props.date} 是 ${r?.isoYear ?? ""} 年第 ${r?.week ?? 0} 周（ISO），${r?.weekday ?? ""}`;
 	const totalDays = r ? (r.leap ? 366 : 365) : 365;
 	const progress = r ? r.dayOfYear / totalDays : 0;

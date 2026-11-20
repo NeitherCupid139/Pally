@@ -12,6 +12,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type BodyFatSex = "male" | "female";
 
@@ -32,6 +33,8 @@ export interface BodyFatCardProps {
 	weightKg?: number;
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
@@ -134,7 +137,7 @@ export function BodyFatCard(props: BodyFatCardProps) {
 			accessibilityLabel={`${sexText}性，身高 ${props.heightCm}，腰围 ${props.waistCm}，颈围 ${props.neckCm}${props.hipCm !== undefined ? `，臀围 ${props.hipCm}` : ""}，体脂率约 ${r ? r.pct : "—"}%，${r?.categoryLabel ?? ""}`}
 			style={{
 				...CARD,
-				width: props.width ?? 336,
+				...widgetFrameStyle(props.size, props.width),
 				backgroundColor: T.surface,
 				boxShadow:
 					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
