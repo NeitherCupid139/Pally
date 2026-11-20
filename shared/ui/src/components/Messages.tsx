@@ -126,7 +126,7 @@ import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { DocCard } from "../../../components/src/kit/kit-doc"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
-import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, bubbleEnterMotion, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
@@ -1887,6 +1887,9 @@ function UserView(props: {
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("user", windowSize().width)
+  const sentAt = props.m().sentAt
+  const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
+  const enter = isFresh ? bubbleEnterMotion("right") : null
   // 编辑换文的脉冲：正文原地替换时整颗气泡轻沉一下再回弹（新内容随淡入出现）。
   let seenEditedAt = props.m().editedAt ?? 0
   const editSwapOpacity = createAnimatedValue(1)
@@ -1905,7 +1908,7 @@ function UserView(props: {
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
-      style={{ width: "100%", gap: 2 }}
+      style={[{ width: "100%", gap: 2 }, enter?.style ?? {}]}
     >
       <View
         style={{
@@ -2103,6 +2106,9 @@ function BotView(props: {
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("bot", windowSize().width)
+  const sentAt = props.m().sentAt
+  const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
+  const enter = isFresh ? bubbleEnterMotion("left") : null
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   const stickerPickerOpen = signal(false)
@@ -2178,7 +2184,7 @@ function BotView(props: {
   }
 
   return (
-    <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }}>
+    <View style={[{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }, enter?.style ?? {}]}>
     {/* 悬停挂在外层列（范围含行下时间）；操作列与气泡垂直居中——时间移到
         行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。 */}
     <View
