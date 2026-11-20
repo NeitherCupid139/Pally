@@ -701,6 +701,10 @@ export default function Chat(props: {
   onboardingContent?: () => JSX.Element
   /** 引导步骤推进计数器：变化时自动滚到底部。 */
   onboardingScrollTick?: () => number
+  /** 一个助理都没有（跳过引导 / 全删光）：主区给空态引导卡，不显示问候气泡。 */
+  noBots?: () => boolean
+  /** 空态卡上的「创建第一个助理」。 */
+  onCreateFirstBot?: () => void
 }) {
   const scroller = signal<{
     scrollToEnd: (o?: { animated?: boolean }) => void
@@ -1383,8 +1387,50 @@ export default function Chat(props: {
         <If when={!!props.onboarding?.()}>
           {props.onboardingContent?.()}
         </If>
+        {/* 一个助理都没有：给空态引导卡，不说「今天有什么我可以帮你的」——那是在
+            跟不存在的助理说话。 */}
+        <If when={!props.onboarding?.() && !!props.noBots?.()}>
+          {/* 不靠 maxWidth 收窄：消息流的 contentStyle 是 `width:100%` 居中，
+              子项再给 `maxWidth` 时在桌面宽窗口下会被祖先的居中盒挤出可视区。
+              用 `alignSelf: stretch` + 内层左对齐，与其它消息行一致。 */}
+          <View style={{ paddingLeft: 8, paddingTop: 4 }}>
+            <View
+              style={{
+                width: 340,
+                gap: 10,
+                borderRadius: 18,
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.06)",
+                backgroundColor: "#fff",
+                padding: 22,
+              }}
+            >
+              <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>还没有助理</Text>
+              <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
+                先创建一个，然后开始。
+              </Text>
+              {/* 按钮单独包一层定宽的行：`Button` 在 NSH 里不自带布局宽度，
+                  直接放进 `alignItems: flex-start` 的列里会被父宽撑到右边缘。 */}
+              <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
+                <StyledButton
+                  label="创建第一个助理"
+                  variant={0}
+                  size="lg"
+                  onPress={() => props.onCreateFirstBot?.()}
+                />
+              </View>
+            </View>
+          </View>
+        </If>
         {/* 空会话不再整页空白：卡片筛选态给空态卡，正常会话给 iMessage 风格轻浮问候气泡 */}
-        <If when={!props.onboarding?.() && visibleMessages().length === 0 && !typingBubble()}>
+        <If
+          when={
+            !props.onboarding?.() &&
+            !props.noBots?.() &&
+            visibleMessages().length === 0 &&
+            !typingBubble()
+          }
+        >
           <If
             when={cardsOnly()}
             else={
@@ -1586,7 +1632,10 @@ export default function Chat(props: {
       </If>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，
-          滚到底时最后一条消息的下沿正好落在渐变上沿（透明端），不多留空白。 */}
+          滚到底时最后一条消息的下沿正好落在渐变上沿（透明端），不多留空白。
+          一个助理都没有时不挂：没对象可发消息，空态卡上那枚「创建第一个助理」
+          才是下一步，留着输入框只会让人以为能打字。 */}
+      <If when={!props.noBots?.()}>
       <View
         style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
         onLayout={({ bounds }) => composerH.set(Math.ceil(bounds.size.height))}
@@ -1624,6 +1673,7 @@ export default function Chat(props: {
           </View>
         </View>
       </View>
+      </If>
     </View>
     </If>
   )

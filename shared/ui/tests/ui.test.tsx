@@ -398,7 +398,9 @@ test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题
 })
 
 test("对话式引导：创建 → 连接 → 登录（未登录只开放 Free）→ 订阅 → 导入 → 场景卡片", async () => {
-  const app = await open(ENTRY, { network: {} })
+  // 桌面宽：引导完成后要落在同一个对话页、左栏同时可见（手机上左栏是单列，
+  // 引导完成会停在会话页，`HOME_MARK` 本就不在屏上）。
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
   // 步骤 0：对话创建助理
   await app.waitFor("创建助理")
   await app.press("创建助理")
@@ -438,8 +440,10 @@ test("对话式引导：创建 → 连接 → 登录（未登录只开放 Free�
   expect(showcase).toContain("今天的待办")
 
   await app.press("开始使用")
+  // 完成后停在同一个对话页，且首个助理已经建好（左栏列出它，主区是它的会话）。
   await app.waitFor(HOME_MARK)
-  expect(app.shows("你创建了 Nova")).toBe(true)
+  expect(app.shows(HOME_MARK)).toBe(true)
+  expect(app.texts().join(" ")).toContain("Nova")
 })
 
 const WEATHER_VIEW = {

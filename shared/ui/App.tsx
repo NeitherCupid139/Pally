@@ -174,9 +174,16 @@ function legacySticker(raw: Message): Message {
 export function App(): JSX.Element {
   // NSH 0.5 移除了 Window.setTitleBar：主窗口属性统一走 currentWindow().set。
   // 52pt 是 AppKit 统一工具栏的标题栏高度，红绿灯中心因此落在 26pt。
-  // 桌面壳会自己在原生窗口上再设一遍（隐藏标题文字 + 52pt 工具栏），因为这里的
-  // 调用发生在宿主把内容视图挂进窗口之前，属性可能整条被丢掉（COMPAT C-24）。
-  if (desktopShell) currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
+  // 桌面壳会自己在原生窗口上再设一遍（隐藏标题文字 + 52pt 工具栏），且 NSH 0.6.0 起
+  // 主窗口 API 受 `application` 能力闸门约束——最小权限宿主不授此能力，这里只作
+  // 开发宿主（`nsh run ui`）的尽力声明，权限拒绝时静默跳过（COMPAT C-24）。
+  if (desktopShell) {
+    try {
+      currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
+    } catch {
+      /* 桌面壳未授予 application 能力，由原生 build_main_window 负责标题栏 */
+    }
+  }
 
   // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
   // 免得已完成的用户每次启动都闪一下引导页）。
@@ -1493,8 +1500,10 @@ export function App(): JSX.Element {
         // 群组会话时不保留助理选中态：activeId 只用于行高亮。
         activeId={() => (activeGroupId() ? "" : activeId())}
         typing={typing}
-        // 引导态隐藏侧栏；正式态移动端右侧面板占满整行时同帧隐藏（C-39）。
-        visible={() => onboarded() === true && (desktop() || (onList() && !sideOpen()))}
+        // 引导态也显左栏（把正在创建的助理作为一行实时列出），但**只在桌面**：
+        // 手机是单列，侧栏占满整行会把引导对话盖掉。
+        preview={() => (onboarded() === false ? onboardingBot() : null)}
+        visible={() => (onboarded() === false ? desktop() : desktop() || (onList() && !sideOpen()))}
         /** 左栏两屏：助理列表 / 负一屏（原主页内容）。 */
         screen={() => sideScreen()}
         onScreen={(s) => sideScreen.set(s)}
@@ -1544,16 +1553,22 @@ export function App(): JSX.Element {
         />
       </If>
 
-      {/* 引导与正式会话复用同一个 Chat 页：完成后无缝留在当前对话页并展开侧栏。 */}
-      <If when={onboarded() === false || !!bot()}>
+      {/* 引导与正式会话复用同一个 Chat 页：完成后无缝留在当前对话页并展开侧栏。
+          没有助理时也要挂：主区要给空态引导卡，而不是整页空白。 */}
+      <If when={onboarded() === false || !!bot() || bots().length === 0}>
         <Chat
-          bot={() => (onboarded() === false ? onboardingBot() : bot()!)}
+          bot={() => (onboarded() === false ? onboardingBot() : (bot() ?? onboardingBot()))}
           bots={bots}
+          // 一个助理都没有（跳过引导 / 全删光）：主区给空态引导卡。
+          noBots={() => onboarded() === true && bots().length === 0}
+          onCreateFirstBot={() => openDialog("new-bot")}
           // 引导态全宽展示；正式态桌面恒显、移动端占满整行时同帧隐藏。
           visible={() => onboarded() === false || (!activeGroup() && (desktop() || (!onList() && !sideOpen())))}
-          typing={() => (onboarded() === false ? false : !!typing()[bot()!.id])}
-          replying={() => (onboarded() === false ? false : !!chatReplying()[bot()!.id])}
-          replyingMessageIds={() => (onboarded() === false ? [] : chatReplyingMessages()[bot()!.id] ?? [])}
+          typing={() => (onboarded() === false || !bot() ? false : !!typing()[bot()!.id])}
+          replying={() => (onboarded() === false || !bot() ? false : !!chatReplying()[bot()!.id])}
+          replyingMessageIds={() =>
+            onboarded() === false || !bot() ? [] : (chatReplyingMessages()[bot()!.id] ?? [])
+          }
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
           onSetBotModel={setBotModel}

@@ -503,6 +503,9 @@ export default function Sidebar(props: {
   onSelectGroup: (id: string) => void
   activeId: () => string
   typing: () => Record<string, boolean>
+  /** 引导态正在创建的助理（名称 / 形象随引导实时变）。给了就把它当一行列在
+   *  列表最前（不可点、不可重命名），引导完成后它变成真实助理，视觉上不跳。 */
+  preview?: () => Bot | null
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
@@ -1061,6 +1064,38 @@ export default function Sidebar(props: {
         style={{ flex: 1 }}
         contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
+        {/* 引导态：把正在创建的助理当一行列出来（名称 / 形象随引导实时变）。
+            不可点、无更多菜单——它还不是真实助理；引导完成后同一位置变成真实行。
+            用 `<Each>` 而不是直接写：`Avatar` 吃的是静态 `look`，只有在 Each 的
+            回调里才能随预览信号重跑（C-28：组件体只跑一次）。 */}
+        <If when={!!props.preview?.()}>
+          <Each of={[props.preview?.()]} key={() => "onboarding-preview"}>
+            {(b) => (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 11 }}>
+                <Avatar look={b()!} size={46} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 16, letterSpacing: -0.16, fontWeight: "500" }}>
+                    {b()?.name ?? ""}
+                  </Text>
+                  <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 14.5, color: "#2F6BEA" }}>
+                    正在创建…
+                  </Text>
+                </View>
+              </View>
+            )}
+          </Each>
+        </If>
+
+        {/* 无助理空态：一个都还没建时列表不能只是一片空白。 */}
+        <If when={!props.preview?.() && bots().length === 0}>
+          <View style={{ alignItems: "center", gap: 5, paddingHorizontal: 18, paddingVertical: 24 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: "600", color: "rgba(0,0,0,0.65)" }}>还没有助理</Text>
+            <Text style={{ textAlign: "center", fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.42)" }}>
+              先创建一个，然后开始
+            </Text>
+          </View>
+        </If>
+
         {/* 置顶区：3 列网格 */}
         {pins().length > 0 && (
           <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 8 }}>
