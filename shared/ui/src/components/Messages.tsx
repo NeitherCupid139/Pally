@@ -130,6 +130,8 @@ import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } fro
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
+import { ResponsiveWidgetCard } from "./ResponsiveCard"
+import type { WidgetSize } from "../../../components/src/kit/kit-widget"
 import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
 import { BubbleTail, FloatingBubbleRow, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { INK_BODY, INK_MUTED, fontScale } from "../theme"
@@ -583,7 +585,7 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
 
 // 天气卡 —— 任务结果里的 ```weather 围栏（模型搜索后产出的结构化数据）。
 // loading / error 如实显示（不拿示例数据顶替）；ready 才渲染套件 WeatherCard。
-function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> }) {
+function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }>; size?: WidgetSize }) {
   const m = props.m
   const bubble: ViewStyle = {
     alignSelf: "flex-start",
@@ -595,7 +597,7 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
     paddingVertical: 9,
   }
   return (
-    <View style={{ width: "100%", gap: 10 }}>
+    <View style={{ alignSelf: "flex-start", maxWidth: "100%", gap: 10 }}>
       <If when={m().state === "loading"}>
         <View style={bubble}>
           <Text style={{ fontSize: 14, lineHeight: 21, color: INK_MUTED }}>
@@ -618,7 +620,7 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
         </View>
       </If>
       <If when={(m().data?.days.length ?? 0) > 0 ? m().data : undefined}>
-        {(d) => <WeatherCard place={d().place} days={d().days} current={d().current} />}
+        {(d) => <WeatherCard place={d().place} days={d().days} current={d().current} size={props.size} />}
       </If>
     </View>
   )
@@ -632,7 +634,15 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
  *  quote / month / budget / pick / quiz / workout / scorecard / qrcode /
  *  savings / regex / textstats / sleep 围栏；
  *  数据已在 `card-directive` 严格校验。 */
-function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
+const NON_WIDGET_CARD_TYPES = new Set(["map", "mermaid", "receipt", "focus"])
+
+/** 该卡片消息是否支持 small / medium 响应式与手动展开切换。 */
+export function isResizableCardMessage(m: Extract<Message, { kind: "card" | "weather" }>): boolean {
+  if (m.kind === "weather") return !!(m.state === "ready" && m.data && m.data.days.length > 0)
+  return !NON_WIDGET_CARD_TYPES.has(m.card.type)
+}
+
+function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?: WidgetSize }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
   /** Mermaid 宿主渲染失败时的报错（此前只透传给没人接的 onError，
@@ -641,6 +651,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   // 注意：`countdown` / `loan` / `split` 这类旧围栏名的 case 不是死代码——新解析
   // 已把它们 remap 成合并卡型，但升级前持久化的 bot 消息仍是旧 type，必须保留
   // 渲染分支，否则旧会话的卡会渲染不出来。
+  const renderCard = (cardSize: WidgetSize) => {
   switch (c.type) {
     case "map":
       return (
@@ -657,7 +668,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "stock":
       return (
         <View style={shell}>
-          <StockCard
+          <StockCard size={cardSize}
             name={c.data.name}
             pair={c.data.pair}
             price={c.data.price}
@@ -669,7 +680,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "event":
       return (
         <View style={shell}>
-          <EventCard
+          <EventCard size={cardSize}
             day={c.data.day}
             date={c.data.date}
             title={c.data.title}
@@ -682,13 +693,13 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "calendar":
       return (
         <View style={shell}>
-          <CalendarDayCard days={c.data.days} defaultIndex={c.data.defaultIndex} />
+          <CalendarDayCard size={cardSize} days={c.data.days} defaultIndex={c.data.defaultIndex} />
         </View>
       )
     case "boarding":
       return (
         <View style={shell}>
-          <BoardingPass data={c.data} />
+          <BoardingPass size={cardSize} data={c.data} />
         </View>
       )
     case "receipt":
@@ -700,7 +711,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "heart":
       return (
         <View style={shell}>
-          <HeartRateCard initialMode={c.data.mode} defaultBpm={c.data.bpm} />
+          <HeartRateCard size={cardSize} initialMode={c.data.mode} defaultBpm={c.data.bpm} />
         </View>
       )
     case "focus":
@@ -712,7 +723,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "parcel":
       return (
         <View style={shell}>
-          <ParcelCard
+          <ParcelCard size={cardSize}
             carrier={c.data.carrier}
             tracking={c.data.tracking}
             status={c.data.status}
@@ -726,7 +737,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "cart":
       return (
         <View style={shell}>
-          <CartCard
+          <CartCard size={cardSize}
             merchant={c.data.merchant}
             currency={c.data.currency}
             items={c.data.items}
@@ -740,7 +751,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "todo":
       return (
         <View style={shell}>
-          <TodoCard title={c.data.title} items={c.data.items} footer={c.data.footer} />
+          <TodoCard size={cardSize} title={c.data.title} items={c.data.items} footer={c.data.footer} />
         </View>
       )
     case "date": {
@@ -748,24 +759,24 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       const d = c.data
       const card =
         d.variant === "countdown" ? (
-          <CountdownCard title={d.data.title} date={d.data.date} time={d.data.time} tag={d.data.tag} />
+          <CountdownCard size={cardSize} title={d.data.title} date={d.data.date} time={d.data.time} tag={d.data.tag} />
         ) : d.variant === "datediff" ? (
-          <DateDiffCard title={d.data.title} from={d.data.from} to={d.data.to} note={d.data.note} />
+          <DateDiffCard size={cardSize} title={d.data.title} from={d.data.from} to={d.data.to} note={d.data.note} />
         ) : (
-          <WeekNumCard date={d.data.date} note={d.data.note} />
+          <WeekNumCard size={cardSize} date={d.data.date} note={d.data.note} />
         )
       return <View style={shell}>{card}</View>
     }
     case "countdown":
       return (
         <View style={shell}>
-          <CountdownCard title={c.data.title} date={c.data.date} time={c.data.time} tag={c.data.tag} />
+          <CountdownCard size={cardSize} title={c.data.title} date={c.data.date} time={c.data.time} tag={c.data.tag} />
         </View>
       )
     case "translate":
       return (
         <View style={shell}>
-          <TranslateCard
+          <TranslateCard size={cardSize}
             source={c.data.source}
             translated={c.data.translated}
             from={c.data.from}
@@ -776,7 +787,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "recipe":
       return (
         <View style={shell}>
-          <RecipeCard
+          <RecipeCard size={cardSize}
             name={c.data.name}
             meta={c.data.meta}
             ingredients={c.data.ingredients}
@@ -787,7 +798,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "music":
       return (
         <View style={shell}>
-          <MusicCard
+          <MusicCard size={cardSize}
             name={c.data.name}
             artist={c.data.artist}
             album={c.data.album}
@@ -800,7 +811,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "fx":
       return (
         <View style={shell}>
-          <FxCard
+          <FxCard size={cardSize}
             from={c.data.from}
             to={c.data.to}
             amount={c.data.amount}
@@ -813,7 +824,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "word":
       return (
         <View style={shell}>
-          <WordCard
+          <WordCard size={cardSize}
             word={c.data.word}
             phonetic={c.data.phonetic}
             lang={c.data.lang}
@@ -826,7 +837,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "compare":
       return (
         <View style={shell}>
-          <CompareCard
+          <CompareCard size={cardSize}
             title={c.data.title}
             options={c.data.options}
             verdict={c.data.verdict}
@@ -836,7 +847,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "trip":
       return (
         <View style={shell}>
-          <TripCard
+          <TripCard size={cardSize}
             title={c.data.title}
             meta={c.data.meta}
             days={c.data.days}
@@ -847,31 +858,31 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "palette":
       return (
         <View style={shell}>
-          <PaletteCard name={c.data.name} theme={c.data.theme} colors={c.data.colors} />
+          <PaletteCard size={cardSize} name={c.data.name} theme={c.data.theme} colors={c.data.colors} />
         </View>
       )
     case "timeline":
       return (
         <View style={shell}>
-          <TimelineCard title={c.data.title} items={c.data.items} note={c.data.note} />
+          <TimelineCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "habit":
       return (
         <View style={shell}>
-          <HabitCard name={c.data.name} days={c.data.days} note={c.data.note} />
+          <HabitCard size={cardSize} name={c.data.name} days={c.data.days} note={c.data.note} />
         </View>
       )
     case "snippet":
       return (
         <View style={shell}>
-          <SnippetCard title={c.data.title} lang={c.data.lang} code={c.data.code} note={c.data.note} />
+          <SnippetCard size={cardSize} title={c.data.title} lang={c.data.lang} code={c.data.code} note={c.data.note} />
         </View>
       )
     case "meeting":
       return (
         <View style={shell}>
-          <MeetingCard
+          <MeetingCard size={cardSize}
             title={c.data.title}
             date={c.data.date}
             attendees={c.data.attendees}
@@ -887,14 +898,14 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           {d.variant === "split" ? (
-            <SplitCard
+            <SplitCard size={cardSize}
               title={d.data.title}
               currency={d.data.currency}
               people={d.data.people}
               expenses={d.data.expenses}
             />
           ) : (
-            <TipCard
+            <TipCard size={cardSize}
               title={d.data.title}
               bill={d.data.bill}
               tipRate={d.data.tipRate}
@@ -909,7 +920,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "split":
       return (
         <View style={shell}>
-          <SplitCard
+          <SplitCard size={cardSize}
             title={c.data.title}
             currency={c.data.currency}
             people={c.data.people}
@@ -920,19 +931,19 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "chart":
       return (
         <View style={shell}>
-          <ChartCard title={c.data.title} unit={c.data.unit} items={c.data.items} note={c.data.note} />
+          <ChartCard size={cardSize} title={c.data.title} unit={c.data.unit} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "expense":
       return (
         <View style={shell}>
-          <ExpenseCard title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
+          <ExpenseCard size={cardSize} title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "goal":
       return (
         <View style={shell}>
-          <GoalCard
+          <GoalCard size={cardSize}
             title={c.data.title}
             unit={c.data.unit}
             target={c.data.target}
@@ -948,28 +959,28 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       const d = c.data
       const card =
         d.variant === "convert" ? (
-          <ConvertCard value={d.data.value} unit={d.data.unit} items={d.data.items} note={d.data.note} />
+          <ConvertCard size={cardSize} value={d.data.value} unit={d.data.unit} items={d.data.items} note={d.data.note} />
         ) : d.variant === "base64" ? (
-          <Base64Card title={d.data.title} text={d.data.text} mode={d.data.mode} note={d.data.note} />
+          <Base64Card size={cardSize} title={d.data.title} text={d.data.text} mode={d.data.mode} note={d.data.note} />
         ) : d.variant === "radix" ? (
-          <RadixCard value={d.data.value} base={d.data.base} note={d.data.note} />
+          <RadixCard size={cardSize} value={d.data.value} base={d.data.base} note={d.data.note} />
         ) : d.variant === "numcn" ? (
-          <NumCnCard value={d.data.value} currency={d.data.currency} note={d.data.note} />
+          <NumCnCard size={cardSize} value={d.data.value} currency={d.data.currency} note={d.data.note} />
         ) : (
-          <EpochCard ts={d.data.ts} unit={d.data.unit} label={d.data.label} note={d.data.note} />
+          <EpochCard size={cardSize} ts={d.data.ts} unit={d.data.unit} label={d.data.label} note={d.data.note} />
         )
       return <View style={shell}>{card}</View>
     }
     case "convert":
       return (
         <View style={shell}>
-          <ConvertCard value={c.data.value} unit={c.data.unit} items={c.data.items} note={c.data.note} />
+          <ConvertCard size={cardSize} value={c.data.value} unit={c.data.unit} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "links":
       return (
         <View style={shell}>
-          <LinksCard title={c.data.title} items={c.data.items} note={c.data.note} onOpen={openExternal} />
+          <LinksCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} onOpen={openExternal} />
         </View>
       )
     case "debt": {
@@ -978,7 +989,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           {d.variant === "loan" ? (
-            <LoanCard
+            <LoanCard size={cardSize}
               title={d.data.title}
               principal={d.data.principal}
               rate={d.data.rate}
@@ -987,7 +998,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
               note={d.data.note}
             />
           ) : (
-            <InstallmentCard
+            <InstallmentCard size={cardSize}
               title={d.data.title}
               principal={d.data.principal}
               months={d.data.months}
@@ -1002,7 +1013,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "loan":
       return (
         <View style={shell}>
-          <LoanCard
+          <LoanCard size={cardSize}
             title={c.data.title}
             principal={c.data.principal}
             rate={c.data.rate}
@@ -1015,19 +1026,19 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "bmi":
       return (
         <View style={shell}>
-          <BmiCard title={c.data.title} height={c.data.height} weight={c.data.weight} age={c.data.age} note={c.data.note} />
+          <BmiCard size={cardSize} title={c.data.title} height={c.data.height} weight={c.data.weight} age={c.data.age} note={c.data.note} />
         </View>
       )
     case "shortcut":
       return (
         <View style={shell}>
-          <ShortcutCard title={c.data.title} items={c.data.items} note={c.data.note} />
+          <ShortcutCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "gitdiff":
       return (
         <View style={shell}>
-          <GitDiffCard title={c.data.title} lang={c.data.lang} lines={c.data.lines} note={c.data.note} />
+          <GitDiffCard size={cardSize} title={c.data.title} lang={c.data.lang} lines={c.data.lines} note={c.data.note} />
         </View>
       )
     case "rank": {
@@ -1036,9 +1047,9 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           {d.variant === "compare" ? (
-            <CompareCard title={d.data.title} options={d.data.options} verdict={d.data.verdict} />
+            <CompareCard size={cardSize} title={d.data.title} options={d.data.options} verdict={d.data.verdict} />
           ) : d.variant === "decision" ? (
-            <DecisionCard
+            <DecisionCard size={cardSize}
               title={d.data.title}
               options={d.data.options}
               chosen={d.data.chosen}
@@ -1046,7 +1057,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
               note={d.data.note}
             />
           ) : (
-            <ScorecardCard title={d.data.title} items={d.data.items} verdict={d.data.verdict} note={d.data.note} />
+            <ScorecardCard size={cardSize} title={d.data.title} items={d.data.items} verdict={d.data.verdict} note={d.data.note} />
           )}
         </View>
       )
@@ -1054,7 +1065,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "decision":
       return (
         <View style={shell}>
-          <DecisionCard
+          <DecisionCard size={cardSize}
             title={c.data.title}
             options={c.data.options}
             chosen={c.data.chosen}
@@ -1066,74 +1077,74 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "worldclock":
       return (
         <View style={shell}>
-          <WorldClockCard title={c.data.title} me={c.data.me} items={c.data.items} note={c.data.note} />
+          <WorldClockCard size={cardSize} title={c.data.title} me={c.data.me} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "password":
       return (
         <View style={shell}>
-          <PasswordCard title={c.data.title} length={c.data.length} sets={c.data.sets} exclude={c.data.exclude} note={c.data.note} />
+          <PasswordCard size={cardSize} title={c.data.title} length={c.data.length} sets={c.data.sets} exclude={c.data.exclude} note={c.data.note} />
         </View>
       )
     case "cron":
       return (
         <View style={shell}>
-          <CronCard expr={c.data.expr} desc={c.data.desc} note={c.data.note} />
+          <CronCard size={cardSize} expr={c.data.expr} desc={c.data.desc} note={c.data.note} />
         </View>
       )
     case "quote":
       return (
         <View style={shell}>
-          <QuoteCard text={c.data.text} author={c.data.author} source={c.data.source} translated={c.data.translated} note={c.data.note} />
+          <QuoteCard size={cardSize} text={c.data.text} author={c.data.author} source={c.data.source} translated={c.data.translated} note={c.data.note} />
         </View>
       )
     case "month":
       return (
         <View style={shell}>
-          <MonthCard month={c.data.month} title={c.data.title} marks={c.data.marks} note={c.data.note} />
+          <MonthCard size={cardSize} month={c.data.month} title={c.data.title} marks={c.data.marks} note={c.data.note} />
         </View>
       )
     case "budget":
       return (
         <View style={shell}>
-          <BudgetCard title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
+          <BudgetCard size={cardSize} title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "pick":
       // seedKey = 消息 id 派生的稳定 id：同一条卡跨重挂载不换抽中结果。
       return (
         <View style={shell}>
-          <PickCard title={c.data.title} options={c.data.options} note={c.data.note} seedKey={props.m().id} />
+          <PickCard size={cardSize} title={c.data.title} options={c.data.options} note={c.data.note} seedKey={props.m().id} />
         </View>
       )
     case "quiz":
       return (
         <View style={shell}>
-          <QuizCard title={c.data.title} items={c.data.items} note={c.data.note} />
+          <QuizCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "workout":
       return (
         <View style={shell}>
-          <WorkoutCard title={c.data.title} meta={c.data.meta} items={c.data.items} note={c.data.note} />
+          <WorkoutCard size={cardSize} title={c.data.title} meta={c.data.meta} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "scorecard":
       return (
         <View style={shell}>
-          <ScorecardCard title={c.data.title} items={c.data.items} verdict={c.data.verdict} note={c.data.note} />
+          <ScorecardCard size={cardSize} title={c.data.title} items={c.data.items} verdict={c.data.verdict} note={c.data.note} />
         </View>
       )
     case "qrcode":
       return (
         <View style={shell}>
-          <QrCard text={c.data.text} label={c.data.label} note={c.data.note} />
+          <QrCard size={cardSize} text={c.data.text} label={c.data.label} note={c.data.note} />
         </View>
       )
     case "savings":
       return (
         <View style={shell}>
-          <SavingsCard
+          <SavingsCard size={cardSize}
             title={c.data.title}
             principal={c.data.principal}
             monthly={c.data.monthly}
@@ -1147,109 +1158,109 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "regex":
       return (
         <View style={shell}>
-          <RegexCard pattern={c.data.pattern} flags={c.data.flags} samples={c.data.samples} note={c.data.note} />
+          <RegexCard size={cardSize} pattern={c.data.pattern} flags={c.data.flags} samples={c.data.samples} note={c.data.note} />
         </View>
       )
     case "textstats":
       return (
         <View style={shell}>
-          <TextStatsCard title={c.data.title} text={c.data.text} note={c.data.note} />
+          <TextStatsCard size={cardSize} title={c.data.title} text={c.data.text} note={c.data.note} />
         </View>
       )
     case "sleep":
       return (
         <View style={shell}>
-          <SleepCard mode={c.data.mode} time={c.data.time} note={c.data.note} />
+          <SleepCard size={cardSize} mode={c.data.mode} time={c.data.time} note={c.data.note} />
         </View>
       )
     case "sun":
       return (
         <View style={shell}>
-          <SunCard place={c.data.place} lat={c.data.lat} lon={c.data.lon} tz={c.data.tz} date={c.data.date} note={c.data.note} />
+          <SunCard size={cardSize} place={c.data.place} lat={c.data.lat} lon={c.data.lon} tz={c.data.tz} date={c.data.date} note={c.data.note} />
         </View>
       )
     case "tdee":
       return (
         <View style={shell}>
-          <TdeeCard sex={c.data.sex} age={c.data.age} height={c.data.height} weight={c.data.weight} activity={c.data.activity} note={c.data.note} />
+          <TdeeCard size={cardSize} sex={c.data.sex} age={c.data.age} height={c.data.height} weight={c.data.weight} activity={c.data.activity} note={c.data.note} />
         </View>
       )
     case "element":
       return (
         <View style={shell}>
-          <ElementCard z={c.data.z} note={c.data.note} />
+          <ElementCard size={cardSize} z={c.data.z} note={c.data.note} />
         </View>
       )
     case "epoch":
       return (
         <View style={shell}>
-          <EpochCard ts={c.data.ts} unit={c.data.unit} label={c.data.label} note={c.data.note} />
+          <EpochCard size={cardSize} ts={c.data.ts} unit={c.data.unit} label={c.data.label} note={c.data.note} />
         </View>
       )
     case "aqi":
       return (
         <View style={shell}>
-          <AqiCard place={c.data.place} aqi={c.data.aqi} pm25={c.data.pm25} pm10={c.data.pm10} o3={c.data.o3} no2={c.data.no2} so2={c.data.so2} co={c.data.co} note={c.data.note} />
+          <AqiCard size={cardSize} place={c.data.place} aqi={c.data.aqi} pm25={c.data.pm25} pm10={c.data.pm10} o3={c.data.o3} no2={c.data.no2} so2={c.data.so2} co={c.data.co} note={c.data.note} />
         </View>
       )
     case "base64":
       return (
         <View style={shell}>
-          <Base64Card title={c.data.title} text={c.data.text} mode={c.data.mode} note={c.data.note} />
+          <Base64Card size={cardSize} title={c.data.title} text={c.data.text} mode={c.data.mode} note={c.data.note} />
         </View>
       )
     case "unitprice":
       return (
         <View style={shell}>
-          <UnitPriceCard title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
+          <UnitPriceCard size={cardSize} title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "burn":
       return (
         <View style={shell}>
-          <BurnCard title={c.data.title} activity={c.data.activity} minutes={c.data.minutes} weightKg={c.data.weightKg} note={c.data.note} />
+          <BurnCard size={cardSize} title={c.data.title} activity={c.data.activity} minutes={c.data.minutes} weightKg={c.data.weightKg} note={c.data.note} />
         </View>
       )
     case "pace":
       return (
         <View style={shell}>
-          <PaceCard title={c.data.title} distanceKm={c.data.distanceKm} durationSec={c.data.durationSec} note={c.data.note} />
+          <PaceCard size={cardSize} title={c.data.title} distanceKm={c.data.distanceKm} durationSec={c.data.durationSec} note={c.data.note} />
         </View>
       )
     case "datediff":
       return (
         <View style={shell}>
-          <DateDiffCard title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
+          <DateDiffCard size={cardSize} title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
         </View>
       )
     case "fuel":
       return (
         <View style={shell}>
-          <FuelCard title={c.data.title} distanceKm={c.data.distanceKm} consumption={c.data.consumption} price={c.data.price} currency={c.data.currency} note={c.data.note} />
+          <FuelCard size={cardSize} title={c.data.title} distanceKm={c.data.distanceKm} consumption={c.data.consumption} price={c.data.price} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "percent":
       return (
         <View style={shell}>
-          <PercentCard title={c.data.title} part={c.data.part} whole={c.data.whole} note={c.data.note} />
+          <PercentCard size={cardSize} title={c.data.title} part={c.data.part} whole={c.data.whole} note={c.data.note} />
         </View>
       )
     case "radix":
       return (
         <View style={shell}>
-          <RadixCard value={c.data.value} base={c.data.base} note={c.data.note} />
+          <RadixCard size={cardSize} value={c.data.value} base={c.data.base} note={c.data.note} />
         </View>
       )
     case "caffeine":
       return (
         <View style={shell}>
-          <CaffeineCard title={c.data.title} items={c.data.items} bedtime={c.data.bedtime} note={c.data.note} />
+          <CaffeineCard size={cardSize} title={c.data.title} items={c.data.items} bedtime={c.data.bedtime} note={c.data.note} />
         </View>
       )
     case "age":
       return (
         <View style={shell}>
-          <AgeCard date={c.data.date} title={c.data.title} note={c.data.note} />
+          <AgeCard size={cardSize} date={c.data.date} title={c.data.title} note={c.data.note} />
         </View>
       )
     case "pay": {
@@ -1257,7 +1268,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       const d = c.data
       const card =
         d.variant === "salary" ? (
-          <SalaryCard
+          <SalaryCard size={cardSize}
             title={d.data.title}
             gross={d.data.gross}
             social={d.data.social}
@@ -1266,7 +1277,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
             note={d.data.note}
           />
         ) : d.variant === "hourly" ? (
-          <HourlyCard
+          <HourlyCard size={cardSize}
             title={d.data.title}
             monthly={d.data.monthly}
             hoursPerDay={d.data.hoursPerDay}
@@ -1275,7 +1286,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
             note={d.data.note}
           />
         ) : (
-          <OvertimeCard
+          <OvertimeCard size={cardSize}
             title={d.data.title}
             monthly={d.data.monthly}
             hourly={d.data.hourly}
@@ -1290,133 +1301,133 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "salary":
       return (
         <View style={shell}>
-          <SalaryCard title={c.data.title} gross={c.data.gross} social={c.data.social} special={c.data.special} currency={c.data.currency} note={c.data.note} />
+          <SalaryCard size={cardSize} title={c.data.title} gross={c.data.gross} social={c.data.social} special={c.data.special} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "water":
       return (
         <View style={shell}>
-          <WaterCard title={c.data.title} weightKg={c.data.weightKg} cups={c.data.cups} note={c.data.note} />
+          <WaterCard size={cardSize} title={c.data.title} weightKg={c.data.weightKg} cups={c.data.cups} note={c.data.note} />
         </View>
       )
     case "download":
       return (
         <View style={shell}>
-          <DownloadCard title={c.data.title} size={c.data.size} sizeUnit={c.data.sizeUnit} speed={c.data.speed} speedUnit={c.data.speedUnit} note={c.data.note} />
+          <DownloadCard cardSize={cardSize} title={c.data.title} size={c.data.size} sizeUnit={c.data.sizeUnit} speed={c.data.speed} speedUnit={c.data.speedUnit} note={c.data.note} />
         </View>
       )
     case "grade":
       return (
         <View style={shell}>
-          <GradeCard title={c.data.title} items={c.data.items} note={c.data.note} />
+          <GradeCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "ratio":
       return (
         <View style={shell}>
-          <RatioCard title={c.data.title} baseName={c.data.baseName} baseAmount={c.data.baseAmount} items={c.data.items} unit={c.data.unit} note={c.data.note} />
+          <RatioCard size={cardSize} title={c.data.title} baseName={c.data.baseName} baseAmount={c.data.baseAmount} items={c.data.items} unit={c.data.unit} note={c.data.note} />
         </View>
       )
     case "calc":
       return (
         <View style={shell}>
-          <CalcCard title={c.data.title} expr={c.data.expr} unit={c.data.unit} note={c.data.note} />
+          <CalcCard size={cardSize} title={c.data.title} expr={c.data.expr} unit={c.data.unit} note={c.data.note} />
         </View>
       )
     case "discount":
       return (
         <View style={shell}>
-          <DiscountCard title={c.data.title} original={c.data.original} discount={c.data.discount} tiers={c.data.tiers} currency={c.data.currency} note={c.data.note} />
+          <DiscountCard size={cardSize} title={c.data.title} original={c.data.original} discount={c.data.discount} tiers={c.data.tiers} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "playback":
       return (
         <View style={shell}>
-          <PlaybackCard title={c.data.title} durationSec={c.data.durationSec} speed={c.data.speed} note={c.data.note} />
+          <PlaybackCard size={cardSize} title={c.data.title} durationSec={c.data.durationSec} speed={c.data.speed} note={c.data.note} />
         </View>
       )
     case "eta":
       return (
         <View style={shell}>
-          <EtaCard title={c.data.title} depart={c.data.depart} legs={c.data.legs} note={c.data.note} />
+          <EtaCard size={cardSize} title={c.data.title} depart={c.data.depart} legs={c.data.legs} note={c.data.note} />
         </View>
       )
     case "distance":
       return (
         <View style={shell}>
-          <DistanceCard title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
+          <DistanceCard size={cardSize} title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
         </View>
       )
     case "numcn":
       return (
         <View style={shell}>
-          <NumCnCard value={c.data.value} currency={c.data.currency} note={c.data.note} />
+          <NumCnCard size={cardSize} value={c.data.value} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "installment":
       return (
         <View style={shell}>
-          <InstallmentCard title={c.data.title} principal={c.data.principal} months={c.data.months} feeRate={c.data.feeRate} currency={c.data.currency} note={c.data.note} />
+          <InstallmentCard size={cardSize} title={c.data.title} principal={c.data.principal} months={c.data.months} feeRate={c.data.feeRate} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "pregnancy":
       return (
         <View style={shell}>
-          <PregnancyCard lmp={c.data.lmp} title={c.data.title} note={c.data.note} />
+          <PregnancyCard size={cardSize} lmp={c.data.lmp} title={c.data.title} note={c.data.note} />
         </View>
       )
     case "idcard":
       return (
         <View style={shell}>
-          <IdCardCard id={c.data.id} title={c.data.title} note={c.data.note} />
+          <IdCardCard size={cardSize} id={c.data.id} title={c.data.title} note={c.data.note} />
         </View>
       )
     case "weeknum":
       return (
         <View style={shell}>
-          <WeekNumCard date={c.data.date} note={c.data.note} />
+          <WeekNumCard size={cardSize} date={c.data.date} note={c.data.note} />
         </View>
       )
     case "tip":
       return (
         <View style={shell}>
-          <TipCard title={c.data.title} bill={c.data.bill} tipRate={c.data.tipRate} people={c.data.people} currency={c.data.currency} note={c.data.note} />
+          <TipCard size={cardSize} title={c.data.title} bill={c.data.bill} tipRate={c.data.tipRate} people={c.data.people} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "vat":
       return (
         <View style={shell}>
-          <VatCard title={c.data.title} amount={c.data.amount} rate={c.data.rate} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
+          <VatCard size={cardSize} title={c.data.title} amount={c.data.amount} rate={c.data.rate} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "target":
       return (
         <View style={shell}>
-          <TargetCard title={c.data.title} target={c.data.target} items={c.data.items} remainingWeight={c.data.remainingWeight} remainingName={c.data.remainingName} max={c.data.max} note={c.data.note} />
+          <TargetCard size={cardSize} title={c.data.title} target={c.data.target} items={c.data.items} remainingWeight={c.data.remainingWeight} remainingName={c.data.remainingName} max={c.data.max} note={c.data.note} />
         </View>
       )
     case "steps":
       return (
         <View style={shell}>
-          <StepsCard title={c.data.title} steps={c.data.steps} heightCm={c.data.heightCm} weightKg={c.data.weightKg} note={c.data.note} />
+          <StepsCard size={cardSize} title={c.data.title} steps={c.data.steps} heightCm={c.data.heightCm} weightKg={c.data.weightKg} note={c.data.note} />
         </View>
       )
     case "inflate":
       return (
         <View style={shell}>
-          <InflateCard title={c.data.title} amount={c.data.amount} rate={c.data.rate} years={c.data.years} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
+          <InflateCard size={cardSize} title={c.data.title} amount={c.data.amount} rate={c.data.rate} years={c.data.years} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "hourly":
       return (
         <View style={shell}>
-          <HourlyCard title={c.data.title} monthly={c.data.monthly} hoursPerDay={c.data.hoursPerDay} daysPerMonth={c.data.daysPerMonth} currency={c.data.currency} note={c.data.note} />
+          <HourlyCard size={cardSize} title={c.data.title} monthly={c.data.monthly} hoursPerDay={c.data.hoursPerDay} daysPerMonth={c.data.daysPerMonth} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "overtime":
       return (
         <View style={shell}>
-          <OvertimeCard title={c.data.title} monthly={c.data.monthly} hourly={c.data.hourly} hours={c.data.hours} kind={c.data.kind} currency={c.data.currency} note={c.data.note} />
+          <OvertimeCard size={cardSize} title={c.data.title} monthly={c.data.monthly} hourly={c.data.hourly} hours={c.data.hours} kind={c.data.kind} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "material": {
@@ -1424,7 +1435,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       const d = c.data
       const card =
         d.variant === "paint" ? (
-          <PaintCard
+          <PaintCard size={cardSize}
             title={d.data.title}
             lengthM={d.data.lengthM}
             widthM={d.data.widthM}
@@ -1435,7 +1446,7 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
             note={d.data.note}
           />
         ) : (
-          <TileCard
+          <TileCard size={cardSize}
             title={d.data.title}
             areaM2={d.data.areaM2}
             tileLengthCm={d.data.tileLengthCm}
@@ -1450,79 +1461,79 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "paint":
       return (
         <View style={shell}>
-          <PaintCard title={c.data.title} lengthM={c.data.lengthM} widthM={c.data.widthM} heightM={c.data.heightM} openingsM2={c.data.openingsM2} coveragePerL={c.data.coveragePerL} coats={c.data.coats} note={c.data.note} />
+          <PaintCard size={cardSize} title={c.data.title} lengthM={c.data.lengthM} widthM={c.data.widthM} heightM={c.data.heightM} openingsM2={c.data.openingsM2} coveragePerL={c.data.coveragePerL} coats={c.data.coats} note={c.data.note} />
         </View>
       )
     case "deficit":
       return (
         <View style={shell}>
-          <DeficitCard title={c.data.title} nowKg={c.data.nowKg} goalKg={c.data.goalKg} loseKg={c.data.loseKg} dailyDeficit={c.data.dailyDeficit} note={c.data.note} />
+          <DeficitCard size={cardSize} title={c.data.title} nowKg={c.data.nowKg} goalKg={c.data.goalKg} loseKg={c.data.loseKg} dailyDeficit={c.data.dailyDeficit} note={c.data.note} />
         </View>
       )
     case "power":
       return (
         <View style={shell}>
-          <PowerCard title={c.data.title} watts={c.data.watts} hoursPerDay={c.data.hoursPerDay} pricePerKwh={c.data.pricePerKwh} count={c.data.count} note={c.data.note} />
+          <PowerCard size={cardSize} title={c.data.title} watts={c.data.watts} hoursPerDay={c.data.hoursPerDay} pricePerKwh={c.data.pricePerKwh} count={c.data.count} note={c.data.note} />
         </View>
       )
     case "parking":
       return (
         <View style={shell}>
-          <ParkingCard title={c.data.title} enter={c.data.enter} exit={c.data.exit} ratePerHour={c.data.ratePerHour} freeMinutes={c.data.freeMinutes} cap={c.data.cap} note={c.data.note} />
+          <ParkingCard size={cardSize} title={c.data.title} enter={c.data.enter} exit={c.data.exit} ratePerHour={c.data.ratePerHour} freeMinutes={c.data.freeMinutes} cap={c.data.cap} note={c.data.note} />
         </View>
       )
     case "tile":
       return (
         <View style={shell}>
-          <TileCard title={c.data.title} areaM2={c.data.areaM2} tileLengthCm={c.data.tileLengthCm} tileWidthCm={c.data.tileWidthCm} wastePct={c.data.wastePct} perBox={c.data.perBox} note={c.data.note} />
+          <TileCard size={cardSize} title={c.data.title} areaM2={c.data.areaM2} tileLengthCm={c.data.tileLengthCm} tileWidthCm={c.data.tileWidthCm} wastePct={c.data.wastePct} perBox={c.data.perBox} note={c.data.note} />
         </View>
       )
     case "bodyfat":
       return (
         <View style={shell}>
-          <BodyFatCard title={c.data.title} sex={c.data.sex} heightCm={c.data.heightCm} waistCm={c.data.waistCm} neckCm={c.data.neckCm} hipCm={c.data.hipCm} weightKg={c.data.weightKg} note={c.data.note} />
+          <BodyFatCard size={cardSize} title={c.data.title} sex={c.data.sex} heightCm={c.data.heightCm} waistCm={c.data.waistCm} neckCm={c.data.neckCm} hipCm={c.data.hipCm} weightKg={c.data.weightKg} note={c.data.note} />
         </View>
       )
     case "subscription":
       return (
         <View style={shell}>
-          <SubscriptionCard title={c.data.title} items={c.data.items} currency={c.data.currency} note={c.data.note} />
+          <SubscriptionCard size={cardSize} title={c.data.title} items={c.data.items} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "contrast":
       return (
         <View style={shell}>
-          <ContrastCard title={c.data.title} fg={c.data.fg} bg={c.data.bg} note={c.data.note} />
+          <ContrastCard size={cardSize} title={c.data.title} fg={c.data.fg} bg={c.data.bg} note={c.data.note} />
         </View>
       )
     case "onerepmax":
       return (
         <View style={shell}>
-          <OneRepMaxCard title={c.data.title} weightKg={c.data.weightKg} reps={c.data.reps} note={c.data.note} />
+          <OneRepMaxCard size={cardSize} title={c.data.title} weightKg={c.data.weightKg} reps={c.data.reps} note={c.data.note} />
         </View>
       )
     case "macros":
       return (
         <View style={shell}>
-          <MacrosCard title={c.data.title} kcal={c.data.kcal} weightKg={c.data.weightKg} goal={c.data.goal} note={c.data.note} />
+          <MacrosCard size={cardSize} title={c.data.title} kcal={c.data.kcal} weightKg={c.data.weightKg} goal={c.data.goal} note={c.data.note} />
         </View>
       )
     case "subnet":
       return (
         <View style={shell}>
-          <SubnetCard title={c.data.title} ip={c.data.ip} prefix={c.data.prefix} note={c.data.note} />
+          <SubnetCard size={cardSize} title={c.data.title} ip={c.data.ip} prefix={c.data.prefix} note={c.data.note} />
         </View>
       )
     case "roi":
       return (
         <View style={shell}>
-          <RoiCard title={c.data.title} invest={c.data.invest} monthlyProfit={c.data.monthlyProfit} currency={c.data.currency} note={c.data.note} />
+          <RoiCard size={cardSize} title={c.data.title} invest={c.data.invest} monthlyProfit={c.data.monthlyProfit} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "doc":
       return (
         <View style={shell}>
-          <DocCard
+          <DocCard size={cardSize}
             title={c.data.title}
             workspace={c.data.workspace}
             emoji={c.data.emoji}
@@ -1536,10 +1547,9 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
         </View>
       )
     case "mail":
-      // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
-        <View style={{ width: "100%", maxWidth: 620 }}>
-          <MailCard items={() => c.data.items} title={c.data.title} width="100%" />
+        <View style={shell}>
+          <MailCard size={cardSize} items={() => c.data.items} title={c.data.title} />
         </View>
       )
     case "mermaid":
@@ -1562,8 +1572,9 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
         </View>
       )
   }
+  }
+  return renderCard(NON_WIDGET_CARD_TYPES.has(c.type) ? "small" : (props.size ?? "small"))
 }
-
 /** 卡片快捷追问：预设文案回填输入框（不自动发送）。任务详情页没有
  *  Composer（compose 缺省），不渲染——避免一排点了没反应的按钮。 */
 const FOLLOW_UPS: Partial<Record<string, string[]>> = {
@@ -1735,12 +1746,13 @@ export function CardMessageView(props: {
 }): JSX.Element {
   const m = props.m
   const reveal = createMetaReveal()
+  const resizable = m().kind === "weather" ? true : isResizableCardMessage(m())
   const copyText = () =>
     m().kind === "weather"
       ? weatherToText((m() as Extract<Message, { kind: "weather" }>).data!)
       : cardToText((m() as Extract<Message, { kind: "card" }>).card)
-  const weatherReady = m().kind === "weather" && !!(m() as Extract<Message, { kind: "weather" }>).data
-  const copyAct = {
+  const weatherReady = () => m().kind === "weather" && !!(m() as Extract<Message, { kind: "weather" }>).data
+  const copyAct: ActionFanAct = {
     id: "copy",
     label: "复制",
     node: (close: () => void, setPinned?: (pinned: boolean) => void) => (
@@ -1748,7 +1760,7 @@ export function CardMessageView(props: {
     ),
   }
   // 引用：卡片 / ready 天气有确定性转写，可像文字气泡一样引回追问。
-  const quoteAct = {
+  const quoteAct: ActionFanAct = {
     id: "quote",
     label: "引用",
     node: (close: () => void) => (
@@ -1762,7 +1774,7 @@ export function CardMessageView(props: {
       />
     ),
   }
-  const acts = () => (props.quote ? [copyAct, quoteAct] : [copyAct])
+  const extraActs = () => (props.quote ? [copyAct, quoteAct] : [copyAct])
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -1771,21 +1783,25 @@ export function CardMessageView(props: {
     >
       {m().kind === "weather" ? (
         <BotCardRow>
-          <If when={weatherReady}>
-            <ActionFan corner="tr" cornerRadius={24} acts={acts()}>
-              <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
-            </ActionFan>
-          </If>
-          <If when={!weatherReady}>
-            <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
-          </If>
+          <ResponsiveWidgetCard
+            resizable={resizable}
+            showFan={weatherReady}
+            extraActs={extraActs}
+            render={(size) => (
+              <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} size={size} />
+            )}
+          />
           <FollowUpChips kind="weather" compose={props.compose} />
         </BotCardRow>
       ) : (
         <BotCardRow>
-          <ActionFan corner="tr" cornerRadius={24} acts={acts()}>
-            <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
-          </ActionFan>
+          <ResponsiveWidgetCard
+            resizable={resizable}
+            extraActs={extraActs}
+            render={(size) => (
+              <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} size={size} />
+            )}
+          />
           <FollowUpChips
             kind={(m() as Extract<Message, { kind: "card" }>).card.type}
             alias={mergedCardFence((m() as Extract<Message, { kind: "card" }>).card)}

@@ -1,7 +1,22 @@
+import { WIDGET_SIZE, type WidgetSize } from "../../components/src/kit/kit-widget"
+
 export type MessageSide = "user" | "bot"
 
 export const MESSAGE_COMPACT_WIDTH = 480
 export const MESSAGE_BUBBLE_MAX_WIDTH = 620
+/** 对话中卡片切到中卡（600×300）所需的最小容器宽度。 */
+export const CARD_MEDIUM_MIN_WIDTH = WIDGET_SIZE.medium.width
+
+/** 当前可用宽度是否放得下中卡（600×300）。 */
+export function canFitMediumCard(availableWidth: number): boolean {
+  return availableWidth >= CARD_MEDIUM_MIN_WIDTH
+}
+
+/** 根据用户偏好档位与当前可用宽度，算出对话卡片实际渲染尺寸：
+ *  宽度不足（< 600）时自动降为小卡；宽度恢复充足时回到用户偏好档位。 */
+export function resolveWidgetCardSize(preferred: WidgetSize, availableWidth: number): WidgetSize {
+  return canFitMediumCard(availableWidth) ? preferred : "small"
+}
 
 /**
  * 消息流的日期分隔线文案（纯函数）：按本地日历日分组，今天 / 昨天 / 更早给

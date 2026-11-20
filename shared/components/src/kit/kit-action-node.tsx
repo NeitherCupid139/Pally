@@ -46,10 +46,10 @@ function useSpring(target: () => number, tune: () => number, instant: boolean) {
 	effect(() => {
 		const to = target();
 		const knobs = springOf(tune());
-		if (instant) {
+		if (instant || (Math.abs(to - cur.value) < 0.02 && Math.abs(vel.value) < 0.02)) {
 			cur.value = to;
 			vel.value = 0;
-			at.set(to);
+			if (at() !== to) at.set(to);
 			return;
 		}
 		let prev = 0;
@@ -149,7 +149,7 @@ export function ActionFan(props: {
 		!!(props.pinned?.() || internalPinned() || props.acts.some((a) => a.pinned?.()));
 
 	const on = signal(touch);
-	const lit = [signal(touch), signal(touch), signal(touch), signal(touch)];
+	const lit = Array.from({ length: n }, () => signal(touch));
 	let timers: number[] = [];
 	effect(() => {
 		timers.forEach(clearTimeout);
@@ -217,12 +217,9 @@ export function ActionFan(props: {
 		};
 	});
 
-	const springs = [
-		useSpring(() => (lit[0]() ? 100 : 0), () => bounce, still),
-		useSpring(() => (lit[1]() ? 100 : 0), () => bounce, still),
-		useSpring(() => (lit[2]() ? 100 : 0), () => bounce, still),
-		useSpring(() => (lit[3]() ? 100 : 0), () => bounce, still),
-	];
+	const springs = Array.from({ length: n }, (_, i) =>
+		useSpring(() => (lit[i]() ? 100 : 0), () => bounce, still),
+	);
 
 	const off = gapPx(reach) + R;
 	const mid = ((c + off) * Math.PI) / 4;
@@ -322,6 +319,7 @@ export function ActionFanButton(props: {
 	icon: IconsName | (() => IconsName)
 	/** 缺省 muted 墨色；复制成功的绿 / 失败的红从这里给。 */
 	color?: () => string | undefined
+	disabled?: boolean | (() => boolean)
 	onPress?: () => void
 }) {
 	return (
@@ -338,6 +336,7 @@ export function ActionFanButton(props: {
 			iconOnly
 			size="md"
 			variant={2}
+			disabled={props.disabled}
 			onPress={props.onPress}
 		/>
 	);
