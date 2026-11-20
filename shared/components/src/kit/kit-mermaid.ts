@@ -29,10 +29,19 @@ export type NodeShape =
 
 export type EdgeStyle = "solid" | "dashed" | "thick";
 
+export interface NodeStyle {
+	fill?: string;
+	stroke?: string;
+	color?: string;
+	strokeWidth?: number;
+	dash?: number[];
+}
+
 export interface FlowNode {
 	id: string;
 	label: string;
 	shape: NodeShape;
+	className?: string;
 }
 
 export interface FlowEdge {
@@ -55,6 +64,8 @@ export interface FlowModel {
 	nodes: FlowNode[];
 	edges: FlowEdge[];
 	groups: FlowGroup[];
+	classes?: Record<string, NodeStyle>;
+	styles?: Record<string, NodeStyle>;
 }
 
 export interface SequenceActor {
@@ -236,6 +247,7 @@ interface Endpoint {
 	id: string;
 	label: string | null;
 	shape: NodeShape | null;
+	className: string | null;
 	end: number;
 }
 
@@ -269,13 +281,48 @@ function readEndpoint(source: string, start: number): Endpoint | null {
 	if (!match) return null;
 	const id = match[0];
 	i += id.length;
-	const className = /^:::[\w-]+/.exec(source.slice(i));
-	if (className) i += className[0].length;
+	let className: string | null = null;
+	const preClass = /^:::([\w-]+)/.exec(source.slice(i));
+	if (preClass) {
+		className = preClass[1];
+		i += preClass[0].length;
+	}
 	let j = i;
 	while (j < source.length && /\s/.test(source[j])) j++;
 	const shape = readShape(source, j);
-	if (!shape) return { id, label: null, shape: null, end: i };
-	return { id, label: shape.label, shape: shape.shape, end: shape.end };
+	if (!shape) return { id, label: null, shape: null, className, end: i };
+	let end = shape.end;
+	const postClass = /^:::([\w-]+)/.exec(source.slice(end));
+	if (postClass) {
+		className = postClass[1];
+		end += postClass[0].length;
+	}
+	return { id, label: shape.label, shape: shape.shape, className, end };
+}
+
+function parseStyleProps(raw: string): NodeStyle {
+	const style: NodeStyle = {};
+	for (const part of raw.split(",")) {
+		const colon = part.indexOf(":");
+		if (colon < 0) continue;
+		const key = part.slice(0, colon).trim().toLowerCase();
+		const value = part.slice(colon + 1).trim();
+		if (value === "") continue;
+		if (key === "fill") style.fill = value;
+		else if (key === "stroke") style.stroke = value;
+		else if (key === "color") style.color = value;
+		else if (key === "stroke-width") {
+			const parsed = Number.parseFloat(value.replace(/px$/i, ""));
+			if (Number.isFinite(parsed) && parsed > 0) style.strokeWidth = parsed;
+		} else if (key === "stroke-dasharray") {
+			const nums = value
+				.split(/[\s,]+/)
+				.map((n) => Number.parseFloat(n))
+				.filter((n) => Number.isFinite(n) && n > 0);
+			if (nums.length > 0) style.dash = nums;
+		}
+	}
+	return style;
 }
 
 interface EdgeToken {
@@ -333,6 +380,9 @@ function parseFlow(lines: string[], headIndex: number): FlowModel | null {
 	const edges: FlowEdge[] = [];
 	const groups: FlowGroup[] = [];
 	const groupStack: FlowGroup[] = [];
+	const classes: Record<string, NodeStyle> = {};
+	const styles: Record<string, NodeStyle> = {};
+	const pendingClasses = new Map<string, string>();
 
 	const ensureNode = (endpoint: Endpoint, group: FlowGroup | null) => {
 		const existing = nodes.get(endpoint.id);
@@ -341,6 +391,7 @@ function parseFlow(lines: string[], headIndex: number): FlowModel | null {
 				id: endpoint.id,
 				label: endpoint.label ?? endpoint.id,
 				shape: endpoint.shape ?? "rect",
+				...(endpoint.className ? { className: endpoint.className } : {}),
 			};
 			nodes.set(node.id, node);
 			order.push(node.id);
@@ -349,6 +400,7 @@ function parseFlow(lines: string[], headIndex: number): FlowModel | null {
 		}
 		if (endpoint.label !== null && endpoint.label !== "") existing.label = endpoint.label;
 		if (endpoint.shape !== null) existing.shape = endpoint.shape;
+		if (endpoint.className !== null) existing.className = endpoint.className;
 		if (group && !group.members.includes(existing.id)) group.members.push(existing.id);
 	};
 
@@ -396,7 +448,24 @@ function parseFlow(lines: string[], headIndex: number): FlowModel | null {
 			groupStack.push(next);
 			continue;
 		}
-		if (/^(?:classDef|class|style|linkStyle|click|direction|accTitle|accDescr)\b/i.test(line)) continue;
+		const classDef = /^classDef\s+([\w-]+)\s+(.+)$/i.exec(line);
+		if (classDef) {
+			classes[classDef[1]] = { ...(classes[classDef[1]] ?? {}), ...parseStyleProps(classDef[2].replace(/;$/, "")) };
+			continue;
+		}
+		const classAssign = /^class\s+([^\s]+)\s+([\w-]+)\s*;?$/i.exec(line);
+		if (classAssign) {
+			for (const id of classAssign[1].split(",").map((s) => s.trim()).filter(Boolean)) {
+				pendingClasses.set(id, classAssign[2]);
+			}
+			continue;
+		}
+		const nodeStyle = /^style\s+([\w\u4e00-\u9fff.-]+)\s+(.+)$/i.exec(line);
+		if (nodeStyle) {
+			styles[nodeStyle[1]] = { ...(styles[nodeStyle[1]] ?? {}), ...parseStyleProps(nodeStyle[2].replace(/;$/, "")) };
+			continue;
+		}
+		if (/^(?:linkStyle|click|direction|accTitle|accDescr)\b/i.test(line)) continue;
 		for (const statement of line.split(";")) {
 			const text = statement.trim();
 			if (text !== "") parseStatement(text, group);
@@ -404,12 +473,18 @@ function parseFlow(lines: string[], headIndex: number): FlowModel | null {
 	}
 
 	if (nodes.size === 0) return null;
+	for (const [id, className] of pendingClasses) {
+		const node = nodes.get(id);
+		if (node && !node.className) node.className = className;
+	}
 	return {
 		kind: "flow",
 		direction,
 		nodes: order.map((id) => nodes.get(id) as FlowNode),
 		edges,
 		groups: groups.filter((group) => group.members.length > 0),
+		classes,
+		styles,
 	};
 }
 
@@ -586,7 +661,34 @@ const NODE_LINE = 19;
 const NODE_PAD_X = 14;
 const NODE_PAD_Y = 10;
 const LABEL_MAX = 220;
-const DIAGRAM_PAD = 20;
+const DIAGRAM_PAD = 28;
+
+interface GroupTheme {
+	groupFill: string;
+	groupBorder: string;
+	titleColor: string;
+	nodeFill: string;
+	nodeStroke: string;
+}
+
+/** 分组与节点配色：高辨识度柔和色系，浅色/深色主题均清晰可读。 */
+const GROUP_THEMES: GroupTheme[] = [
+	{ groupFill: "rgba(59, 130, 246, 0.08)", groupBorder: "rgba(59, 130, 246, 0.38)", titleColor: "#2563eb", nodeFill: "rgba(59, 130, 246, 0.12)", nodeStroke: "#3b82f6" },
+	{ groupFill: "rgba(16, 185, 129, 0.08)", groupBorder: "rgba(16, 185, 129, 0.38)", titleColor: "#059669", nodeFill: "rgba(16, 185, 129, 0.12)", nodeStroke: "#10b981" },
+	{ groupFill: "rgba(139, 92, 246, 0.08)", groupBorder: "rgba(139, 92, 246, 0.38)", titleColor: "#7c3aed", nodeFill: "rgba(139, 92, 246, 0.12)", nodeStroke: "#8b5cf6" },
+	{ groupFill: "rgba(245, 158, 11, 0.08)", groupBorder: "rgba(245, 158, 11, 0.42)", titleColor: "#d97706", nodeFill: "rgba(245, 158, 11, 0.13)", nodeStroke: "#f59e0b" },
+	{ groupFill: "rgba(244, 63, 94, 0.08)", groupBorder: "rgba(244, 63, 94, 0.38)", titleColor: "#e11d48", nodeFill: "rgba(244, 63, 94, 0.12)", nodeStroke: "#f43f5e" },
+	{ groupFill: "rgba(6, 182, 212, 0.08)", groupBorder: "rgba(6, 182, 212, 0.38)", titleColor: "#0891b2", nodeFill: "rgba(6, 182, 212, 0.12)", nodeStroke: "#06b6d4" },
+];
+
+const SHAPE_STYLES: Partial<Record<NodeShape, { fill: string; stroke: string }>> = {
+	diamond: { fill: "rgba(245, 158, 11, 0.14)", stroke: "#f59e0b" },
+	database: { fill: "rgba(6, 182, 212, 0.14)", stroke: "#06b6d4" },
+	stadium: { fill: "rgba(59, 130, 246, 0.14)", stroke: "#3b82f6" },
+	hexagon: { fill: "rgba(139, 92, 246, 0.14)", stroke: "#8b5cf6" },
+	circle: { fill: "rgba(244, 63, 94, 0.14)", stroke: "#f43f5e" },
+	subroutine: { fill: "rgba(99, 102, 241, 0.12)", stroke: "#6366f1" },
+};
 
 interface MeasuredNode extends FlowNode {
 	lines: string[];
@@ -597,9 +699,9 @@ interface MeasuredNode extends FlowNode {
 function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette): DiagramLayout {
 	const PAD = DIAGRAM_PAD;
 	const nodes: MeasuredNode[] = model.nodes.map((node) => {
-		const lines = wrapDiagramText(node.label === "" ? node.id : node.label, LABEL_MAX, NODE_FONT, "400", measure);
+		const lines = wrapDiagramText(node.label === "" ? node.id : node.label, LABEL_MAX, NODE_FONT, "500", measure);
 		let w = 0;
-		for (const line of lines) w = Math.max(w, measure(line, NODE_FONT, "400"));
+		for (const line of lines) w = Math.max(w, measure(line, NODE_FONT, "500"));
 		w += NODE_PAD_X * 2;
 		let h = lines.length * NODE_LINE + NODE_PAD_Y * 2;
 		if (node.shape === "diamond") {
@@ -612,6 +714,7 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 			h = side;
 		}
 		if (node.shape === "hexagon") w += 22;
+		if (node.shape === "database") h += 10;
 		return { ...node, lines, w: Math.max(66, w), h: Math.max(38, h) };
 	});
 
@@ -705,8 +808,8 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 	const alongSize = (node: MeasuredNode) => (vertical ? node.h : node.w);
 	const acrossSize = (node: MeasuredNode) => (vertical ? node.w : node.h);
 
-	const rankGap = 58;
-	const nodeGap = 26;
+	const rankGap = 62;
+	const nodeGap = 28;
 	const posA = new Map<number, number>();
 	const posB = new Map<number, number>();
 	let acrossTotal = 0;
@@ -757,11 +860,16 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 	};
 
 	const prims: DiagramPrim[] = [];
+	const nodeGroupTheme = new Map<number, GroupTheme>();
 
-	// 1. 分组框（在连线与节点之下）
-	for (const group of model.groups) {
+	// 1. 分组框（按组分配多色主题，在连线与节点之下）
+	model.groups.forEach((group, groupIndex) => {
 		const members = group.members.map((id) => indexOf.get(id)).filter((value): value is number => value !== undefined);
-		if (members.length === 0) continue;
+		if (members.length === 0) return;
+		const theme = GROUP_THEMES[groupIndex % GROUP_THEMES.length];
+		for (const member of members) {
+			if (!nodeGroupTheme.has(member)) nodeGroupTheme.set(member, theme);
+		}
 		let a0 = Number.POSITIVE_INFINITY;
 		let a1 = Number.NEGATIVE_INFINITY;
 		let b0 = Number.POSITIVE_INFINITY;
@@ -775,64 +883,96 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 			b1 = Math.max(b1, b + acrossSize(nodes[node]));
 		}
 		const frame = rectAt(a0 - 16, b0 - 16, a1 - a0 + 32, b1 - b0 + 32);
+		const headerExtra = 14;
+		const boxY = Math.max(4, frame.y - headerExtra);
+		const boxH = frame.h + (frame.y - boxY);
 		prims.push({
 			k: "rect",
 			x: frame.x,
-			y: frame.y,
+			y: boxY,
 			w: frame.w,
-			h: frame.h,
-			r: 10,
-			fill: palette.groupFill,
-			stroke: palette.groupBorder,
+			h: boxH,
+			r: 12,
+			fill: theme.groupFill,
+			stroke: theme.groupBorder,
+			lw: 1.2,
+		});
+		prims.push({
+			k: "text",
+			x: frame.x + 12,
+			y: boxY + 13,
+			text: group.title,
+			size: 11,
+			weight: "600",
+			color: theme.titleColor,
+			align: "left",
+		});
+	});
+
+	// 2. 连线（统一使用直线 / 正交 90° 折线，清晰利落）
+	const arrowSize = 9;
+	const pushEdgeLabel = (text: string, x: number, y: number) => {
+		if (text === "") return;
+		const w = measure(text, 11, "500") + 12;
+		const h = 18;
+		prims.push({
+			k: "rect",
+			x: x - w / 2,
+			y: y - h / 2,
+			w,
+			h,
+			r: 6,
+			fill: palette.surface,
+			stroke: palette.border,
 			lw: 1,
 		});
 		prims.push({
 			k: "text",
-			x: frame.x + 10,
-			y: frame.y + 13,
-			text: group.title,
+			x,
+			y,
+			text,
 			size: 11,
-			weight: "600",
-			color: palette.muted,
-			align: "left",
+			weight: "500",
+			color: palette.fg,
+			align: "center",
 		});
-	}
+	};
 
-	// 2. 连线
-	const arrowSize = 9;
 	for (const edge of edges) {
 		const from = indexOf.get(edge.from) as number;
 		const to = indexOf.get(edge.to) as number;
-		const fromRect = nodeRect(from);
-		const toRect = nodeRect(to);
 		const dash = edge.style === "dashed" ? [5, 4] : undefined;
-		const lw = edge.style === "thick" ? 2.4 : 1.4;
+		const lw = edge.style === "thick" ? 2.4 : 1.5;
+		const strokeColor = edge.style === "thick" ? palette.accent : palette.muted;
 
 		if (from === to) {
-			// 自环：从节点沿轴正方向绕出去再回来。
+			// 自环：直角矩形折线绕出再回到节点。
 			const a = posA.get(from) as number;
 			const b = posB.get(from) as number;
 			const along = alongSize(nodes[from]);
 			const across = acrossSize(nodes[from]);
-			const start = point(a + along, b + across * 0.3);
-			const control1 = point(a + along + 34, b + across * 0.14);
-			const control2 = point(a + along + 34, b + across * 0.86);
-			const end = point(a + along, b + across * 0.7);
+			const p0 = point(a + along, b + across * 0.3);
+			const p1 = point(a + along + 26, b + across * 0.3);
+			const p2 = point(a + along + 26, b + across * 0.7);
+			const p3 = point(a + along, b + across * 0.7);
 			prims.push({
 				k: "path",
-				d: `M ${start[0]} ${start[1]} C ${control1[0]} ${control1[1]}, ${control2[0]} ${control2[1]}, ${end[0]} ${end[1]}`,
-				stroke: palette.muted,
+				d: `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]} L ${p2[0]} ${p2[1]} L ${p3[0]} ${p3[1]}`,
+				stroke: strokeColor,
 				lw,
 				dash,
 			});
-			prims.push({
-				k: "arrow",
-				x: end[0],
-				y: end[1],
-				angle: Math.atan2(end[1] - control2[1], end[0] - control2[0]),
-				size: arrowSize,
-				color: palette.muted,
-			});
+			if (edge.arrow) {
+				prims.push({
+					k: "arrow",
+					x: p3[0],
+					y: p3[1],
+					angle: Math.atan2(p3[1] - p2[1], p3[0] - p2[0]),
+					size: arrowSize,
+					color: strokeColor,
+				});
+			}
+			pushEdgeLabel(edge.label, (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2);
 			continue;
 		}
 
@@ -847,82 +987,135 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 		const acrossFrom = acrossSize(nodes[from]);
 		const acrossTo = acrossSize(nodes[to]);
 
-		let startA: number;
-		let startB: number;
-		let endA: number;
-		let endB: number;
-		let control1A: number;
-		let control1B: number;
-		let control2A: number;
-		let control2B: number;
-
 		if (rowFrom === rowTo) {
-			// 同层：从横轴一侧绕到另一侧。
-			startA = aFrom + alongFrom / 2;
-			startB = bFrom + acrossFrom;
-			endA = aTo + alongTo / 2;
-			endB = bTo;
-			control1A = startA;
-			control1B = startB + 36;
-			control2A = endA;
-			control2B = endB - 36;
-		} else {
-			const forward = rowFrom < rowTo;
-			startA = forward ? aFrom + alongFrom : aFrom;
-			startB = bFrom + acrossFrom / 2;
-			endA = forward ? aTo : aTo + alongTo;
-			endB = bTo + acrossTo / 2;
-			const span = Math.abs(endA - startA);
-			control1A = startA + (forward ? 1 : -1) * span * 0.5;
-			control1B = startB;
-			control2A = endA - (forward ? 1 : -1) * span * 0.5;
-			control2B = endB;
+			// 同层：相邻直接水平直线连接；跨节点走正交 90° 桥接线。
+			const row = rows[rowFrom];
+			const idxFrom = row.indexOf(from);
+			const idxTo = row.indexOf(to);
+			const goingRight = bTo >= bFrom;
+			if (Math.abs(idxFrom - idxTo) === 1) {
+				const p0 = point(aFrom + alongFrom / 2, goingRight ? bFrom + acrossFrom : bFrom);
+				const p1 = point(aTo + alongTo / 2, goingRight ? bTo : bTo + acrossTo);
+				prims.push({
+					k: "path",
+					d: `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]}`,
+					stroke: strokeColor,
+					lw,
+					dash,
+				});
+				if (edge.arrow) {
+					prims.push({
+						k: "arrow",
+						x: p1[0],
+						y: p1[1],
+						angle: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]),
+						size: arrowSize,
+						color: strokeColor,
+					});
+				}
+				pushEdgeLabel(edge.label, (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+			} else {
+				const bridgeA = Math.max(aFrom + alongFrom, aTo + alongTo) + 18;
+				const p0 = point(aFrom + alongFrom, bFrom + acrossFrom / 2);
+				const p1 = point(bridgeA, bFrom + acrossFrom / 2);
+				const p2 = point(bridgeA, bTo + acrossTo / 2);
+				const p3 = point(aTo + alongTo, bTo + acrossTo / 2);
+				prims.push({
+					k: "path",
+					d: `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]} L ${p2[0]} ${p2[1]} L ${p3[0]} ${p3[1]}`,
+					stroke: strokeColor,
+					lw,
+					dash,
+				});
+				if (edge.arrow) {
+					prims.push({
+						k: "arrow",
+						x: p3[0],
+						y: p3[1],
+						angle: Math.atan2(p3[1] - p2[1], p3[0] - p2[0]),
+						size: arrowSize,
+						color: strokeColor,
+					});
+				}
+				pushEdgeLabel(edge.label, (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2);
+			}
+			continue;
 		}
 
-		const start = point(startA, startB);
-		const control1 = point(control1A, control1B);
-		const control2 = point(control2A, control2B);
-		const end = point(endA, endB);
-		prims.push({
-			k: "path",
-			d: `M ${start[0]} ${start[1]} C ${control1[0]} ${control1[1]}, ${control2[0]} ${control2[1]}, ${end[0]} ${end[1]}`,
-			stroke: palette.muted,
-			lw,
-			dash,
-		});
-		if (edge.arrow) {
+		const forward = rowFrom < rowTo;
+		const startA = forward ? aFrom + alongFrom : aFrom;
+		const startB = bFrom + acrossFrom / 2;
+		const endA = forward ? aTo : aTo + alongTo;
+		const endB = bTo + acrossTo / 2;
+
+		if (Math.abs(endB - startB) < 2) {
+			// 垂直/水平对齐：单段纯直线。
+			const p0 = point(startA, startB);
+			const p1 = point(endA, endB);
 			prims.push({
-				k: "arrow",
-				x: end[0],
-				y: end[1],
-				angle: Math.atan2(end[1] - control2[1], end[0] - control2[0]),
-				size: arrowSize,
-				color: palette.muted,
+				k: "path",
+				d: `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]}`,
+				stroke: strokeColor,
+				lw,
+				dash,
 			});
-		}
-		// 标签放在贝塞尔中点；背景遮住穿过的线。
-		if (edge.label !== "") {
-			const midX = 0.125 * start[0] + 0.375 * control1[0] + 0.375 * control2[0] + 0.125 * end[0];
-			const midY = 0.125 * start[1] + 0.375 * control1[1] + 0.375 * control2[1] + 0.125 * end[1];
+			if (edge.arrow) {
+				prims.push({
+					k: "arrow",
+					x: p1[0],
+					y: p1[1],
+					angle: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]),
+					size: arrowSize,
+					color: strokeColor,
+				});
+			}
+			pushEdgeLabel(edge.label, (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+		} else {
+			// 跨列：三段正交 90° 直线折线。
+			const midA = (startA + endA) / 2;
+			const p0 = point(startA, startB);
+			const p1 = point(midA, startB);
+			const p2 = point(midA, endB);
+			const p3 = point(endA, endB);
 			prims.push({
-				k: "text",
-				x: midX,
-				y: midY,
-				text: edge.label,
-				size: 11,
-				weight: "400",
-				color: palette.fg,
-				align: "center",
+				k: "path",
+				d: `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]} L ${p2[0]} ${p2[1]} L ${p3[0]} ${p3[1]}`,
+				stroke: strokeColor,
+				lw,
+				dash,
 			});
+			if (edge.arrow) {
+				prims.push({
+					k: "arrow",
+					x: p3[0],
+					y: p3[1],
+					angle: Math.atan2(p3[1] - p2[1], p3[0] - p2[0]),
+					size: arrowSize,
+					color: strokeColor,
+				});
+			}
+			pushEdgeLabel(edge.label, (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2);
 		}
 	}
 
-	// 3. 节点
+	// 3. 节点（样式优先级：style > classDef > 分组色 > 形状默认色 > 主题默认）
 	for (let node = 0; node < nodes.length; node++) {
 		const measured = nodes[node];
 		const rect = nodeRect(node);
 		const cx = rect.x + rect.w / 2;
 		const cy = rect.y + rect.h / 2;
+
+		const groupTheme = nodeGroupTheme.get(node);
+		const shapeTheme = SHAPE_STYLES[measured.shape];
+		const classStyle = measured.className ? model.classes?.[measured.className] : undefined;
+		const directStyle = model.styles?.[measured.id];
+
+		const nodeFill = directStyle?.fill ?? classStyle?.fill ?? groupTheme?.nodeFill ?? shapeTheme?.fill ?? palette.surfaceAlt;
+		const nodeStroke = directStyle?.stroke ?? classStyle?.stroke ?? groupTheme?.nodeStroke ?? shapeTheme?.stroke ?? palette.border;
+		const nodeTextColor = directStyle?.color ?? classStyle?.color ?? palette.fg;
+		const nodeLw = directStyle?.strokeWidth ?? classStyle?.strokeWidth ?? 1.5;
+		const nodeDash = directStyle?.dash ?? classStyle?.dash;
+
 		if (measured.shape === "circle") {
 			prims.push({
 				k: "ellipse",
@@ -930,9 +1123,9 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 				y: cy,
 				rx: rect.w / 2,
 				ry: rect.h / 2,
-				fill: palette.surfaceAlt,
-				stroke: palette.border,
-				lw: 1.2,
+				fill: nodeFill,
+				stroke: nodeStroke,
+				lw: nodeLw,
 			});
 		} else if (measured.shape === "diamond") {
 			prims.push({
@@ -943,9 +1136,9 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 					[cx, rect.y + rect.h],
 					[rect.x, cy],
 				],
-				fill: palette.surfaceAlt,
-				stroke: palette.border,
-				lw: 1.2,
+				fill: nodeFill,
+				stroke: nodeStroke,
+				lw: nodeLw,
 			});
 		} else if (measured.shape === "hexagon") {
 			const cut = 14;
@@ -959,9 +1152,9 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 					[rect.x + cut, rect.y + rect.h],
 					[rect.x, cy],
 				],
-				fill: palette.surfaceAlt,
-				stroke: palette.border,
-				lw: 1.2,
+				fill: nodeFill,
+				stroke: nodeStroke,
+				lw: nodeLw,
 			});
 		} else {
 			const radius = measured.shape === "round" ? 12 : measured.shape === "stadium" ? rect.h / 2 : measured.shape === "subroutine" ? 4 : 8;
@@ -972,9 +1165,10 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 				w: rect.w,
 				h: rect.h,
 				r: radius,
-				fill: palette.surfaceAlt,
-				stroke: palette.border,
-				lw: 1.2,
+				fill: nodeFill,
+				stroke: nodeStroke,
+				lw: nodeLw,
+				dash: nodeDash,
 			});
 			if (measured.shape === "subroutine") {
 				prims.push({
@@ -983,8 +1177,8 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 					y1: rect.y,
 					x2: rect.x + 8,
 					y2: rect.y + rect.h,
-					stroke: palette.border,
-					lw: 1,
+					stroke: nodeStroke,
+					lw: 1.2,
 				});
 				prims.push({
 					k: "line",
@@ -992,8 +1186,8 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 					y1: rect.y,
 					x2: rect.x + rect.w - 8,
 					y2: rect.y + rect.h,
-					stroke: palette.border,
-					lw: 1,
+					stroke: nodeStroke,
+					lw: 1.2,
 				});
 			}
 			if (measured.shape === "database") {
@@ -1003,20 +1197,22 @@ function layoutFlow(model: FlowModel, measure: Measure, palette: DiagramPalette)
 					y: rect.y + 7,
 					rx: rect.w / 2 - 0.6,
 					ry: 7,
-					stroke: palette.border,
-					lw: 1.2,
+					fill: nodeFill,
+					stroke: nodeStroke,
+					lw: nodeLw,
 				});
 			}
 		}
+		const textOffsetY = measured.shape === "database" ? 4 : 0;
 		for (let line = 0; line < measured.lines.length; line++) {
 			prims.push({
 				k: "text",
 				x: cx,
-				y: cy - ((measured.lines.length - 1) * NODE_LINE) / 2 + line * NODE_LINE,
+				y: cy + textOffsetY - ((measured.lines.length - 1) * NODE_LINE) / 2 + line * NODE_LINE,
 				text: measured.lines[line],
 				size: NODE_FONT,
-				weight: "400",
-				color: palette.fg,
+				weight: "500",
+				color: nodeTextColor,
 				align: "center",
 			});
 		}

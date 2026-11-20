@@ -40,22 +40,25 @@ const PallyDiagramHost = nativeComponent<
 >("PallyDiagram", { props: ["state"], events: ["error"] });
 
 export interface MermaidDiagramProps {
-	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
-	code: string;
+	/** Mermaid 源码（flowchart / sequenceDiagram / …）；支持静态字符串或响应式访问器。 */
+	code: string | (() => string);
 	/** 容器高度（点）；图表等比缩放进容器。 */
 	height?: number;
 	/** 深色外观（宿主页面据此切主题变量）。 */
 	dark?: boolean;
 	/** 渲染失败时的回调（Pele 的报错文案）。 */
 	onError?: (message: string) => void;
-	/** 卡片标题；缺省「图表」。 */
-	title?: string;
+	/** 卡片标题；缺省「图表」，支持静态字符串或响应式访问器。 */
+	title?: string | (() => string);
 }
+
+const resolveText = (value: string | (() => string) | undefined, fallback = ""): string =>
+	typeof value === "function" ? value() : (value ?? fallback);
 
 /** 宿主侧的状态载荷。 */
 const hostState = (props: MermaidDiagramProps) =>
 	JSON.stringify({
-		code: props.code,
+		code: resolveText(props.code),
 		dark: props.dark === true,
 		idPrefix: "pally",
 	});
@@ -101,6 +104,7 @@ function paintPrim(ctx: CanvasRenderingContext2D, prim: DiagramPrim): void {
 				ctx.lineWidth = prim.lw ?? 1;
 				ctx.setLineDash(prim.dash ?? []);
 				ctx.stroke();
+				ctx.setLineDash([]);
 			}
 			break;
 		}
@@ -156,6 +160,7 @@ function paintPrim(ctx: CanvasRenderingContext2D, prim: DiagramPrim): void {
 			ctx.lineWidth = prim.lw ?? 1;
 			ctx.setLineDash(prim.dash ?? []);
 			ctx.stroke();
+			ctx.setLineDash([]);
 			break;
 		}
 		case "text": {
@@ -190,21 +195,22 @@ function paintPrim(ctx: CanvasRenderingContext2D, prim: DiagramPrim): void {
 }
 
 /** 原生图表：布局按自然尺寸算，再等比缩放进画布（最多放大 1.6 倍）。 */
-function NativeDiagram(props: { model: MermaidModel; height: number; title?: string }) {
+function NativeDiagram(props: { model: () => MermaidModel; height: number; title: () => string }) {
 	const draw = (ctx: CanvasRenderingContext2D, size: CanvasSize) => {
 		const measure: Measure = (value, fontSize, weight) => {
 			ctx.font = fontFor(fontSize, weight);
 			return ctx.measureText(value).width;
 		};
-		const layout = layoutMermaid(props.model, measure, diagramPalette());
+		const layout = layoutMermaid(props.model(), measure, diagramPalette());
+		ctx.clearRect(0, 0, size.width, size.height);
 		if (!(layout.width > 0) || !(layout.height > 0)) return;
 		// 上一次绘制可能留下虚线样式；每次重画前清掉。
 		ctx.setLineDash([]);
-		const inset = 12;
+		const inset = 16;
 		const scale = Math.min(
 			Math.max(0.2, (size.width - inset * 2) / layout.width),
 			Math.max(0.2, (size.height - inset * 2) / layout.height),
-			1.6,
+			1.5,
 		);
 		ctx.save();
 		ctx.translate(
@@ -241,7 +247,7 @@ function NativeDiagram(props: { model: MermaidModel; height: number; title?: str
 				}}
 			>
 				<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-					{props.title ?? "图表"}
+					{props.title()}
 				</Text>
 			</View>
 			<Canvas style={{ flex: 1, width: "100%" }} draw={draw} />
@@ -250,7 +256,7 @@ function NativeDiagram(props: { model: MermaidModel; height: number; title?: str
 }
 
 /** 源码兜底：原生不认识的图类型（或解析失败）按代码块显示 + 一行说明。 */
-function DiagramFallback(props: { code: string; height?: number; title?: string }) {
+function DiagramFallback(props: { code: () => string; height?: number; title: () => string }) {
 	return (
 		<View
 			style={{
@@ -277,7 +283,7 @@ function DiagramFallback(props: { code: string; height?: number; title?: string 
 				}}
 			>
 				<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-					{props.title ?? "图表"}
+					{props.title()}
 				</Text>
 				<Text style={{ fontSize: text.xs.size, color: T.muted }}>
 					该图类型暂未原生绘制，以下为源码
@@ -292,7 +298,7 @@ function DiagramFallback(props: { code: string; height?: number; title?: string 
 						color: T.muted,
 					}}
 				>
-					{props.code}
+					{props.code()}
 				</Text>
 			</View>
 		</View>
@@ -301,22 +307,24 @@ function DiagramFallback(props: { code: string; height?: number; title?: string 
 
 export function MermaidDiagram(props: MermaidDiagramProps) {
 	const height = props.height ?? 320;
-	const model = parseMermaidSource(props.code);
+	const code = () => resolveText(props.code);
+	const title = () => resolveText(props.title, "图表");
+	const model = () => parseMermaidSource(code());
 	return (
 		<View style={{ width: "100%", minWidth: 0 }}>
 			<If
-				when={model !== null}
+				when={model() !== null}
 				else={
 					<HostDiagram
-						code={props.code}
+						code={code}
 						height={height}
 						dark={props.dark}
-						title={props.title}
+						title={title}
 						onError={props.onError}
 					/>
 				}
 			>
-				<NativeDiagram model={model!} height={height} title={props.title} />
+				<NativeDiagram model={() => model()!} height={height} title={title} />
 			</If>
 		</View>
 	);
@@ -325,10 +333,12 @@ export function MermaidDiagram(props: MermaidDiagramProps) {
 /** 宿主图表（原生引擎没覆盖的图型）：`PallyDiagram`，没有宿主时源码兜底。 */
 function HostDiagram(props: MermaidDiagramProps) {
 	const height = props.height ?? 320;
+	const code = () => resolveText(props.code);
+	const title = () => resolveText(props.title, "图表");
 	return (
 		<If
 			when={hasNative("PallyDiagram")}
-			else={<DiagramFallback code={props.code} height={height} title={props.title} />}
+			else={<DiagramFallback code={code} height={height} title={title} />}
 		>
 			<PallyDiagramHost
 				state={hostState(props)}
