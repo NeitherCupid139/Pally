@@ -16,7 +16,7 @@ const MOBILE_WIDTH = 402;
 /** 需要较宽展示空间的组件（表格 / 日历 / 图表 / 全文排版等）。 */
 const WIDE_IDS: ReadonlySet<string> = new Set([
 	"kit-table", "kit-calendar", "kit-range-calendar", "kit-chart", "markdown", "icons",
-	"kit-color-picker", "kit-map", "kit-form", "kit-list-box", "kit-combo-box",
+	"kit-color-picker", "kit-map", "kit-form", "kit-combo-box",
 	"kit-autocomplete", "kit-typography", "kit-pagination", "kit-scroll-shadow",
 	"kit-accordion", "kit-thinking", "kit-taskrows", "kit-input-otp", "kit-input-group",
 	"action-node",

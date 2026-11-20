@@ -116,7 +116,6 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-popover": "气泡卡：点触发器弹出的小卡片。",
 	"kit-tooltip": "工具提示：悬停时浮现的简短说明。",
 	"kit-toast": "轻提示：会自动消失的短暂通知。",
-	"kit-list-box": "列表框：一列可选择的选项。",
 	"kit-calendar": "日历：按月查看与挑选日期。",
 	"kit-range-calendar": "区间日历：挑选起止日期。",
 	"kit-date-field": "日期字段：分段输入日期。",

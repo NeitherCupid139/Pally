@@ -272,12 +272,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "集合",
-		items: [
-			{ id: "kit-list-box", label: "ListBox", mono: true },
-		],
-	},
-	{
 		title: "日期与时间",
 		items: [
 			{ id: "kit-calendar", label: "Calendar", mono: true },

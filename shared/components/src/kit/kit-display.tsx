@@ -2872,81 +2872,6 @@ const LIST_ITEMS: { id: string; label: string; icon: IconsName }[] = [
 	{ id: "settings", label: "设置", icon: "settings" },
 ];
 
-/** ListBox：白卡 p 8、条目 min-h 36 圆角 16、hover default、选中 accent-soft。 */
-function ListBox(props: { multiple?: boolean; width?: number }) {
-	const selected = signal<Set<string>>(new Set(["search"]));
-	const toggle = (id: string) => () =>
-		selected.update((prev) => {
-			const next = new Set(prev);
-			if (next.has(id)) next.delete(id);
-			else {
-				if (!props.multiple) return new Set([id]);
-				next.add(id);
-			}
-			return next;
-		});
-	return (
-		<View
-			style={{
-				width: props.width ?? 288,
-				borderRadius: 20,
-				backgroundColor: T.surface,
-				boxShadow: TShadow.surface,
-				padding: space.x1,
-			}}
-		>
-			{LIST_ITEMS.map((item) => (
-				<Button
-					onPress={toggle(item.id)}
-					accessibilityLabel={item.label}
-					style={{
-						flexDirection: "row",
-						alignItems: "center",
-						gap: space.x3,
-						minHeight: 36,
-						paddingHorizontal: space.x2,
-						paddingVertical: space.x1_5,
-						borderRadius: 16,
-						backgroundColor: selected().has(item.id) ? T.accentSoft : "transparent",
-					}}
-					hoverStyle={{ backgroundColor: selected().has(item.id) ? T.accentSoft : T.defaultBg }}
-				>
-					<Icons
-						name={item.icon}
-						size={16}
-						color={selected().has(item.id) ? T.accentSoftFg : T.muted}
-					/>
-					<Text
-						style={{
-							flex: 1,
-							fontSize: text.sm.size,
-							color: selected().has(item.id) ? T.accentSoftFg : T.foreground,
-						}}
-					>
-						{item.label}
-					</Text>
-					<If when={selected().has(item.id)}>
-						<Icons name="check" size={16} color={T.accent} />
-					</If>
-				</Button>
-			))}
-		</View>
-	);
-}
-
-function ListBoxDemo() {
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基本用法">
-				<ListBox />
-			</DemoBlock>
-			<DemoBlock title="多选">
-				<ListBox multiple />
-			</DemoBlock>
-		</View>
-	);
-}
-
 /** ListGroup：分节标题 + 条目（移动端列表形态）。 */
 function ListGroupDemo() {
 	const row = (item: (typeof LIST_ITEMS)[number]) => (
@@ -2999,7 +2924,6 @@ export {
 	ChipDemo,
 	Kbd,
 	KbdDemo,
-	ListBoxDemo,
 	ListGroupDemo,
 	SeparatorDemo,
 	SurfaceDemo,
