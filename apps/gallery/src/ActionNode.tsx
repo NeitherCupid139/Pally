@@ -52,10 +52,10 @@ export function useSpring(target: () => number, tune: () => number, instant: boo
   effect(() => {
     const to = target();
     const knobs = springOf(tune());
-    if (instant) {
+    if (instant || (Math.abs(to - cur.value) < 0.02 && Math.abs(vel.value) < 0.02)) {
       cur.value = to;
       vel.value = 0;
-      at.set(to);
+      if (at() !== to) at.set(to);
       return;
     }
     let prev = 0;

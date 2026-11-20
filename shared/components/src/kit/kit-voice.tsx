@@ -112,7 +112,7 @@ export function BubbleTail(props: {
 			style={{
 				position: "absolute",
 				bottom: 0,
-				...(isLeft ? { left: -7 } : { right: -7 }),
+				...(isLeft ? { left: -6 } : { right: -6 }),
 				width: 16,
 				height: 20,
 				pointerEvents: "none",
@@ -128,9 +128,10 @@ export function BubbleTail(props: {
 						cx.translate(16, 0);
 						cx.scale(-1, 1);
 					}
-					// 与 CSS ::before / ::after 裁切一致的 iMessage 左下弧尾
+					// 与 borderRadius: 18 气泡无缝贴合的 iMessage 弧尾：
+					// 外侧沿气泡左壁 (x=6) 垂直切出，底缘向上收进气泡左下圆角内部，消除底部直角台阶。
 					const path = new Path2D(
-						"M 7 0 L 16 0 L 16 20 L 0 20 C 4.8 18.8 7 14.2 7 7 Z",
+						"M 6 2 L 6 6.5 C 6 13.2 3.8 17.4 0.5 19.0 C 0.17 19.33 0.47 19.6 1.4 19.8 C 6.5 19.8 10.5 18.6 13.8 15.8 L 14 2 Z",
 					);
 					cx.fillStyle = fill;
 					cx.fill(path);
