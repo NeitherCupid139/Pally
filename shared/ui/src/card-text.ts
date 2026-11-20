@@ -763,6 +763,24 @@ export function cardToText(card: CardView, now = Date.now()): string {
         `总量 ${r.total}${unitSuffix}`,
       ].join("\n")
     }
+    case "doc": {
+      const sourceLabel =
+        card.data.source === "obsidian"
+          ? "Obsidian"
+          : card.data.source === "docs"
+            ? "Docs"
+            : card.data.source === "doc"
+              ? "文档"
+              : "Notion"
+      const head = [
+        `${sourceLabel}：${card.data.emoji ? `${card.data.emoji} ` : ""}${card.data.title}`,
+        card.data.workspace,
+        card.data.updated,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+      return [head, card.data.excerpt, card.data.url].filter(Boolean).join("\n")
+    }
     case "mermaid":
       return card.data.code
     case "calc": {

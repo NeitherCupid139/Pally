@@ -403,6 +403,8 @@ function previewUncached(m: Message): string {
           return c.data.title ?? `子网：${c.data.ip}/${c.data.prefix}`
         case "roi":
           return c.data.title ?? `回本：投入 ¥${c.data.invest}`
+        case "doc":
+          return `${c.data.source === "obsidian" ? "Obsidian" : c.data.source === "docs" ? "Docs" : c.data.source === "doc" ? "文档" : "Notion"}：${c.data.title}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

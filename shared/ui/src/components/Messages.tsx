@@ -123,6 +123,7 @@ import { OneRepMaxCard } from "../../../components/src/kit/kit-onerepmax"
 import { MacrosCard } from "../../../components/src/kit/kit-macros"
 import { SubnetCard } from "../../../components/src/kit/kit-subnet"
 import { RoiCard } from "../../../components/src/kit/kit-roi"
+import { DocCard } from "../../../components/src/kit/kit-doc"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -1516,6 +1517,22 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <RoiCard title={c.data.title} invest={c.data.invest} monthlyProfit={c.data.monthlyProfit} currency={c.data.currency} note={c.data.note} />
         </View>
       )
+    case "doc":
+      return (
+        <View style={shell}>
+          <DocCard
+            title={c.data.title}
+            workspace={c.data.workspace}
+            emoji={c.data.emoji}
+            url={c.data.url}
+            source={c.data.source}
+            excerpt={c.data.excerpt}
+            updated={c.data.updated}
+            note={c.data.note}
+            onOpen={openExternal}
+          />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1649,6 +1666,7 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   macros: ["蛋白再高一点怎么分？", "训练日要加多少碳水？"],
   subnet: ["切成四个等长子网呢？", "可用 IP 够 50 台吗？"],
   roi: ["算上每年 5% 增长呢？", "月净赚翻倍多久回本？"],
+  doc: ["总结这篇文档的重点", "帮我找同空间下的相关文档"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

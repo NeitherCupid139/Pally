@@ -207,6 +207,7 @@ import type {
   MacrosCardView,
   SubnetCardView,
   RoiCardView,
+  DocCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -341,6 +342,8 @@ const LANGS = [
   "macros",
   "subnet",
   "roi",
+  "doc",
+  "notion",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -2968,6 +2971,33 @@ function parseRoi(v: unknown): RoiCardView | null {
   return { title, invest: v.invest, monthlyProfit: v.monthlyProfit, currency, note }
 }
 
+const DOC_SOURCES = ["notion", "docs", "obsidian", "doc"] as const
+
+/**
+ * Notion / 知识库文档卡：标题必填；空间 / Emoji / 链接 / 摘录 / 来源可选。
+ * url 给了就必须是合法 http(s) 链接（同 links 卡口径），防止编造不可达协议。
+ */
+function parseDoc(v: unknown, defaultSource?: DocCardView["source"]): DocCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 80)
+  const workspace = optText(v.workspace, 40)
+  const emoji = optText(v.emoji, 12)
+  const url = optText(v.url, 500)
+  const excerpt = optText(v.excerpt, 160)
+  const updated = optText(v.updated, 30)
+  const note = optText(v.note, 120)
+  if (!title || workspace === null || emoji === null || url === null || excerpt === null || updated === null || note === null) {
+    return null
+  }
+  if (url !== undefined && !HTTP_URL.test(url)) return null
+  let source: DocCardView["source"] = defaultSource
+  if (v.source !== undefined) {
+    if (!isStr(v.source) || !(DOC_SOURCES as readonly string[]).includes(v.source)) return null
+    source = v.source as DocCardView["source"]
+  }
+  return { title, workspace, emoji, url, source, excerpt, updated, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -3369,6 +3399,14 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "roi": {
       const data = parseRoi(value)
       return data ? { type: "roi", data } : null
+    }
+    case "doc": {
+      const data = parseDoc(value)
+      return data ? { type: "doc", data } : null
+    }
+    case "notion": {
+      const data = parseDoc(value, "notion")
+      return data ? { type: "doc", data } : null
     }
     default:
       return null

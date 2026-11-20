@@ -1448,6 +1448,26 @@ export interface RoiCardView {
 	note?: string
 }
 
+/** Notion / 知识库文档卡片（```notion 或 ```doc 围栏；标题 / 空间 / 链接来自真实连接器结果或用户原话）。 */
+export interface DocCardView {
+	/** 文档标题（如 System Design Guidelines）。 */
+	title: string
+	/** 所属空间 / 文件夹（如 Teamspaces）。 */
+	workspace?: string
+	/** 顶部 Emoji 图标（如 🎨）。 */
+	emoji?: string
+	/** 外部文档链接（真实 http(s) URL）。 */
+	url?: string
+	/** 来源徽标（缺省 notion）。 */
+	source?: "notion" | "docs" | "obsidian" | "doc"
+	/** 文档摘录。 */
+	excerpt?: string
+	/** 最近更新时间。 */
+	updated?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -1612,6 +1632,7 @@ export type CardView =
   | { type: "rep"; data: RepCardView }
   | { type: "pay"; data: PayCardView }
   | { type: "material"; data: MaterialCardView }
+  | { type: "doc"; data: DocCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {
