@@ -861,13 +861,15 @@ export function settingsCall(op: SettingsOp, body?: unknown): Promise<SettingsRe
   })
 }
 
-/** 供 `PallyBridgeView` 在 `settingsResult` 事件里调用。 */
-export function settleSettingsResult(r: SettingsResult) {
+/** 供 `PallyBridgeView` 在 `settingsResult` 事件里调用；被 Promise 消费时返回 true。 */
+export function settleSettingsResult(r: SettingsResult): boolean {
   const cb = settingsWaiters.get(r.requestId)
   if (cb) {
     settingsWaiters.delete(r.requestId)
     cb(r)
+    return true
   }
+  return false
 }
 
 // ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------
@@ -975,6 +977,11 @@ export const bridgeReady = signal(false)
 
 /** 挂在根部的隐形桥元素：宿主注册了 `PallyBridge` 组件才会活。 */
 export function PallyBridgeView() {
+  // 缓存慢变四段上次序列化结果，避免每次快照对旧值重复 JSON.stringify。
+  let lastRemindersJson = ""
+  let lastCalendarJson = ""
+  let lastAccountJson = ""
+  let lastResourcesJson = ""
   return PallyBridge({
     ref: (node: BridgeRef) => {
       ref = node
@@ -1155,21 +1162,27 @@ export function PallyBridgeView() {
         }
         // 慢变四段与 tasks 段同纪律：内容没变不 set（快照里任意一段变化都会
         // 重发整包，这几段若是新数组身份就会白白带动首页磁贴重算）。
-        // 量都小（≤10 条 / 单对象），stringify 比较即可。
+        // 缓存上次序列化串，每次快照只序列化新值一次。
         if (s.reminders && Array.isArray(s.reminders.items)) {
           const next = s.reminders.items
-          if (JSON.stringify(liveReminders()) !== JSON.stringify(next)) {
+          const nextJson = JSON.stringify(next)
+          if (nextJson !== lastRemindersJson) {
+            lastRemindersJson = nextJson
             liveReminders.set(next)
           }
         }
         if (s.calendar && Array.isArray(s.calendar.events)) {
           const next = s.calendar.events
-          if (JSON.stringify(liveCalendarEvents()) !== JSON.stringify(next)) {
+          const nextJson = JSON.stringify(next)
+          if (nextJson !== lastCalendarJson) {
+            lastCalendarJson = nextJson
             liveCalendarEvents.set(next)
           }
         }
         if (s.account) {
-          if (JSON.stringify(liveAccount()) !== JSON.stringify(s.account)) {
+          const nextJson = JSON.stringify(s.account)
+          if (nextJson !== lastAccountJson) {
+            lastAccountJson = nextJson
             liveAccount.set(s.account)
           }
           if (s.account.authenticated) {
@@ -1178,7 +1191,9 @@ export function PallyBridgeView() {
           }
         }
         if (s.resources) {
-          if (JSON.stringify(liveResources()) !== JSON.stringify(s.resources)) {
+          const nextJson = JSON.stringify(s.resources)
+          if (nextJson !== lastResourcesJson) {
+            lastResourcesJson = nextJson
             liveResources.set(s.resources)
           }
         }
@@ -1237,8 +1252,22 @@ export function PallyBridgeView() {
           liveConnectors.set({ ...curConnectors, ...nextConnectors })
         }
         // 对话 feed（ADR-0033）：即时事件先到的行这里会再次出现，消费方按 seq 去重。
+        // 直接按字段结构比对，避免对最多 50 条完整消息正文反复双倍 JSON.stringify。
         if (Array.isArray(s.chat)) {
-          if (JSON.stringify(chatFeed()) !== JSON.stringify(s.chat)) chatFeed.set(s.chat)
+          const curChat = chatFeed()
+          const nextChat = s.chat
+          if (
+            curChat.length !== nextChat.length ||
+            curChat.some(
+              (m, i) =>
+                m.seq !== nextChat[i]?.seq ||
+                m.bot_id !== nextChat[i]?.bot_id ||
+                m.task_id !== nextChat[i]?.task_id ||
+                m.text !== nextChat[i]?.text,
+            )
+          ) {
+            chatFeed.set(nextChat)
+          }
         }
         markBridgeAlive()
       } catch {
@@ -1505,8 +1534,17 @@ export function PallyBridgeView() {
       try {
         const r = JSON.parse(data) as SettingsResult
         if (!r || typeof r.requestId !== "string" || r.requestId === "") return
-        settingsResults.update((m) => ({ ...m, [r.requestId]: { ...r, ok: r.ok === true } }))
-        settleSettingsResult(r)
+        // Promise 调用方（settingsCall）直接消费结果，不污染 settingsResults 避免无限增长。
+        if (!settleSettingsResult(r)) {
+          settingsResults.update((m) => {
+            const next = { ...m, [r.requestId]: { ...r, ok: r.ok === true } }
+            const keys = Object.keys(next)
+            if (keys.length > 32) {
+              for (let i = 0; i < keys.length - 32; i++) delete next[keys[i]]
+            }
+            return next
+          })
+        }
       } catch {
         /* 坏帧丢弃 */
       }
