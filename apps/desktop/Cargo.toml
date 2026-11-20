@@ -104,3 +104,8 @@ objc2-user-notifications = { version = "=0.3.2", default-features = false, featu
 [[bin]]
 name = "pally-desktop"
 path = "src/main.rs"
+
+# build.rs 读 `shared/ui/nsh.json` 的 app id（日志目录要它）。只解析一个字段，
+# 不为它引入整套 serde derive。
+[build-dependencies]
+serde_json = "1"

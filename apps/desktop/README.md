@@ -94,6 +94,12 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
     与公证（`PALLY_NOTARY_PROFILE`）后由官网 / 商店分发，不引入第三方更新框架
     （ADR-0028 已下线）。代码里仍有上一轮的 Sparkle 接线（`src/updater.rs`、
     `scripts/fetch-sparkle.sh`、appcast 脚本），**待清理移除**。
+12. **日志**（`install_logging`，`src/main.rs`）：引擎的 `log::*` 由壳自己接上——
+    nsh 只在它自己的 runner 里装 logger，嵌入式宿主不装就全静默（模块加载失败也只
+    是白屏）。装完后两类输出：终端（`RUST_LOG` 优先，否则警告与错误；开发构建额外
+    放开 info）与滚动文件 `~/Library/Application Support/dev.pally.app/logs/app.log`
+    （5 MiB 滚动，留 3 份）——从 Finder 双击启动时没有终端，那份文件是唯一现场。
+    首方模块的 app id 由 `build.rs` 从 `shared/ui/nsh.json` 读入 `PALLY_APP_ID`。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
 CLI 未运行时菜单项会弹「先启动 `pally serve`」。

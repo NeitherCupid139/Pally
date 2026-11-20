@@ -163,6 +163,18 @@ fn main() {
     watch_dir_recursive(&ui);
     check_version(&nsh);
 
+    // app id 的真源是 `shared/ui/nsh.json` 的 `"id"`（与 `app.json` 同值）。
+    // 日志目录要它：`nsh_engine::logging::log_dir` 按 app id 分目录，否则不同
+    // app 的 `app.log` 会互相覆盖。读不到就交给运行时用缺省名。
+    let app_id = std::fs::read_to_string(ui.join("nsh.json"))
+        .ok()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .and_then(|json| json.get("id")?.as_str().map(str::to_owned));
+    println!(
+        "cargo:rustc-env=PALLY_APP_ID={}",
+        app_id.as_deref().unwrap_or("")
+    );
+
     // 主包：App.tsx（主窗口的整个界面）。
     let status = Command::new(&nsh)
         .arg("build")

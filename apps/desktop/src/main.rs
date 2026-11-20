@@ -188,6 +188,10 @@ pub(crate) fn show_main_window(mtm: MainThreadMarker) {
 fn main() -> std::process::ExitCode {
     // 先装 panic 兜底：宿主 glue 的 panic 会 abort，早装早留日志（含下方各步）。
     crash::install_hook();
+    // 引擎的 `log::error!` / `log::warn!` 没有 logger 时静默丢弃。nsh 只在它自己
+    // 的 runner 里装 logger，本壳是嵌入式宿主，得自己装：否则模块加载失败、字体
+    // 加载失败这类错误只在终端留一行都没有，看上去像「什么都没发生」。
+    install_logging();
     // 单实例：第二个 Pally.app 只激活已有实例，不再起第二份桥/轮询/通知。
     let _instance = match instance::acquire() {
         Ok(Some(lock)) => lock,
@@ -251,6 +255,29 @@ fn main() -> std::process::ExitCode {
     drop(view);
     drop(delegate);
     std::process::ExitCode::SUCCESS
+}
+
+/// 装引擎的 logger（`nsh_engine::logging`）。
+///
+/// 它做两件事，都是本壳自己必须做的：把 `log::*` 落到终端，以及写一份滚动文件
+/// `~/Library/Application Support/<app id>/logs/app.log`（app id 由 `build.rs`
+/// 从 `shared/ui/nsh.json` 带进来）——从 Finder 双击 `Pally.app` 启动时没有终端，
+/// 那份文件是唯一的现场。过滤规则与 nsh 的 runner 一致：`RUST_LOG` 优先，否则
+/// 警告与错误，开发构建额外放开 info。
+fn install_logging() {
+    // `LogOptions` 是 `#[non_exhaustive]`：不能写结构体字面量，先取默认值再改字段。
+    let mut options = nsh_engine::logging::LogOptions::default();
+    options.development = cfg!(debug_assertions);
+    options.directory = nsh_engine::logging::log_dir(env!("PALLY_APP_ID"));
+    options.output = Some(Box::new(|record| {
+        eprintln!(
+            "{:>5} {} {}",
+            record.level(),
+            record.target(),
+            record.args()
+        );
+    }));
+    nsh_engine::logging::install(options);
 }
 
 /// 主窗口：NSH 模块的展示面（会话 / 任务 / 设置等低风险界面全在这里）。
