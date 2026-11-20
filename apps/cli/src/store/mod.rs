@@ -871,6 +871,12 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_agent_goals_task ON agent_goals(task_id, status);
     "#,
+    // v37：全局事件流排序索引——支撑 `/v1/sync/latest`（每 1s 探测）与 `events_since`
+    // 按 `(created_at, task_id, seq)` 走索引扫描，消除全表扫描 + 临时排序。
+    r#"
+    CREATE INDEX IF NOT EXISTS idx_events_global_order
+        ON task_events(created_at, task_id, seq);
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
@@ -1392,12 +1398,18 @@ fn touch_last_accessed(conn: &Connection, rows: &mut [MemoryRow]) {
 }
 
 fn touch_last_accessed_ids(conn: &Connection, ids: &[String]) {
+    if ids.is_empty() {
+        return;
+    }
     let now = crate::util::now_ms();
-    for id in ids {
-        let _ = conn.execute(
-            "UPDATE memories SET last_accessed = ?2 WHERE id = ?1",
-            params![id, now],
-        );
+    let in_savepoint = conn.execute_batch("SAVEPOINT touch_last_accessed").is_ok();
+    if let Ok(mut stmt) = conn.prepare_cached("UPDATE memories SET last_accessed = ?2 WHERE id = ?1") {
+        for id in ids {
+            let _ = stmt.execute(params![id, now]);
+        }
+    }
+    if in_savepoint {
+        let _ = conn.execute_batch("RELEASE SAVEPOINT touch_last_accessed");
     }
 }
 
@@ -2145,15 +2157,15 @@ impl Store {
 
     pub fn events_since(&self, after: u64, limit: usize) -> Result<Vec<TaskEvent>> {
         self.with(|conn| {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT e.event_id, e.task_id, e.seq, e.payload, e.schema_version, e.created_at
                  FROM task_events e
                  JOIN tasks t ON t.id = e.task_id
                  ORDER BY e.created_at ASC, e.task_id ASC, e.seq ASC
-                 LIMIT -1 OFFSET ?1",
+                 LIMIT ?2 OFFSET ?1",
             )?;
             let rows = stmt
-                .query_map(params![after as i64], |r| {
+                .query_map(params![after as i64, limit as i64], |r| {
                     let task_id: String = r.get(1)?;
                     let payload: String = r.get(3)?;
                     let parsed = serde_json::from_str::<EventKind>(&payload)
@@ -2168,7 +2180,7 @@ impl Store {
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok(rows.into_iter().take(limit).collect())
+            Ok(rows)
         })
     }
 
@@ -5047,21 +5059,23 @@ impl Store {
             // 沿「id 是 parent_id」的边走 child 方向。
             let mut frontier = vec![child_id.to_string()];
             let mut seen = std::collections::HashSet::from([child_id.to_string()]);
-            while let Some(id) = frontier.pop() {
-                if id == parent_id {
-                    return Err(Error::store(format!(
-                        "依赖环：{child_id} 的下游已包含 {parent_id}"
-                    )));
-                }
+            {
                 let mut down =
                     tx.prepare("SELECT child_id FROM task_deps WHERE parent_id = ?1")?;
-                let deps: Vec<String> = down
-                    .query_map(params![id], |r| r.get::<_, String>(0))?
-                    .flatten()
-                    .collect();
-                for d in deps {
-                    if seen.insert(d.clone()) {
-                        frontier.push(d);
+                while let Some(id) = frontier.pop() {
+                    if id == parent_id {
+                        return Err(Error::store(format!(
+                            "依赖环：{child_id} 的下游已包含 {parent_id}"
+                        )));
+                    }
+                    let deps: Vec<String> = down
+                        .query_map(params![id], |r| r.get::<_, String>(0))?
+                        .flatten()
+                        .collect();
+                    for d in deps {
+                        if seen.insert(d.clone()) {
+                            frontier.push(d);
+                        }
                     }
                 }
             }
@@ -5100,16 +5114,21 @@ impl Store {
         })
     }
 
-    /// 依赖是否全部满足（所有父任务均到达终态）。
+    /// 依赖是否全部满足（所有父任务均到达终态；单条 SQL，避免 N+1 查表）。
     pub fn deps_satisfied(&self, child_id: &str) -> Result<bool> {
-        let parents = self.task_parents(child_id)?;
-        for p in &parents {
-            let Some(t) = self.get_task(p)? else { continue };
-            if !t.state.is_terminal() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        self.with(|conn| {
+            let has_pending: bool = conn.query_row(
+                "SELECT EXISTS(
+                     SELECT 1 FROM task_deps d
+                     JOIN tasks t ON t.id = d.parent_id
+                     WHERE d.child_id = ?1
+                       AND t.state NOT IN ('succeeded','failed','cancelled','timed_out','rejected')
+                 )",
+                params![child_id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )?;
+            Ok(!has_pending)
+        })
     }
     /// 全部参与 DAG 的子任务（出现在 `task_deps.child_id` 的任务）。
     ///
