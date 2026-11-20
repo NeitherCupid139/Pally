@@ -103,6 +103,41 @@ const ENTRY = new URL("../App.tsx", import.meta.url).pathname
  *  起不再自动进负一屏，看板只在按钮 / ⌘K 之后出现），移动端首屏落在负一屏。 */
 const HOME_MARK = "新建助理或群组"
 
+/** 跑完六步引导（引导已不再提供「跳过」）走到主界面。
+ *  第 5 步的互动教程（Tab 补全查天气 → 气泡操作 → 卡片缩放 → 语音查股票 → 开始使用）也要走完，
+ *  否则停在新手教程里，主界面的按钮都不可达。 */
+async function passOnboarding(app: { waitFor: (s: string, opts?: { timeout?: number }) => Promise<void>; press: (s: string) => Promise<void>; type: (sel: string, t: string) => Promise<void>; wait: (ms: number) => Promise<void> }, name = "Alex") {
+  await app.waitFor("创建助理")
+  await app.press("创建助理")
+  await app.waitFor("确认招募")
+  await app.type("text:例如：Alex", name)
+  await app.press("确认招募")
+  await app.waitFor("连接你的应用")
+  await app.press("跳过，不连应用")
+  await app.waitFor("跳过登录，继续")
+  await app.press("跳过登录，继续")
+  await app.waitFor("继续使用 Free")
+  await app.press("继续使用 Free")
+  await app.waitFor("使用内置默认模型")
+  await app.press("使用内置默认模型")
+  // 第 5 步互动教程：Tab 补全 → 发送 → 气泡操作 → 卡片缩放 → 语音体验 → 开始使用
+  await app.waitFor("Tab 补全", { timeout: 20000 })
+  await app.press("Tab 补全")
+  await app.wait(120)
+  await app.press("发送")
+  await app.waitFor("跳过气泡体验", { timeout: 20000 })
+  await app.press("跳过气泡体验")
+  await app.waitFor("跳过卡片缩放体验", { timeout: 20000 })
+  await app.press("跳过卡片缩放体验")
+  // 卡片缩放体验结束后脚本才切到语音阶段（`voice_prompt`），此时语音按钮才解锁。
+  await app.waitFor("点击体验语音输入", { timeout: 20000 })
+  await app.press("点击体验语音输入")
+  await app.waitFor("开始使用", { timeout: 20000 })
+  await app.press("开始使用")
+  // 逐条粒子消散结束后交还控制权进入主界面。
+  await app.waitFor(HOME_MARK, { timeout: 10000 })
+}
+
 test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () => {
   const user = messageRowLayout("user", 360)
   const bot = messageRowLayout("bot", 360)
@@ -160,21 +195,21 @@ test("待办箱采纳 API v3 安全摘要与 can_resume，不从旧任务态推�
   expect(taskCanResume(serverDenied)).toBe(false)
 })
 
-test("引导页可渲染，跳过即进入主界面", async () => {
-  const app = await open(ENTRY, { network: {} })
+test("引导页可渲染，走完六步后进入主界面", async () => {
+  // 引导已不再提供「跳过」：必须真的走完创建 → 连接 → 登录 → 订阅 → 模型 → 教程。
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
   await app.waitFor("创建助理")
   expect(app.shows("创建助理")).toBe(true)
 
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  await passOnboarding(app)
   expect(app.shows(HOME_MARK)).toBe(true)
 })
 
 test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
-  const app = await open(ENTRY, { width: 900, height: 520, network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  // 引导六步需要竖向空间，先在常规高度走完，再把窗口压矮验证弹窗本身可滚动。
+  const app = await open(ENTRY, { width: 900, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
+  await app.setViewport(900, 520)
 
   await app.press("新建助理或群组")
   await app.press("招募助理")
@@ -187,10 +222,8 @@ test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
 })
 
 test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", async () => {
-  const app = await open(ENTRY, { network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
 
   const texts = app.texts().join(" ")
   // 顶部摘要已按人工指示移除：这几句只属于它，回首页不该再出现。
@@ -208,20 +241,10 @@ test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", as
 })
 
 test("右侧工作面板是一页工作台 + 底部入口，子页可进可回", async () => {
-  const app = await open(ENTRY, { network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
 
-  // 面板入口在会话页（负一屏不再挂这枚钮）：先建一个助理进会话。
-  await app.press("新建助理或群组")
-  await app.press("招募助理")
-  await app.waitFor("招募新助理")
-  await app.type("text:例如：Alex", "Alex")
-  await app.waitFor("确认招募")
-  await app.press("确认招募")
-  await app.waitFor("你创建了 Alex")
-
+  // passOnboarding 已建好助理并停在它的会话页，直接开面板。
   await app.press("打开右侧面板")
   await app.waitFor("工作台")
   const texts = app.texts().join(" ")
@@ -260,11 +283,8 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
   expect(app.texts().join(" ").includes("微信 ClawBot 官方插件通道")).toBe(true)
   expect(app.texts().join(" ").includes("WhatsApp 暂未接入")).toBe(true)
 
-  // 群组不进右侧面板：建群入口在左栏加号菜单，弹窗仍走 typed host bridge。
-  // 面板关掉后先回列表（会话页 → 负一屏 → 助理列表）。
+  // 群组不进右侧面板：建群入口在左栏加号菜单（桌面左栏常驻，不必绕负一屏）。
   await app.press("关闭")
-  await app.press("负一屏")
-  await app.press("助理列表")
   await app.press("新建助理或群组")
   await app.press("创建群组")
   await app.waitFor("创建助理群组")
@@ -277,19 +297,9 @@ test("连接器名单只在 iOS 追加 Apple 健康", () => {
 })
 
 test("对话页灵动岛展开是模型选择 + 操作确认 + 上下文（不再有 Token / 活跃度热力图）", async () => {
-  // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏加号菜单的「招募助理」进，
-  // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
-  const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
-
-  await app.press("新建助理或群组")
-  await app.press("招募助理")
-  await app.waitFor("招募新助理")
-  await app.type("text:例如：Alex", "Alex")
-  await app.press("确认招募")
-  await app.waitFor("Alex")
+  // passOnboarding 已建好助理并停在它的会话页（桌面尺寸）。
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
 
   // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 模型
   // 选择 + 上下文计量；任务行在右侧工作台，执行记录在任务详情页里）。
@@ -3269,10 +3279,8 @@ test("日期分隔线与引用头：按本地日历日分组，引用块折行�
 
 
 test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退出，连接手机入口独立", async () => {
-  const app = await open(ENTRY, { width: 900, height: 520, network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
 
   expect(app.shows("账户菜单")).toBe(true)
   expect(app.shows("连接手机")).toBe(true)
@@ -3288,10 +3296,8 @@ test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退�
 })
 
 test("权限中心与诊断分节可达，诊断仅在用户点击后运行", async () => {
-  const app = await open(ENTRY, { width: 900, height: 520, network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
   await app.press("账户菜单")
   await app.waitFor("设置")
   await app.press("设置")
@@ -3317,10 +3323,8 @@ test("账户用量汇总只累加真实日记录中的调用与 token", () => {
 })
 
 test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧授权说明", async () => {
-  const app = await open(ENTRY, { width: 900, height: 420, network: {} })
-  await app.waitFor("创建助理")
-  await app.press("跳过")
-  await app.waitFor(HOME_MARK)
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passOnboarding(app)
 
   for (let i = 1; i <= 8; i++) {
     await app.press("新建助理或群组")
