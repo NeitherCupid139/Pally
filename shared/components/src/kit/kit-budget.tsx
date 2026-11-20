@@ -89,7 +89,7 @@ export function BudgetCard(props: BudgetCardProps) {
 				testID={props.testID ?? "budget-card"}
 				role="group"
 				accessibilityLabel={accessibility}
-				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: INK, boxShadow: DARK_SHADOW }}
+				style={{ ...frame, padding: 24, borderRadius: 24, backgroundColor: INK, boxShadow: DARK_SHADOW }}
 			>
 				<View style={{ flexDirection: "row", alignItems: "center" }}>
 					<Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: INK_MUTED, numberOfLines: 1 }}>
@@ -182,7 +182,7 @@ export function BudgetCard(props: BudgetCardProps) {
 				testID={props.testID ?? "budget-card"}
 				role="group"
 				accessibilityLabel={accessibility}
-				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
+				style={{ ...frame, padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
 			>
 				<View style={{ flexDirection: "row", alignItems: "center" }}>
 					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
@@ -267,7 +267,7 @@ export function BudgetCard(props: BudgetCardProps) {
 			testID={props.testID ?? "budget-card"}
 			role="group"
 			accessibilityLabel={accessibility}
-			style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
+			style={{ ...frame, padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
 		>
 			<View style={{ flexDirection: "row", alignItems: "baseline" }}>
 				<Text style={{ flex: 1, minWidth: 0, fontSize: 15, lineHeight: 21, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>

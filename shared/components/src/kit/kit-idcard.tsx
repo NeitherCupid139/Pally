@@ -81,7 +81,15 @@ const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
 };
 
-export function IdCardCard(props: { note?: string; width?: number; testID?: string; id: string; title?: string }) {
+export function IdCardCard(props: {
+	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
+	width?: number;
+	testID?: string;
+	id: string;
+	title?: string;
+}) {
 	const r = idCardReport(props.id);
 	return (
 		<View

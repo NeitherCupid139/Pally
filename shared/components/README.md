@@ -95,9 +95,10 @@ src/
   重跑：`node shared/components/gen-icons.mjs`（默认联网取钉住的版本，可 `--src` 喂本地
   `icon-nodes.json`）。**不要手改这个文件。**
 - `src/icons-used.ts` 也是 **生成物**：加 `--used` 重跑（`--used <dirs>` 可换扫描目录，
-  默认 `shared/ui/src,apps/gallery/src`），脚本扫这两个目录里出现过的图标名，从全量里
-  摘出这一份 140 个（`Icons` 吃的就是它，主 app 的包里因此不驮全量表；全量表只有画廊的
-  Icons 页自己 `createIcons(ICONS)` 造实例）。
+  默认 `shared/ui/src,apps/gallery/src,shared/components/src`），脚本扫这三个目录里出现过的
+  图标名，从全量里摘出这一份 245 个（`Icons` 吃的就是它，主 app 的包里因此不驮全量表；
+  全量表只有画廊的 Icons 页自己 `createIcons(ICONS)` 造实例）。**Kit 的卡片也在这份子集里**
+  —— 只扫 app 源码会漏掉只在 `kit-*.tsx` 里用的名字。
 - 校验规则（当前）：名字用 lucide 原名（kebab，如 `chevron-down`），`IconsName` 是
   `icons-used.ts` 的键的联合类型，**拼错在 `nsh check` 阶段就报错**；新用一个图标直接写
   名字再重跑 `--used`。`sf-symbols.ts` 用 `satisfies Partial<Record<IconName, string>>`

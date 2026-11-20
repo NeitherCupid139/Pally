@@ -118,6 +118,8 @@ export function DistanceCard(props: {
 	to: { name?: string; lat: number; lng: number };
 	/** 脚注备注。 */
 	note?: string;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }) {

@@ -131,7 +131,7 @@ export const SPIN_DURATION = "0.75s"
 
 /** 内容入场：只在「有原因」时挂（新消息、横幅出现、加载完成）。
  *  createMotion 在用户开启「减少动态效果」时直接落到终态。 */
-export function enterMotion(distance = REVEAL_OFFSET, duration = ARRIVAL_MS): Motion {
+export function enterMotion(distance: number = REVEAL_OFFSET, duration: number = ARRIVAL_MS): Motion {
   return createMotion({
     enter: {
       keyframes: { opacity: [0, 1], translateY: [distance, 0] },
@@ -164,7 +164,7 @@ export function backdropEnterMotion(): Motion {
 }
 
 /** 05-menu-dropdown：锚定下拉/气泡卡入场（scale 0.97 → 1，250ms smooth-out）。 */
-export function dropdownEnterMotion(offsetY = -TDistance.micro): Motion {
+export function dropdownEnterMotion(offsetY: number = -TDistance.micro): Motion {
   return createMotion({
     enter: {
       keyframes: { opacity: [0, 1], scale: [TScale.medium, 1], translateY: [offsetY, 0] },
@@ -198,7 +198,7 @@ export function toastEnterMotion(fromTop = false): Motion {
 }
 
 /** 07-panel-reveal：面板滑入揭示（400ms smooth-out）。 */
-export function panelRevealMotion(distance = TDistance.medium): Motion {
+export function panelRevealMotion(distance: number = TDistance.medium): Motion {
   return createMotion({
     enter: {
       keyframes: { opacity: [0, 1], translateY: [distance, 0] },

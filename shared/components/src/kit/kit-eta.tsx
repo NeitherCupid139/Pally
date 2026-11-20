@@ -103,6 +103,8 @@ export function EtaCard(props: {
 	note?: string;
 	/** 设计档：1 到达牌（默认）/ 2 深色行程 / 3 行程票。 */
 	variant?: EtaVariant;
+	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
+	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }) {

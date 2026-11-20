@@ -11,7 +11,7 @@
 //   node gen-icons.mjs --out src/icons-data.ts
 //   node gen-icons.mjs --used                           # 另外摘一份「真的用到的」
 //
-// `--used`：扫两个 app 的源码里出现过的图标名，从全量里摘出 `icons-used.ts`
+// `--used`：扫两个 app 与 Kit 的源码里出现过的图标名，从全量里摘出 `icons-used.ts`
 // （`Icons` 组件吃的就是这份，主 app 因此不用驮全量表；全量表只有画廊的
 // Icons 页需要）。扫到的名字少一个 → 类型检查会报（`IconsName` 就是它的键）。
 //
@@ -123,7 +123,7 @@ const root = resolve(here, "../..");
 const src = argOf("--src");
 const out = resolve(here, argOf("--out") ?? "src/icons-data.ts");
 const usedFlag = args.includes("--used");
-const usedDirs = (argOf("--used") ?? "shared/ui/src,apps/gallery/src")
+const usedDirs = (argOf("--used") ?? "shared/ui/src,apps/gallery/src,shared/components/src")
 	.split(",")
 	.map((d) => resolve(root, d.trim()));
 const usedOut = resolve(here, argOf("--used-out") ?? "src/icons-used.ts");
@@ -202,7 +202,7 @@ if (usedFlag) {
 
 	const usedFile = `// 图标子集 —— **生成物，不要手改**。
 //
-// \`gen-icons.mjs --used\` 扫 \`shared/ui/src\` 与 \`apps/gallery/src\` 里出现过的
+// \`gen-icons.mjs --used\` 扫 \`shared/ui/src\`、\`apps/gallery/src\` 与 \`shared/components/src\` 里出现过的
 // 图标名，从 lucide ${LUCIDE_VERSION} 全量表里摘出这一份（${used.size} 个）。
 // \`Icons\` 组件吃它；全量表（1908 个）只有画廊的 Icons 页按需自己取
 // （\`icons-data.ts\`）。

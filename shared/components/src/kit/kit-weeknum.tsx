@@ -132,7 +132,7 @@ export function WeekNumCard(props: WeekNumCardProps) {
 				testID={props.testID ?? "weeknum-card"}
 				role="group"
 				accessibilityLabel={accessibility}
-				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: INK, boxShadow: DARK_SHADOW }}
+				style={{ ...frame, padding: 24, borderRadius: 24, backgroundColor: INK, boxShadow: DARK_SHADOW }}
 			>
 				<View style={{ flexDirection: "row", alignItems: "center" }}>
 					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: INK_MUTED }}>{props.date}</Text>
@@ -180,7 +180,7 @@ export function WeekNumCard(props: WeekNumCardProps) {
 				testID={props.testID ?? "weeknum-card"}
 				role="group"
 				accessibilityLabel={accessibility}
-				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
+				style={{ ...frame, padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
 			>
 				<View style={{ flexDirection: "row", alignItems: "center" }}>
 					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
@@ -230,7 +230,7 @@ export function WeekNumCard(props: WeekNumCardProps) {
 			testID={props.testID ?? "weeknum-card"}
 			role="group"
 			accessibilityLabel={accessibility}
-			style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
+			style={{ ...frame, padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
 		>
 			<View style={{ flexDirection: "row", alignItems: "center" }}>
 				<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted }}>{props.date}</Text>
