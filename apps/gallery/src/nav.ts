@@ -92,7 +92,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
-				{ id: "choice-card", label: "ChoiceCard", mono: true },
 				{ id: "agent-screen", label: "AgentScreen", mono: true },
 				{ id: "stock-card", label: "StockCard", mono: true },
 				{ id: "heart-rate-card", label: "HeartRateCard", mono: true },

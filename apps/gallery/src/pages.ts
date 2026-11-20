@@ -86,7 +86,6 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-chip": "小标签：标记状态或筛选项。",
 	"kit-tag-group": "标签组：一组可增删的标签。",
 	"kit-table": "表格：多列展示结构化数据。",
-	"choice-card": "选择卡：支持首选推荐与备选抽屉，也支持无默认推荐的平铺选项与多题步进。",
 	"agent-screen": "助理屏幕：收起是带框画面，悬停出「打开」，展开可教它一个任务。",
 	"kit-card": "卡片：把相关内容聚在一块底板上。",
 	"kit-separator": "分隔线：分开内容区块。",

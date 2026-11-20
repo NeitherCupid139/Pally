@@ -131,7 +131,6 @@ import { MarkdownDemo } from "./Markdown";
 import { MailCardDemo } from "./MailCardDemo";
 import { ParcelCardDemo } from "./ParcelCardDemo";
 import { CartCardDemo } from "./CartCardDemo";
-import { ChoiceCardDemo } from "./ChoiceCardDemo";
 import { AgentScreenDemo } from "../../../shared/components/src/kit/kit-agent-screen";
 import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-gradient";
 import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinking";
@@ -611,7 +610,6 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"mail-card": MailCardDemo,
 	"parcel-card": ParcelCardDemo,
 	"cart-card": CartCardDemo,
-	"choice-card": ChoiceCardDemo,
 	"agent-screen": AgentScreenDemo,
 	// ---- Gradient background ----
 	"gradient-background": GradientBackgroundDemo,
