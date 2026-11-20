@@ -60,10 +60,17 @@ function json(status: number, obj: unknown): Response {
   })
 }
 
+const TEXT_ENCODER = new TextEncoder()
+const TEXT_DECODER = new TextDecoder()
+
 function b64encode(bytes: Uint8Array): string {
-  let bin = ""
-  for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin)
+  if (bytes.length === 0) return ""
+  const chunks: string[] = []
+  const CHUNK = 0x8000
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)))
+  }
+  return btoa(chunks.join(""))
 }
 
 function b64decode(s: string): Uint8Array {
@@ -318,7 +325,7 @@ export class TunnelDO extends DurableObject<RelayEnv> {
 
     let frame: Frame
     try {
-      frame = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message))
+      frame = JSON.parse(typeof message === "string" ? message : TEXT_DECODER.decode(message))
     } catch {
       return
     }
@@ -549,15 +556,27 @@ function hexToBytes(hex: string): Uint8Array {
   return out
 }
 
-async function hmacHex(key: Uint8Array, data: string): Promise<string> {
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    key as BufferSource,
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  )
-  const sig = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(data))
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>()
+
+function getHmacKey(secretHex: string): Promise<CryptoKey> {
+  let cached = hmacKeyCache.get(secretHex)
+  if (!cached) {
+    cached = crypto.subtle.importKey(
+      "raw",
+      hexToBytes(secretHex) as BufferSource,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    )
+    if (hmacKeyCache.size >= 16) hmacKeyCache.clear()
+    hmacKeyCache.set(secretHex, cached)
+  }
+  return cached
+}
+
+async function hmacHex(secretHex: string, data: string): Promise<string> {
+  const cryptoKey = await getHmacKey(secretHex)
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, TEXT_ENCODER.encode(data))
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
@@ -592,8 +611,7 @@ export async function authorizeDevice(
   let verified = false
   for (const secret of secrets) {
     try {
-      const key = hexToBytes(secret)
-      const expect = await hmacHex(key, HMAC_DOMAIN + body)
+      const expect = await hmacHex(secret, HMAC_DOMAIN + body)
       if (expect === macHex) {
         verified = true
         break

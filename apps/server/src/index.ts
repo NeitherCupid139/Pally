@@ -83,9 +83,17 @@ function unauthorized() {
 // 实例密钥（签票据的 HMAC key）：D1 `kv` 单行，首次使用时生成，落盘一次。
 // ---------------------------------------------------------------------------
 
+const TEXT_ENCODER = new TextEncoder()
+const HKDF_INFO_BYTES = new Uint8Array([...TEXT_ENCODER.encode("pally-e2e-v1"), 1])
+let cachedInstanceKey: Uint8Array | null = null
+
 async function loadOrCreateInstanceKey(db: D1Database): Promise<Uint8Array> {
+  if (cachedInstanceKey) return cachedInstanceKey
   const row = await db.prepare("SELECT v FROM kv WHERE k = 'instance_key'").first()
-  if (row) return hexToBytes(row.v as string)
+  if (row) {
+    cachedInstanceKey = hexToBytes(row.v as string)
+    return cachedInstanceKey
+  }
   const hex = Array.from(crypto.getRandomValues(new Uint8Array(32)))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")
@@ -96,7 +104,8 @@ async function loadOrCreateInstanceKey(db: D1Database): Promise<Uint8Array> {
     .run()
   const stored = await db.prepare("SELECT v FROM kv WHERE k = 'instance_key'").first()
   if (!stored) throw new Error("instance_key 初始化失败")
-  return hexToBytes(stored.v as string)
+  cachedInstanceKey = hexToBytes(stored.v as string)
+  return cachedInstanceKey
 }
 
 function hexToBytes(hex: string): Uint8Array {
@@ -112,7 +121,7 @@ function hexToBytes(hex: string): Uint8Array {
 // ---------------------------------------------------------------------------
 
 async function hashSecret(secret: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret))
+  const digest = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(secret))
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
@@ -133,14 +142,18 @@ async function hmacBytes(key: Uint8Array, data: string): Promise<Uint8Array> {
     false,
     ["sign"],
   )
-  const sig = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(data))
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, TEXT_ENCODER.encode(data))
   return new Uint8Array(sig)
 }
 
 function b64urlEncode(bytes: Uint8Array): string {
-  let bin = ""
-  for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
+  if (bytes.length === 0) return ""
+  const chunks: string[] = []
+  const CHUNK = 0x8000
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)))
+  }
+  return btoa(chunks.join("")).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
 }
 
 interface TicketPayload {
@@ -159,7 +172,7 @@ async function issueTicket(
     e: nowSecs + TICKET_TTL_SECS,
     n: crypto.randomUUID(),
   }
-  const payloadB64 = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)))
+  const payloadB64 = b64urlEncode(TEXT_ENCODER.encode(JSON.stringify(payload)))
   const sig = await hmacBytes(key, HMAC_DOMAIN + payloadB64)
   // CLI 侧签名按 hex 比对（device/mod.rs::verify_ticket），不是 b64url。
   const sigHex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("")
@@ -436,14 +449,13 @@ app.post("/v1/auth/ticket", async (c) => {
 
 /** HKDF-SHA256（RFC 5869；WebCrypto 需 HMAC 两步组合）。info 固定 pally-e2e-v1。 */
 async function hkdfHex(ikm: Uint8Array, salt: string): Promise<string> {
-  const enc = new TextEncoder()
   // extract：PRK = HMAC-SHA256(salt, IKM)；salt 空 则全零（RFC 5869 §2.2）。
-  const saltBytes = salt.length > 0 ? enc.encode(salt) : new Uint8Array(32)
+  const saltBytes = salt.length > 0 ? TEXT_ENCODER.encode(salt) : new Uint8Array(32)
   const prkKey = await crypto.subtle.importKey("raw", saltBytes as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
   const prk = new Uint8Array(await crypto.subtle.sign("HMAC", prkKey, ikm as BufferSource))
   // expand：T1 = HMAC(PRK, info || 0x01)
   const expKey = await crypto.subtle.importKey("raw", prk as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
-  const t1 = new Uint8Array(await crypto.subtle.sign("HMAC", expKey, new Uint8Array([...enc.encode("pally-e2e-v1"), 1]) as BufferSource))
+  const t1 = new Uint8Array(await crypto.subtle.sign("HMAC", expKey, HKDF_INFO_BYTES as BufferSource))
   return [...t1].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
