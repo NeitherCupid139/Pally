@@ -386,10 +386,16 @@ pub(crate) fn asset_dir() -> std::path::PathBuf {
 fn main_bundle() -> Bundle {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
     // SAFETY: BUNDLE_NSHC 来自本包构建期同一个 nsh 锁版本编译的受信首方产物。
-    unsafe { Bundle::bytecode(BUNDLE_NSHC.to_vec()) }.with_policy(Policy {
-        granted: Some(granted),
-        ..Policy::default()
-    })
+    unsafe { Bundle::bytecode(BUNDLE_NSHC.to_vec()) }
+        // app id 决定数据目录（`nsh/storage` 落 `~/Library/Application Support/<id>/`）。
+        // 不设就落到 `default/`，与 `nsh run` 跑同一份界面共用一份存储，两边
+        // 互相覆盖（实测：开发宿主的 bot 列表把壳里的空态盖掉）。与日志目录
+        // 同源（`build.rs` 从 `shared/ui/nsh.json` 读）。
+        .with_app_id(Some(env!("PALLY_APP_ID")))
+        .with_policy(Policy {
+            granted: Some(granted),
+            ..Policy::default()
+        })
 }
 
 /// 建好主 view 并加载它要跑的产物，返回 **view 与那份产物**。
