@@ -139,7 +139,7 @@
 ### 4.1 工具链锁定
 
 - `rust-toolchain.toml`：`channel = "stable"`，`components = ["rustfmt", "clippy"]`。
-- `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.5.1`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 以 `=0.5.1` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/`TECH_STACK.md` §7-nsh-version-locking.md`）。
+- `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.6.0`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 与 `apps/cli/Cargo.toml` 的 `nsh-bundler` / `nsh-core` / `nsh-base` 以 `=0.6.0` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/`TECH_STACK.md` §7-nsh-version-locking.md`）。
 - Node / 包管理：Bun 1.4（`apps/server`）；`apps/server/bun.lock` 提交入库，本地门禁用 `bun install`（`--frozen-lockfile` 可用）；根 `Cargo.lock` 提交入库。
 
 ### 4.2 静态检查清单
@@ -150,7 +150,7 @@
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lint | 同上 | 可运行（clippy 已随 toolchain 锁定；警告即失败） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
 | `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（152 项 = 132 单元 + 20 集成/契约，见 §2.1） |
-| `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.5.1`） |
+| `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.6.0`） |
 | `nsh test tests/ui.test.tsx` | 界面逻辑（headless 引擎） | `shared/ui` | 可运行 |
 | `tsc --noEmit` | TS 类型检查（先 `wrangler types` 生成绑定类型） | `apps/server`（`bun run check`） | 可运行 |
 | `apps/server/scripts/smoke-local.sh` | 本机端到端冒烟（wrangler 本地模拟 D1 + DO + 路由，无需云账号；含登录方式发现端点与 `/device` 无人工登录入口的断言） | `apps/server` | 可运行 |

@@ -4,7 +4,7 @@
 //! 三件事决定了这里怎么写：
 //!
 //! 1. **编译器不重写**（铁律 10）：nsh 的 JSX 编译器发布在 crates.io 上
-//!    （`nsh-bundler = "=0.5.1"`，与 `.nsh-version` 同版、与宿主同一个运行时），
+//!    （`nsh-bundler = "=0.6.0"`，与 `.nsh-version` 同版、与宿主同一个运行时），
 //!    它把 TSX/TS 编成「只 import 原生模块（`nsh`、`nsh/base`、`nsh:rt`）的
 //!    ES module」；本模块只做目录、身份、产物落盘与清单。
 //! 2. **不重启**：宿主换应用是原地换（macOS `AppView::load` 的语义是

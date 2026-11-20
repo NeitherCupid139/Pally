@@ -105,7 +105,7 @@
 | 配置 | `toml`（`config.toml` 持久化模型选择等）+ `uuid` + `chrono` |
 | 网络探测 | `stun_codec` 0.3 + `bytecodec` 0.4、`socket2` 0.6、`libc` 0.2（NAT 映射探测） |
 | 异步 trait / 流 | `async-trait` 0.1、`futures` 0.3 |
-| Craft（ADR-0037） | **无编译依赖**：产物是模型直接写出的网页（HTML + 样式 / 脚本），不做 TSX 转译、也不引入编译器。代码里仍留着上一轮的 `nsh-bundler` `=0.5.1` 与 rolldown 家族回钉（`cargo update` 后要 `cargo update -p rolldown_std_utils --precise 1.2.13` 等），**待随 TSX 链路清理移除** |
+| Craft（ADR-0037） | **无编译依赖**：产物是模型直接写出的网页（HTML + 样式 / 脚本），不做 TSX 转译、也不引入编译器。代码里仍留着上一轮的 `nsh-bundler` `=0.6.0` 与 rolldown 家族回钉（`cargo update` 后要 `cargo update -p rolldown_std_utils --precise 1.2.13` 等），**待随 TSX 链路清理移除** |
 
 ### 1.5 交互形态
 
@@ -151,7 +151,7 @@ pally x <plugin_id> ...            # 生态扩展子命令透传
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.5.1`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新走平台官方渠道，不引入第三方更新框架（ADR-0028 已下线）。Windows / Linux 各自在本机构建，无交叉编译路径。GPUI 不在交付范围（ADR-0038）。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.6.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新走平台官方渠道，不引入第三方更新框架（ADR-0028 已下线）。Windows / Linux 各自在本机构建，无交叉编译路径。GPUI 不在交付范围（ADR-0038）。
 - 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
 - 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
 - 产物预览：宿主原生 `WKWebView`（独立 `NSWindow`）——文件模式只打开 `work_dir` 内 ≤ 20 MiB 的
@@ -289,7 +289,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.1`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.1`（严格相等，不等即构建失败，见 `TECH_STACK.md` §7）。Craft 产物是模型现写的网页，不需要 TSX 编译（ADR-0037）；代码里的 `nsh-bundler` 依赖待清理 |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.6.0`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 与 `apps/cli/Cargo.toml` 的 `nsh-bundler` / `nsh-core` / `nsh-base` 用精确版本 `=0.6.0`（严格相等，不等即构建失败，见 `TECH_STACK.md` §7）。Craft 产物是模型现写的网页，不需要 TSX 编译（ADR-0037）；代码里的 `nsh-bundler` 依赖待清理 |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `octet-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
 | Bun / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | Bun 1.4；`apps/server/bun.lock` 提交入库 |
