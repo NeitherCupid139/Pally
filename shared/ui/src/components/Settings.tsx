@@ -367,10 +367,7 @@ function AccountSection(props: SettingsProps) {
           </Text>
           <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{USER.email} · 本机账户</Text>
         </View>
-        <Group
-          title="个人资料"
-          footer="名字只改本机显示；账户邮箱由 pally CLI 的 device.* 绑定，尚未接入，所以这里只读。"
-        >
+        <Group title="个人资料">
           <Row
             divider={false}
             title="名字"
@@ -409,10 +406,7 @@ function AccountSection(props: SettingsProps) {
             }
           />
         </Group>
-        <Group
-          title="套餐"
-          footer="额度与用时由 pally CLI 上报；订阅与支付在 Dodo 托管收银台完成，权益由 webhook 回传后生效。"
-        >
+        <Group title="套餐">
           <Row
             divider={false}
             title="订阅管理"
@@ -458,10 +452,7 @@ function GeneralSection(props: SettingsProps) {
 
     return (
       <>
-        <Group
-          title="外观"
-          footer="深色目前只覆盖部分界面（侧栏、会话、任务），其余仍是浅色，正在逐面板迁移。"
-        >
+        <Group title="外观">
           <Row
             divider={false}
             title="深浅色"
@@ -1372,10 +1363,7 @@ function McpSection() {
 
   return (
     <>
-      <Group
-        title="MCP 服务器"
-        footer="配置写在本机 <data_dir>/mcp.json，与 Claude / Cursor 的 mcpServers 同形。外部工具统一按 R2 判风险，调用时会停在审批闸门；env / header 的值只在 CLI 侧保存，不回传到界面。远程 url 目前仅保存配置，工具连接走 stdio。"
-      >
+      <Group title="MCP 服务器">
         <Each of={servers()} key={(s) => s.name}>
           {(s) => (
             <Row
@@ -1585,10 +1573,7 @@ function SkillsSection() {
 
   return (
     <>
-      <Group
-        title="技能"
-        footer="启用中的技能指令会全局拼进系统提示词。只影响模型看到的文字，不授予新工具、不改变风险与审批。指令属于本机数据，不落日志正文。"
-      >
+      <Group title="技能">
         <Each of={skills()} key={(s) => s.id}>
           {(s) => (
             <Row
@@ -1608,7 +1593,7 @@ function SkillsSection() {
           <Row
             divider={false}
             title="还没有技能"
-            sub="技能从本机 skills.json 读取；新建一段可复用的指令包"
+            sub="新建一段可复用的指令包"
             right={<StyledButton label="新建" variant={2} size="sm" onPress={startNew} />}
             onClick={startNew}
           />

@@ -1034,18 +1034,10 @@ export function CommsPage(props: {
               >
                 <Icons name="message-circle" size={16} color="#2457C5" />
               </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ fontSize: 13.5, fontWeight: "600" }}>通讯</Text>
-                <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                  连接 pally 后，接入真实的 IM 会话：飞书 / 钉钉 / 微信（扫码或手填）、Telegram / Slack（手填 token）。
-                </Text>
               </View>
             </View>
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-              飞书、Lark（国际版）、钉钉（扫码 / 手填）、微信（扫码，微信 ClawBot
-              官方插件通道）、Telegram / Slack（手填 token）。WhatsApp 暂未接入：官方
-              API 是 webhook 推送、需要公网入口，本地 CLI 接不了；这里不会用假按钮冒充。
-            </Text>
           </View>
         </ScrollShadow>
       </If>
