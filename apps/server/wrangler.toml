@@ -26,9 +26,9 @@ new_sqlite_classes = ["TunnelDO"]
 [vars]
 # 兼容旧入口（设置页 / 未指定档位时）；推荐分别配置三档静态收款链接。
 DODO_CHECKOUT_URL = ""
-DODO_CHECKOUT_URL_PLUS = ""
-DODO_CHECKOUT_URL_PRO = ""
-DODO_CHECKOUT_URL_ULTRA = ""
+DODO_CHECKOUT_URL_PLUS = "https://checkout.dodopayments.com/buy/pdt_0NsPaNfkI4yuYgY0Eq5Mr?quantity=1&redirect_url=https://pally-server.2694674113.workers.dev%2Fv1%2Fhealth"
+DODO_CHECKOUT_URL_PRO = "https://checkout.dodopayments.com/buy/pdt_0NsPaYHDEqfYUSFH1wWcD?quantity=1&redirect_url=https://pally-server.2694674113.workers.dev%2Fv1%2Fhealth"
+DODO_CHECKOUT_URL_ULTRA = "https://checkout.dodopayments.com/buy/pdt_0NsPaobjqPE8wuJq64WmY?quantity=1&redirect_url=https://pally-server.2694674113.workers.dev%2Fv1%2Fhealth"
 DODO_PLAN = "pro"
 
 [[d1_databases]]

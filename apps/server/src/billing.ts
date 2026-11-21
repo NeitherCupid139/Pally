@@ -13,7 +13,7 @@
  * - 权益按登录用户 ID 对齐：结账 URL 带 `metadata_pally_user_id` / `metadata_pally_plan`，
  *   webhook 优先读 metadata；无 metadata 的老事件回落 email（兼容旧订单）；
  *   事件白名单：`payment.succeeded` / `subscription.active` → active，
- *   `subscription.canceled` / `subscription.expired` → canceled；其余只记订单。
+ *   `subscription.cancelled` / `subscription.canceled` / `subscription.expired` → canceled；其余只记订单。
  * - 没配 secret / 链接时 fail closed（503），不吐半截行为。
  */
 
@@ -215,7 +215,10 @@ export async function dodoWebhook(c: Context<{ Bindings: RelayEnv }>): Promise<R
 
   // 权益白名单：其余事件类型只记订单不改权益。
   const toActive = type === "payment.succeeded" || type === "subscription.active"
-  const toCanceled = type === "subscription.canceled" || type === "subscription.expired"
+  const toCanceled =
+    type === "subscription.cancelled" ||
+    type === "subscription.canceled" ||
+    type === "subscription.expired"
   if (subject && (toActive || toCanceled)) {
     const status = toActive ? "active" : "canceled"
     await db
