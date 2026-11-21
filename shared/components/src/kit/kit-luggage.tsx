@@ -226,7 +226,7 @@ function drawScene(cx: CanvasRenderingContext2D) {
 }
 
 /** 尺寸读数药丸（原型的 .dim-badge）：绝对定位叠在画布标注线旁。 */
-function Reading(props: { x: number; y: number; value: string }) {
+function Reading(props: { x: number; y: number; value: string; compact?: boolean }) {
 	return (
 		<View
 			style={{
@@ -235,12 +235,20 @@ function Reading(props: { x: number; y: number; value: string }) {
 				top: props.y,
 				backgroundColor: "#ffffff",
 				borderRadius: 999,
-				paddingHorizontal: 9,
+				paddingHorizontal: props.compact ? 10 : 9,
 				paddingVertical: 4,
 				boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
 			}}
 		>
-			<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "500", color: "#4a4a48" }}>
+			<Text
+				style={{
+					fontSize: props.compact ? 13.5 : 11.5,
+					lineHeight: props.compact ? 16 : 14,
+					fontWeight: "500",
+					color: "#4a4a48",
+					numberOfLines: 1,
+				}}
+			>
 				{props.value}
 			</Text>
 		</View>
@@ -248,19 +256,34 @@ function Reading(props: { x: number; y: number; value: string }) {
 }
 
 /** 规格格：小标签 + 大数值；换字时透明度下沉 120ms 再落新值。 */
-function Spec(props: { label: string; value: string; updating: () => boolean }) {
+function Spec(props: {
+	label: string;
+	value: string;
+	updating: () => boolean;
+	compact?: boolean;
+	flex?: number;
+}) {
 	return (
-		<View style={{ flex: 1, gap: 4 }}>
-			<Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: "600", color: MUTED }}>
+		<View style={{ flex: props.flex ?? 1, minWidth: 0, gap: props.compact ? 2 : 4 }}>
+			<Text
+				style={{
+					fontSize: props.compact ? 9 : 10,
+					lineHeight: props.compact ? 12 : 13,
+					fontWeight: "600",
+					color: MUTED,
+					numberOfLines: 1,
+				}}
+			>
 				{props.label}
 			</Text>
 			<Text
 				accessibilityLabel={props.value}
 				style={{
-					fontSize: 25,
-					lineHeight: 30,
-					fontWeight: "500",
+					fontSize: props.compact ? 15 : 19,
+					lineHeight: props.compact ? 19 : 24,
+					fontWeight: "600",
 					color: INK,
+					numberOfLines: 1,
 					opacity: props.updating() ? 0.35 : 1,
 					transform: [{ translateY: props.updating() ? 2 : 0 }],
 					transitionProperty: "opacity, transform",
@@ -310,7 +333,133 @@ export function LuggageCard(props: { size?: WidgetSizeInput; width?: number; sty
 	};
 
 	const shownSize = () => SIZES[shown()];
-	const segW = () => Math.max(0, (trackW() - 10) / 4);
+	const segPad = medium ? 4 : 3;
+	const segH = medium ? 34 : 28;
+	const segW = () => Math.max(0, (trackW() - segPad * 2) / 4);
+	const stageBaseScale = medium ? 0.8 : 0.56;
+
+	const renderHeader = () => (
+		<View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+			<Text
+				style={{
+					fontSize: medium ? 20 : 15,
+					lineHeight: medium ? 24 : 20,
+					fontWeight: "600",
+					color: INK,
+				}}
+			>
+				Luggage
+			</Text>
+			<Text
+				style={{
+					fontSize: medium ? 12 : 10.5,
+					lineHeight: medium ? 16 : 14,
+					fontWeight: "500",
+					color: MUTED,
+					numberOfLines: 1,
+					opacity: updating() ? 0.35 : 1,
+					transitionProperty: "opacity",
+					transitionDuration: 200,
+				}}
+			>
+				{`${shownSize().h} × ${shownSize().w} × ${shownSize().d} cm`}
+			</Text>
+		</View>
+	);
+
+	const renderStage = () => (
+		<View
+			style={{
+				width: STAGE_W,
+				height: STAGE_H,
+				marginTop: medium ? -6 : -4,
+				transform: [{ scale: stageBaseScale * SIZES[active()].scale }],
+				transitionProperty: "transform",
+				transitionDuration: 450,
+				transitionTimingFunction: EASE_OUT,
+			}}
+		>
+			<Canvas style={{ width: STAGE_W, height: STAGE_H }} draw={(cx) => drawScene(cx)} />
+			<Reading x={medium ? 24 : 8} y={103} value={`${shownSize().h} cm`} compact={!medium} />
+			<Reading x={medium ? 90 : 82} y={medium ? 230 : 229} value={`${shownSize().w} cm`} compact={!medium} />
+			<Reading x={medium ? 218 : 215} y={medium ? 214 : 213} value={`${shownSize().d} cm`} compact={!medium} />
+		</View>
+	);
+
+	const renderSpecs = () => (
+		<View style={{ flexDirection: "row", gap: medium ? 10 : 6, paddingHorizontal: 2 }}>
+			<Spec label="VOLUME" value={shownSize().volume} updating={updating} compact={!medium} flex={1} />
+			<Spec label="MAX WEIGHT" value={shownSize().weight} updating={updating} compact={!medium} flex={1.05} />
+			<Spec label="GOOD FOR" value={shownSize().goodFor} updating={updating} compact={!medium} flex={1.25} />
+		</View>
+	);
+
+	const renderSegments = () => (
+		<View
+			onLayout={({ bounds }) => measureTrack(bounds.size.width)}
+			style={{
+				position: "relative",
+				flexDirection: "row",
+				padding: segPad,
+				borderRadius: 999,
+				backgroundColor: "rgba(215, 213, 208, 0.45)",
+				boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.05)",
+			}}
+		>
+			<View
+				style={{
+					position: "absolute",
+					top: segPad,
+					left: segPad,
+					width: segW(),
+					height: segH,
+					borderRadius: 999,
+					backgroundColor: "#ffffff",
+					boxShadow: "0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04)",
+					transform: [{ translateX: segW() * active() }],
+					zIndex: 0,
+					pointerEvents: "none",
+					...(ready() && !reduceMotion()
+						? {
+								transitionProperty: "transform, width",
+								transitionDuration: 350,
+								transitionTimingFunction: EASE_OUT,
+							}
+						: {}),
+				}}
+			/>
+			{SIZES.map((s, i) => (
+				<Button
+					onPress={() => select(i)}
+					selected={active() === i}
+					accessibilityLabel={`切换到 ${s.label} 档`}
+					style={{
+						flex: 1,
+						height: segH,
+						borderRadius: 999,
+						alignItems: "center",
+						justifyContent: "center",
+						backgroundColor: "transparent",
+						zIndex: 1,
+					}}
+				>
+					<Text
+						style={{
+							fontSize: medium ? 12.5 : 11.5,
+							lineHeight: medium ? 17 : 15,
+							fontWeight: active() === i ? "600" : "500",
+							color: active() === i ? INK : "#6e6d6a",
+							numberOfLines: 1,
+							transitionProperty: "color",
+							transitionDuration: 250,
+						}}
+					>
+						{s.label}
+					</Text>
+				</Button>
+			))}
+		</View>
+	);
 
 	return (
 		<View
@@ -322,110 +471,42 @@ export function LuggageCard(props: { size?: WidgetSizeInput; width?: number; sty
 				borderRadius: 28,
 				borderWidth: 1,
 				borderColor: "rgba(255, 255, 255, 0.7)",
-				paddingHorizontal: medium ? 26 : 18,
-				paddingTop: medium ? 20 : 14,
+				paddingHorizontal: medium ? 22 : 14,
+				paddingTop: medium ? 18 : 12,
 				paddingBottom: medium ? 18 : 12,
-				justifyContent: "space-between",
+				...(medium
+					? { flexDirection: "row", alignItems: "stretch", gap: 16 }
+					: { gap: 6 }),
 				backgroundImage: "linear-gradient(180deg, #faf9f7 0%, #f3f2ef 100%)",
 				boxShadow:
 					"0 24px 60px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
 				...props.style,
 			}}
 		>
-			<Text style={{ fontSize: 19, lineHeight: 24, fontWeight: "600", color: INK, marginBottom: 12 }}>
-				Luggage
-			</Text>
-
-			{/* 舞台：画布 + 读数药丸，随档位整体缩放 */}
-			<View style={{ height: 280, alignItems: "center", justifyContent: "center", marginBottom: 14 }}>
-				<View
-					style={{
-						width: STAGE_W,
-						height: STAGE_H,
-						transform: [{ scale: SIZES[active()].scale }],
-						transitionProperty: "transform",
-						transitionDuration: 450,
-						transitionTimingFunction: EASE_OUT,
-					}}
-				>
-					<Canvas style={{ width: STAGE_W, height: STAGE_H }} draw={(cx) => drawScene(cx)} />
-					<Reading x={24} y={103} value={`${shownSize().h} cm`} />
-					<Reading x={90} y={230} value={`${shownSize().w} cm`} />
-					<Reading x={218} y={214} value={`${shownSize().d} cm`} />
-				</View>
-			</View>
-
-			{/* 三格规格 */}
-			<View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 4, paddingTop: 6, marginBottom: 22 }}>
-				<Spec label="VOLUME" value={shownSize().volume} updating={updating} />
-				<Spec label="MAX WEIGHT" value={shownSize().weight} updating={updating} />
-				<Spec label="GOOD FOR" value={shownSize().goodFor} updating={updating} />
-			</View>
-
-			{/* 四档分段选择器 */}
-			<View
-				onLayout={({ bounds }) => measureTrack(bounds.size.width)}
-				style={{
-					position: "relative",
-					flexDirection: "row",
-					padding: 5,
-					borderRadius: 999,
-					backgroundColor: "rgba(215, 213, 208, 0.45)",
-					boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.05)",
-				}}
-			>
-				<View
-					style={{
-						position: "absolute",
-						top: 5,
-						left: 5,
-						width: segW(),
-						height: 36,
-						borderRadius: 999,
-						backgroundColor: "#ffffff",
-						boxShadow: "0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04)",
-						transform: [{ translateX: segW() * active() }],
-						zIndex: 0,
-						pointerEvents: "none",
-						...(ready() && !reduceMotion()
-							? {
-									transitionProperty: "transform, width",
-									transitionDuration: 350,
-									transitionTimingFunction: EASE_OUT,
-								}
-							: {}),
-					}}
-				/>
-				{SIZES.map((s, i) => (
-					<Button
-						onPress={() => select(i)}
-						selected={active() === i}
-						accessibilityLabel={`切换到 ${s.label} 档`}
-						style={{
-							flex: 1,
-							height: 36,
-							borderRadius: 999,
-							alignItems: "center",
-							justifyContent: "center",
-							backgroundColor: "transparent",
-							zIndex: 1,
-						}}
-					>
-						<Text
-							style={{
-								fontSize: 13.5,
-								lineHeight: 18,
-								fontWeight: active() === i ? "600" : "500",
-								color: active() === i ? INK : "#6e6d6a",
-								transitionProperty: "color",
-								transitionDuration: 250,
-							}}
-						>
-							{s.label}
-						</Text>
-					</Button>
-				))}
-			</View>
+			{medium ? (
+				<>
+					{/* 左侧舞台：画布 + 读数药丸，随档位整体缩放 */}
+					<View style={{ width: 248, alignItems: "center", justifyContent: "center" }}>
+						{renderStage()}
+					</View>
+					{/* 右侧信息区：标题 + 三格规格 + 四档分段选择器 */}
+					<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between", paddingVertical: 4 }}>
+						{renderHeader()}
+						{renderSpecs()}
+						{renderSegments()}
+					</View>
+				</>
+			) : (
+				<>
+					{renderHeader()}
+					{/* 舞台：按小卡剩余高度等比缩放，确保四档都不裁切 */}
+					<View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center" }}>
+						{renderStage()}
+					</View>
+					{renderSpecs()}
+					{renderSegments()}
+				</>
+			)}
 		</View>
 	);
 }
