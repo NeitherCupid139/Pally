@@ -108,7 +108,8 @@ export async function dodoCheckout(c: Context<{ Bindings: RelayEnv }>): Promise<
     pro: env.DODO_CHECKOUT_URL_PRO,
     ultra: env.DODO_CHECKOUT_URL_ULTRA,
   }
-  const base = (plan ? byPlan[plan] : undefined) || env.DODO_CHECKOUT_URL
+  // 设置页 / 侧栏入口不带 plan：回落 Pro，避免兜底链接为空导致 503。
+  const base = (plan ? byPlan[plan] : undefined) || env.DODO_CHECKOUT_URL || env.DODO_CHECKOUT_URL_PRO
   if (!base) {
     return c.json(
       {

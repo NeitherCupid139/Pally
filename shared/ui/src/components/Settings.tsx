@@ -412,7 +412,7 @@ function AccountSection(props: SettingsProps) {
             title="订阅管理"
             sub="打开收银台完成支付或调整续订"
             right={
-              <StyledButton label="打开" variant={2} size="sm" onPress={() => openBillingCheckout()} />
+              <StyledButton label="打开" variant={2} size="sm" onPress={() => openBillingCheckout("pro")} />
             }
           />
           <Row

@@ -1540,7 +1540,7 @@ export default function Sidebar(props: {
               variant={0}
               onPress={() => {
                 closeAccountMenu()
-                openBillingCheckout()
+                openBillingCheckout("pro")
               }}
             />
           </View>
