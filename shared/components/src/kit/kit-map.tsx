@@ -65,12 +65,58 @@ export interface MapViewProps {
 	height?: number;
 	width?: number;
 	title?: string;
+	provider?: "amap" | "osm";
+	mapStyle?: "standard" | "satellite";
+	coordSystem?: "wgs84" | "gcj02";
+	routeColor?: string;
+	amapKey?: string;
+	amapSecurityCode?: string;
 }
 
 const TILE = 256;
 const OSM_TILES = "https://tile.openstreetmap.org";
+const MIN_ZOOM = 3;
+const MAX_ZOOM = 18;
 
-/** WGS84 → Web Mercator 世界像素（1 瓦片 = 256 px）。 */
+// WGS84 -> GCJ-02 火星坐标系纠偏（仅中国大陆境内生效，境外原样透传）
+const PI = Math.PI;
+const AXIS = 6378245.0;
+const EE = 0.00669342162296594323;
+
+function outOfChina(lat: number, lon: number): boolean {
+	return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271;
+}
+
+function deltaLat(x: number, y: number): number {
+	let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+	ret += ((20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0) / 3.0;
+	ret += ((20.0 * Math.sin(y * PI) + 40.0 * Math.sin((y / 3.0) * PI)) * 2.0) / 3.0;
+	ret += ((160.0 * Math.sin((y / 12.0) * PI) + 320.0 * Math.sin((y * PI) / 30.0)) * 2.0) / 3.0;
+	return ret;
+}
+
+function deltaLon(x: number, y: number): number {
+	let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+	ret += ((20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0) / 3.0;
+	ret += ((20.0 * Math.sin(x * PI) + 40.0 * Math.sin((x / 3.0) * PI)) * 2.0) / 3.0;
+	ret += ((150.0 * Math.sin((x / 12.0) * PI) + 300.0 * Math.sin((x / 30.0) * PI)) * 2.0) / 3.0;
+	return ret;
+}
+
+export function wgs84ToGcj02(lat: number, lon: number): { lat: number; lon: number } {
+	if (outOfChina(lat, lon)) return { lat, lon };
+	let dLat = deltaLat(lon - 105.0, lat - 35.0);
+	let dLon = deltaLon(lon - 105.0, lat - 35.0);
+	const radLat = (lat / 180.0) * PI;
+	let magic = Math.sin(radLat);
+	magic = 1 - EE * magic * magic;
+	const sqrtMagic = Math.sqrt(magic);
+	dLat = (dLat * 180.0) / (((AXIS * (1 - EE)) / (magic * sqrtMagic)) * PI);
+	dLon = (dLon * 180.0) / ((AXIS / sqrtMagic) * Math.cos(radLat) * PI);
+	return { lat: lat + dLat, lon: lon + dLon };
+}
+
+/** WGS84 / GCJ-02 → Web Mercator 世界像素（1 瓦片 = 256 px）。 */
 function project(lat: number, lon: number, zoom: number): { x: number; y: number } {
 	const size = TILE * 2 ** zoom;
 	const x = ((lon + 180) / 360) * size;
@@ -79,15 +125,18 @@ function project(lat: number, lon: number, zoom: number): { x: number; y: number
 	return { x, y };
 }
 
-/** 视口覆盖的瓦片；横向绕世界一圈，纵向越界丢弃。 */
+/** 视口覆盖的瓦片；默认高德高分栅格瓦片，卫星模式自动叠加路网注记。 */
 function tilesFor(
 	zoom: number,
 	left: number,
 	top: number,
 	width: number,
 	height: number,
+	provider: "amap" | "osm",
+	style: "standard" | "satellite",
 ): { key: string; src: string; left: number; top: number }[] {
-	const count = 2 ** zoom;
+	const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(zoom)));
+	const count = 2 ** z;
 	const x0 = Math.floor(left / TILE);
 	const x1 = Math.floor((left + width - 1) / TILE);
 	const y0 = Math.max(0, Math.floor(top / TILE));
@@ -96,12 +145,37 @@ function tilesFor(
 	for (let ty = y0; ty <= y1; ty++) {
 		for (let tx = x0; tx <= x1; tx++) {
 			const wx = ((tx % count) + count) % count;
-			tiles.push({
-				key: `${zoom}/${tx}/${ty}`,
-				src: `${OSM_TILES}/${zoom}/${wx}/${ty}.png`,
-				left: Math.round(tx * TILE - left),
-				top: Math.round(ty * TILE - top),
-			});
+			const sub = ((wx + ty) & 3) + 1;
+			const px = Math.round(tx * TILE - left);
+			const py = Math.round(ty * TILE - top);
+			if (provider === "osm") {
+				tiles.push({
+					key: `osm/${z}/${tx}/${ty}`,
+					src: `${OSM_TILES}/${z}/${wx}/${ty}.png`,
+					left: px,
+					top: py,
+				});
+			} else if (style === "satellite") {
+				tiles.push({
+					key: `sat/${z}/${tx}/${ty}`,
+					src: `https://webst0${sub}.is.autonavi.com/appmaptile?style=6&x=${wx}&y=${ty}&z=${z}`,
+					left: px,
+					top: py,
+				});
+				tiles.push({
+					key: `lbl/${z}/${tx}/${ty}`,
+					src: `https://webst0${sub}.is.autonavi.com/appmaptile?style=8&x=${wx}&y=${ty}&z=${z}`,
+					left: px,
+					top: py,
+				});
+			} else {
+				tiles.push({
+					key: `std/${z}/${tx}/${ty}`,
+					src: `https://webrd0${sub}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=7&x=${wx}&y=${ty}&z=${z}`,
+					left: px,
+					top: py,
+				});
+			}
 		}
 	}
 	return tiles;
@@ -151,11 +225,14 @@ function drawPin(color: string) {
 export function MapView(props: MapViewProps) {
 	const height = () => props.height ?? 240;
 	const width = () => props.width ?? 360;
-	const zoom = () => props.zoom ?? 12;
+	const provider = (): "amap" | "osm" => props.provider ?? "amap";
+	const coordSystem = (): "wgs84" | "gcj02" => props.coordSystem ?? "wgs84";
+	const routeColor = () => props.routeColor ?? "#0285FF";
+	const initialZoom = () => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(props.zoom ?? 13)));
 	const center = () => {
 		if (props.center) return props.center;
 		const list = props.markers;
-		if (list.length === 0) return { lat: 37.7749, lon: -122.4194 };
+		if (list.length === 0) return { lat: 31.2304, lon: 121.4737 };
 		let lat = 0;
 		let lon = 0;
 		for (const m of list) {
@@ -164,13 +241,23 @@ export function MapView(props: MapViewProps) {
 		}
 		return { lat: lat / list.length, lon: lon / list.length };
 	};
+	const mapCoord = (lat: number, lon: number) => {
+		if (provider() === "osm" || coordSystem() === "gcj02") return { lat, lon };
+		return wgs84ToGcj02(lat, lon);
+	};
+
+	const currentZoom = signal<number>(initialZoom());
+	const layerMode = signal<"standard" | "satellite">(props.mapStyle ?? "standard");
+
 	/** 视口锚点：世界像素里视口左上角的当前位置。拖动把累计位移并进来重锚，
 	 *  瓦片 / 钉子 / 路线坐标都挂在它上，只在重锚帧重排。 */
-	const c0 = project(center().lat, center().lon, zoom());
+	const c0Coord = mapCoord(center().lat, center().lon);
+	const c0 = project(c0Coord.lat, c0Coord.lon, currentZoom());
 	const base = signal({ x: c0.x - width() / 2, y: c0.y - height() / 2 });
 	/** 经纬度 → 世界层内像素（拖动位移由世界层 transform 统一承担）。 */
 	const toScreen = (lat: number, lon: number) => {
-		const p = project(lat, lon, zoom());
+		const pt = mapCoord(lat, lon);
+		const p = project(pt.lat, pt.lon, currentZoom());
 		const b = base();
 		return { x: p.x - b.x, y: p.y - b.y };
 	};
@@ -181,8 +268,16 @@ export function MapView(props: MapViewProps) {
 	const offY = createAnimatedValue(0);
 	const pan = { x: 0, y: 0 };
 	const dragStart = { x: 0, y: 0 };
+	const clearPan = () => {
+		pan.x = 0;
+		pan.y = 0;
+		dragStart.x = 0;
+		dragStart.y = 0;
+		offX.set(0);
+		offY.set(0);
+	};
 	const rebase = () => {
-		base.set({ x: base().x + pan.x, y: base().y + pan.y });
+		base.set({ x: base().x - pan.x, y: base().y - pan.y });
 		dragStart.x -= pan.x;
 		dragStart.y -= pan.y;
 		pan.x = 0;
@@ -209,6 +304,33 @@ export function MapView(props: MapViewProps) {
 		},
 	});
 
+	const centerOn = (lat: number, lon: number, targetZoom = currentZoom()) => {
+		const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(targetZoom)));
+		const pt = mapCoord(lat, lon);
+		const p = project(pt.lat, pt.lon, z);
+		clearPan();
+		currentZoom.set(z);
+		base.set({ x: p.x - width() / 2, y: p.y - height() / 2 });
+	};
+
+	const stepZoom = (delta: number) => {
+		const prev = currentZoom();
+		const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev + delta));
+		if (next === prev) return;
+		const factor = 2 ** (next - prev);
+		const b = base();
+		const cx = (b.x - pan.x + width() / 2) * factor;
+		const cy = (b.y - pan.y + height() / 2) * factor;
+		clearPan();
+		currentZoom.set(next);
+		base.set({ x: cx - width() / 2, y: cy - height() / 2 });
+	};
+
+	const resetView = () => {
+		const c = center();
+		centerOn(c.lat, c.lon, initialZoom());
+	};
+
 	const active = signal<string>(props.activeId ?? (props.markers[0]?.id ?? ""));
 	const activeMarker = () => props.markers.find((m) => m.id === active()) ?? props.markers[0];
 
@@ -217,14 +339,20 @@ export function MapView(props: MapViewProps) {
 		props.onSelect?.(m);
 	};
 
-	/** 宿主态载荷（ADR-0026）：activeId 跟随选中信号，选中变化也推给页面。 */
+	/** 宿主态载荷（ADR-0026）：activeId / 图层 / 高德配置实时同步给 WKWebView。 */
 	const hostState = () =>
 		JSON.stringify({
 			markers: props.markers,
 			center: center(),
-			zoom: zoom(),
+			zoom: initialZoom(),
 			route: props.showRoute !== false,
+			routeColor: routeColor(),
 			activeId: active(),
+			provider: provider(),
+			mapStyle: layerMode(),
+			coordSystem: coordSystem(),
+			amapKey: props.amapKey ?? "",
+			amapSecurityCode: props.amapSecurityCode ?? "",
 		});
 
 	const drawRoute = (ctx: CanvasRenderingContext2D, size: CanvasSize) => {
@@ -243,12 +371,12 @@ export function MapView(props: MapViewProps) {
 			if (i === 0) ctx.moveTo(p.x, p.y);
 			else ctx.lineTo(p.x, p.y);
 		}
-		// 半透明外晕 + 实线
-		ctx.strokeStyle = "rgba(2,133,255,0.22)";
-		ctx.lineWidth = 8;
+		// 高德风格路线：半透明外晕 + 高饱和主线
+		ctx.strokeStyle = pinAlpha(routeColor(), 0.24);
+		ctx.lineWidth = 9;
 		ctx.stroke();
-		ctx.strokeStyle = "#0285FF";
-		ctx.lineWidth = 3.5;
+		ctx.strokeStyle = routeColor();
+		ctx.lineWidth = 4;
 		ctx.stroke();
 		ctx.restore();
 	};
@@ -293,11 +421,13 @@ export function MapView(props: MapViewProps) {
 					>
 						<Each
 							of={tilesFor(
-								zoom(),
+								currentZoom(),
 								base().x - TILE,
 								base().y - TILE,
 								width() + TILE * 2,
 								height() + TILE * 2,
+								provider(),
+								layerMode(),
 							)}
 							key={(t) => t.key}
 						>
@@ -333,7 +463,7 @@ export function MapView(props: MapViewProps) {
 						<Each of={props.markers} key={(m) => m.id}>
 							{(item, idx) => {
 								const m = item();
-								const p = toScreen(m.lat, m.lon);
+								const p = () => toScreen(m.lat, m.lon);
 								const isSel = () => active() === m.id;
 								const pinColor = m.color ?? T.accent;
 								return (
@@ -347,8 +477,8 @@ export function MapView(props: MapViewProps) {
 										focusStyle={{ transform: [{ scale: 1.06 }] }}
 										style={{
 											position: "absolute",
-											left: p.x,
-											top: p.y,
+											left: p().x,
+											top: p().y,
 											marginLeft: -PIN_CX,
 											marginTop: -PIN_TIP,
 											width: PIN_W,
@@ -413,16 +543,139 @@ export function MapView(props: MapViewProps) {
 									</View>
 								);
 							}}
-							</Each>
+						</Each>
+					</View>
+
+					{/* 高德风格悬浮控件：标准/卫星切换 + 缩放胶囊 + 重置视野 */}
+					<View
+						style={{
+							position: "absolute",
+							right: 10,
+							top: 10,
+							alignItems: "flex-end",
+							gap: 8,
+							zIndex: 20,
+						}}
+					>
+						<If when={provider() === "amap"}>
+							<View
+								style={{
+									flexDirection: "row",
+									backgroundColor: "rgba(255,255,255,0.94)",
+									borderRadius: 10,
+									borderWidth: 0.5,
+									borderColor: "rgba(0,0,0,0.08)",
+									overflow: "hidden",
+									boxShadow: TShadow.surface,
+								}}
+							>
+								<View
+									role="button"
+									accessibilityLabel="标准地图"
+									onPress={() => layerMode.set("standard")}
+									style={{
+										height: 26,
+										paddingHorizontal: 9,
+										alignItems: "center",
+										justifyContent: "center",
+										backgroundColor: layerMode() === "standard" ? "#18181B" : "transparent",
+									}}
+								>
+									<Text
+										style={{
+											fontSize: 11,
+											fontWeight: "600",
+											color: layerMode() === "standard" ? "#FFFFFF" : "rgba(0,0,0,0.58)",
+										}}
+									>
+										标准
+									</Text>
+								</View>
+								<View
+									role="button"
+									accessibilityLabel="卫星地图"
+									onPress={() => layerMode.set("satellite")}
+									style={{
+										height: 26,
+										paddingHorizontal: 9,
+										alignItems: "center",
+										justifyContent: "center",
+										backgroundColor: layerMode() === "satellite" ? "#18181B" : "transparent",
+									}}
+								>
+									<Text
+										style={{
+											fontSize: 11,
+											fontWeight: "600",
+											color: layerMode() === "satellite" ? "#FFFFFF" : "rgba(0,0,0,0.58)",
+										}}
+									>
+										卫星
+									</Text>
+								</View>
+							</View>
+						</If>
+
+						<View
+							style={{
+								backgroundColor: "rgba(255,255,255,0.94)",
+								borderRadius: 10,
+								borderWidth: 0.5,
+								borderColor: "rgba(0,0,0,0.08)",
+								overflow: "hidden",
+								alignItems: "center",
+								boxShadow: TShadow.surface,
+							}}
+						>
+							<View
+								role="button"
+								accessibilityLabel="放大"
+								onPress={() => stepZoom(1)}
+								hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
+								style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}
+							>
+								<Text style={{ fontSize: 15, fontWeight: "500", color: "#262626" }}>+</Text>
+							</View>
+							<View style={{ width: 18, height: 1, backgroundColor: "rgba(0,0,0,0.08)" }} />
+							<View
+								role="button"
+								accessibilityLabel="缩小"
+								onPress={() => stepZoom(-1)}
+								hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
+								style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}
+							>
+								<Text style={{ fontSize: 15, fontWeight: "500", color: "#262626" }}>−</Text>
+							</View>
+						</View>
+
+						<View
+							role="button"
+							accessibilityLabel="重置视野"
+							onPress={resetView}
+							hoverStyle={{ backgroundColor: "rgba(245,245,245,0.96)" }}
+							style={{
+								width: 30,
+								height: 30,
+								borderRadius: 10,
+								backgroundColor: "rgba(255,255,255,0.94)",
+								borderWidth: 0.5,
+								borderColor: "rgba(0,0,0,0.08)",
+								alignItems: "center",
+								justifyContent: "center",
+								boxShadow: TShadow.surface,
+							}}
+						>
+							<Text style={{ fontSize: 14, fontWeight: "500", color: "#262626" }}>◎</Text>
+						</View>
 					</View>
 	
-					{/* OSM 署名（瓦片使用政策要求常驻可见），不随地图拖动 */}
+					{/* 底部署名，不随地图拖动 */}
 					<View
 						style={{
 							position: "absolute",
 							right: 6,
 							bottom: 6,
-							paddingHorizontal: 5,
+							paddingHorizontal: 6,
 							paddingVertical: 2,
 							borderRadius: 4,
 							backgroundColor: "rgba(255,255,255,0.88)",
@@ -430,7 +683,7 @@ export function MapView(props: MapViewProps) {
 						}}
 					>
 						<Text style={{ fontSize: 9, color: "rgba(0,0,0,0.6)" }}>
-							© OpenStreetMap contributors
+							{provider() === "osm" ? "© OpenStreetMap contributors" : "© 高德地图"}
 						</Text>
 					</View>
 					</View>
@@ -462,6 +715,7 @@ export function MapView(props: MapViewProps) {
 						flexDirection: "row",
 						alignItems: "center",
 						justifyContent: "space-between",
+						gap: space.x2,
 					}}
 				>
 					<View style={{ gap: 2, flex: 1 }}>
@@ -492,10 +746,17 @@ export function MapView(props: MapViewProps) {
 					</View>
 
 					<StyledButton
-						label="查看地点"
+						label="定位"
 						size="sm"
 						variant={1}
-						icon="arrow-right"
+						icon="map-pin"
+						onPress={() => {
+							const m = activeMarker();
+							if (m) {
+								centerOn(m.lat, m.lon);
+								props.onSelect?.(m);
+							}
+						}}
 					/>
 				</View>
 			</If>
@@ -508,54 +769,55 @@ export function MapView(props: MapViewProps) {
 // ---------------------------------------------------------------------------
 
 export function MapDemo() {
-	const sfStops: MapMarkerData[] = [
+	const shanghaiStops: MapMarkerData[] = [
 		{
-			id: "s1",
-			title: "渡轮大厦市场",
-			category: "美食与集市",
-			lat: 37.7955,
-			lon: -122.3937,
-			color: "#0285FF",
-			note: "品尝旧金山本土精品咖啡与烘焙手作点心。",
-		},
-		{
-			id: "s2",
-			title: "渔人码头与 39 号码头",
+			id: "sh1",
+			title: "外滩万国建筑博览群",
 			category: "地标",
-			lat: 37.8087,
-			lon: -122.4098,
+			lat: 31.2400,
+			lon: 121.4906,
+			color: "#0285FF",
+			note: "黄浦江畔漫步，远眺陆家嘴天际线。",
+		},
+		{
+			id: "sh2",
+			title: "豫园与城隍庙",
+			category: "古建与小吃",
+			lat: 31.2272,
+			lon: 121.4921,
 			color: "#17A34A",
-			note: "看海狮晒太阳、品尝酸面包海鲜浓汤。",
+			note: "明代江南园林、九曲桥与南翔小笼。",
 		},
 		{
-			id: "s3",
-			title: "九曲花街",
-			category: "特色街区",
-			lat: 37.8021,
-			lon: -122.4187,
+			id: "sh3",
+			title: "陆家嘴滨江大道",
+			category: "江景",
+			lat: 31.2367,
+			lon: 121.4998,
 			color: "#F59E0B",
-			note: "世界上最弯曲的街道，两侧绣球花锦簇。",
+			note: "近距离打卡东方明珠与上海中心大厦。",
 		},
 		{
-			id: "s4",
-			title: "金门大桥观景台",
-			category: "壮丽全景",
-			lat: 37.8078,
-			lon: -122.475,
+			id: "sh4",
+			title: "武康大楼",
+			category: "历史街区",
+			lat: 31.2063,
+			lon: 121.4375,
 			color: "#EC4899",
-			note: "眺望海湾与橘红色钢梁斜拉锁的绝佳角度。",
+			note: "梧桐树影下的历史地标与沿街咖啡馆。",
 		},
 	];
 
 	return (
 		<View style={{ gap: space.x6, width: "100%" }}>
-			<DemoBlock title="一日路线与地图交互（OpenStreetMap 底图）">
+			<DemoBlock title="高德地图 · 城市路线与图层交互（免 Key 开箱即用）">
 				<MapView
-					markers={sfStops}
-					center={{ lat: 37.802, lon: -122.434 }}
+					markers={shanghaiStops}
+					center={{ lat: 31.228, lon: 121.478 }}
 					zoom={12}
 					showRoute={true}
-					height={240}
+					provider="amap"
+					height={260}
 				/>
 			</DemoBlock>
 		</View>
