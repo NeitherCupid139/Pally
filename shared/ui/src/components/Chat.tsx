@@ -1322,31 +1322,6 @@ export default function Chat(props: {
   const activityWorkLabel = () =>
     bridgeStatus() === "online" ? workingStatusLabel(botActivity()) : ""
   const workLabel = () => replySeenForWork() ? "" : activityWorkLabel()
-  /** 本轮回复已经开始落字（那条助手消息有正文）：三点气泡让位——气泡与「正在长字的
-   *  回复」是同一件事，不叠着画两个（2026-11-16）。 */
-  const replyTextVisible = () => {
-    const ids = props.replyingMessageIds?.() ?? []
-    for (const id of ids) {
-      const message = bot().messages.find((m) => m.id === id)
-      if (message && message.kind === "bot" && message.text.trim() !== "") return true
-    }
-    if (replyIdAtWorkStart !== null) {
-      const latest = latestBotReply()
-      if (latest && latest.id !== replyIdAtWorkStart && latest.text.trim() !== "") {
-        return true
-      }
-    }
-    return false
-  }
-  /** 三点气泡：消息流尾部唯一的「当前在干什么」表达——灰底气泡里三点 + 当前动作
-   *  （运行命令 / 获取当前位置 / 排队中 / 思考中…）。有工作动作、前台回合在跑、
-   *  或有 CLI 任务在跑时挂；落字 / 回复交接后让位给真实正文（2026-11-16 人工指示）。 */
-  const typingBubble = () =>
-    bridgeStatus() === "online" &&
-    !replyTextVisible() &&
-    !replyHandoff() &&
-    !replySeenForWork() &&
-    (!!props.replying?.() || !!props.typing() || !!workLabel())
   const latestBotReply = (): Extract<Message, { kind: "bot" }> | null => {
     const messages = bot().messages
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -1355,9 +1330,46 @@ export default function Chat(props: {
     }
     return null
   }
+  /** 最近一条已落地的助理产出（文字气泡、ready 天气卡或富卡片）：纯卡片回复也算已回复。 */
+  const latestAssistantOutputId = (): string | null => {
+    const messages = bot().messages
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]
+      if (!message) continue
+      if (message.kind === "bot" && message.text.trim() !== "") return message.id
+      if (message.kind === "weather" && message.state === "ready") return message.id
+      if (message.kind === "card") return message.id
+    }
+    return null
+  }
+  /** 本轮回复已经开始落字或落地卡片：三点气泡让位——不再叠着画两个。 */
+  const replyTextVisible = () => {
+    const ids = props.replyingMessageIds?.() ?? []
+    for (const id of ids) {
+      const message = bot().messages.find((m) => m.id === id)
+      if (message && message.kind === "bot" && message.text.trim() !== "") return true
+    }
+    if (outputIdAtWorkStart !== undefined) {
+      const latestOut = latestAssistantOutputId()
+      if (latestOut && latestOut !== outputIdAtWorkStart) {
+        return true
+      }
+    }
+    return false
+  }
+  /** 三点气泡：消息流尾部唯一的「当前在干什么」表达——灰底气泡里三点 + 当前动作
+   *  （运行命令 / 获取当前位置 / 排队中 / 思考中…）。有工作动作、前台回合在跑、
+   *  或有 CLI 任务在跑时挂；落字 / 卡片落地 / 回复交接后让位给真实内容。 */
+  const typingBubble = () =>
+    bridgeStatus() === "online" &&
+    !replyTextVisible() &&
+    !replyHandoff() &&
+    !replySeenForWork() &&
+    (!!props.replying?.() || !!props.typing() || !!workLabel())
   let observedBotId = bot().id
   let activeWorkKey = ""
   let replyIdAtWorkStart: string | null = null
+  let outputIdAtWorkStart: string | null | undefined = undefined
   let handoffTimer: ReturnType<typeof setTimeout> | null = null
   const clearReplyHandoff = () => {
     if (handoffTimer) clearTimeout(handoffTimer)
@@ -1370,24 +1382,31 @@ export default function Chat(props: {
     const activity = botActivity()
     const workKey = props.runningTask?.()?.taskId ?? activity?.title ?? currentBot.id
     const latest = latestBotReply()
+    const latestOut = latestAssistantOutputId()
     const taskState = botState()
     if (currentBot.id !== observedBotId) {
       observedBotId = currentBot.id
       activeWorkKey = ""
       replyIdAtWorkStart = null
+      outputIdAtWorkStart = undefined
       replySeenForWork.set(false)
       clearReplyHandoff()
     }
     if (activityLabel && workKey !== activeWorkKey) {
       activeWorkKey = workKey
       replyIdAtWorkStart = latest?.id ?? null
+      outputIdAtWorkStart = latestOut
       replySeenForWork.set(false)
       clearReplyHandoff()
     }
     const reply = replyAfterWork(replyIdAtWorkStart, latest, !!activityLabel, taskState)
-    if (!reply || !activeWorkKey || replySeenForWork()) return
+    const cardArrived =
+      outputIdAtWorkStart !== undefined &&
+      latestOut !== null &&
+      latestOut !== outputIdAtWorkStart
+    if ((!reply && !cardArrived) || !activeWorkKey || replySeenForWork()) return
     replySeenForWork.set(true)
-    if (reduceMotion()) return
+    if (!reply || reduceMotion()) return
     clearReplyHandoff()
     replyHandoff.set(reply)
     handoffTimer = setTimeout(() => {
