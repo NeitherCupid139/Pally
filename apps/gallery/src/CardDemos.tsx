@@ -184,20 +184,16 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 		);
 	},
 	"worldclock-card": () => {
+		// 固定 12:41 UTC 基准时刻：Seattle (04:41 AM 夜间深卡) + New York (07:41 AM 晨曦白卡)，
+		// medium 2×2 额外展示 London (12:41 PM 日间白卡) + Tokyo (09:41 PM 夜间深卡)。
+		const demoNow = new Date(Date.UTC(2026, 10, 20, 12, 41, 0));
 		const items = [
-			{ city: "旧金山", offset: -8 },
-			{ city: "伦敦", offset: 0 },
-			{ city: "东京", offset: 9 },
+			{ city: "Seattle", offset: -8 },
+			{ city: "New York", offset: -5 },
+			{ city: "London", offset: 0 },
+			{ city: "Tokyo", offset: 9 },
 		];
-		return (
-			<Variants
-				designs={[
-					{ label: "方案 A · 深色时刻表", render: (size) => <WorldClockCard size={size} title="跨国排会" me="上海" items={items} variant={1} /> },
-					{ label: "方案 B · 三栏对照", render: (size) => <WorldClockCard size={size} title="跨国排会" me="上海" items={items} variant={2} /> },
-					{ label: "方案 C · 表盘对照", render: (size) => <WorldClockCard size={size} title="跨国排会" me="上海" items={items} variant={3} /> },
-				]}
-			/>
-		);
+		return <CardSizes render={(size) => <WorldClockCard size={size} items={items} now={demoNow} />} />;
 	},
 	"month-card": () => {
 		const marks = [

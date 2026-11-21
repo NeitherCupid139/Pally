@@ -1,23 +1,23 @@
-// WorldClockCard —— 时区对照卡：多城市当前时刻 + 与本机的时差。
+// WorldClockCard —— 世界时钟卡（双层圆角壳 + 昼夜自适应城市子卡）。
 //
 // 数据由调用方给（任务结果里的 ```worldclock 围栏，见 `shared/ui/src/card-directive.ts`）：
-// 城市与 UTC 偏移是常识性生成内容（同对比先例）；**当前时刻不进围栏**——
-// 由本组件在渲染时按渲染时刻确定性推算，模型不写「现在几点」（同倒数日的
-// 剩余天数先例）。时间是渲染那一瞬的快照，不 tick。
+// 城市与 UTC 偏移是常识性生成内容；**当前时刻不进围栏**——由本组件在渲染时
+// 按渲染时刻确定性推算，模型不写「现在几点」。
 //
-// 三档设计（画廊并排比对，`variant` 1 = 默认）：
-//   1 深色时刻表：固定深色卡，时刻右对齐成一张机场时刻表；
-//   2 三栏对照：白色卡，城市按三栏铺开，时刻做主读数；
-//   3 表盘对照：白色卡，每城一枚 24 小时小表盘，昼夜一眼看出。
+// 视觉规格：
+// - 外壳为柔和浅灰圆角容器（#ECECEC，圆角 40，内边距 16），内嵌圆角城市子卡（圆角 26）；
+// - 夜间（< 6:00 或 >= 18:00）子卡为深炭黑底（#181817）+ 浅白等宽时刻 + 蓝月白云图标；
+// - 日间（6:00–17:59）子卡为纯白底（#FFFFFF）+ 深灰等宽时刻 + 晨曦日出 / 日间太阳图标；
+// - 城市名统一采用亮橙色（#F26513），时间使用 12 小时制（带前导零）+ 柔和 AM/PM；
+// - small（300×300）纵向排 2 张城市子卡；medium（600×300）以 2×2 网格排最多 4 张。
 
 import { Canvas, Text, View } from "nsh";
-import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type WorldClockVariant = 1 | 2 | 3;
 
 export interface WorldClockCity {
-	/** 城市名（「旧金山」）。 */
+	/** 城市名（「Seattle」「旧金山」）。 */
 	city: string;
 	/** UTC 偏移，小时（东京 9、旧金山 -8；15 分钟步进，尼泊尔 5.75）。 */
 	offset: number;
@@ -32,27 +32,27 @@ export interface WorldClockCardProps {
 	items: WorldClockCity[];
 	/** 脚注备注。 */
 	note?: string;
-	/** 设计档：1 深色时刻表（默认）/ 2 三栏对照 / 3 表盘对照。 */
+	/** 兼容保留的变体参数（当前统一呈现昼夜堆叠世界时钟风格）。 */
 	variant?: WorldClockVariant;
+	/** 可选渲染基准时刻（画廊预览用；缺省取当前系统时间）。 */
+	now?: Date;
 	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
 
-const SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
-const DARK_SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
+const SHELL_BG = "#ECECEC";
+const SHELL_SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.03), 0 10px 28px -8px rgba(0,0,0,0.08), 0 1px 3px 0 rgba(0,0,0,0.04)";
+const NIGHT_CARD_BG = "#181817";
+const DAY_CARD_BG = "#FFFFFF";
+const CITY_ORANGE = "#F26513";
+const NIGHT_TIME = "#F4F4F2";
+const NIGHT_MERIDIEM = "#7C7C7A";
+const DAY_TIME = "#333332";
+const DAY_MERIDIEM = "#8A8A88";
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
-const INK = "#18181b";
-const INK_FG = "#fafafa";
-const INK_MUTED = "rgba(250,250,250,0.55)";
-const INK_FAINT = "rgba(250,250,250,0.32)";
-const INK_LINE = "rgba(250,250,250,0.10)";
-const WORK = "#3b9e5f";
-const DAY = "#e8a23a";
-const NIGHT = "#8a8ff0";
 
 const pad2 = (n: number) => `${n < 10 ? "0" : ""}${n}`;
 
@@ -82,8 +82,7 @@ export function worldclockRow(
 	diffHours: number;
 } {
 	// 城市墙钟走纯 UTC 算术：固定偏移直接加在 UTC 毫秒上用 getUTC* 读回，
-	// 不借道设备本地 getter——旧算法「按本机偏移平移后用 getHours 读回」在平移
-	// 窗口跨过设备夏令时切换时会差 ±1 小时（连带走 dayShift / isWork / isDay）。
+	// 不借道设备本地 getter——避免跨夏令时切换差 ±1 小时。
 	const cityWall = new Date(now.getTime() + item.offset * 3_600_000);
 	const cityDayUtc = Date.UTC(cityWall.getUTCFullYear(), cityWall.getUTCMonth(), cityWall.getUTCDate());
 	const localDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -112,207 +111,221 @@ export function localOffsetHours(now: Date = new Date()): number {
 	return -now.getTimezoneOffset() / 60;
 }
 
-/** 按 `size` 分组（三栏对照用）。 */
-function chunk<T>(list: T[], size: number): T[][] {
-	const out: T[][] = [];
-	for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
-	return out;
+/** 24 小时制 → 12 小时制（带前导零，如 04:41 / AM、07:41 / AM）。 */
+function format12Hour(hour: number, minute: number): { clock: string; meridiem: "AM" | "PM" } {
+	const meridiem: "AM" | "PM" = hour >= 12 ? "PM" : "AM";
+	const h12 = hour % 12 === 0 ? 12 : hour % 12;
+	return { clock: `${pad2(h12)}:${pad2(minute)}`, meridiem };
 }
 
-const DAY_SHIFT_LABEL: Record<number, string> = {
-	[-2]: "前天",
-	[-1]: "昨天",
-	0: "今天",
-	1: "明天",
-	2: "后天",
-};
+/** 城市右上角昼夜天气图标（Canvas 精绘）：
+ *  - 夜间：蓝月 + 叠层白云 + 双雾线；
+ *  - 晨昏（6–9 点 / 16–17 点）：金色半日升起 + 5 道短芒 + 双地平线；
+ *  - 午间（10–15 点）：金色全日 + 8 道短芒。 */
+function SkyIcon(props: { hour: number; isDay: boolean }) {
+	const w = 36;
+	const h = 30;
+	const isHorizonSun = props.isDay && (props.hour < 10 || props.hour >= 16);
 
-/** 24 小时小表盘：当前时刻所占的比例弧 + 昼夜色。 */
-function Dial(props: { hour: number; minute: number; isDay: boolean; size?: number }) {
-	const size = props.size ?? 34;
-	const r = size / 2 - 3;
-	const cx = size / 2;
-	const cy = size / 2;
-	const t = (props.hour + props.minute / 60) / 24;
 	return (
 		<Canvas
-			style={{ width: size, height: size }}
+			style={{ width: w, height: h, flexShrink: 0 }}
 			draw={(ctx) => {
-				ctx.clearRect(0, 0, size, size);
-				ctx.lineWidth = 1;
-				ctx.strokeStyle = T.surfaceSecondary;
+				ctx.clearRect(0, 0, w, h);
+
+				if (!props.isDay) {
+					// 1) 柔和浅蓝弯月（位于云朵左上方）
+					ctx.save();
+					ctx.fillStyle = "#6FC8F5";
+					ctx.beginPath();
+					ctx.arc(11.5, 9.5, 5.4, 0, Math.PI * 2);
+					ctx.fill();
+					// 用深底色挖出新月内弧
+					ctx.fillStyle = NIGHT_CARD_BG;
+					ctx.beginPath();
+					ctx.arc(14.3, 8.2, 4.6, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.restore();
+
+					// 2) 右侧副云（淡灰层次）
+					ctx.fillStyle = "#B8BCC2";
+					ctx.beginPath();
+					ctx.arc(25.2, 13.8, 4.3, 0, Math.PI * 2);
+					ctx.arc(21.4, 14.4, 3.8, 0, Math.PI * 2);
+					ctx.fill();
+
+					// 3) 主白云（饱满圆润）
+					ctx.fillStyle = "#F4F6F9";
+					ctx.beginPath();
+					ctx.arc(12.2, 15.6, 4.4, 0, Math.PI * 2);
+					ctx.arc(17.8, 12.6, 5.6, 0, Math.PI * 2);
+					ctx.arc(23.0, 15.6, 4.2, 0, Math.PI * 2);
+					ctx.fillRect(12.2, 14.0, 10.8, 6.0);
+					ctx.fill();
+
+					// 4) 云底双条薄雾横线
+					ctx.strokeStyle = "#A4A8AE";
+					ctx.lineWidth = 1.8;
+					ctx.lineCap = "round";
+					ctx.beginPath();
+					ctx.moveTo(10.5, 23.2);
+					ctx.lineTo(25.5, 23.2);
+					ctx.moveTo(12.5, 26.8);
+					ctx.lineTo(23.5, 26.8);
+					ctx.stroke();
+					return;
+				}
+
+				if (isHorizonSun) {
+					// 晨曦 / 日出图标：半轮暖金太阳 + 5 道短芒 + 双条地平线
+					const cx = 18;
+					const baseY = 17.5;
+					const r = 5.6;
+
+					ctx.strokeStyle = "#F5A623";
+					ctx.lineWidth = 2;
+					ctx.lineCap = "round";
+					const angles = [-Math.PI, -Math.PI * 0.75, -Math.PI * 0.5, -Math.PI * 0.25, 0];
+					for (const a of angles) {
+						ctx.beginPath();
+						ctx.moveTo(cx + Math.cos(a) * (r + 2.6), baseY + Math.sin(a) * (r + 2.6));
+						ctx.lineTo(cx + Math.cos(a) * (r + 5.6), baseY + Math.sin(a) * (r + 5.6));
+						ctx.stroke();
+					}
+
+					ctx.fillStyle = "#F5A623";
+					ctx.beginPath();
+					ctx.arc(cx, baseY, r, Math.PI, 0);
+					ctx.closePath();
+					ctx.fill();
+
+					// 双条浅灰地平线
+					ctx.strokeStyle = "#B8BCC2";
+					ctx.lineWidth = 1.9;
+					ctx.lineCap = "round";
+					ctx.beginPath();
+					ctx.moveTo(8.5, 21.4);
+					ctx.lineTo(27.5, 21.4);
+					ctx.moveTo(11.5, 25.4);
+					ctx.lineTo(24.5, 25.4);
+					ctx.stroke();
+					return;
+				}
+
+				// 午间晴日：完整金色太阳 + 8 道均匀光芒
+				const cx = 18;
+				const cy = 15;
+				const r = 5.4;
+				ctx.strokeStyle = "#F5A623";
+				ctx.lineWidth = 2;
+				ctx.lineCap = "round";
+				for (let i = 0; i < 8; i++) {
+					const a = (i * Math.PI) / 4;
+					ctx.beginPath();
+					ctx.moveTo(cx + Math.cos(a) * (r + 2.6), cy + Math.sin(a) * (r + 2.6));
+					ctx.lineTo(cx + Math.cos(a) * (r + 5.4), cy + Math.sin(a) * (r + 5.4));
+					ctx.stroke();
+				}
+				ctx.fillStyle = "#F5A623";
 				ctx.beginPath();
 				ctx.arc(cx, cy, r, 0, Math.PI * 2);
-				ctx.stroke();
-				ctx.lineWidth = 3;
-				ctx.lineCap = "round";
-				ctx.strokeStyle = props.isDay ? DAY : NIGHT;
-				ctx.beginPath();
-				ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, t));
-				ctx.stroke();
-				// 12 点刻度：一眼分辨是白天还是夜里
-				ctx.fillStyle = T.separatorTertiary;
-				ctx.beginPath();
-				ctx.arc(cx, cy - r - 3, 1.5, 0, Math.PI * 2);
 				ctx.fill();
 			}}
 		/>
 	);
 }
 
+/** 单座城市的圆角子卡（夜间深炭黑 / 日间纯白）。 */
+function CityTile(props: {
+	city: string;
+	hour: number;
+	minute: number;
+	isDay: boolean;
+}) {
+	const { clock, meridiem } = format12Hour(props.hour, props.minute);
+	const bg = props.isDay ? DAY_CARD_BG : NIGHT_CARD_BG;
+	const timeColor = props.isDay ? DAY_TIME : NIGHT_TIME;
+	const meridiemColor = props.isDay ? DAY_MERIDIEM : NIGHT_MERIDIEM;
+
+	return (
+		<View
+			style={{
+				flex: 1,
+				minWidth: 0,
+				borderRadius: 26,
+				backgroundColor: bg,
+				paddingHorizontal: 18,
+				paddingTop: 15,
+				paddingBottom: 14,
+				justifyContent: "space-between",
+			}}
+		>
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+				<Text
+					style={{
+						flex: 1,
+						minWidth: 0,
+						fontSize: 22,
+						lineHeight: 26,
+						fontWeight: "600",
+						letterSpacing: -0.35,
+						color: CITY_ORANGE,
+						numberOfLines: 1,
+					}}
+				>
+					{props.city}
+				</Text>
+				<SkyIcon hour={props.hour} isDay={props.isDay} />
+			</View>
+
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 7 }}>
+				<Text
+					style={{
+						fontFamily: MONO,
+						fontSize: 38,
+						lineHeight: 42,
+						fontWeight: "500",
+						fontVariant: ["tabular-nums"],
+						letterSpacing: -0.6,
+						color: timeColor,
+					}}
+				>
+					{clock}
+				</Text>
+				<Text
+					style={{
+						fontSize: 18,
+						lineHeight: 22,
+						fontWeight: "500",
+						color: meridiemColor,
+					}}
+				>
+					{meridiem}
+				</Text>
+			</View>
+		</View>
+	);
+}
+
 export function WorldClockCard(props: WorldClockCardProps) {
-	// 渲染那一瞬的快照：组件函数体只跑一次，now 就是卡片的时间基准。
-	const now = new Date();
+	const now = props.now ?? new Date();
 	const local = localOffsetHours(now);
 	const rows = worldclockRows(props.items, now, local);
-	const variant = props.variant ?? 1;
+	const medium = isMediumWidget(props.size);
 	const frame = widgetFrameStyle(props.size, props.width);
-	const me = props.me ?? "本机";
-	const reference = `${me} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-	const accessibility = `时区对照 ${props.title ?? ""}，共 ${props.items.length} 个城市`;
+	const accessibility = `世界时钟 ${props.title ?? ""}，共 ${props.items.length} 个城市`;
 
-	if (variant === 2) {
-		return (
-			<View
-				testID={props.testID ?? "worldclock-card"}
-				role="group"
-				accessibilityLabel={accessibility}
-				style={{
-					...frame,
-					padding: 24,
-					borderRadius: 24,
-					backgroundColor: T.surface,
-					boxShadow: SHADOW,
-				}}
-			>
-				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-					<Text style={{ flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
-						{props.title ?? "时区对照"}
-					</Text>
-					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted, flexShrink: 0 }}>
-						{reference}
-					</Text>
-				</View>
+	// small（300×300）：纵向 2 张城市子卡；medium（600×300）：2×2 网格最多 4 张。
+	const shown = rows.slice(0, medium ? 4 : 2);
+	const renderTile = (row: (typeof shown)[number]) => (
+		<CityTile
+			city={row.city}
+			hour={Number(row.time.slice(0, 2))}
+			minute={Number(row.time.slice(3, 5))}
+			isDay={row.isDay}
+		/>
+	);
 
-				<View style={{ marginTop: 18, gap: 16 }}>
-					{chunk(rows, 3).map((line) => (
-						<View style={{ flexDirection: "row" }}>
-							{line.map((row, column) => (
-								<View
-									style={{
-										flex: 1,
-										minWidth: 0,
-										paddingLeft: column === 0 ? 0 : 12,
-										borderLeftWidth: column === 0 ? 0 : 1,
-										borderLeftColor: T.surfaceSeparator,
-									}}
-								>
-									<View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-										<View
-											style={{
-												width: 4,
-												height: 4,
-												borderRadius: 2,
-												backgroundColor: row.isWork ? WORK : T.separatorTertiary,
-											}}
-										/>
-										<Text style={{ fontSize: 10.5, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-											{row.city}
-										</Text>
-									</View>
-									<Text
-										style={{
-											fontSize: 24,
-											lineHeight: 30,
-											fontWeight: "700",
-											fontVariant: ["tabular-nums"],
-											letterSpacing: -0.5,
-											color: T.foreground,
-										}}
-									>
-										{row.time}
-									</Text>
-									<Text style={{ fontSize: 9.5, lineHeight: 13, color: "#e8833a" }}>
-										{row.dayShift === 0 ? "" : DAY_SHIFT_LABEL[row.dayShift] ?? ""}
-									</Text>
-								</View>
-							))}
-						</View>
-					))}
-				</View>
-
-				<If when={!!props.note}>
-					<View style={{ height: 1, marginTop: 16, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, numberOfLines: 2 }}>
-						{props.note}
-					</Text>
-				</If>
-			</View>
-		);
-	}
-
-	if (variant === 3) {
-		return (
-			<View
-				testID={props.testID ?? "worldclock-card"}
-				role="group"
-				accessibilityLabel={accessibility}
-				style={{
-					...frame,
-					padding: 24,
-					borderRadius: 24,
-					backgroundColor: T.surface,
-					boxShadow: SHADOW,
-				}}
-			>
-				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-					<Text style={{ flex: 1, minWidth: 0, fontSize: 15.5, lineHeight: 21, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
-						{props.title ?? "时区对照"}
-					</Text>
-					<Text style={{ fontSize: 9.5, lineHeight: 14, color: T.muted, flexShrink: 0 }}>{`${me} · 当地 9–18 点`}</Text>
-				</View>
-
-				<View style={{ gap: 2, marginTop: 14 }}>
-					{rows.map((row) => {
-						const hour = Number(row.time.slice(0, 2));
-						const minute = Number(row.time.slice(3, 5));
-						return (
-							<View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
-								<Dial hour={hour} minute={minute} isDay={row.isDay} size={34} />
-								<View style={{ flex: 1, minWidth: 0 }}>
-									<Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
-										{row.city}
-									</Text>
-									<Text style={{ fontSize: 9.5, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
-										{`${worldclockDiffLabel(row.diffHours)} · ${row.isWork ? "工作中" : "休息"}`}
-									</Text>
-								</View>
-								<Text
-									style={{
-										fontSize: 17,
-										lineHeight: 22,
-										fontWeight: "600",
-										fontVariant: ["tabular-nums"],
-										color: row.isWork ? T.foreground : T.muted,
-										flexShrink: 0,
-									}}
-								>
-									{row.time}
-								</Text>
-							</View>
-						);
-					})}
-				</View>
-
-				<If when={!!props.note}>
-					<View style={{ height: 1, marginTop: 12, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>{props.note}</Text>
-				</If>
-			</View>
-		);
-	}
-
-	// 1 · 深色时刻表
 	return (
 		<View
 			testID={props.testID ?? "worldclock-card"}
@@ -320,75 +333,31 @@ export function WorldClockCard(props: WorldClockCardProps) {
 			accessibilityLabel={accessibility}
 			style={{
 				...frame,
-				padding: 24,
-				borderRadius: 24,
-				backgroundColor: INK,
-				boxShadow: DARK_SHADOW,
+				borderRadius: 40,
+				backgroundColor: SHELL_BG,
+				padding: 16,
+				gap: 12,
+				boxShadow: SHELL_SHADOW,
 			}}
 		>
-			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-				<Text style={{ flex: 1, minWidth: 0, fontSize: 15.5, lineHeight: 21, fontWeight: "600", color: INK_FG, numberOfLines: 1 }}>
-					{props.title ?? "时区对照"}
-				</Text>
-				<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 15, color: INK_MUTED, flexShrink: 0 }}>{reference}</Text>
-			</View>
-
-			<View style={{ marginTop: 10 }}>
-				{rows.map((row, index) => (
-					<View
-						style={{
-							flexDirection: "row",
-							alignItems: "center",
-							gap: 10,
-							paddingVertical: 11,
-							borderTopWidth: index === 0 ? 0 : 1,
-							borderTopColor: INK_LINE,
-						}}
-					>
-						<View style={{ flex: 1, minWidth: 0 }}>
-							<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-								<View
-									style={{
-										width: 5,
-										height: 5,
-										borderRadius: 3,
-										backgroundColor: row.isWork ? WORK : "rgba(250,250,250,0.22)",
-									}}
-								/>
-								<Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: "500", color: INK_FG, numberOfLines: 1 }}>
-									{row.city}
-								</Text>
-							</View>
-							<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 13, color: INK_FAINT, paddingTop: 1 }}>
-								{`UTC${row.offset >= 0 ? "+" : "−"}${offsetLabel(Math.abs(row.offset))}`}
-							</Text>
-						</View>
-						<Text style={{ fontSize: 9.5, lineHeight: 13, color: "#f0a35e", flexShrink: 0 }}>
-							{row.dayShift === 0 ? "" : DAY_SHIFT_LABEL[row.dayShift] ?? ""}
-						</Text>
-						<View style={{ alignItems: "flex-end", flexShrink: 0 }}>
-							<Text
-								style={{
-									fontSize: 24,
-									lineHeight: 28,
-									fontWeight: "600",
-									fontVariant: ["tabular-nums"],
-									letterSpacing: -0.5,
-									color: row.isWork ? INK_FG : INK_MUTED,
-								}}
-							>
-								{row.time}
-							</Text>
-							<Text style={{ fontSize: 9, lineHeight: 13, color: INK_FAINT }}>{worldclockDiffLabel(row.diffHours)}</Text>
-						</View>
+			{medium ? (
+				shown.length <= 2 ? (
+					<View style={{ flex: 1, flexDirection: "row", gap: 12 }}>
+						{shown.map(renderTile)}
 					</View>
-				))}
-			</View>
-
-			<View style={{ height: 1, marginTop: 10, marginBottom: 10, backgroundColor: INK_LINE }} />
-			<Text style={{ fontSize: 9.5, lineHeight: 14, color: INK_FAINT, numberOfLines: 1 }}>
-		{props.note ? `${props.note} · 以 ${me} 为基准` : `以 ${me} 为基准 · 渲染时刻的快照`}
-			</Text>
+				) : (
+					<>
+						<View style={{ flex: 1, flexDirection: "row", gap: 12 }}>
+							{shown.slice(0, 2).map(renderTile)}
+						</View>
+						<View style={{ flex: 1, flexDirection: "row", gap: 12 }}>
+							{shown.slice(2, 4).map(renderTile)}
+						</View>
+					</>
+				)
+			) : (
+				shown.map(renderTile)
+			)}
 		</View>
 	);
 }
