@@ -33,7 +33,7 @@ import {
   taskResumeRouteCompatible,
   taskStatus,
 } from "../task-inbox"
-import { Image, Scroll, Text, View, computed, effect, platform, signal } from "nsh"
+import { Image, List, Scroll, Text, View, computed, effect, platform, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton, T } from "../../../components/src/kit/kit"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
@@ -459,13 +459,9 @@ export function AppsPage(props: {
           {`已连接 ${connectedCount()} · 当前显示 ${filtered().length} / ${allApps().length} 款`}
         </Text>
       </View>
-      <ScrollShadow
-        style={{ flex: 1, minHeight: 0 }}
-        edge={PANEL}
-        scrollbar={false}
-        contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
-      >
-        <If when={!!connectorError()}>
+      <If when={!!connectorError()}>
+        <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
+
           <View
             style={{
               flexDirection: "row",
@@ -482,16 +478,24 @@ export function AppsPage(props: {
               {connectorError()}
             </Text>
           </View>
-        </If>
-        <If when={filtered().length === 0}>
-          <InlineEmpty
-            icon="search"
-            title="没有找到匹配的应用"
-            body="试试换个关键词或切换分类。"
-          />
-        </If>
-        <Each of={filtered()} key={(a) => a}>
-          {(a) => {
+        </View>
+      </If>
+      <If when={filtered().length === 0}>
+        <InlineEmpty
+          icon="search"
+          title="没有找到匹配的应用"
+          body="试试换个关键词或切换分类。"
+        />
+      </If>
+      <List
+        each={filtered()}
+        keyExtractor={(a) => a}
+        estimatedItemSize={64}
+        scrollbar={false}
+        style={{ flex: 1, minHeight: 0 }}
+        contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
+      >
+        {(a) => {
             const on = () => !!props.connections()[a()]
             return (
               <KitCard
@@ -533,9 +537,8 @@ export function AppsPage(props: {
                 />
               </KitCard>
             )
-          }}
-        </Each>
-      </ScrollShadow>
+        }}
+      </List>
     </View>
   )
 }

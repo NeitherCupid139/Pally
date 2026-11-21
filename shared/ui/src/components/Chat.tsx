@@ -10,6 +10,7 @@
 import { Input } from "nsh/base"
 import {
   Image,
+  List,
   Text,
   View,
   computed,
@@ -22,6 +23,7 @@ import {
   windowSize,
   type InputRef,
   type JSX,
+  type ListRef,
   type ViewRef,
 } from "nsh"
 import { mergedCardFence, type Bot, type Message } from "../data"
@@ -964,7 +966,7 @@ function HistoryVeil(props: {
             right: 0,
             bottom: 0,
             left: 0,
-            backdropFilter: "blur(10px)",
+            // 渐隐层本身已经遮住历史内容，不再叠全屏 backdrop blur。
             backgroundImage:
               "linear-gradient(to right, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.78) 220px, rgba(255,255,255,0.34) 400px, rgba(255,255,255,0.06) 620px, rgba(255,255,255,0) 100%)",
           },
@@ -1150,19 +1152,11 @@ export default function Chat(props: {
   /** 空态卡上的「创建第一个助理」。 */
   onCreateFirstBot?: () => void
 }) {
-  const scroller = signal<{
-    scrollToEnd: (o?: { animated?: boolean }) => void
-    scrollTo: (o: { x?: number; y?: number; animated?: boolean }) => void
-    measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null>
-  } | null>(null)
+  const scroller = signal<ListRef | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
   const composerH = signal(144) // 首帧兜底，onLayout 量到后替换
-  /** 是否滚在离底部 NEAR_BOTTOM_PX 内（ScrollShadow 汇报）：离底才弹「回到底部」。 */
+  /** 是否滚在离底部 NEAR_BOTTOM_PX 内（List 的 onScrollEnd 汇报）：离底才弹「回到底部」。 */
   const nearBottom = signal(true)
-  // 引用跳回原消息：行节点登记（MessageView 挂 ref）+ 当前滚动偏移（ScrollShadow
-  // 汇报）→ 点引用 chip 时量出目标行在视口内的位置，scrollTo 过去并短暂着色。
-  const rowNodes = new Map<string, { measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null> }>()
-  const scrollOffset = signal(0)
   const flashId = signal<string | null>(null)
   let flashTimer: ReturnType<typeof setTimeout> | null = null
   const clearFlash = () => {
@@ -1171,17 +1165,13 @@ export default function Chat(props: {
     flashId.set(null)
   }
   effect(() => clearFlash)
-  const jumpToMessage = async (id: string) => {
-    const row = rowNodes.get(id)
+  const jumpToMessage = (id: string) => {
     const s = scroller()
-    if (!row || !s?.scrollTo || !s.measure) return
-    const [rowPos, scrollerPos] = await Promise.all([row.measure(), s.measure()])
-    if (!rowPos || !scrollerPos) return
-    // 目标行落到视口上四分之一处，上下留出被压暗的上下文，聚光灯聚焦感更自然。
-    const rowInView = rowPos.pagePosition.y - scrollerPos.pagePosition.y
-    const lead = Math.max(88, Math.min(180, Math.round(scrollerPos.bounds.size.height * 0.25)))
-    const target = Math.max(0, scrollOffset() + rowInView - lead)
-    s.scrollTo({ y: target, animated: true })
+    if (!s) return
+    // 原生 List 虚拟化后行节点可能未挂载；按数据索引滚动，落点比逐行测量更稳。
+    const index = feedRows().findIndex((r) => r.kind === "msg" && r.m.id === id)
+    if (index < 0) return
+    s.scrollToIndex({ index, animated: true, viewPosition: 0.25 })
     if (flashTimer !== null) clearTimeout(flashTimer)
     flashId.set(id)
     flashTimer = setTimeout(() => {
@@ -1387,6 +1377,25 @@ export default function Chat(props: {
     !replyHandoff() &&
     !replySeenForWork() &&
     (!!props.replying?.() || !!props.typing() || !!workLabel())
+  /** 消息流 + 顶部加载 / 引导 / 空态 + 底部打字 / 状态行统一交给原生 List 虚拟化。 */
+  type FeedRow =
+    | { kind: "loadMore"; key: string }
+    | { kind: "onboarding"; key: string }
+    | { kind: "empty"; key: string }
+    | StreamRow
+    | { kind: "typing"; key: string }
+    | { kind: "status"; key: string }
+  const feedRows = computed<FeedRow[]>(() => {
+    const rows: FeedRow[] = []
+    if (hasMore()) rows.push({ kind: "loadMore", key: "load-more" })
+    if (props.onboarding?.()) rows.push({ kind: "onboarding", key: "onboarding" })
+    if (!props.onboarding?.() && props.noBots?.()) rows.push({ kind: "empty", key: "empty" })
+    rows.push(...streamRows())
+    if (typingBubble()) rows.push({ kind: "typing", key: "typing" })
+    rows.push({ kind: "status", key: "status" })
+    return rows
+  })
+
   let observedBotId = bot().id
   let activeWorkKey = ""
   let replyIdAtWorkStart: string | null = null
@@ -1464,57 +1473,24 @@ export default function Chat(props: {
     Math.min(264, Math.max(164, 92 + textW(islandLabel()) + imBadges().length * 23))
   const openW = () => Math.min(316, windowSize().width - 24)
   const openH = () => Math.min(400, windowSize().height * 0.72)
-  const islandFrame = signal(performance.now())
-  const islandShape = {
-    w: compactW(),
-    h: ISLAND_COMPACT_H,
-    r: ISLAND_COMPACT_R,
-    vw: 0,
-    vh: 0,
-    vr: 0,
-  }
-  let islandRaf = 0
+  /** 岛的三个尺寸用信号表达：状态一变就重绘一次（宽度/高度/圆角）。
+   *  尺寸过渡交给宿主原生布局动画（animateLayout），UI 线程插值，
+   *  不再逐帧从 JS 写这三个数。 */
+  const islandW = signal(compactW())
+  const islandH = signal(ISLAND_COMPACT_H)
+  const islandR = signal(ISLAND_COMPACT_R)
+  const islandRef = signal<ViewRef | null>(null)
   const islandTarget = () =>
     islandOpen()
       ? { w: openW(), h: openH(), r: ISLAND_OPEN_R }
       : { w: compactW(), h: ISLAND_COMPACT_H, r: ISLAND_COMPACT_R }
   const wakeIsland = () => {
-    if (islandRaf) return
-    const K = 380 / 0.9
-    const C = 34 / 0.9
-    let prev = 0
-    const tick = (t: number) => {
-      const dt = prev ? Math.min(2.5, Math.max(0, (t - prev) / 16.67)) : 1
-      prev = t
-      const h = dt / 60
-      const target = islandTarget()
-      let busy = false
-      const step = (cur: number, v: number, to: number): [number, number, boolean] => {
-        if (still) return [to, 0, false]
-        const nv = v + ((to - cur) * K - v * C) * h
-        const nc = cur + nv * h
-        if (Math.abs(to - nc) < 0.02 && Math.abs(nv) < 0.02) return [to, 0, false]
-        return [nc, nv, true]
-      }
-      const [w, vw, bw] = step(islandShape.w, islandShape.vw, target.w)
-      const [hh, vh, bh] = step(islandShape.h, islandShape.vh, target.h)
-      const [r, vr, br] = step(islandShape.r, islandShape.vr, target.r)
-      islandShape.w = w
-      islandShape.vw = vw
-      islandShape.h = hh
-      islandShape.vh = vh
-      islandShape.r = r
-      islandShape.vr = vr
-      if (bw || bh || br) busy = true
-      islandFrame.set(performance.now())
-      islandRaf = busy ? requestAnimationFrame(tick) : 0
-    }
-    islandRaf = requestAnimationFrame(tick)
+    const target = islandTarget()
+    islandW.set(target.w)
+    islandH.set(target.h)
+    islandR.set(target.r)
+    islandRef()?.animateLayout({ type: "spring", stiffness: 380, damping: 34 })
   }
-  effect(() => () => {
-    cancelAnimationFrame(islandRaf)
-    islandRaf = 0
-  })
   effect(() => {
     islandOpen()
     wakeIsland()
@@ -1542,16 +1518,12 @@ export default function Chat(props: {
     void compactFade.timing(o ? 0 : 1, { duration: 150, easing: "easeOut" })
     void openFade.timing(o ? 1 : 0, { duration: 220, easing: "easeOut" })
   })
-  const islandSize = () => {
-    void islandFrame()
-    return islandShape
-  }
+  const islandSize = () => ({ w: islandW(), h: islandH(), r: islandR() })
   const closeIsland = () => islandOpen.set(false)
   // 换助理时收起，并把紧凑态宽度重新对准新名字。
   effect(() => {
     void bot().id
     islandOpen.set(false)
-    wakeIsland()
   })
   /** 紧凑态：头像 + 名字（跑任务时是「任务」）+ 状态灯。 */
   const islandCompact = () => (
@@ -1740,6 +1712,7 @@ export default function Chat(props: {
             }}
           >
             <View
+              ref={(node) => islandRef.set(node)}
               role={islandOpen() || props.onboarding?.() ? undefined : "button"}
               accessibilityLabel={
                 islandOpen()
@@ -1804,146 +1777,165 @@ export default function Chat(props: {
         </View>
       </View>
 
-      <ScrollShadow
-        scrollerRef={(r) => scroller.set(r as never)}
-        onNearBottomChange={(near) => nearBottom.set(near)}
-        onOffsetChange={(offset) => scrollOffset.set(offset)}
+      {/* 引导流是固定短序列，保留 ScrollShadow 的完整挂载，保证交互脚本与
+          逐步揭示的卡片都能命中；正式会话才走原生 List 虚拟化。 */}
+      <If when={!!props.onboarding?.()}>
+        <ScrollShadow
+          scrollerRef={(r) => scroller.set(r as unknown as ListRef)}
+          onNearBottomChange={(near) => nearBottom.set(near)}
+          scrollbar={false}
+          style={{ flex: 1 }}
+          contentStyle={{
+            maxWidth: 1200,
+            width: "100%",
+            alignSelf: "center",
+            paddingHorizontal: 8,
+            paddingBottom: composerH(),
+            paddingTop: 24,
+            gap: 6,
+          }}
+        >
+          <If when={hasMore()}>
+            <View
+              role="button"
+              onPress={() => windowLimit.update((n) => n + CHAT_WINDOW_SIZE)}
+              style={{
+                alignSelf: "center",
+                paddingVertical: 6,
+                paddingHorizontal: 14,
+                borderRadius: 14,
+                backgroundColor: "rgba(0,0,0,0.05)",
+                cursor: "pointer",
+                ...MOTION_FEEDBACK,
+              }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.09)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)", transform: [{ scale: 0.97 }] }}
+              focusStyle={{ boxShadow: FOCUS_RING }}
+            >
+              <Text style={{ fontSize: 12.5, color: T.muted }}>
+                {`加载更早的消息（还有 ${remainingCount()} 条）`}
+              </Text>
+            </View>
+          </If>
+          {props.onboardingContent?.()}
+          <Each of={streamRows()} key={(r) => (r.kind === "msg" ? r.m.id : r.key)}>
+            {(r) =>
+              r().kind === "msg" ? (
+                <MessageView
+                  m={() => (r() as { m: Message }).m}
+                  bot={bot()}
+                  a={props.actions}
+                  flash={() => flashId()}
+                  onJumpQuote={jumpToMessage}
+                />
+              ) : (
+                <DayDivider label={() => (r() as { label: string }).label} dimmed={() => flashId() !== null} />
+              )
+            }
+          </Each>
+          <If when={typingBubble()}>
+            <TypingBubble label={workLabel} />
+          </If>
+          <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+        </ScrollShadow>
+      </If>
+      <If when={!props.onboarding?.()}>
+      <List
+        ref={(r) => scroller.set(r as ListRef | null)}
+        each={feedRows()}
+        keyExtractor={(r) => (r as { key?: string }).key ?? (r as { m: Message }).m.id}
+        estimatedItemSize={88}
+        maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 120 }}
         scrollbar={!props.onboarding?.()}
-        style={{ flex: 1 }}
-        contentStyle={{
-          // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留
-          // 8pt。不用固定 padding 撑间距——那在不同屏宽下表现不一致（人工指示）。
+        style={{
+          flex: 1,
+          // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留 8pt。
           maxWidth: 1200,
           width: "100%",
           alignSelf: "center",
+        }}
+        contentStyle={{
           paddingHorizontal: 8,
           paddingBottom: props.noBots?.() ? 24 : composerH(),
           paddingTop: 24,
-          // 行距取小值：每条气泡下面那行时间 / 操作是**预留**的高度（有鼠标的宿主悬停
-          // 才淡入，触屏常显），气泡之间的呼吸由它给，行距再给 16 就空了（2026-11-12
-          // 人工指示：助手气泡之间太大）。卡片行不吃这套，自带的 paddingBottom 补间距
-          // （Messages.tsx 的 BotCardRow）。
           gap: 6,
         }}
+        onScrollEnd={({ offset }) => {
+          const estimated = feedRows().length * 88 + composerH() - windowSize().height
+          nearBottom.set(offset.y >= Math.max(0, estimated - 160))
+        }}
       >
-        <If when={hasMore()}>
-          <View
-            role="button"
-            onPress={() => windowLimit.update((n) => n + CHAT_WINDOW_SIZE)}
-            style={{
-              alignSelf: "center",
-              paddingVertical: 6,
-              paddingHorizontal: 14,
-              borderRadius: 14,
-              backgroundColor: "rgba(0,0,0,0.05)",
-              cursor: "pointer",
-              ...MOTION_FEEDBACK,
-            }}
-            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.09)" }}
-            activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)", transform: [{ scale: 0.97 }] }}
-            focusStyle={{ boxShadow: FOCUS_RING }}
-          >
-            <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)", fontWeight: "500" }}>
-              {`加载更早的消息（还有 ${remainingCount()} 条）`}
-            </Text>
-          </View>
-        </If>
-        {/* 引导流直接内嵌在消息流内，完成后无缝留在同一个对话页。 */}
-        <If when={!!props.onboarding?.()}>
-          {props.onboardingContent?.()}
-        </If>
-        {/* 一个助理都没有：给空态引导卡，不说「今天有什么我可以帮你的」——那是在
-            跟不存在的助理说话。 */}
-        <If when={!props.onboarding?.() && !!props.noBots?.()}>
-          {/* 不靠 maxWidth 收窄：消息流的 contentStyle 是 `width:100%` 居中，
-              子项再给 `maxWidth` 时在桌面宽窗口下会被祖先的居中盒挤出可视区。
-              用 `alignSelf: stretch` + 内层左对齐，与其它消息行一致。 */}
-          <View style={{ paddingLeft: 8, paddingTop: 4 }}>
-            <View
-              style={{
-                width: 340,
-                gap: 10,
-                borderRadius: 18,
-                borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.06)",
-                backgroundColor: "#fff",
-                padding: 22,
-              }}
-            >
-              <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>还没有助理</Text>
-              <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
-                先创建一个，然后开始。
-              </Text>
-              {/* 按钮单独包一层定宽的行：`Button` 在 NSH 里不自带布局宽度，
-                  直接放进 `alignItems: flex-start` 的列里会被父宽撑到右边缘。 */}
-              <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
-                <StyledButton
-                  label="创建第一个助理"
-                  variant={0}
-                  size="lg"
-                  onPress={() => props.onCreateFirstBot?.()}
-                />
-              </View>
-            </View>
-          </View>
-        </If>
-        {/* 空会话不再整页空白：给 iMessage 风格轻浮问候气泡 */}
-        <If
-          when={
-            !props.onboarding?.() &&
-            !props.noBots?.() &&
-            visibleMessages().length === 0 &&
-            !typingBubble()
-          }
-        >
-          <FloatingBubbleRow floating style={{ alignSelf: "flex-start", paddingLeft: 8, paddingTop: 4 }}>
-            <View style={{ position: "relative" }}>
-              <BubbleTail side="left" color={voiceBubbleBg} />
+        {(r) => {
+          const row = r()
+          if (row.kind === "loadMore") {
+            return (
               <View
+                role="button"
+                onPress={() => windowLimit.update((n) => n + CHAT_WINDOW_SIZE)}
                 style={{
-                  alignSelf: "flex-start",
-                  maxWidth: 280,
-                  borderRadius: 18,
-                  backgroundColor: voiceBubbleBg(),
+                  alignSelf: "center",
+                  paddingVertical: 6,
                   paddingHorizontal: 14,
-                  paddingVertical: 9,
+                  borderRadius: 14,
+                  backgroundColor: "rgba(0,0,0,0.04)",
                 }}
               >
-                <Text style={{ fontSize: 15 * fontScale(), lineHeight: 22 * fontScale(), color: T.foreground }}>
-                  {"今天有什么我可以帮你的吗？"}
+                <Text style={{ fontSize: 12, color: T.muted }}>
+                  {`加载更早的消息（还有 ${remainingCount()} 条）`}
                 </Text>
               </View>
-            </View>
-          </FloatingBubbleRow>
-        </If>
-        <Each of={streamRows()} key={(r) => (r.kind === "msg" ? r.m.id : r.key)}>
-          {(r) =>
-            r().kind === "msg" ? (
+            )
+          }
+          if (row.kind === "onboarding") return props.onboardingContent?.() ?? null
+          if (row.kind === "empty") {
+            return (
+              <View style={{ paddingLeft: 8, paddingTop: 4 }}>
+                <View
+                  style={{
+                    width: 340,
+                    gap: 10,
+                    borderRadius: 18,
+                    borderWidth: 1,
+                    borderColor: "rgba(0,0,0,0.06)",
+                    backgroundColor: "#fff",
+                    padding: 22,
+                  }}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>还没有助理</Text>
+                  <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
+                    先创建一个，然后开始。
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
+                    <StyledButton
+                      label="创建第一个助理"
+                      variant={0}
+                      size="lg"
+                      onPress={() => props.onCreateFirstBot?.()}
+                    />
+                  </View>
+                </View>
+              </View>
+            )
+          }
+          if (row.kind === "day") {
+            return <DayDivider label={() => row.label} dimmed={() => flashId() !== null} />
+          }
+          if (row.kind === "msg") {
+            return (
               <MessageView
-                m={() => (r() as { m: Message }).m}
+                m={() => row.m}
                 bot={bot()}
                 a={props.actions}
-                registerRow={(id, node) => {
-                  if (node) rowNodes.set(id, node as { measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null> })
-                  else rowNodes.delete(id)
-                }}
                 flash={() => flashId()}
                 onJumpQuote={jumpToMessage}
               />
-            ) : (
-              <DayDivider label={() => (r() as { label: string }).label} dimmed={() => flashId() !== null} />
             )
           }
-        </Each>
-        {/* 助理正在处理：灰底三点气泡 + 当前动作文字。掉线后帧不会再来了，
-            与状态行同一口径不冒充「在干活」。 */}
-        <If when={typingBubble()}>
-          <TypingBubble label={workLabel} />
-        </If>
-        {/* 只留回复交接动画（回复一到，气泡位置平滑长出真实回复）；当前动作
-            文字已在气泡里，状态行不再重复。 */}
-        <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
-      </ScrollShadow>
+          if (row.kind === "typing") return <TypingBubble label={workLabel} />
+          return <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+        }}
+      </List>
+      </If>
 
       {/* 历史对话薄雾浮层：在侧栏右侧的主对话区上方轻浮出一层半透明渐隐遮罩，
           历史上浮于左侧薄雾中，点击右侧或按 ESC 收起。 */}

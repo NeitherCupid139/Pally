@@ -8,7 +8,7 @@
 // 4. 导入模型（一键导入本机 pi / OpenCode / Codex，或用内置默认）
 // 5. 展示几个场景卡片（天气 / 股票 / 待办）+ 快捷开聊
 
-import { Clipboard, Scroll, Text, View, computed, createAnimatedValue, effect, platform, reduceMotion, signal, windowSize } from "nsh"
+import { Clipboard, List, Scroll, Text, View, computed, createAnimatedValue, effect, platform, reduceMotion, signal, windowSize } from "nsh"
 import type { AppCategory, AppId, Look, Sticker } from "../data"
 import { APPS, APP_CATEGORIES, APP_CATEGORY, APP_SCOPES, panelApps } from "../data"
 import {
@@ -778,7 +778,11 @@ export default function Onboarding(props: {
     })
     const durationMs = reduceMotion() ? 180 : 1250
     burning.set(true)
-    await burnProgress.timing(1, { duration: durationMs, easing: [0.32, 0.04, 0.62, 1] })
+    try {
+      await burnProgress.timing(1, { duration: durationMs, easing: [0.32, 0.04, 0.62, 1] })
+    } catch {
+      /* 动画异常中断时仍继续完成引导，避免丢失引导完成状态 */
+    }
     if (disposed) return
     burning.set(false)
     props.onFinish({
@@ -1014,13 +1018,7 @@ export default function Onboarding(props: {
               </Scroll>
             </View>
 
-            <ScrollShadow
-              height={340}
-              edge="#fff"
-              scrollbar={false}
-              contentStyle={{ gap: 8, paddingVertical: 2 }}
-            >
-              <If when={filteredApps().length === 0}>
+            <If when={filteredApps().length === 0}>
                 <View
                   style={{
                     alignItems: "center",
@@ -1039,9 +1037,16 @@ export default function Onboarding(props: {
                     试试换个关键词或切换分类
                   </Text>
                 </View>
-              </If>
-              <Each of={filteredApps()} key={(id) => id}>
-                {(id) => {
+            </If>
+            <List
+              each={filteredApps()}
+              keyExtractor={(id) => id}
+              estimatedItemSize={52}
+              scrollbar={false}
+              style={{ height: 340 }}
+              contentStyle={{ gap: 8, paddingVertical: 2 }}
+            >
+              {(id) => {
                   const appId = id()
                   const isConn = () => apps().includes(appId)
                   return (
@@ -1103,9 +1108,8 @@ export default function Onboarding(props: {
                       </View>
                     </View>
                   )
-                }}
-              </Each>
-            </ScrollShadow>
+              }}
+            </List>
 
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
               <StyledButton
