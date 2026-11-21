@@ -4,7 +4,7 @@
 // 0. 对话创建助理（名称 / 职责 / 形象）
 // 1. 连接应用（邮件 / 日历 / 提醒事项）
 // 2. 登录账户（Google / Microsoft / GitHub，可跳过）
-// 3. 选择订阅（Free / Go / Plus / Max；未登录只开放 Free）
+// 3. 选择订阅（Free / Plus / Pro / Ultra；未登录只开放 Free）
 // 4. 导入模型（一键导入本机 pi / OpenCode / Codex，或用内置默认）
 // 5. 展示几个场景卡片（天气 / 股票 / 待办）+ 快捷开聊
 

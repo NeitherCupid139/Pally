@@ -108,7 +108,7 @@ export function StepR3(props: {
       </Text>
     </If>
 
-    {/* 4 套餐卡片横向网格（SpaceXSI 经典 4 卡结构：Free / Go / Plus / Max） */}
+    {/* 4 套餐卡片横向网格（SpaceXSI 经典 4 卡结构：Free / Plus / Pro / Ultra） */}
     <View
       style={{
         display: "grid",

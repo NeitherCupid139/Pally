@@ -14,7 +14,7 @@ export const CHOICES: AppId[] = ["mail", "calendar", "reminders"]
 export const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 export const STEPS = 6
 
-export type TierId = "free" | "go" | "plus" | "max"
+export type TierId = "free" | "plus" | "pro" | "ultra"
 
 export interface SubscriptionTier {
   id: TierId
@@ -29,7 +29,7 @@ export interface SubscriptionTier {
   features: string[]
 }
 
-/** 四档订阅：Free（0）/ Go（US$5）/ Plus（US$15，推荐）/ Max（US$40）。
+/** 四档订阅：Free（0）/ Plus（US$5）/ Pro（US$15，推荐）/ Ultra（US$40）。
  *  年付按十个月计价（省两个月），`annualEquivalentMonthlyPrice` 是折回月价的整数。 */
 export const TIERS: SubscriptionTier[] = [
   {
@@ -48,8 +48,8 @@ export const TIERS: SubscriptionTier[] = [
     ],
   },
   {
-    id: "go",
-    title: "Go",
+    id: "plus",
+    title: "Plus",
     monthlyPrice: 5,
     yearlyPrice: 50,
     annualEquivalentMonthlyPrice: 4,
@@ -63,17 +63,17 @@ export const TIERS: SubscriptionTier[] = [
     ],
   },
   {
-    id: "plus",
-    title: "Plus",
+    id: "pro",
+    title: "Pro",
     badge: "为你推荐",
     recommended: true,
     monthlyPrice: 15,
     yearlyPrice: 150,
     annualEquivalentMonthlyPrice: 12,
     subtitle: "全能型日常与办公管家，深度邮件决策、日程调解与主动汇总",
-    featuresIntro: "Go 中的所有内容，以及：",
+    featuresIntro: "Plus 中的所有内容，以及：",
     features: [
-      "4x Go 的智能体使用量",
+      "4x Plus 的智能体使用量",
       "最新高级模型接入（Claude / GPT-4o / Grok）",
       "深度解析未读邮件并智能草稿拟写",
       "智能冲突日程调解与会议出行建议",
@@ -81,15 +81,15 @@ export const TIERS: SubscriptionTier[] = [
     ],
   },
   {
-    id: "max",
-    title: "Max",
+    id: "ultra",
+    title: "Ultra",
     monthlyPrice: 40,
     yearlyPrice: 400,
     annualEquivalentMonthlyPrice: 33,
     subtitle: "旗舰全能智能体，跨应用调度、多助理编排与全权桌面托管",
-    featuresIntro: "Plus 中的所有内容，以及：",
+    featuresIntro: "Pro 中的所有内容，以及：",
     features: [
-      "8x Plus 的智能体使用量",
+      "8x Pro 的智能体使用量",
       "最强大的深度思考与长思维链模型",
       "跨系统应用协同与多助理编排",
       "终端命令安全沙箱执行与全程审计",

@@ -35,7 +35,7 @@ interface DodoEvent {
   }
 }
 
-const PAID_PLANS = ["go", "plus", "max"] as const
+const PAID_PLANS = ["plus", "pro", "ultra"] as const
 
 function subjectKeyFor(userId: string, email: string): string {
   if (userId) return `u:${userId}`
@@ -104,9 +104,9 @@ export async function dodoCheckout(c: Context<{ Bindings: RelayEnv }>): Promise<
   const plan = (PAID_PLANS as readonly string[]).includes(requested) ? requested : ""
   const env = c.env as RelayEnv
   const byPlan: Record<string, string | undefined> = {
-    go: env.DODO_CHECKOUT_URL_GO,
     plus: env.DODO_CHECKOUT_URL_PLUS,
-    max: env.DODO_CHECKOUT_URL_MAX,
+    pro: env.DODO_CHECKOUT_URL_PRO,
+    ultra: env.DODO_CHECKOUT_URL_ULTRA,
   }
   const base = (plan ? byPlan[plan] : undefined) || env.DODO_CHECKOUT_URL
   if (!base) {

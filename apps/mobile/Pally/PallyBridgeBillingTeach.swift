@@ -11,7 +11,7 @@ enum PallyBridgeBillingTeach {
         switch name {
         case "billingCheckout":
             let plan = args?["plan"] as? String
-            let allowed = ["go", "plus", "max"].contains(plan ?? "")
+            let allowed = ["plus", "pro", "ultra"].contains(plan ?? "")
             let path = allowed ? "v1/billing/checkout?plan=\(plan!)" : "v1/billing/checkout"
             IPCClient.shared.settingsRequest(
                 method: "GET", path: path, body: nil

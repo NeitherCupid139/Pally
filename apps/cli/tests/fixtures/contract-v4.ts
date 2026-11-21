@@ -23,7 +23,7 @@
 //   GET  /v1/desktop/status | /v1/desktop/sessions   （agent-desktop 观察面，ADR-0030）
 //   GET  /v1/diagnostics   （原生专用；只返回脱敏状态与安全恢复提示）
 //   GET  /v1/plugins
-//   GET  /v1/billing/checkout?plan=go|plus|max   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
+//   GET  /v1/billing/checkout?plan=plus|pro|ultra   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
 //   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
 //   GET  /v1/resources
 //   GET  /v1/deliverables

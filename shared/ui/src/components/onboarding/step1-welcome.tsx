@@ -223,7 +223,7 @@ export function StepR1(props: {
             你可以将其与当前方案进行比较，查看更新后的权益，并进一步了解增加的用量。
           </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-            {["Free", "Go", "Plus", "Max", "一键导入密钥"].map((t) => (
+            {["Free", "Plus", "Pro", "Ultra", "一键导入密钥"].map((t) => (
               <View
                 style={{
                   paddingHorizontal: 9,

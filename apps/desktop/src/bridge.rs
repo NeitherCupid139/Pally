@@ -1196,7 +1196,7 @@ impl NativeComponent for PallyBridge {
                 let ctx = self.ctx.clone();
                 let plan = args["plan"]
                     .as_str()
-                    .filter(|p| matches!(*p, "go" | "plus" | "max"))
+                    .filter(|p| matches!(*p, "plus" | "pro" | "ultra"))
                     .map(str::to_string);
                 std::thread::spawn(move || {
                     let (ok, error) = match (|| -> Result<String, String> {
