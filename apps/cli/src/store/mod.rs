@@ -1403,7 +1403,9 @@ fn touch_last_accessed_ids(conn: &Connection, ids: &[String]) {
     }
     let now = crate::util::now_ms();
     let in_savepoint = conn.execute_batch("SAVEPOINT touch_last_accessed").is_ok();
-    if let Ok(mut stmt) = conn.prepare_cached("UPDATE memories SET last_accessed = ?2 WHERE id = ?1") {
+    if let Ok(mut stmt) =
+        conn.prepare_cached("UPDATE memories SET last_accessed = ?2 WHERE id = ?1")
+    {
         for id in ids {
             let _ = stmt.execute(params![id, now]);
         }
