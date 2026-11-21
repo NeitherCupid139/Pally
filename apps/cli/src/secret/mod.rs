@@ -1,10 +1,10 @@
 //! Secret Store —— 单主密钥 Keychain + 本机 AES-256-GCM 加密 SQLite 密钥库（`secrets.db`）。
 //!
 //! 架构：
-//! - OS Keychain 里**只存一条主密钥**（`account = "vault-master-key"`），整套应用只弹一次系统授权；
-//! - 所有业务密钥（模型 API Key、各导入 Profile Key、账户会话、连接器 OAuth、IM 凭据、设备私钥等）
+//! - OS Keychain 里**只存且只访问一条主密钥**（`account = "vault-master-key"`），整套应用最多只弹一次系统授权；
+//! - 所有业务密钥（模型 API Key、各导入 Profile Key、账户会话、连接器 OAuth、IM 凭据、联邦身份私钥、设备私钥等）
 //!   统一用 AES-256-GCM 加密后写入 `<data_dir>/secrets.db`（文件权限 0600，AAD 绑定条目名）；
-//! - 首次读取若在 `secrets.db` 未命中，自动从旧版逐条 Keychain 迁移一次并清理旧条目，避免老用户丢密钥；
+//! - 读写/删除任何业务密钥都不会再按条目名访问 OS Keychain，进程内对主密钥的访问结果（成功或不可用）只查一次并缓存；
 //! - 环境变量 `PALLY_SECRET_BACKEND=memory` 或无 Keychain 环境降级为进程内内存（退出失效，绝不落明文）。
 //!
 //! 硬约束：
@@ -58,6 +58,8 @@ pub struct Store {
     kind: Backend,
     /// 条目名（vault 行键 / 内存表 key），`delete` 没有入参时用它。
     name: String,
+    /// 内存后端隔离键（默认数据目录直接用 `name`，自定义目录带路径前缀避免并行测试串台）。
+    memory_key: String,
 }
 
 enum Backend {
@@ -68,9 +70,15 @@ enum Backend {
     Memory,
 }
 
+#[derive(Clone)]
+enum MasterKeyCache {
+    Loaded([u8; 32]),
+    Unavailable(String),
+}
+
 static MEMORY: OnceLock<Mutex<std::collections::HashMap<String, String>>> = OnceLock::new();
-/// 进程内缓存主密钥：同一进程只访问 OS Keychain 一次。
-static MASTER_KEY: OnceLock<Mutex<Option<[u8; 32]>>> = OnceLock::new();
+/// 进程内缓存主密钥结果（无论成功还是被拒/不可用）：同一进程最多只访问 OS Keychain 一次。
+static MASTER_KEY: OnceLock<Mutex<Option<MasterKeyCache>>> = OnceLock::new();
 /// 串行化本进程对 `secrets.db` 的读写，避免多线程并发写冲突。
 static VAULT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -78,7 +86,7 @@ fn memory() -> &'static Mutex<std::collections::HashMap<String, String>> {
     MEMORY.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
-fn master_key_cache() -> &'static Mutex<Option<[u8; 32]>> {
+fn master_key_cache() -> &'static Mutex<Option<MasterKeyCache>> {
     MASTER_KEY.get_or_init(|| Mutex::new(None))
 }
 
@@ -100,39 +108,55 @@ fn vault_db_path() -> PathBuf {
 }
 
 /// 从 OS Keychain 读取（或首次生成）唯一 32 字节主密钥，并缓存在进程内。
+///
+/// 进程生命周期内最多访问一次 OS Keychain：即使用户取消授权或 Keychain 不可用，
+/// 也会缓存失败态并降级内存后端，绝不反复弹窗。
 fn load_or_create_master_key() -> Result<[u8; 32]> {
-    if let Ok(guard) = master_key_cache().lock() {
-        if let Some(k) = *guard {
-            return Ok(k);
-        }
+    let mut guard = master_key_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cached) = guard.as_ref() {
+        return match cached {
+            MasterKeyCache::Loaded(k) => Ok(*k),
+            MasterKeyCache::Unavailable(msg) => Err(Error::config(msg.clone())),
+        };
     }
-    let entry = keyring::Entry::new(SERVICE, MASTER_KEY_ACCOUNT)
-        .map_err(|e| Error::config(format!("初始化 Keychain 主密钥条目失败：{e}")))?;
-    let key = match entry.get_password() {
-        Ok(encoded) => {
-            let bytes = hex::decode(encoded.trim())
-                .map_err(|e| Error::config(format!("解析 Keychain 主密钥失败：{e}")))?;
-            if bytes.len() != 32 {
-                return Err(Error::config("Keychain 主密钥长度异常"));
+
+    let loaded = (|| -> Result<[u8; 32]> {
+        let entry = keyring::Entry::new(SERVICE, MASTER_KEY_ACCOUNT)
+            .map_err(|e| Error::config(format!("初始化 Keychain 主密钥条目失败：{e}")))?;
+        match entry.get_password() {
+            Ok(encoded) => {
+                let bytes = hex::decode(encoded.trim())
+                    .map_err(|e| Error::config(format!("解析 Keychain 主密钥失败：{e}")))?;
+                if bytes.len() != 32 {
+                    return Err(Error::config("Keychain 主密钥长度异常"));
+                }
+                let mut k = [0u8; 32];
+                k.copy_from_slice(&bytes);
+                Ok(k)
             }
-            let mut k = [0u8; 32];
-            k.copy_from_slice(&bytes);
-            k
+            Err(keyring::Error::NoEntry) => {
+                let mut k = [0u8; 32];
+                OsRng.fill_bytes(&mut k);
+                entry
+                    .set_password(&hex::encode(k))
+                    .map_err(|e| Error::config(format!("写入 Keychain 主密钥失败：{e}")))?;
+                Ok(k)
+            }
+            Err(e) => Err(Error::config(format!("读取 Keychain 主密钥失败：{e}"))),
         }
-        Err(keyring::Error::NoEntry) => {
-            let mut k = [0u8; 32];
-            OsRng.fill_bytes(&mut k);
-            entry
-                .set_password(&hex::encode(k))
-                .map_err(|e| Error::config(format!("写入 Keychain 主密钥失败：{e}")))?;
-            k
+    })();
+
+    match loaded {
+        Ok(key) => {
+            *guard = Some(MasterKeyCache::Loaded(key));
+            Ok(key)
         }
-        Err(e) => return Err(Error::config(format!("读取 Keychain 主密钥失败：{e}"))),
-    };
-    if let Ok(mut guard) = master_key_cache().lock() {
-        *guard = Some(key);
+        Err(e) => {
+            let msg = e.to_string();
+            *guard = Some(MasterKeyCache::Unavailable(msg));
+            Err(e)
+        }
     }
-    Ok(key)
 }
 
 fn open_vault_conn(path: &Path) -> Result<Connection> {
@@ -144,8 +168,8 @@ fn open_vault_conn(path: &Path) -> Result<Connection> {
             let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
         }
     }
-    let conn = Connection::open(path)
-        .map_err(|e| Error::config(format!("打开加密密钥库失败：{e}")))?;
+    let conn =
+        Connection::open(path).map_err(|e| Error::config(format!("打开加密密钥库失败：{e}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -182,7 +206,12 @@ fn encrypt_secret(key: &[u8; 32], name: &str, plaintext: &str) -> Result<([u8; 1
     Ok((nonce_bytes, ciphertext))
 }
 
-fn decrypt_secret(key: &[u8; 32], name: &str, nonce_bytes: &[u8], ciphertext: &[u8]) -> Result<String> {
+fn decrypt_secret(
+    key: &[u8; 32],
+    name: &str,
+    nonce_bytes: &[u8],
+    ciphertext: &[u8],
+) -> Result<String> {
     if nonce_bytes.len() != 12 {
         return Err(Error::config("密钥库 nonce 长度异常"));
     }
@@ -242,20 +271,6 @@ fn vault_delete(db_path: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// 兼容旧版逐条存储：若 `secrets.db` 未命中且旧 Keychain 里存在同名条目，
-/// 读出后立刻迁入加密 SQLite 并删掉旧 Keychain 条目，避免以后再弹窗。
-fn migrate_legacy_keychain(db_path: &Path, key: &[u8; 32], name: &str) -> Option<String> {
-    let entry = keyring::Entry::new(SERVICE, name).ok()?;
-    let value = match entry.get_password() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    if vault_set(db_path, key, name, &value).is_ok() {
-        let _ = entry.delete_credential();
-    }
-    Some(value)
-}
-
 impl Store {
     /// 强制后端的环境变量：`PALLY_SECRET_BACKEND=memory`。
     ///
@@ -266,7 +281,12 @@ impl Store {
     /// 安全口径不变：内存后端不落盘、退出即失效；日志只记「已按环境变量降级」。
     const BACKEND_ENV: &'static str = "PALLY_SECRET_BACKEND";
 
-    fn open_with_name(name: String, warn_memory: bool) -> Result<Self> {
+    fn open_with_path(
+        db_path: PathBuf,
+        name: String,
+        memory_key: String,
+        warn_memory: bool,
+    ) -> Result<Self> {
         if std::env::var(Self::BACKEND_ENV).as_deref() == Ok("memory") {
             if warn_memory {
                 tracing::warn!(
@@ -278,15 +298,14 @@ impl Store {
             return Ok(Self {
                 kind: Backend::Memory,
                 name,
+                memory_key,
             });
         }
         match load_or_create_master_key() {
             Ok(key) => Ok(Self {
-                kind: Backend::Vault {
-                    key,
-                    db_path: vault_db_path(),
-                },
+                kind: Backend::Vault { key, db_path },
                 name,
+                memory_key,
             }),
             Err(e) => {
                 tracing::warn!(
@@ -296,9 +315,15 @@ impl Store {
                 Ok(Self {
                     kind: Backend::Memory,
                     name,
+                    memory_key,
                 })
             }
         }
+    }
+
+    fn open_with_name(name: String, warn_memory: bool) -> Result<Self> {
+        let memory_key = name.clone();
+        Self::open_with_path(vault_db_path(), name, memory_key, warn_memory)
     }
 
     pub fn open(kind: SecretKind) -> Result<Self> {
@@ -310,46 +335,38 @@ impl Store {
         Self::open_with_name(name.to_string(), false)
     }
 
-    fn get_by_name(&self, name: &str) -> Result<Option<String>> {
+    /// 在指定 `data_dir` 的 `secrets.db` 中打开一条具名条目（供联邦身份等带显式目录的模块共用同一把主密钥）。
+    pub fn open_named_in(data_dir: &Path, name: &str) -> Result<Self> {
+        let db_path = data_dir.join("secrets.db");
+        let memory_key = format!("{}::{name}", db_path.display());
+        Self::open_with_path(db_path, name.to_string(), memory_key, false)
+    }
+
+    fn get_by_name(&self, name: &str, mem_key: &str) -> Result<Option<String>> {
         match &self.kind {
-            Backend::Vault { key, db_path } => {
-                if let Some(v) = vault_get(db_path, key, name)? {
-                    return Ok(Some(v));
-                }
-                Ok(migrate_legacy_keychain(db_path, key, name))
-            }
-            Backend::Memory => Ok(memory()
-                .lock()
-                .ok()
-                .and_then(|g| g.get(name).cloned())),
+            Backend::Vault { key, db_path } => vault_get(db_path, key, name),
+            Backend::Memory => Ok(memory().lock().ok().and_then(|g| g.get(mem_key).cloned())),
         }
     }
 
-    fn set_by_name(&self, name: &str, value: &str) -> Result<()> {
+    fn set_by_name(&self, name: &str, mem_key: &str, value: &str) -> Result<()> {
         match &self.kind {
             Backend::Vault { key, db_path } => vault_set(db_path, key, name, value),
             Backend::Memory => {
                 if let Ok(mut g) = memory().lock() {
-                    g.insert(name.to_string(), value.to_string());
+                    g.insert(mem_key.to_string(), value.to_string());
                 }
                 Ok(())
             }
         }
     }
 
-    fn delete_by_name(&self, name: &str) -> Result<()> {
+    fn delete_by_name(&self, name: &str, mem_key: &str) -> Result<()> {
         match &self.kind {
-            Backend::Vault { db_path, .. } => {
-                vault_delete(db_path, name)?;
-                // 顺手清理可能残留的旧版独立 Keychain 条目（忽略 NoEntry）。
-                if let Ok(entry) = keyring::Entry::new(SERVICE, name) {
-                    let _ = entry.delete_credential();
-                }
-                Ok(())
-            }
+            Backend::Vault { db_path, .. } => vault_delete(db_path, name),
             Backend::Memory => {
                 if let Ok(mut g) = memory().lock() {
-                    g.remove(name);
+                    g.remove(mem_key);
                 }
                 Ok(())
             }
@@ -358,31 +375,33 @@ impl Store {
 
     /// 读具名条目。
     pub fn get_named(&self) -> Result<Option<String>> {
-        self.get_by_name(&self.name)
+        self.get_by_name(&self.name, &self.memory_key)
     }
 
     /// 写具名条目。
     pub fn set_named(&self, value: &str) -> Result<()> {
-        self.set_by_name(&self.name, value)
+        self.set_by_name(&self.name, &self.memory_key, value)
     }
 
     /// 删具名条目。
     pub fn delete_named(&self) -> Result<()> {
-        self.delete_by_name(&self.name)
+        self.delete_by_name(&self.name, &self.memory_key)
     }
 
     /// 读取密钥。返回 `None` 表示未配置（不是错误）。
     pub fn get(&self, kind: SecretKind) -> Result<Option<String>> {
-        self.get_by_name(kind.account())
+        let acc = kind.account();
+        self.get_by_name(acc, acc)
     }
 
     pub fn set(&self, kind: SecretKind, value: &str) -> Result<()> {
-        self.set_by_name(kind.account(), value)
+        let acc = kind.account();
+        self.set_by_name(acc, acc, value)
     }
 
     /// 删掉密钥（轮换 / 撤销）。
     pub fn delete(&self) -> Result<()> {
-        self.delete_by_name(&self.name)
+        self.delete_by_name(&self.name, &self.memory_key)
     }
 
     pub fn is_keychain(&self) -> bool {
@@ -504,7 +523,8 @@ mod tests {
         // 磁盘上的 SQLite 文件不得包含明文密钥。
         let raw = std::fs::read(&db).expect("read db");
         assert!(
-            !raw.windows(secret_val.len()).any(|w| w == secret_val.as_bytes()),
+            !raw.windows(secret_val.len())
+                .any(|w| w == secret_val.as_bytes()),
             "secrets.db 不得落明文"
         );
 
@@ -515,7 +535,10 @@ mod tests {
             Some("sk-updated".to_string())
         );
         vault_delete(&db, "model-api-key:codex").expect("delete");
-        assert_eq!(vault_get(&db, &key, "model-api-key:codex").expect("get deleted"), None);
+        assert_eq!(
+            vault_get(&db, &key, "model-api-key:codex").expect("get deleted"),
+            None
+        );
     }
 }
 
