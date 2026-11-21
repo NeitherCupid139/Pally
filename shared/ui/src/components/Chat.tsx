@@ -27,6 +27,7 @@ import {
   type ViewRef,
 } from "nsh"
 import { mergedCardFence, type Bot, type Message } from "../data"
+import { surfacesForMessage } from "../a2ui/store"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { Alert } from "../../../components/src/kit/kit-feedback"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -1252,11 +1253,10 @@ export default function Chat(props: {
     const handoffId = replyHandoff()?.id
     return visible.filter((message) => {
       if (handoffId && message.id === handoffId) return false
-      // 等模型吐第一个字的流式占位（正文还是空）不画空泡泡：这段时间由三点
-      // 气泡代表「它在打字」（2026-11-16）。
-      return !(
-        message.kind === "bot" && message.streamComplete !== true && message.text.trim() === ""
-      )
+      if (message.kind !== "bot" || message.text.trim() !== "") return true
+      // 正文为空的助理行不画空泡泡：无论流式占位还是已完成但正文被拆成卡片/贴纸
+      // 的回合，都不再多留一枚空白气泡；仅保留挂着 A2UI 表面的行。
+      return surfacesForMessage(bot().id, message.id, message.taskId).length > 0
     })
   }
   const hasMore = () => bot().messages.length > windowLimit()
@@ -1353,6 +1353,40 @@ export default function Chat(props: {
     }
     return null
   }
+  // 本轮工作状态的记账：必须声明在读取它们的 replyTextVisible / typingBubble / feedRows 之前，
+  // 避免 computed 首次求值命中 TDZ。
+  let observedBotId = bot().id
+  let activeWorkKey = ""
+  let replyIdAtWorkStart: string | null = null
+  let outputIdAtWorkStart: string | null | undefined = undefined
+  let handoffTimer: ReturnType<typeof setTimeout> | null = null
+  const clearReplyHandoff = () => {
+    if (handoffTimer) clearTimeout(handoffTimer)
+    handoffTimer = null
+    replyHandoff.set(null)
+  }
+  /** 最近一条用户消息之后是否已经落出真实回答（正文 / 卡片 / 天气 / 审批 / 提问）：
+   *  双 Agent 模式下前台已经回答完、后台任务还没收尾或晚到快照时，不再把「思考中…」
+   *  加载气泡挂在已完成的回答旁边；仅在后台正执行具体工具调用（tool_started）时才显示。 */
+  const hasReplyAfterLastUser = () => {
+    const messages = bot().messages
+    let lastUserIdx = -1
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i]?.kind === "user") {
+        lastUserIdx = i
+        break
+      }
+    }
+    if (lastUserIdx < 0) return false
+    for (let i = messages.length - 1; i > lastUserIdx; i--) {
+      const m = messages[i]
+      if (!m) continue
+      if (m.kind === "bot" && m.text.trim() !== "") return true
+      if (m.kind === "card" || m.kind === "approval" || m.kind === "ask") return true
+      if (m.kind === "weather" && m.state === "ready") return true
+    }
+    return false
+  }
   /** 本轮回复已经开始落字或落地卡片：三点气泡让位——不再叠着画两个。 */
   const replyTextVisible = () => {
     const ids = props.replyingMessageIds?.() ?? []
@@ -1371,12 +1405,13 @@ export default function Chat(props: {
   /** 三点气泡：消息流尾部唯一的「当前在干什么」表达——灰底气泡里三点 + 当前动作
    *  （运行命令 / 获取当前位置 / 排队中 / 思考中…）。有工作动作、前台回合在跑、
    *  或有 CLI 任务在跑时挂；落字 / 卡片落地 / 回复交接后让位给真实内容。 */
-  const typingBubble = () =>
-    bridgeStatus() === "online" &&
-    !replyTextVisible() &&
-    !replyHandoff() &&
-    !replySeenForWork() &&
-    (!!props.replying?.() || !!props.typing() || !!workLabel())
+  const typingBubble = () => {
+    if (bridgeStatus() !== "online") return false
+    if (replyTextVisible() || replyHandoff() || replySeenForWork()) return false
+    const toolRunning = botActivity()?.step?.kind === "tool_started"
+    if (hasReplyAfterLastUser() && !toolRunning) return false
+    return !!props.replying?.() || !!props.typing() || !!workLabel()
+  }
   /** 消息流 + 顶部加载 / 引导 / 空态 + 底部打字 / 状态行统一交给原生 List 虚拟化。 */
   type FeedRow =
     | { kind: "loadMore"; key: string }
@@ -1396,16 +1431,6 @@ export default function Chat(props: {
     return rows
   })
 
-  let observedBotId = bot().id
-  let activeWorkKey = ""
-  let replyIdAtWorkStart: string | null = null
-  let outputIdAtWorkStart: string | null | undefined = undefined
-  let handoffTimer: ReturnType<typeof setTimeout> | null = null
-  const clearReplyHandoff = () => {
-    if (handoffTimer) clearTimeout(handoffTimer)
-    handoffTimer = null
-    replyHandoff.set(null)
-  }
   effect(() => {
     const currentBot = bot()
     const activityLabel = activityWorkLabel()
@@ -1436,7 +1461,7 @@ export default function Chat(props: {
       latestOut !== outputIdAtWorkStart
     if ((!reply && !cardArrived) || !activeWorkKey || replySeenForWork()) return
     replySeenForWork.set(true)
-    if (!reply || reduceMotion()) return
+    if (!reply || reply.text.trim() === "" || reduceMotion()) return
     clearReplyHandoff()
     replyHandoff.set(reply)
     handoffTimer = setTimeout(() => {
@@ -1472,7 +1497,7 @@ export default function Chat(props: {
   const compactW = () =>
     Math.min(264, Math.max(164, 92 + textW(islandLabel()) + imBadges().length * 23))
   const openW = () => Math.min(316, windowSize().width - 24)
-  const openH = () => Math.min(400, windowSize().height * 0.72)
+  const openH = () => Math.min(476, windowSize().height * 0.78)
   /** 岛的三个尺寸用信号表达：状态一变就重绘一次（宽度/高度/圆角）。
    *  尺寸过渡交给宿主原生布局动画（animateLayout），UI 线程插值，
    *  不再逐帧从 JS 写这三个数。 */
