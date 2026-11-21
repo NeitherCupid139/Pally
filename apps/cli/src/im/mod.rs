@@ -41,6 +41,7 @@ pub(crate) const HTTP_TIMEOUT_SECS: u64 = 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
     Feishu,
+    Lark,
     DingTalk,
     WeChat,
     Telegram,
@@ -51,6 +52,7 @@ impl Provider {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "" | "feishu" => Some(Self::Feishu),
+            "lark" => Some(Self::Lark),
             "dingtalk" => Some(Self::DingTalk),
             "wechat" | "weixin" => Some(Self::WeChat),
             "telegram" => Some(Self::Telegram),
@@ -62,6 +64,7 @@ impl Provider {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Feishu => "feishu",
+            Self::Lark => "lark",
             Self::DingTalk => "dingtalk",
             Self::WeChat => "wechat",
             Self::Telegram => "telegram",
@@ -73,6 +76,7 @@ impl Provider {
     pub fn label(self) -> &'static str {
         match self {
             Self::Feishu => "飞书",
+            Self::Lark => "Lark",
             Self::DingTalk => "钉钉",
             Self::WeChat => "微信",
             Self::Telegram => "Telegram",
@@ -83,7 +87,7 @@ impl Provider {
     /// 该 provider 是否支持「扫码一键创建」。Telegram / Slack 都是手填 token，
     /// 没有设备码流程。
     pub fn supports_scan(self) -> bool {
-        matches!(self, Self::Feishu | Self::DingTalk | Self::WeChat)
+        matches!(self, Self::Feishu | Self::Lark | Self::DingTalk | Self::WeChat)
     }
 }
 
@@ -396,6 +400,7 @@ impl ImManager {
         let feishu = self.provider_status(Provider::Feishu);
         let providers = [
             Provider::Feishu,
+            Provider::Lark,
             Provider::DingTalk,
             Provider::WeChat,
             Provider::Telegram,
@@ -413,7 +418,7 @@ impl ImManager {
     }
 
     /// 用凭据真取一次凭证；失败不落任何状态。字段语义按 provider：
-    /// 飞书 = App ID / App Secret / domain，钉钉 = AppKey / App Secret。
+    /// 飞书 / Lark = App ID / App Secret / domain，钉钉 = AppKey / App Secret。
     /// 钉钉连接成功即拉起 Stream 长连接（收消息唯一入口），需要 `Arc`。
     pub async fn connect(
         self: &Arc<Self>,
@@ -425,13 +430,13 @@ impl ImManager {
     ) -> Result<Value> {
         let app_id = app_id.trim();
         let app_secret = app_secret.trim();
-        // Telegram 的 app_id 留空由 getMe 解析 @username 回填；其余必填。
-        if app_id.is_empty() && !matches!(provider, Provider::Telegram) {
+        // Telegram / Slack 的 app_id 留空由 getMe / auth.test 解析回填；其余必填。
+        if app_id.is_empty() && !matches!(provider, Provider::Telegram | Provider::Slack) {
             return Err(Error::config(format!(
                 "请填写{}的 {}",
                 provider.label(),
                 match provider {
-                    Provider::Feishu => "App ID",
+                    Provider::Feishu | Provider::Lark => "App ID",
                     Provider::DingTalk => "AppKey",
                     Provider::WeChat => "机器人 ID",
                     Provider::Telegram => "Bot Token",
@@ -441,15 +446,23 @@ impl ImManager {
         }
         if app_secret.is_empty() {
             return Err(Error::config(format!(
-                "请填写{}的 App Secret",
-                provider.label()
+                "请填写{}的 {}",
+                provider.label(),
+                match provider {
+                    Provider::Telegram => "Bot Token",
+                    Provider::Slack => "Bot Token (xoxb-)",
+                    _ => "App Secret",
+                }
             )));
         }
         // 第二凭据只有 Slack 用（Socket Mode 的 app-level token）；其余忽略。
         let app_secret2 = app_secret2.map(str::trim).filter(|s| !s.is_empty());
         match provider {
-            Provider::Feishu => {
-                let domain = domain.unwrap_or_default();
+            Provider::Feishu | Provider::Lark => {
+                let domain = domain.unwrap_or(match provider {
+                    Provider::Lark => Domain::Lark,
+                    _ => Domain::Feishu,
+                });
                 let (token, expire_secs) =
                     feishu::fetch_token(&self.http, domain.base_url(), app_id, app_secret).await?;
                 self.persist_connection(
@@ -464,7 +477,7 @@ impl ImManager {
                 )?;
                 self.cache_token(provider, app_id, token, expire_secs);
                 // 轮询监听：自动回复的收消息入口（未绑定助理时只进面板缓存）。
-                feishu::ensure_listener(Arc::clone(self))?;
+                feishu::ensure_listener(Arc::clone(self), provider)?;
                 self.connected_value(provider)
             }
             Provider::DingTalk => {
@@ -632,7 +645,7 @@ impl ImManager {
 
     pub async fn chats(&self, provider: Provider, page_token: Option<&str>) -> Result<Value> {
         match provider {
-            Provider::Feishu => feishu::chats(self, page_token).await,
+            Provider::Feishu | Provider::Lark => feishu::chats(self, provider, page_token).await,
             Provider::DingTalk => dingtalk::chats(self),
             Provider::WeChat => wechat::chats(self),
             Provider::Telegram => telegram::chats(self),
@@ -647,7 +660,9 @@ impl ImManager {
         page_token: Option<&str>,
     ) -> Result<Value> {
         match provider {
-            Provider::Feishu => feishu::messages(self, chat_id, page_token).await,
+            Provider::Feishu | Provider::Lark => {
+                feishu::messages(self, provider, chat_id, page_token).await
+            }
             Provider::DingTalk => dingtalk::messages(self, chat_id),
             Provider::WeChat => wechat::messages(self, chat_id),
             Provider::Telegram => telegram::messages(self, chat_id),
@@ -670,7 +685,7 @@ impl ImManager {
             )));
         }
         match provider {
-            Provider::Feishu => feishu::send(self, chat_id, text).await,
+            Provider::Feishu | Provider::Lark => feishu::send(self, provider, chat_id, text).await,
             Provider::DingTalk => dingtalk::send(self, chat_id, text).await,
             Provider::WeChat => wechat::send(self, chat_id, text).await,
             Provider::Telegram => telegram::send(self, chat_id, text).await,
@@ -699,7 +714,9 @@ impl ImManager {
         let phase = Arc::new(Mutex::new(ScanPhase::Starting));
         let verify: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let handle = match provider {
-            Provider::Feishu => feishu::spawn_scan(Arc::clone(&self), Arc::clone(&phase)),
+            Provider::Feishu | Provider::Lark => {
+                feishu::spawn_scan(Arc::clone(&self), provider, Arc::clone(&phase))
+            }
             Provider::DingTalk => dingtalk::spawn_scan(Arc::clone(&self), Arc::clone(&phase)),
             Provider::WeChat => {
                 wechat::spawn_scan(Arc::clone(&self), Arc::clone(&phase), Arc::clone(&verify))

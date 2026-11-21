@@ -10,12 +10,12 @@
 import { signal } from "nsh";
 import { settingsCall } from "./bridge";
 
-export type ImProviderId = "feishu" | "dingtalk" | "wechat" | "telegram" | "slack";
+export type ImProviderId = "feishu" | "lark" | "dingtalk" | "wechat" | "telegram" | "slack";
 
 /** IM 连接状态（`GET /v1/im/status` 的 `data`；无 secret）。 */
 export interface ImAccount {
   app_id: string;
-  /** 仅飞书有义：feishu.cn 大陆 / larksuite 国际。钉钉为 null。 */
+  /** 飞书 / Lark 域名：feishu.cn 大陆 / larksuite 国际。其余为 null。 */
   domain?: "feishu" | "lark" | null;
   added_at: number;
 }
@@ -42,7 +42,7 @@ export const IM_PROVIDERS: Record<
   ImProviderId,
   {
     label: string;
-    /** 卡片 / 徽标的品牌色块（IM 平台没有现成应用图标，用色块 + 单字代替）。 */
+    /** 品牌主色（真实 SVG 图标由 appIcon(provider) 提供，此处用于占位兜底与高亮）。 */
     brand: string;
     glyph: string;
     /** 未连接时卡片上的副标题。 */
@@ -70,10 +70,10 @@ export const IM_PROVIDERS: Record<
   }
 > = {
   feishu: {
-    label: "飞书 / Lark",
+    label: "飞书",
     brand: "#3370FF",
     glyph: "飞",
-    subtitle: "扫码 / 手填凭据，机器人拉进群或私聊即用",
+    subtitle: "国内版飞书，扫码或手填凭据接入机器人",
     manual: true,
     supportsScan: true,
     secretLabel: "App Secret",
@@ -82,13 +82,34 @@ export const IM_PROVIDERS: Record<
     scanTitle: "扫码连接飞书",
     scanHint: "用手机飞书扫码，在飞书里确认创建机器人应用；完成后这里会自动进入已连接。",
     manualHint:
-      "手动路径：在飞书开放平台创建企业自建应用，启用机器人，并开通消息与会话权限。国际版 Lark 或想复用已有应用时用这里。",
+      "手动路径：在飞书开放平台（open.feishu.cn）创建企业自建应用，启用机器人，并开通消息与会话权限。",
     idLabel: "App ID",
     idPlaceholder: "cli_xxxxxxxxxxxxxxxx",
     listFetch: "从飞书拉取机器人所在的会话。",
     listEmpty: "把机器人拉进一个群，或在飞书里给它发消息，然后点刷新。",
     threadFetch: "从飞书拉取这个会话的历史消息。",
     threadEmpty: "在飞书里发一条消息，或从这里发送第一条。",
+  },
+  lark: {
+    label: "Lark（国际版）",
+    brand: "#00B8D9",
+    glyph: "L",
+    subtitle: "飞书国际版，扫码或手填凭据接入机器人",
+    manual: true,
+    supportsScan: true,
+    secretLabel: "App Secret",
+    idAuto: false,
+    scanCta: "扫码连接 Lark",
+    scanTitle: "扫码连接 Lark（国际版）",
+    scanHint: "用手机 Lark 扫码，在 Lark 里确认创建机器人应用；完成后这里会自动进入已连接。",
+    manualHint:
+      "手动路径：在 Lark 开放平台（open.larksuite.com）创建企业自建应用，启用机器人，并开通消息与会话权限。",
+    idLabel: "App ID",
+    idPlaceholder: "cli_xxxxxxxxxxxxxxxx",
+    listFetch: "从 Lark 拉取机器人所在的会话。",
+    listEmpty: "把机器人拉进一个群，或在 Lark 里给它发消息，然后点刷新。",
+    threadFetch: "从 Lark 拉取这个会话的历史消息。",
+    threadEmpty: "在 Lark 里发一条消息，或从这里发送第一条。",
   },
   dingtalk: {
     label: "钉钉",
@@ -182,6 +203,7 @@ export const IM_PROVIDERS: Record<
 /** 卡片与扫描弹窗用的固定顺序。 */
 export const IM_PROVIDER_ORDER: ImProviderId[] = [
   "feishu",
+  "lark",
   "dingtalk",
   "wechat",
   "telegram",

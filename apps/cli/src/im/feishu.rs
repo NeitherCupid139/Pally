@@ -59,8 +59,12 @@ struct FeishuClient {
 }
 
 /// 会话列表（REST 拉取）。
-pub(crate) async fn chats(manager: &ImManager, page_token: Option<&str>) -> Result<Value> {
-    let client = client(manager).await?;
+pub(crate) async fn chats(
+    manager: &ImManager,
+    provider: Provider,
+    page_token: Option<&str>,
+) -> Result<Value> {
+    let client = client(manager, provider).await?;
     let data = client.list_chats(page_token).await?;
     let chats: Vec<super::Chat> = data["items"]
         .as_array()
@@ -76,6 +80,7 @@ pub(crate) async fn chats(manager: &ImManager, page_token: Option<&str>) -> Resu
 /// 历史消息（REST 拉取，按时间倒序返回、界面从旧到新读）。
 pub(crate) async fn messages(
     manager: &ImManager,
+    provider: Provider,
     chat_id: &str,
     page_token: Option<&str>,
 ) -> Result<Value> {
@@ -83,7 +88,7 @@ pub(crate) async fn messages(
     if chat_id.is_empty() {
         return Err(Error::config("缺少会话 ID"));
     }
-    let client = client(manager).await?;
+    let client = client(manager, provider).await?;
     let data = client.list_messages(chat_id, page_token).await?;
     let mut messages: Vec<Message> = data["items"]
         .as_array()
@@ -103,8 +108,13 @@ pub(crate) async fn messages(
 }
 
 /// 发送文本。
-pub(crate) async fn send(manager: &ImManager, chat_id: &str, text: &str) -> Result<Value> {
-    let client = client(manager).await?;
+pub(crate) async fn send(
+    manager: &ImManager,
+    provider: Provider,
+    chat_id: &str,
+    text: &str,
+) -> Result<Value> {
+    let client = client(manager, provider).await?;
     let data = client.send_text(chat_id, text).await?;
     Ok(json!({
         "message_id": data["message_id"].as_str(),
@@ -124,14 +134,14 @@ const LISTENER_CHAT_CAP: usize = 30;
 /// 消息缓存条数上限（与钉钉 / 微信监听同口径）。
 const CACHE_MESSAGES: usize = 50;
 
-/// 拉起（或替换）飞书轮询监听任务。游标（每会话最后见过的 create_time）
-/// 落 `im-feishu-<app_id>.syncbuf`，重启接着增量走；首次启动以当前最新消息
+/// 拉起（或替换）飞书 / Lark 轮询监听任务。游标（每会话最后见过的 create_time）
+/// 落 `im-<provider>-<app_id>.syncbuf`，重启接着增量走；首次启动以当前最新消息
 /// 为基线，不重放历史。
-pub(crate) fn ensure_listener(manager: Arc<ImManager>) -> Result<()> {
-    let account = manager
-        .account(Provider::Feishu)
-        .ok_or_else(|| Error::config("飞书未连接：先在通讯页填写 App ID / Secret"))?;
-    let existing = manager.stream_slot(Provider::Feishu)?;
+pub(crate) fn ensure_listener(manager: Arc<ImManager>, provider: Provider) -> Result<()> {
+    let account = manager.account(provider).ok_or_else(|| {
+        Error::config(format!("{}未连接：先在通讯页填写 App ID / Secret", provider.label()))
+    })?;
+    let existing = manager.stream_slot(provider)?;
     let (conversations, messages) = match existing {
         Some((conversations, messages, _)) => (conversations, messages),
         None => (
@@ -141,15 +151,15 @@ pub(crate) fn ensure_listener(manager: Arc<ImManager>) -> Result<()> {
     };
     let task_manager = Arc::clone(&manager);
     let handle = tokio::task::spawn(async move {
-        listener_loop(task_manager, account.app_id).await;
+        listener_loop(task_manager, provider, account.app_id).await;
     });
     manager.set_stream_slot(
-        Provider::Feishu,
+        provider,
         Some(super::StreamSlot {
             task: handle.abort_handle(),
             conversations,
             messages,
-            // 飞书发送不需要 context_token 回执，空置。
+            // 飞书 / Lark 发送不需要 context_token 回执，空置。
             context: Arc::new(Mutex::new(HashMap::new())),
         }),
     )
@@ -158,13 +168,13 @@ pub(crate) fn ensure_listener(manager: Arc<ImManager>) -> Result<()> {
 /// 永久循环：轮询会话 → 逐会话拉最新消息 → 增量入缓存 → 触发自动回复。
 /// 群聊**不**自动回复（REST 拉取拿不到可靠的 @ 信号，避免刷屏）——消息照常
 /// 进面板缓存；单聊（p2p）的 text / post 才回。
-async fn listener_loop(manager: Arc<ImManager>, app_id: String) {
-    let mut cursors: HashMap<String, i64> = load_cursors(&manager, &app_id);
+async fn listener_loop(manager: Arc<ImManager>, provider: Provider, app_id: String) {
+    let mut cursors: HashMap<String, i64> = load_cursors(&manager, provider, &app_id);
     // 无游标文件 = 首次启动：本轮只记基线，不触发回复。
     let mut first = cursors.is_empty();
     loop {
-        if let Err(e) = poll_once(&manager, &mut cursors, &mut first, &app_id).await {
-            tracing::warn!(target: "pally::im", error = %e, "飞书监听轮询失败");
+        if let Err(e) = poll_once(&manager, provider, &mut cursors, &mut first, &app_id).await {
+            tracing::warn!(target: "pally::im", provider = provider.as_str(), error = %e, "飞书/Lark 监听轮询失败");
         }
         tokio::time::sleep(Duration::from_secs(LISTENER_POLL_SECS)).await;
     }
@@ -172,15 +182,16 @@ async fn listener_loop(manager: Arc<ImManager>, app_id: String) {
 
 async fn poll_once(
     manager: &Arc<ImManager>,
+    provider: Provider,
     cursors: &mut HashMap<String, i64>,
     first: &mut bool,
     app_id: &str,
 ) -> Result<()> {
-    let Some((conversations, messages, _)) = manager.stream_slot(Provider::Feishu)? else {
+    let Some((conversations, messages, _)) = manager.stream_slot(provider)? else {
         // 任务已被 abort / 断开连接：静默退出本轮（循环很快随任务终止）。
         return Ok(());
     };
-    let client = client(manager).await?;
+    let client = client(manager, provider).await?;
     let chats_data = client.list_chats(None).await?;
     let chats: Vec<super::Chat> = chats_data["items"]
         .as_array()
@@ -194,7 +205,7 @@ async fn poll_once(
         let data = match client.list_messages(&chat.chat_id, None).await {
             Ok(data) => data,
             Err(e) => {
-                tracing::warn!(target: "pally::im", chat = %chat.chat_id, error = %e, "飞书拉取会话消息失败");
+                tracing::warn!(target: "pally::im", provider = provider.as_str(), chat = %chat.chat_id, error = %e, "飞书/Lark 拉取会话消息失败");
                 continue;
             }
         };
@@ -253,44 +264,52 @@ async fn poll_once(
                 text: joined,
                 ..latest.clone()
             };
-            super::autoreply::hook_inbound(manager, Provider::Feishu, &merged);
+            super::autoreply::hook_inbound(manager, provider, &merged);
         }
         cursors.insert(chat.chat_id.clone(), newest_ts.max(cursor));
     }
     *first = false;
-    save_cursors(manager, app_id, cursors);
+    save_cursors(manager, provider, app_id, cursors);
     Ok(())
 }
 
-fn cursors_path(manager: &ImManager, app_id: &str) -> PathBuf {
+fn cursors_path(manager: &ImManager, provider: Provider, app_id: &str) -> PathBuf {
     manager
         .data_dir()
-        .join(format!("im-feishu-{app_id}.syncbuf"))
+        .join(format!("im-{}-{app_id}.syncbuf", provider.as_str()))
 }
 
-fn load_cursors(manager: &ImManager, app_id: &str) -> HashMap<String, i64> {
+fn load_cursors(manager: &ImManager, provider: Provider, app_id: &str) -> HashMap<String, i64> {
     serde_json::from_str(
-        &std::fs::read_to_string(cursors_path(manager, app_id)).unwrap_or_default(),
+        &std::fs::read_to_string(cursors_path(manager, provider, app_id)).unwrap_or_default(),
     )
     .unwrap_or_default()
 }
 
-fn save_cursors(manager: &ImManager, app_id: &str, cursors: &HashMap<String, i64>) {
+fn save_cursors(
+    manager: &ImManager,
+    provider: Provider,
+    app_id: &str,
+    cursors: &HashMap<String, i64>,
+) {
     if let Ok(body) = serde_json::to_string(cursors) {
-        let _ = std::fs::write(cursors_path(manager, app_id), body);
+        let _ = std::fs::write(cursors_path(manager, provider, app_id), body);
     }
 }
 
 /// 组装已授权的 REST 客户端：元数据在、Keychain 有 secret、token 缓存未过期。
-async fn client(manager: &ImManager) -> Result<FeishuClient> {
-    let provider = Provider::Feishu;
+async fn client(manager: &ImManager, provider: Provider) -> Result<FeishuClient> {
+    let label = provider.label();
     let account = manager
         .account(provider)
-        .ok_or_else(|| Error::config("飞书未连接：先在通讯页填写 App ID / Secret"))?;
+        .ok_or_else(|| Error::config(format!("{label}未连接：先在通讯页填写 App ID / Secret")))?;
     let secret = manager
         .read_secret(provider, &account)?
-        .ok_or_else(|| Error::config("飞书凭据不在 Keychain 中，请重新连接"))?;
-    let domain = account.domain.unwrap_or_default();
+        .ok_or_else(|| Error::config(format!("{label}凭据不在 Keychain 中，请重新连接")))?;
+    let domain = account.domain.unwrap_or(match provider {
+        Provider::Lark => Domain::Lark,
+        _ => Domain::Feishu,
+    });
     let cached = manager.cached_token(provider, &account.app_id);
     let token = if let Some((token, _)) = cached {
         token
@@ -546,12 +565,13 @@ fn post_text(value: &Value) -> String {
     }
 }
 
-/// 发起「扫码一键创建飞书应用」（RFC 8628 设备码注册）。
+/// 发起「扫码一键创建飞书 / Lark 应用」（RFC 8628 设备码注册）。
 ///
 /// 协议实现来自 larksuite-oapi-sdk-rs 的 `registration` 模块，轮询节奏 /
 /// slow_down / 过期都由它管理；凭据回填走 manager 的统一 connect 路径。
 pub(crate) fn spawn_scan(
     manager: Arc<ImManager>,
+    provider: Provider,
     phase: Arc<Mutex<ScanPhase>>,
 ) -> tokio::task::AbortHandle {
     let phase_for_qr = Arc::clone(&phase);
@@ -561,9 +581,12 @@ pub(crate) fn spawn_scan(
         use larksuite_oapi_sdk_rs::registration::{register_app, Options};
 
         let outcome = register_app(Options {
-            // 空串 = SDK 默认账号域（accounts.feishu.cn / accounts.larksuite.com）。
+            // 空串 = SDK 默认飞书国内域；Lark 国际版显式指定 accounts.larksuite.com。
             source: "pally".into(),
-            domain: String::new(),
+            domain: match provider {
+                Provider::Lark => "https://accounts.larksuite.com".into(),
+                _ => String::new(),
+            },
             lark_domain: String::new(),
             app_preset: None,
             addons: None,
@@ -583,13 +606,16 @@ pub(crate) fn spawn_scan(
         .await;
         match outcome {
             Ok(cred) => {
-                let domain = match cred.user_info.as_ref().map(|u| u.tenant_brand.as_str()) {
-                    Some("lark") => Domain::Lark,
-                    _ => Domain::Feishu,
+                let domain = match provider {
+                    Provider::Lark => Domain::Lark,
+                    _ => match cred.user_info.as_ref().map(|u| u.tenant_brand.as_str()) {
+                        Some("lark") => Domain::Lark,
+                        _ => Domain::Feishu,
+                    },
                 };
                 let result = manager
                     .connect(
-                        Provider::Feishu,
+                        provider,
                         &cred.client_id,
                         &cred.client_secret,
                         None,
@@ -610,7 +636,7 @@ pub(crate) fn spawn_scan(
                 // 翻成给人看的话，其余原样透出。
                 let raw = e.to_string();
                 let message = if raw.contains("access_denied") {
-                    "你在飞书里拒绝了授权".to_string()
+                    format!("你在{}里拒绝了授权", provider.label())
                 } else if raw.contains("expired_token") {
                     "二维码已过期，请重新发起".to_string()
                 } else {

@@ -8,7 +8,7 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Clipboard, PanResponder, Text, View, announce, computed, effect, signal, type Align, type ViewRef } from "nsh"
+import { Clipboard, Image, PanResponder, Text, View, announce, computed, effect, signal, type Align, type ViewRef } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
@@ -22,34 +22,46 @@ import type { GroupView } from "./AssistantGroupsPage"
 import type { Task } from "./Tasks"
 import Home from "./Home"
 import { initialsOf, MAX_PINS } from "../data"
+import { appIcon } from "../asset-registry"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { stripQuotePrefix, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 
-/** 助理头像右下角的 IM 通道徽标：绑定了哪些通道就画第一个的品牌色块 + 单字
- *  （多个通道叠画太挤；未绑定不画）。环色跟所在底（仿未读红点的做法）。 */
+/** 助理头像右下角的 IM 通道徽标：优先用真实品牌图标，缺省回落品牌色块 + 单字
+ *  （多个通道叠画太挤，只画第一个；未绑定不画）。环色跟所在底（仿未读红点的做法）。 */
 function ImBadge(props: { botId: string; ring: string; size?: number }) {
   const providers = () => imProvidersForBot(props.botId)
+  const size = props.size ?? 18
+  const first = () => providers()[0]
+  const icon = () => (first() ? appIcon(first()) : undefined)
   return (
     <If when={providers().length > 0}>
       <View
         style={{
           position: "absolute",
-          right: -(props.size ?? 18) / 4,
-          bottom: -(props.size ?? 18) / 4,
-          width: props.size ?? 18,
-          height: props.size ?? 18,
+          right: -size / 4,
+          bottom: -size / 4,
+          width: size,
+          height: size,
           borderRadius: 999,
+          overflow: "hidden",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: IM_PROVIDERS[providers()[0]].brand,
+          backgroundColor: icon() ? props.ring : IM_PROVIDERS[first()].brand,
           borderWidth: 2,
           borderColor: props.ring,
         }}
       >
-        <Text style={{ fontSize: (props.size ?? 18) * 0.5, fontWeight: "700", color: "#fff" }}>
-          {IM_PROVIDERS[providers()[0]].glyph}
-        </Text>
+        <If
+          when={!!icon()}
+          else={
+            <Text style={{ fontSize: size * 0.5, fontWeight: "700", color: "#fff" }}>
+              {IM_PROVIDERS[first()].glyph}
+            </Text>
+          }
+        >
+          <Image src={icon()!} style={{ width: size - 4, height: size - 4, borderRadius: 999 }} />
+        </If>
       </View>
     </If>
   )

@@ -9,6 +9,7 @@
 
 import { Input } from "nsh/base"
 import {
+  Image,
   Text,
   View,
   computed,
@@ -49,6 +50,7 @@ import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
 import { Spinner } from "./Spinner"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
+import { appIcon } from "../asset-registry"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { getItem, setItem } from "../store"
 
@@ -1545,20 +1547,27 @@ export default function Chat(props: {
       >
         {islandLabel()}
       </Text>
-      {/* 绑定的 IM 通道徽标（品牌色块 + 单字；未绑定不画，胶囊宽度已计入）。 */}
+      {/* 绑定的 IM 通道徽标（优先真实品牌图标；未绑定不画，胶囊宽度已计入）。 */}
       <Each of={imBadges()} key={(p) => p}>
         {(p) => (
-          <View
-            style={{
-              width: 16, height: 16, borderRadius: 5, flexShrink: 0,
-              alignItems: "center", justifyContent: "center",
-              backgroundColor: IM_PROVIDERS[p()].brand,
-            }}
+          <If
+            when={!!appIcon(p())}
+            else={
+              <View
+                style={{
+                  width: 16, height: 16, borderRadius: 5, flexShrink: 0,
+                  alignItems: "center", justifyContent: "center",
+                  backgroundColor: IM_PROVIDERS[p()].brand,
+                }}
+              >
+                <Text style={{ fontSize: 8.5, fontWeight: "700", color: "#fff" }}>
+                  {IM_PROVIDERS[p()].glyph}
+                </Text>
+              </View>
+            }
           >
-            <Text style={{ fontSize: 8.5, fontWeight: "700", color: "#fff" }}>
-              {IM_PROVIDERS[p()].glyph}
-            </Text>
-          </View>
+            <Image src={appIcon(p())!} style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0 }} />
+          </If>
         )}
       </Each>
       <If

@@ -2084,6 +2084,7 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
     account: { app_id: "cli_preview_001", domain: "feishu", added_at: now - 9 * MOCK_DAY_MS },
     providers: [
       { provider: "feishu", connected: true, account: { app_id: "cli_preview_001", domain: "feishu", added_at: now - 9 * MOCK_DAY_MS }, bot_id: null },
+      { provider: "lark", connected: false, account: null, bot_id: null },
       { provider: "dingtalk", connected: false, account: null, bot_id: null },
       { provider: "wechat", connected: false, account: null, bot_id: null },
       { provider: "telegram", connected: false, account: null, bot_id: null },
@@ -2094,6 +2095,9 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
     feishu: [
       { chat_id: "oc_prod_01", name: "Pally 产品研发群", description: "桌面端与移动端同步", chat_mode: "group", chat_type: "group", external: false },
       { chat_id: "oc_dm_01", name: "产品设计 · 陈晨", description: "私聊", chat_mode: "p2p", chat_type: "p2p", external: false },
+    ],
+    lark: [
+      { chat_id: "oc_lark_01", name: "Global Product Sync", description: "Lark Group", chat_mode: "group", chat_type: "group", external: false },
     ],
     dingtalk: [{ chat_id: "dt_01", name: "项目交付群", description: "钉钉群聊", chat_mode: "group", chat_type: "group", external: false, cached: true }],
     wechat: [{ chat_id: "wx_01", name: "微信 ClawBot", description: "个人微信单聊", chat_mode: "p2p", chat_type: "p2p", external: false, cached: true }],
@@ -2341,7 +2345,8 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         imScanTick.set(provider, count)
         if (count >= 3) {
           imScanTick.delete(provider)
-          const account = { app_id: `${provider}_scan_${Date.now().toString(36).slice(-4)}`, domain: provider === "feishu" ? ("feishu" as const) : null, added_at: Date.now() }
+          const domain = provider === "feishu" ? ("feishu" as const) : provider === "lark" ? ("lark" as const) : null
+          const account = { app_id: `${provider}_scan_${Date.now().toString(36).slice(-4)}`, domain, added_at: Date.now() }
           imState = {
             ...imState,
             connected: provider === "feishu" ? true : imState.connected,

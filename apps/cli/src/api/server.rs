@@ -4484,7 +4484,7 @@ fn im_provider(raw: Option<&str>) -> std::result::Result<crate::im::Provider, Ap
         err_json(
             StatusCode::BAD_REQUEST,
             "im_provider_invalid",
-            "provider 只能是 feishu / dingtalk / wechat / telegram / slack",
+            "provider 只能是 feishu / lark / dingtalk / wechat / telegram / slack",
         )
     })
 }
@@ -4566,10 +4566,13 @@ async fn im_connect(
             &format!("已经连接了一个{}应用；先断开再换", provider.label()),
         ));
     }
-    // domain 仅飞书有义（feishu.cn 大陆 / larksuite 国际）；其余忽略。
+    // domain 仅飞书 / Lark 有义（feishu.cn 大陆 / larksuite 国际）；其余忽略。
     let domain = match provider {
         crate::im::Provider::Feishu => Some(crate::im::Domain::parse(
             body.domain.as_deref().unwrap_or("feishu"),
+        )),
+        crate::im::Provider::Lark => Some(crate::im::Domain::parse(
+            body.domain.as_deref().unwrap_or("lark"),
         )),
         crate::im::Provider::DingTalk
         | crate::im::Provider::WeChat
@@ -4595,7 +4598,7 @@ async fn im_connect(
             &body.app_secret,
             body.app_secret2.as_deref(),
             match provider {
-                crate::im::Provider::Feishu => Some(domain),
+                crate::im::Provider::Feishu | crate::im::Provider::Lark => Some(domain),
                 crate::im::Provider::DingTalk
                 | crate::im::Provider::WeChat
                 | crate::im::Provider::Telegram

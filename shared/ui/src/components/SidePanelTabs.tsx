@@ -491,10 +491,42 @@ interface ImScanPhase {
 }
 
 
-/** 通讯：多 provider 的真实连接器（飞书 / 钉钉）。
+/** IM 平台真实品牌图标：优先用 appIcon(provider)，缺省回落品牌色块 + 单字。 */
+function ImProviderIcon(props: { provider: () => ImProviderId; size?: number; radius?: number }) {
+  const size = props.size ?? 30
+  const radius = props.radius ?? Math.round(size * 0.28)
+  return (
+    <If
+      when={!!appIcon(props.provider())}
+      else={
+        <View
+          style={{
+            width: size,
+            height: size,
+            borderRadius: radius,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: IM_PROVIDERS[props.provider()].brand,
+          }}
+        >
+          <Text style={{ fontSize: Math.round(size * 0.43), fontWeight: "700", color: "#fff" }}>
+            {IM_PROVIDERS[props.provider()].glyph}
+          </Text>
+        </View>
+      }
+    >
+      <Image
+        src={appIcon(props.provider())!}
+        style={{ width: size, height: size, borderRadius: radius, flexShrink: 0 }}
+      />
+    </If>
+  )
+}
+
+/** 通讯：多 provider 的真实连接器（飞书 / Lark / 钉钉 / 微信 / Telegram / Slack）。
  *  凭据只发一次给本机 CLI（进 Keychain）；列表 / 消息 / 发送都走 CLI，
- *  模块不直连任何 IM 平台、也拿不到 Secret。钉钉收消息走 CLI 的 Stream
- *  长连接（会话是进程内缓存），飞书走 REST 拉取；UI 形状一致。 */
+ *  模块不直连任何 IM 平台、也拿不到 Secret。扫码与手填凭据均在弹窗中完成。 */
 export function CommsPage(props: {
   /** 当前选中的助理：绑定动作落它身上（2026-11-15 人工指示）。 */
   bot?: () => Bot | undefined
@@ -513,11 +545,10 @@ export function CommsPage(props: {
   const appSecret = signal("")
   // 第二凭据（Slack 的 xapp- app-level token，Socket Mode 握手用）。
   const appSecret2 = signal("")
-  const domain = signal<"feishu" | "lark">("feishu")
   const draft = signal("")
   let loadedOnce = false
 
-  // 当前 provider：切换即清会话视图；飞书 / 钉钉各一份连接状态。
+  // 当前 provider：切换即清会话视图；各平台各自维护连接状态。
   const provider = signal<ImProviderId>("feishu")
   const meta = () => IM_PROVIDERS[provider()]
   /** 当前 provider 的连接状态：providers 数组优先，飞书回落 legacy 字段。 */
@@ -549,7 +580,7 @@ export function CommsPage(props: {
     return hit?.name || botId
   }
 
-  // 扫码一键创建：注册轮询在 CLI 后台任务里，UI 每 2s 读一次快照。
+  // 扫码弹窗与手填凭据弹窗：统一以 Modal 承接连接流程，不把表单铺在列表下方。
   const scanOpen = signal(false)
   const scanPhase = signal<ImScanPhase | null>(null)
   const manualOpen = signal(false)
@@ -557,6 +588,8 @@ export function CommsPage(props: {
   const verifyCode = signal("")
 
   const openScan = () => {
+    manualOpen.set(false)
+    error.set("")
     scanPhase.set(null)
     verifyCode.set("")
     scanOpen.set(true)
@@ -567,6 +600,20 @@ export function CommsPage(props: {
     scanPhase.set(null)
     verifyCode.set("")
     void settingsCall("im.scan.cancel", { provider: provider() })
+  }
+  const openManual = () => {
+    if (scanOpen()) closeScan()
+    error.set("")
+    appId.set("")
+    appSecret.set("")
+    appSecret2.set("")
+    manualOpen.set(true)
+  }
+  const closeManual = () => {
+    manualOpen.set(false)
+    error.set("")
+    appSecret.set("")
+    appSecret2.set("")
   }
   const regenerateScan = () => {
     scanPhase.set(null)
@@ -621,6 +668,8 @@ export function CommsPage(props: {
     error.set("")
     statusError.set("")
     manualOpen.set(false)
+    appId.set("")
+    appSecret.set("")
     appSecret2.set("")
     if (providerConnected()) loadChats()
   }
@@ -676,26 +725,36 @@ export function CommsPage(props: {
       error.set(`请填写${m.secret2Label}`)
       return
     }
+    const currentProvider = provider()
     loading.set(true)
     error.set("")
     void settingsCall("im.connect", {
-      provider: provider(),
+      provider: currentProvider,
       app_id: m.idAuto ? "" : appId().trim(),
       app_secret: appSecret().trim(),
       ...(m.secret2Label ? { app_secret2: appSecret2().trim() } : {}),
-      ...(provider() === "feishu" ? { domain: domain() } : {}),
+      ...(currentProvider === "feishu"
+        ? { domain: "feishu" }
+        : currentProvider === "lark"
+          ? { domain: "lark" }
+          : {}),
     }).then((r) => {
       loading.set(false)
       if (!r.ok) {
         error.set(r.error || `连接${meta().label}失败`)
         return
       }
+      appId.set("")
       appSecret.set("")
       appSecret2.set("")
-      status.set(r.data as ImStatus)
-      loadChats()
-      // 共享信号（灵动岛 / 侧栏徽标）随连接状态刷新。
-      void refreshImStatus()
+      manualOpen.set(false)
+      const botId = props.bot?.()?.id
+      if (botId) {
+        void settingsCall("im.bind", { provider: currentProvider, bot_id: botId }).then(() =>
+          void refreshImStatus(),
+        )
+      }
+      refreshStatus()
     })
   }
 
@@ -767,9 +826,9 @@ export function CommsPage(props: {
     })
   }
 
-  /** 平台卡片：与应用页同一套卡片语言，一条平台一张卡。未连接点「连接」
-   *  打开扫码弹窗；已连接点「进入会话」切到该平台的会话列表。IM 平台没有
-   *  现成应用图标，用品牌色块 + 单字代替。按钮高亮态走 If 双实例（C-28）。 */
+  /** 平台卡片：与应用页同一套卡片语言，一条平台一张卡，使用真实品牌图标。
+   *  未连接点「连接」一律打开弹窗（扫码型弹二维码，Telegram / Slack 弹凭据框）；
+   *  已连接点「进入会话」切到该平台的会话列表。按钮高亮态走 If 双实例（C-28）。 */
   const ProviderCards = () => (
     <View style={{ width: "100%", gap: 8 }}>
       <Each of={IM_PROVIDER_ORDER} key={(p) => p}>
@@ -785,9 +844,8 @@ export function CommsPage(props: {
           const enter = () => selectProvider(p())
           const join = () => {
             selectProvider(p())
-            // 扫码型走设备码弹窗；手填型（Telegram / Slack）直接展开凭据表单。
             if (IM_PROVIDERS[p()].supportsScan) openScan()
-            else manualOpen.set(true)
+            else openManual()
           }
           return (
             <KitCard
@@ -800,18 +858,7 @@ export function CommsPage(props: {
                 borderRadius: 12,
               }}
             >
-              <View
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: 9,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: pm().brand,
-                }}
-              >
-                <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>{pm().glyph}</Text>
-              </View>
+              <ImProviderIcon provider={p} size={30} radius={8} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
                   {pm().label}
@@ -913,7 +960,7 @@ export function CommsPage(props: {
               </View>
             </View>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-              飞书（扫码 / 手填）、钉钉（扫码 / 手填）、微信（扫码，微信 ClawBot
+              飞书、Lark（国际版）、钉钉（扫码 / 手填）、微信（扫码，微信 ClawBot
               官方插件通道）、Telegram / Slack（手填 token）。WhatsApp 暂未接入：官方
               API 是 webhook 推送、需要公网入口，本地 CLI 接不了；这里不会用假按钮冒充。
             </Text>
@@ -939,85 +986,11 @@ export function CommsPage(props: {
           <View style={{ width: "100%", gap: 2, paddingTop: 2 }}>
             <Text style={{ fontSize: 15, fontWeight: "600" }}>通讯平台</Text>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-              与应用页同一套玩法：点「连接」扫码授权，完成后点「进入会话」收发消息。
+              点「连接」在弹窗中扫码或填写凭据接入，完成后点「进入会话」收发消息。
             </Text>
           </View>
           <ProviderCards />
-          <If when={meta().manual}>
-            <StyledButton
-              label={manualOpen() ? "收起手动填写" : `手动填写${meta().label}凭据`}
-              variant={3}
-              size="sm"
-              stretch
-              onPress={() => manualOpen.update((v) => !v)}
-            />
-          </If>
-          <If when={manualOpen() && meta().manual}>
-            <View style={{ width: "100%", gap: 10 }}>
-              <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                {meta().manualHint}
-              </Text>
-              <If when={!meta().idAuto}>
-                <View style={{ width: "100%", gap: 4 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
-                    {meta().idLabel}
-                  </Text>
-                  <KitInput
-                    value={() => appId()}
-                    onChange={(v) => appId.set(v)}
-                    placeholder={meta().idPlaceholder}
-                  />
-                </View>
-              </If>
-              <View style={{ width: "100%", gap: 4 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
-                  {meta().secretLabel}
-                </Text>
-                <KitInput
-                  value={() => appSecret()}
-                  onChange={(v) => appSecret.set(v)}
-                  placeholder="只保存到本机 Keychain，保存后不再回显"
-                />
-              </View>
-              <If when={!!meta().secret2Label}>
-                <View style={{ width: "100%", gap: 4 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
-                    {meta().secret2Label}
-                  </Text>
-                  <KitInput
-                    value={() => appSecret2()}
-                    onChange={(v) => appSecret2.set(v)}
-                    placeholder="只保存到本机 Keychain，保存后不再回显"
-                  />
-                </View>
-              </If>
-              <If when={provider() === "feishu"}>
-                <View style={{ flexDirection: "row", gap: 6 }}>
-                  <If when={domain() === "feishu"}>
-                    <StyledButton label="飞书" variant={0} size="sm" onPress={() => domain.set("feishu")} />
-                  </If>
-                  <If when={domain() !== "feishu"}>
-                    <StyledButton label="飞书" variant={3} size="sm" onPress={() => domain.set("feishu")} />
-                  </If>
-                  <If when={domain() === "lark"}>
-                    <StyledButton label="Lark" variant={0} size="sm" onPress={() => domain.set("lark")} />
-                  </If>
-                  <If when={domain() !== "lark"}>
-                    <StyledButton label="Lark" variant={3} size="sm" onPress={() => domain.set("lark")} />
-                  </If>
-                </View>
-              </If>
-              <StyledButton
-                label={() => (loading() ? "验证凭据中…" : `连接${meta().label}`)}
-                variant={0}
-                size="md"
-                stretch
-                disabled={() => loading()}
-                onPress={connect}
-              />
-            </View>
-          </If>
-          <If when={statusError() !== "" || error() !== ""}>
+          <If when={statusError() !== "" || (!manualOpen() && error() !== "")}>
             <View
               style={{
                 width: "100%",
@@ -1047,6 +1020,7 @@ export function CommsPage(props: {
         >
           <ProviderCards />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <ImProviderIcon provider={provider} size={24} radius={6} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text style={{ fontSize: 15, fontWeight: "600" }}>{meta().label}</Text>
               <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
@@ -1256,6 +1230,7 @@ export function CommsPage(props: {
           <CloseButton label="关闭" onPress={closeScan} />
         </View>
         <View style={{ width: "100%", alignItems: "center", gap: 10 }}>
+          <ImProviderIcon provider={provider} size={36} radius={10} />
           <Text style={{ fontSize: 14, fontWeight: "600" }}>{meta().scanTitle}</Text>
           <Text
             style={{
