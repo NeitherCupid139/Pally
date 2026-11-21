@@ -1309,9 +1309,25 @@ async fn craft_bundle_view(
 
 /// `GET /v1/account/session` —— 本机缓存的登录态（读 Keychain，不联网）。
 /// 壳每 2s 的轮询会读它；token 本身永不下发给 TSX 模块。
-async fn account_session(_auth: Authed) -> ApiResult {
-    match db(crate::account::stored).await? {
-        Some(s) => api_ok(s.summary()),
+async fn account_session(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+) -> ApiResult {
+    let stored = db(crate::account::stored).await?;
+    match stored {
+        Some(s) => {
+            // 账户基址变了（dev → prod）旧 token 不再属于当前服务：清掉会话让 UI 重新登录。
+            if st
+                .runtime
+                .config
+                .account_base()
+                .is_some_and(|base| base != s.base.trim_end_matches('/'))
+            {
+                let _ = db(crate::account::clear).await?;
+                return api_ok(serde_json::json!({ "authenticated": false }));
+            }
+            api_ok(s.summary())
+        }
         None => api_ok(serde_json::json!({ "authenticated": false })),
     }
 }
@@ -1389,8 +1405,13 @@ async fn account_login_cancel(_native: NativeOnly, State(st): State<Arc<ApiState
 }
 
 /// `POST /v1/account/logout` —— 撤销服务端会话并删除本机 token（原生专用）。
-async fn account_logout(_native: NativeOnly) -> ApiResult {
-    crate::account::logout().await.map_err(internal)?;
+async fn account_logout(
+    _native: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+) -> ApiResult {
+    crate::account::logout(Some(&st.runtime.config))
+        .await
+        .map_err(internal)?;
     api_ok(serde_json::json!({ "authenticated": false }))
 }
 

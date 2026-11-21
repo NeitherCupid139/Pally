@@ -38,7 +38,7 @@ pub async fn run(cfg: Config, cmd: AccountCmd) -> Result<()> {
             account::login(&cfg, base.as_deref(), &provider, !no_open).await?;
             Ok(())
         }
-        AccountCmd::Status => match account::refresh().await? {
+        AccountCmd::Status => match account::refresh(Some(&cfg)).await? {
             Some(s) => {
                 println!("已登录：{}", s.email);
                 println!("用户：{}（{}）", s.name, s.user_id);
@@ -52,7 +52,7 @@ pub async fn run(cfg: Config, cmd: AccountCmd) -> Result<()> {
             }
         },
         AccountCmd::Logout => {
-            account::logout().await?;
+            account::logout(Some(&cfg)).await?;
             println!("已登出");
             Ok(())
         }

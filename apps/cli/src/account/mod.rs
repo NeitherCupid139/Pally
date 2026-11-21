@@ -381,10 +381,15 @@ pub async fn login(
 }
 
 /// 核对当前会话：读 Keychain → 服务端验一次；失效则清掉本机条目。
-pub async fn refresh() -> Result<Option<AccountSession>> {
+/// 显式配置（PALLY_ACCOUNT_URL / config.toml）优先于会话里缓存的 base：
+/// 从 dev 切到 prod 后旧会话不会继续打 localhost，而是按新基址校验；token 属于旧服务则为失效。
+pub async fn refresh(cfg: Option<&Config>) -> Result<Option<AccountSession>> {
     let Some(mut s) = stored()? else {
         return Ok(None);
     };
+    if let Some(base) = cfg.and_then(Config::account_base) {
+        s.base = base;
+    }
     match fetch_user(&s.base, &s.token).await? {
         None => {
             clear()?;
@@ -406,10 +411,13 @@ pub async fn refresh() -> Result<Option<AccountSession>> {
 }
 
 /// 服务端登出 + 删除本机会话。
-pub async fn logout() -> Result<()> {
-    let Some(s) = stored()? else {
+pub async fn logout(cfg: Option<&Config>) -> Result<()> {
+    let Some(mut s) = stored()? else {
         return Ok(());
     };
+    if let Some(base) = cfg.and_then(Config::account_base) {
+        s.base = base;
+    }
     let client = http_client()?;
     let url = format!("{}/api/auth/sign-out", s.base);
     // 失败不阻塞本地清除：token 只在本机，删掉后无法再用。

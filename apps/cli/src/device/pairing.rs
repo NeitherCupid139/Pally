@@ -31,7 +31,7 @@ pub async fn create(runtime: &Runtime, name: &str) -> Result<PairingInvite> {
     if name.is_empty() || name.chars().count() > 80 {
         return Err(Error::config("设备名长度必须为 1–80 字符"));
     }
-    let session = account::refresh()
+    let session = account::refresh(Some(&runtime.config))
         .await?
         .ok_or_else(|| Error::config("请先在 Pally 中登录账户，再创建设备配对"))?;
     let relay_base = runtime.config.relay_base().ok_or_else(|| {
