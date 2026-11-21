@@ -1243,11 +1243,6 @@ impl Runtime {
                         tracing::debug!(target: "pally::runtime", task_id, "assistant 回复：{assistant_reply}");
                     }
                 }
-                // 首轮成功后给任务起一个「任务名」：模型总结一次，落审计 note；
-                // 失败 / 离线回落 prompt 前 40 字（create_task 的缺省已是它）。
-                // offline 显式跳过：命名要解析真模型（摸 Keychain），faux 下不必。
-                self.summarize_title(task_id, &task.title, &assistant_reply, offline)
-                    .await;
                 // 运行期间收到的后续消息（task.chat 排队）在这里串行续跑，
                 // 仍是同一任务 / 同一 session，不并发两个 agent 轮次。
                 let queued = self.take_queued_messages(task_id);
@@ -1262,8 +1257,12 @@ impl Runtime {
                         .continue_task(task_id, &message, offline, round_tx.clone())
                         .await;
                 }
+                // 回复已产出且无排队消息时立刻转 Succeeded，不等 summarize_title 的额外
+                // LLM 调用，避免界面上回复已经出来却仍显示「工作中」。
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
-                Ok(task)
+                self.summarize_title(task_id, &task.title, &assistant_reply, offline)
+                    .await;
+                Ok(self.store.get_task(task_id)?.unwrap_or(task))
             }
             Err(e) => {
                 if step_limit_hit.load(std::sync::atomic::Ordering::SeqCst) {
