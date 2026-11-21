@@ -11,34 +11,61 @@ struct DeviceCredentials: Codable {
 
 enum DeviceCredentialStore {
     private static let service = "dev.pally.device-credentials"
-    private static let deviceAccount = "paired-device"
-    private static let relayTokenAccount = "relay-token"
+    /// 单一条目保存全部设备凭据（配对信息 + relay token），避免多条目多次触发系统钥匙串授权。
+    private static let vaultAccount = "vault"
+
+    private struct VaultPayload: Codable {
+        var device: DeviceCredentials?
+        var relayToken: String?
+    }
 
     static func loadDevice() throws -> DeviceCredentials? {
-        guard let data = try read(account: deviceAccount) else { return nil }
-        return try JSONDecoder().decode(DeviceCredentials.self, from: data)
+        try loadVault()?.device
     }
 
     static func saveDevice(_ credentials: DeviceCredentials) throws {
-        let data = try JSONEncoder().encode(credentials)
-        try write(data, account: deviceAccount)
+        var vault = try loadVault() ?? VaultPayload()
+        vault.device = credentials
+        try saveVault(vault)
     }
 
     static func deleteDevice() throws {
-        try delete(account: deviceAccount)
+        guard var vault = try loadVault() else { return }
+        vault.device = nil
+        if vault.relayToken == nil {
+            try delete(account: vaultAccount)
+        } else {
+            try saveVault(vault)
+        }
     }
 
     static func loadRelayToken() throws -> String? {
-        guard let data = try read(account: relayTokenAccount) else { return nil }
-        return String(data: data, encoding: .utf8)
+        try loadVault()?.relayToken
     }
 
     static func saveRelayToken(_ token: String?) throws {
-        guard let token, !token.isEmpty else {
-            try delete(account: relayTokenAccount)
-            return
+        var vault = try loadVault() ?? VaultPayload()
+        if let token, !token.isEmpty {
+            vault.relayToken = token
+            try saveVault(vault)
+        } else {
+            vault.relayToken = nil
+            if vault.device == nil {
+                try delete(account: vaultAccount)
+            } else {
+                try saveVault(vault)
+            }
         }
-        try write(Data(token.utf8), account: relayTokenAccount)
+    }
+
+    private static func loadVault() throws -> VaultPayload? {
+        guard let data = try read(account: vaultAccount) else { return nil }
+        return try JSONDecoder().decode(VaultPayload.self, from: data)
+    }
+
+    private static func saveVault(_ vault: VaultPayload) throws {
+        let data = try JSONEncoder().encode(vault)
+        try write(data, account: vaultAccount)
     }
 
     private static func query(account: String) -> [String: Any] {
