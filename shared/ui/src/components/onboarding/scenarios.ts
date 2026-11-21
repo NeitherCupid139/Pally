@@ -20,10 +20,13 @@ export const ONBOARDING_WEATHER: {
     text: "晴朗",
   },
   days: [
-    { day: "今天", tab: "今天", icon: "sun", sky: "clear", cond: "晴朗", t: 22, hi: 25, lo: 15 },
-    { day: "明天", tab: "明天", icon: "cloud", sky: "cloudy", cond: "多云", t: 20, hi: 23, lo: 14 },
-    { day: "周六", tab: "周六", icon: "rain", sky: "rain", cond: "小雨", t: 17, hi: 19, lo: 13 },
-    { day: "周日", tab: "周日", icon: "sun", sky: "clear", cond: "晴转多云", t: 23, hi: 26, lo: 16 },
+    { day: "今天", tab: "今天", icon: "sun", sky: "clear", cond: "晴朗", t: 22, hi: 25, lo: 15, precip_prob: 0, precip_mm: 0 },
+    { day: "明天", tab: "明天", icon: "cloud", sky: "cloudy", cond: "多云", t: 20, hi: 23, lo: 14, precip_prob: 15, precip_mm: 0 },
+    { day: "周六", tab: "周六", icon: "rain", sky: "rain", cond: "小雨", t: 17, hi: 19, lo: 13, precip_prob: 70, precip_mm: 4.2 },
+    { day: "周日", tab: "周日", icon: "sun", sky: "clear", cond: "晴转多云", t: 23, hi: 26, lo: 16, precip_prob: 5, precip_mm: 0 },
+    { day: "周一", tab: "周一", icon: "sun", sky: "clear", cond: "晴", t: 24, hi: 26, lo: 16, precip_prob: 0, precip_mm: 0 },
+    { day: "周二", tab: "周二", icon: "cloud", sky: "cloudy", cond: "多云", t: 21, hi: 24, lo: 15, precip_prob: 20, precip_mm: 0 },
+    { day: "周三", tab: "周三", icon: "sun", sky: "clear", cond: "晴朗", t: 22, hi: 25, lo: 15, precip_prob: 0, precip_mm: 0 },
   ],
 }
 

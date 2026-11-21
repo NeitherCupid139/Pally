@@ -620,7 +620,15 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }>;
         </View>
       </If>
       <If when={(m().data?.days.length ?? 0) > 0 ? m().data : undefined}>
-        {(d) => <WeatherCard place={d().place} days={d().days} current={d().current} size={props.size} />}
+        {(d) => (
+          <WeatherCard
+            place={d().place}
+            days={d().days}
+            compactDays={d().requested_days ?? m().days}
+            current={d().current}
+            size={props.size}
+          />
+        )}
       </If>
     </View>
   )

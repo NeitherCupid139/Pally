@@ -192,6 +192,10 @@ export interface WeatherDay {
 	t: number;
 	hi: number;
 	lo: number;
+	/** 降水概率（0–100，%；拿不到为 null/undefined，不编造）。 */
+	precip_prob?: number | null;
+	/** 预计降水量（mm；拿不到为 null/undefined，不编造）。 */
+	precip_mm?: number | null;
 }
 
 /** 实况（与 `WeatherDay` 同源围栏的 `current`；拿不到的数值是 null，不补数）。
@@ -290,8 +294,10 @@ function WxBlurText(props: {
 export function WeatherCard(props: {
 	/** 城市名。 */
 	place: string;
-	/** 逐日预报（真实数据）。 */
+	/** 逐日预报（真实数据，通常为完整 7 天）。 */
 	days: WeatherDay[];
+	/** 小卡片展示的天数（问今天传 1，问多日传对应天数；大卡片始终展示全部 7 天）。 */
+	compactDays?: number;
 	/** 实况（给了且有一项可显示就在 H/L 下渲染实况条）。 */
 	current?: WeatherCurrent;
 	/** 初始选中的下标。 */
@@ -304,9 +310,9 @@ export function WeatherCard(props: {
 	testID?: string;
 }) {
 	const medium = isMediumWidget(props.size);
-	const days = props.days;
+	const allDays = props.days.slice(0, 7);
 	// 没有逐日预报时给空态文案——此前渲染成一张纯空白卡（300pt 宽的空气）。
-	if (days.length === 0) {
+	if (allDays.length === 0) {
 		return (
 			<View
 				testID={props.testID}
@@ -327,6 +333,12 @@ export function WeatherCard(props: {
 			</View>
 		);
 	}
+	// 小卡片按用户询问的天数过滤（问今天只显今天、问多天显多天）；大卡片始终展示全部 7 天。
+	const compactCount =
+		typeof props.compactDays === "number" && Number.isFinite(props.compactDays) && props.compactDays >= 1
+			? Math.min(allDays.length, Math.round(props.compactDays))
+			: Math.min(allDays.length, 5);
+	const days = medium ? allDays : allDays.slice(0, compactCount);
 	// 只有一天时没有可切换的内容，不渲染标签条。
 	const tabbed = days.length > 1;
 
@@ -338,6 +350,21 @@ export function WeatherCard(props: {
 		if (cur.feels_like !== null) parts.push(`体感 ${Math.round(cur.feels_like)}°`);
 		if (cur.humidity !== null) parts.push(`湿度 ${Math.round(cur.humidity)}%`);
 		if (cur.wind_kph !== null) parts.push(`风 ${Math.round(cur.wind_kph)} km/h`);
+		return parts.length > 0 ? parts.join(" · ") : null;
+	};
+
+	// 降水行：按当前选中日展示降水概率与预计降水量（如「降水概率 0% · 预计降水量 0mm」）。
+	const formatMm = (mm: number): string => `${Math.round(mm * 10) / 10}`;
+	const precipLine = (): string | null => {
+		const d = days[active()];
+		if (!d) return null;
+		const parts: string[] = [];
+		if (typeof d.precip_prob === "number" && Number.isFinite(d.precip_prob)) {
+			parts.push(`降水概率 ${Math.round(d.precip_prob)}%`);
+		}
+		if (typeof d.precip_mm === "number" && Number.isFinite(d.precip_mm)) {
+			parts.push(`预计降水量 ${formatMm(d.precip_mm)}mm`);
+		}
 		return parts.length > 0 ? parts.join(" · ") : null;
 	};
 
@@ -880,8 +907,11 @@ export function WeatherCard(props: {
 					{digitGroup(loText, loGen, loSame, WX_HL)}
 					<Text style={WX_HL}>°</Text>
 				</View>
+				<If when={precipLine() !== null}>
+					<Text style={{ ...WX_HL, marginTop: 1, numberOfLines: 1 }}>{precipLine()}</Text>
+				</If>
 				<If when={currentLine() !== null}>
-					<Text style={{ ...WX_HL, marginTop: 2, numberOfLines: 1 }}>{currentLine()}</Text>
+					<Text style={{ ...WX_HL, marginTop: 1, numberOfLines: 1 }}>{currentLine()}</Text>
 				</If>
 			</View>
 		</View>
@@ -913,45 +943,49 @@ export function WeatherCard(props: {
 					) : <View />
 				}
 			>
-				<View style={{ width: 1, marginVertical: 20, backgroundColor: alpha(WX_STAGE.onAccent, 0.16) }} />
-				<View style={{ flex: 1, minWidth: 0, padding: 18, justifyContent: "space-between", gap: 10 }}>
-					<View style={{ gap: 5 }}>
-						{days.slice(0, 5).map((d, i) => {
+				<View style={{ width: 1, marginVertical: 16, backgroundColor: alpha(WX_STAGE.onAccent, 0.16) }} />
+				<View style={{ flex: 1, minWidth: 0, paddingHorizontal: 16, paddingVertical: 14, justifyContent: "center" }}>
+					<View style={{ gap: 4 }}>
+						{days.map((d, i) => {
 							const selected = () => active() === i;
 							const iconName = (d.icon === "bolt" ? "zap" : d.icon === "rain" ? "cloud" : d.icon) as IconsName;
+							const probText =
+								typeof d.precip_prob === "number" && Number.isFinite(d.precip_prob)
+									? `${Math.round(d.precip_prob)}%`
+									: null;
 							return (
 								<Button
 									onPress={() => select(i)}
-									accessibilityLabel={`${d.day} ${d.cond} ${d.lo}° 到 ${d.hi}°`}
+									accessibilityLabel={`${d.day} ${d.cond} ${d.lo}° 到 ${d.hi}°${probText ? `，降水概率 ${probText}` : ""}`}
 									style={{
 										flexDirection: "row",
 										alignItems: "center",
-										gap: 10,
+										gap: 8,
 										paddingHorizontal: 10,
 										paddingVertical: 5,
 										borderRadius: 10,
 										backgroundColor: selected() ? WX.tabPill : alpha(WX_STAGE.fg, 0.1),
 									}}
 								>
-									<Text style={{ width: 40, fontSize: 12, lineHeight: 16, fontWeight: selected() ? "700" : "500", color: WX.fg }}>
+									<Text style={{ width: 34, fontSize: 12, lineHeight: 16, fontWeight: selected() ? "700" : "500", color: WX.fg }}>
 										{d.tab}
 									</Text>
 									<Icons name={iconName} size={14} color={d.icon === "sun" || d.icon === "bolt" ? WX.sun : WX.fg} />
 									<Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: WX.muted, numberOfLines: 1 }}>
 										{d.cond}
 									</Text>
+									<If when={probText !== null}>
+										<Text style={{ width: 32, textAlign: "right", fontSize: 11, lineHeight: 16, color: alpha(WX_STAGE.onAccent, 0.72), fontVariant: ["tabular-nums"] }}>
+											{probText}
+										</Text>
+									</If>
 									<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: WX.fg, fontVariant: ["tabular-nums"] }}>
-										{`${d.lo}° / ${d.hi}°`}
+										{`${Math.round(d.lo)}° / ${Math.round(d.hi)}°`}
 									</Text>
 								</Button>
 							);
 						})}
 					</View>
-					<If when={tabbed}>
-						<View style={{ ...WX_TABS, marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 }} role="tablist">
-							{days.map((d, i) => tab(d, i))}
-						</View>
-					</If>
 				</View>
 			</If>
 		</View>

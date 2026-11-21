@@ -108,6 +108,10 @@ export interface WeatherDayView {
   t: number
   hi: number
   lo: number
+  /** 降水概率（0–100，%；拿不到为 null/undefined，不编造）。 */
+  precip_prob?: number | null
+  /** 预计降水量（mm；拿不到为 null/undefined，不编造）。 */
+  precip_mm?: number | null
 }
 
 /** 实况（模型产出的 `current`；拿不到的数值是 null，不补数）。 */
@@ -125,6 +129,8 @@ export interface WeatherCurrent {
 export interface WeatherView {
   place: string
   source: string
+  /** 用户询问的天数（1..7）：小卡片按该天数过滤展示，大卡片展示完整 7 天。 */
+  requested_days?: number
   current: WeatherCurrent
   days: WeatherDayView[]
 }

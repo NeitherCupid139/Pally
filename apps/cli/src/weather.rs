@@ -631,8 +631,8 @@ async fn geocode(client: &reqwest::Client, city: &str) -> Result<(f64, f64, Stri
     Ok((lat, lon, name))
 }
 
-/// 坐标 → 预报原始 JSON（Open-Meteo 响应原样）。
-async fn fetch_raw(client: &reqwest::Client, lat: f64, lon: f64, days: i64) -> Result<Value> {
+/// 坐标 → 预报原始 JSON（Open-Meteo 响应原样；固定抓取 7 天并含降水概率与预计降水量）。
+async fn fetch_raw(client: &reqwest::Client, lat: f64, lon: f64) -> Result<Value> {
     let resp = client
         .get(FORECAST_URL)
         .query(&[
@@ -645,10 +645,11 @@ async fn fetch_raw(client: &reqwest::Client, lat: f64, lon: f64, days: i64) -> R
             ),
             (
                 "daily",
-                "temperature_2m_max,temperature_2m_min,weather_code".to_string(),
+                "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,precipitation_sum"
+                    .to_string(),
             ),
             ("timezone", "auto".to_string()),
-            ("forecast_days", days.to_string()),
+            ("forecast_days", MAX_DAYS.to_string()),
         ])
         .send()
         .await
@@ -682,6 +683,14 @@ fn build_days(daily: &Value, current_temp: Option<f64>) -> Vec<Value> {
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
+    let precip_probs = daily["precipitation_probability_max"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let precip_sums = daily["precipitation_sum"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
 
     let mut out = Vec::new();
     for (i, t) in times.iter().enumerate() {
@@ -699,6 +708,8 @@ fn build_days(daily: &Value, current_temp: Option<f64>) -> Vec<Value> {
         } else {
             hi
         };
+        let precip_prob = precip_probs.get(i).and_then(|x| x.as_f64());
+        let precip_mm = precip_sums.get(i).and_then(|x| x.as_f64());
         out.push(json!({
             "day": format_day(iso),
             "tab": format_tab(iso, i == 0),
@@ -708,18 +719,24 @@ fn build_days(daily: &Value, current_temp: Option<f64>) -> Vec<Value> {
             "t": temp,
             "hi": hi,
             "lo": lo,
+            "precip_prob": precip_prob,
+            "precip_mm": precip_mm,
         }));
     }
     out
 }
 
 /// 预报原始 JSON → UI 契约的 `WeatherView`（字段与 `weather-directive.ts` 一致）。
-fn build_view(place: &str, raw: &Value) -> Value {
+/// `days` 始终包含完整 7 天；`requested_days` 记录用户原本询问的天数，供小卡片过滤展示、大卡片展示全部 7 天。
+fn build_view(place: &str, raw: &Value, requested_days: i64) -> Value {
     let cur = &raw["current"];
     let cur_temp = cur["temperature_2m"].as_f64();
+    let days = build_days(&raw["daily"], cur_temp);
+    let clamped_req = requested_days.clamp(1, days.len().max(1) as i64);
     json!({
         "place": place,
         "source": "open-meteo",
+        "requested_days": clamped_req,
         "current": {
             "temp": cur_temp,
             "feels_like": cur["apparent_temperature"].as_f64(),
@@ -728,17 +745,17 @@ fn build_view(place: &str, raw: &Value) -> Value {
             "code": cur["weather_code"].as_i64(),
             "text": weather_code_text(cur["weather_code"].as_i64()),
         },
-        "days": build_days(&raw["daily"], cur_temp),
+        "days": days,
     })
 }
 
-/// 城市 → 完整视图。先查本机城市表；未命中再走在线地理编码，仍查不到如实报错。
-async fn fetch_view(city: &str, days: i64) -> Result<Value> {
+/// 城市 → 完整 7 天视图。先查本机城市表；未命中再走在线地理编码，仍查不到如实报错。
+async fn fetch_view(city: &str, requested_days: i64) -> Result<Value> {
     let city = city.trim();
     if city.is_empty() {
         return Err(Error::tool("weather", "缺少城市名"));
     }
-    let days = days.clamp(1, MAX_DAYS);
+    let requested_days = requested_days.clamp(1, MAX_DAYS);
     let (lat, lon, place) = match builtin_city(city) {
         Some((name, lat, lon)) => (lat, lon, name.to_string()),
         None => {
@@ -747,11 +764,11 @@ async fn fetch_view(city: &str, days: i64) -> Result<Value> {
         }
     };
     let client = http_client()?;
-    let raw = fetch_raw(&client, lat, lon, days).await?;
-    Ok(build_view(&place, &raw))
+    let raw = fetch_raw(&client, lat, lon).await?;
+    Ok(build_view(&place, &raw, requested_days))
 }
 
-/// 围栏体是不是「请求形状」→ `(城市, 天数)`。
+/// 围栏体是不是「请求形状」→ `(城市, 请求天数)`。
 ///
 /// 完整视图（`place` + `current` 对象 + `days` 数组）返回 `None`：原样保留。
 fn request_of(value: &Value) -> Option<(String, i64)> {
@@ -775,9 +792,9 @@ fn request_of(value: &Value) -> Option<(String, i64)> {
         return None;
     }
     let days = match obj.get("days") {
-        Some(Value::Number(n)) => n.as_i64().unwrap_or(5),
-        Some(Value::String(s)) => s.trim().parse().unwrap_or(5),
-        _ => 5,
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(1),
+        Some(Value::String(s)) => s.trim().parse().unwrap_or(1),
+        _ => 1,
     }
     .clamp(1, MAX_DAYS);
     Some((city.to_string(), days))
@@ -792,14 +809,14 @@ fn fence_body(view: &Value) -> String {
 
 /// 把结果里的 ```weather 请求围栏补全成完整视图。
 ///
-/// - 请求形状 → 联网取数；成功替换为一个一行 JSON 的围栏，失败替换成一句如实说明；
+/// - 请求形状 → 联网取完整 7 天数（含降水）；成功替换为一个一行 JSON 的围栏，失败替换成一句如实说明；
 /// - 已是完整视图 / 非 JSON → 原样保留（UI 仍按自己的严格规则决定是否渲染）；
 /// - 其它正文逐字保留。
 pub async fn fill_fences(text: &str) -> String {
     const MARKER: &str = "```weather";
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    let mut cache: HashMap<(String, i64), Option<Value>> = HashMap::new();
+    let mut cache: HashMap<String, Option<Value>> = HashMap::new();
 
     while let Some(pos) = rest.find(MARKER) {
         let (before, tail) = rest.split_at(pos);
@@ -827,12 +844,24 @@ pub async fn fill_fences(text: &str) -> String {
             .ok()
             .and_then(|v| request_of(&v))
         {
-            Some((city, days)) => {
-                let key = (city.clone(), days);
-                if !cache.contains_key(&key) {
-                    cache.insert(key.clone(), fetch_view(&city, days).await.ok());
+            Some((city, requested_days)) => {
+                if !cache.contains_key(&city) {
+                    cache.insert(city.clone(), fetch_view(&city, requested_days).await.ok());
                 }
-                let view = cache.get(&key).cloned().flatten();
+                let view = cache.get(&city).cloned().flatten().map(|mut v| {
+                    if let Some(obj) = v.as_object_mut() {
+                        let max_len = obj
+                            .get("days")
+                            .and_then(Value::as_array)
+                            .map(|a| a.len().max(1) as i64)
+                            .unwrap_or(MAX_DAYS);
+                        obj.insert(
+                            "requested_days".to_string(),
+                            json!(requested_days.clamp(1, max_len)),
+                        );
+                    }
+                    v
+                });
                 match view {
                     Some(v)
                         if v.get("days")

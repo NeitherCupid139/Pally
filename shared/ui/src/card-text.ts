@@ -1113,15 +1113,23 @@ export function cardToText(card: CardView, now = Date.now()): string {
   }
 }
 
-/** 天气卡 → 纯文本（实况 + 每天一行）。 */
+/** 天气卡 → 纯文本（实况 + 每天一行，含降水概率与预计降水量）。 */
 export function weatherToText(view: WeatherView): string {
   const current = view.current
   return [
     `天气：${view.place} · ${view.source}`,
     current.temp !== null ? `实况 ${Math.round(current.temp)}°${current.feels_like !== null ? `（体感 ${Math.round(current.feels_like)}°）` : ""} · ${current.text}` : current.text,
-    ...view.days.map(
-      (day) => `${day.tab} ${day.cond} ${Math.round(day.lo)}°~${Math.round(day.hi)}°`,
-    ),
+    ...view.days.map((day) => {
+      const precip: string[] = []
+      if (typeof day.precip_prob === "number" && Number.isFinite(day.precip_prob)) {
+        precip.push(`降水概率 ${Math.round(day.precip_prob)}%`)
+      }
+      if (typeof day.precip_mm === "number" && Number.isFinite(day.precip_mm)) {
+        const mm = Math.round(day.precip_mm * 10) / 10
+        precip.push(`预计降水量 ${mm}mm`)
+      }
+      return `${day.tab} ${day.cond} ${Math.round(day.lo)}°~${Math.round(day.hi)}°${precip.length ? ` · ${precip.join("，")}` : ""}`
+    }),
   ].filter((line) => line !== "").join("\n")
 }
 

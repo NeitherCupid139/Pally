@@ -42,7 +42,9 @@ function parseDay(v: unknown): WeatherDayView | null {
     !SKIES.includes(d.sky as WeatherSky) ||
     !isNum(d.t) ||
     !isNum(d.hi) ||
-    !isNum(d.lo)
+    !isNum(d.lo) ||
+    (d.precip_prob !== undefined && !isNumOrNull(d.precip_prob)) ||
+    (d.precip_mm !== undefined && !isNumOrNull(d.precip_mm))
   ) {
     return null
   }
@@ -55,6 +57,8 @@ function parseDay(v: unknown): WeatherDayView | null {
     t: d.t,
     hi: d.hi,
     lo: d.lo,
+    ...(d.precip_prob !== undefined ? { precip_prob: d.precip_prob as number | null } : {}),
+    ...(d.precip_mm !== undefined ? { precip_mm: d.precip_mm as number | null } : {}),
   }
 }
 
@@ -98,9 +102,15 @@ export function parseWeatherView(body: string): WeatherView | null {
     days.push(d)
   }
 
+  const requestedDays =
+    isNum(rec.requested_days) && rec.requested_days >= 1
+      ? Math.min(days.length, Math.max(1, Math.round(rec.requested_days)))
+      : undefined
+
   return {
     place: place.trim(),
     source: typeof rec.source === "string" && rec.source.trim() ? rec.source : "search",
+    ...(requestedDays !== undefined ? { requested_days: requestedDays } : {}),
     current: {
       temp: c.temp as number | null,
       feels_like: c.feels_like as number | null,
@@ -167,7 +177,7 @@ export function planWeatherReply(raw: string, newId: () => string): WeatherPlan 
       id: newId(),
       kind: "weather",
       city: view.place,
-      days: view.days.length,
+      days: view.requested_days ?? view.days.length,
       state: "ready",
       data: view,
     })),
