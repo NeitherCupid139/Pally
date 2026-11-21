@@ -246,8 +246,8 @@ EOF
 
       ui)
         shift
-        echo "📱 启动 shared/ui 界面开发宿主..."
-        exec "$REAL_NSH" run "$REPO_ROOT/shared/ui" "$@"
+        echo "📱 启动 shared/ui 界面开发宿主（含独立 mock 桥入口）..."
+        exec "$REAL_NSH" run "$REPO_ROOT/shared/ui/DevApp.tsx" "$@"
         ;;
 
       gallery)
@@ -282,7 +282,7 @@ EOF
         ;;
       ui)
         echo "🔍 [1/1] 检查 shared/ui (nsh check)..."
-        (cd "$REPO_ROOT/shared/ui" && "$REAL_NSH" check)
+        (cd "$REPO_ROOT/shared/ui" && "$REAL_NSH" check && "$REAL_NSH" check DevApp.tsx)
         ;;
       gallery)
         echo "🔍 [1/1] 检查 apps/gallery (nsh check)..."
@@ -295,7 +295,7 @@ EOF
         echo "2. apps/desktop..."
         (cd "$REPO_ROOT/apps/desktop" && cargo check)
         echo "3. shared/ui..."
-        (cd "$REPO_ROOT/shared/ui" && "$REAL_NSH" check)
+        (cd "$REPO_ROOT/shared/ui" && "$REAL_NSH" check && "$REAL_NSH" check DevApp.tsx)
         echo "4. apps/gallery..."
         (cd "$REPO_ROOT/apps/gallery" && "$REAL_NSH" check)
         echo "5. apps/server..."
