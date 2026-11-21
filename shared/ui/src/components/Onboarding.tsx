@@ -140,30 +140,33 @@ function CardReveal(props: { children: unknown }) {
   return <View style={[{ width: "100%" }, enter.style]}>{props.children as never}</View>
 }
 
-/** 逐条粒子消散槽：进入 dissolving 后按 order 错峰逐个化为粒子并卸载，
- *  让消息流像气泡一个个飘散一样自然收回到顶部。 */
+type DissolveRunner = (durationMs: number) => Promise<void>
+
+/** 逐条粒子消散槽：仅在轮到当前槽位时启用 ParticleDissolve 着色器，
+ *  消散完成后立即关闭着色器并卸载，确保同一时刻只有一个 ShaderEffect 在运行，
+ *  从最底部（order 最小）到最顶部严格一个接一个连贯消散。 */
 function DissolveSlot(props: {
-  active: () => boolean
   order: number
+  register: (order: number, run: DissolveRunner) => () => void
   children: unknown
 }) {
   const progress = createAnimatedValue(0)
+  const dissolving = signal(false)
   const gone = signal(false)
-  let started = false
-  effect(() => {
-    if (!props.active() || started) return
-    started = true
-    const delay = reduceMotion() ? 0 : props.order * 110
-    const duration = reduceMotion() ? 140 : 520
-    void (async () => {
-      if (delay > 0) await sleep(delay)
-      await progress.timing(1, { duration, easing: [0.22, 1, 0.36, 1] })
+
+  effect(() =>
+    props.register(props.order, async (durationMs: number) => {
+      if (gone()) return
+      dissolving.set(true)
+      await progress.timing(1, { duration: durationMs, easing: [0.35, 0, 0.65, 1] })
+      dissolving.set(false)
       gone.set(true)
-    })()
-  })
+    }),
+  )
+
   return (
     <If when={!gone()}>
-      <ParticleDissolve active={props.active} progress={progress} style={{ width: "100%" }}>
+      <ParticleDissolve active={dissolving} progress={progress} style={{ width: "100%" }}>
         {props.children as never}
       </ParticleDissolve>
     </If>
@@ -610,7 +613,17 @@ export default function Onboarding(props: {
   const stockPhase = signal<StockPhase>("idle")
   const stockThinkingLabel = signal("思考中…")
 
-  const isDissolving = () => tutorialStage() === "dissolving"
+  const dissolveSlots = new Map<number, DissolveRunner>()
+  const registerDissolveSlot = (order: number, run: DissolveRunner) => {
+    dissolveSlots.set(order, run)
+    return () => {
+      if (dissolveSlots.get(order) === run) dissolveSlots.delete(order)
+    }
+  }
+  let disposed = false
+  effect(() => () => {
+    disposed = true
+  })
   const bubbleActionsEnabled = () =>
     step() === 5 &&
     (tutorialStage() === "bubble_actions" ||
@@ -756,8 +769,24 @@ export default function Onboarding(props: {
       addEnabled: false,
       lockedPlaceholder: "正在进入正式对话…",
     })
-    // 等待气泡与卡片从下到上逐个化为粒子消散完毕，视图自然收回到顶部
-    await sleep(reduceMotion() ? 200 : 2950)
+    // 等一帧让刚切换进 dissolving 态的槽位完成注册，再按 order 从小到大（最底部 → 最顶部）严格逐个消散
+    await sleep(16)
+    const orders = Array.from(dissolveSlots.keys()).sort((a, b) => a - b)
+    const total = orders.length
+    const reduced = reduceMotion()
+    for (let i = 0; i < total; i++) {
+      if (disposed) return
+      const run = dissolveSlots.get(orders[i]!)
+      if (!run) continue
+      // 底部首条节奏清晰（220ms），随链条向上自然提速至 100ms，连贯收尾且不拖沓
+      const durationMs = reduced
+        ? 25
+        : total <= 1
+          ? 220
+          : Math.round(220 - 120 * Math.pow(i / (total - 1), 0.7))
+      await run(durationMs)
+    }
+    if (disposed) return
     props.onFinish({
       apps: apps(),
       bot: bot(),
@@ -887,7 +916,7 @@ export default function Onboarding(props: {
         <TypingBubble label={() => stepThinkingLabel()} />
       </If>
       <If when={stepHasText(0)}>
-        <DissolveSlot active={isDissolving} order={21}>
+        <DissolveSlot register={registerDissolveSlot} order={21}>
           <BotBubble
             text={() => "你好！我是 Pally。先来创建你的第一位专属助理吧，选个喜欢的形象、定好职责就能马上开始协作。"}
             actionsEnabled={bubbleActionsEnabled}
@@ -915,7 +944,7 @@ export default function Onboarding(props: {
       </If>
 
       <If when={step() > 0}>
-        <DissolveSlot active={isDissolving} order={20}>
+        <DissolveSlot register={registerDissolveSlot} order={20}>
           <UserBubble
             text={() => `已创建助理 ${bot().name}`}
             actionsEnabled={bubbleActionsEnabled}
@@ -930,7 +959,7 @@ export default function Onboarding(props: {
           <TypingBubble label={() => stepThinkingLabel()} />
         </If>
         <If when={stepHasText(1)}>
-          <DissolveSlot active={isDissolving} order={19}>
+          <DissolveSlot register={registerDissolveSlot} order={19}>
             <BotBubble
               text={() =>
                 `你好，我是 ${bot().name}！把常用应用连上后，我就能帮你读邮件、看日程、管待办。不连也能先继续。`
@@ -1041,7 +1070,7 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 1}>
-          <DissolveSlot active={isDissolving} order={18}>
+          <DissolveSlot register={registerDissolveSlot} order={18}>
             <UserBubble
               text={connectedSummary}
               actionsEnabled={bubbleActionsEnabled}
@@ -1057,7 +1086,7 @@ export default function Onboarding(props: {
           <TypingBubble label={() => stepThinkingLabel()} />
         </If>
         <If when={stepHasText(2)}>
-          <DissolveSlot active={isDissolving} order={17}>
+          <DissolveSlot register={registerDissolveSlot} order={17}>
             <BotBubble
               text={() => "要顺便登录 Pally 账号吗？登录后可以跨设备同步，也能解锁付费套餐。"}
               actionsEnabled={bubbleActionsEnabled}
@@ -1157,7 +1186,7 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 2}>
-          <DissolveSlot active={isDissolving} order={16}>
+          <DissolveSlot register={registerDissolveSlot} order={16}>
             <UserBubble
               text={() => (signIn() ? `已登录 ${accountEmail()}` : "先跳过登录")}
               actionsEnabled={bubbleActionsEnabled}
@@ -1173,7 +1202,7 @@ export default function Onboarding(props: {
           <TypingBubble label={() => stepThinkingLabel()} />
         </If>
         <If when={stepHasText(3)}>
-          <DissolveSlot active={isDissolving} order={15}>
+          <DissolveSlot register={registerDissolveSlot} order={15}>
             <BotBubble
               text={() => "挑一个适合你的订阅方案吧，随时可以调整或取消。"}
               actionsEnabled={bubbleActionsEnabled}
@@ -1332,7 +1361,7 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 3}>
-          <DissolveSlot active={isDissolving} order={14}>
+          <DissolveSlot register={registerDissolveSlot} order={14}>
             <UserBubble
               text={() => `继续使用 ${currentTier().title} 套餐`}
               actionsEnabled={bubbleActionsEnabled}
@@ -1348,7 +1377,7 @@ export default function Onboarding(props: {
           <TypingBubble label={() => stepThinkingLabel()} />
         </If>
         <If when={stepHasText(4)}>
-          <DissolveSlot active={isDissolving} order={13}>
+          <DissolveSlot register={registerDissolveSlot} order={13}>
             <BotBubble
               text={() =>
                 "如果电脑上已经配置了 pi、OpenCode 或 Codex，可以直接一键导入模型和密钥（只存本机钥匙串）；不导入就用内置默认模型。"
@@ -1520,7 +1549,7 @@ export default function Onboarding(props: {
         </If>
 
         <If when={step() > 4}>
-          <DissolveSlot active={isDissolving} order={12}>
+          <DissolveSlot register={registerDissolveSlot} order={12}>
             <UserBubble
               text={() =>
                 modelImportState().appliedId ? "已导入本机模型配置" : "使用内置默认模型"
@@ -1538,7 +1567,7 @@ export default function Onboarding(props: {
           <TypingBubble label={() => stepThinkingLabel()} />
         </If>
         <If when={stepHasText(5)}>
-          <DissolveSlot active={isDissolving} order={11}>
+          <DissolveSlot register={registerDissolveSlot} order={11}>
             <BotBubble
               text={() =>
                 "模型已就绪！先来试一下发消息——输入框里已经帮你预置好了问题，按 Tab 补全后直接发送试试看："
@@ -1551,7 +1580,7 @@ export default function Onboarding(props: {
 
         {/* 阶段 1：用户发送天气查询 → 思考加载 → 回复文字 → 天气卡片 */}
         <If when={weatherUserText() !== null}>
-          <DissolveSlot active={isDissolving} order={10}>
+          <DissolveSlot register={registerDissolveSlot} order={10}>
             <UserBubble
               text={() => weatherUserText() ?? ""}
               actionsEnabled={bubbleActionsEnabled}
@@ -1569,7 +1598,7 @@ export default function Onboarding(props: {
               weatherPhase() === "done"
             }
           >
-            <DissolveSlot active={isDissolving} order={9}>
+            <DissolveSlot register={registerDissolveSlot} order={9}>
               <BotBubble
                 text={() =>
                   "上海今天晴朗，当前 22°C，体感很舒适，下面是最新的天气卡片："
@@ -1586,7 +1615,7 @@ export default function Onboarding(props: {
               weatherPhase() === "done"
             }
           >
-            <DissolveSlot active={isDissolving} order={8}>
+            <DissolveSlot register={registerDissolveSlot} order={8}>
               <CardReveal>
                 <ResponsiveWidgetCard
                   paddingLeft={8}
@@ -1614,7 +1643,7 @@ export default function Onboarding(props: {
 
         {/* 阶段 2：解锁并引导体验气泡悬停操作（贴贴纸 / 复制 / 引用） */}
         <If when={bubbleTeachPhase() !== "idle"}>
-          <DissolveSlot active={isDissolving} order={7}>
+          <DissolveSlot register={registerDissolveSlot} order={7}>
             <BotBubble
               text={() =>
                 "把鼠标移到上面的回复气泡上试试——悬停后右上角会展开快捷操作，可以贴贴纸表情、复制内容或引用回复。点一个试试看："
@@ -1640,7 +1669,7 @@ export default function Onboarding(props: {
 
         {/* 阶段 3：解锁并引导体验卡片右上角缩放 */}
         <If when={cardTeachPhase() !== "idle"}>
-          <DissolveSlot active={isDissolving} order={6}>
+          <DissolveSlot register={registerDissolveSlot} order={6}>
             <BotBubble
               text={() =>
                 "很好！再试试卡片交互——把鼠标移到上面天气卡片的右上角，点一下可以切换大 / 小两种尺寸："
@@ -1666,7 +1695,7 @@ export default function Onboarding(props: {
 
         {/* 阶段 4：解锁语音输入，演示语音查股票 */}
         <If when={cardTeachPhase() === "done"}>
-          <DissolveSlot active={isDissolving} order={5}>
+          <DissolveSlot register={registerDissolveSlot} order={5}>
             <BotBubble
               text={() =>
                 "气泡和卡片操作都掌握了！再来试一下语音输入吧——点一下右下角高亮的语音按钮，会自动为你演示语音查苹果股票行情。"
@@ -1678,7 +1707,7 @@ export default function Onboarding(props: {
         </If>
 
         <If when={stockUserText() !== null}>
-          <DissolveSlot active={isDissolving} order={4}>
+          <DissolveSlot register={registerDissolveSlot} order={4}>
             <UserBubble
               text={() => stockUserText() ?? ""}
               actionsEnabled={bubbleActionsEnabled}
@@ -1697,7 +1726,7 @@ export default function Onboarding(props: {
               stockPhase() === "done"
             }
           >
-            <DissolveSlot active={isDissolving} order={3}>
+            <DissolveSlot register={registerDissolveSlot} order={3}>
               <BotBubble
                 text={() =>
                   "苹果（AAPL）当前报 $228.60，今日上涨 2.15%，下面是实时行情卡片："
@@ -1715,7 +1744,7 @@ export default function Onboarding(props: {
               stockPhase() === "done"
             }
           >
-            <DissolveSlot active={isDissolving} order={2}>
+            <DissolveSlot register={registerDissolveSlot} order={2}>
               <CardReveal>
                 <ResponsiveWidgetCard
                   paddingLeft={8}
@@ -1743,7 +1772,7 @@ export default function Onboarding(props: {
 
         {/* 阶段 5：完成全部互动后正式欢迎 + 全屏礼花，点「开始使用」后逐个气泡粒子消散回到顶部 */}
         <If when={tutorialStage() === "welcome" || tutorialStage() === "dissolving"}>
-          <DissolveSlot active={isDissolving} order={1}>
+          <DissolveSlot register={registerDissolveSlot} order={1}>
             <BotBubble
               text={() =>
                 `新手教程全部完成！欢迎来到 Pally，现在你可以正式开始使用了。小提示：${
@@ -1757,7 +1786,7 @@ export default function Onboarding(props: {
             />
           </DissolveSlot>
           <If when={stockPhase() === "done" || tutorialStage() === "dissolving"}>
-            <DissolveSlot active={isDissolving} order={0}>
+            <DissolveSlot register={registerDissolveSlot} order={0}>
               <CardReveal>
                 <View style={{ paddingLeft: 8, paddingTop: 6, alignItems: "flex-start" }}>
                   <StyledButton

@@ -42,11 +42,11 @@ fn shade(uv: vec2f) -> vec4f {
   let px = uv * size;
   let cellSize = 4.0;
 
-  // 当前像素所在格子的消散进度：从底部向顶部略带斜向波前推进
+  // 当前像素所在格子的消散进度：从底部向顶部略带斜向波前推进（0.24 + 0.08 + 0.20 + 0.48 = 1.00，确保 p = 1 时所有粒子完全淡出无跳变）
   let curCell = floor(px / cellSize);
   let curRand = hash21(curCell);
-  let curWave = (1.0 - uv.y) * 0.28 + uv.x * 0.12;
-  let curT = clamp((p - (curWave + curRand * 0.22)) / 0.48, 0.0, 1.0);
+  let curWave = (1.0 - uv.y) * 0.24 + uv.x * 0.08;
+  let curT = clamp((p - (curWave + curRand * 0.20)) / 0.48, 0.0, 1.0);
   if (curT <= 0.0) {
     return sample_content(uv);
   }
@@ -69,8 +69,8 @@ fn shade(uv: vec2f) -> vec4f {
 
       let r1 = hash21(c);
       let r2 = hash22(c);
-      let cWave = (1.0 - origUv.y) * 0.28 + origUv.x * 0.12;
-      let ct = clamp((p - (cWave + r1 * 0.22)) / 0.48, 0.0, 1.0);
+      let cWave = (1.0 - origUv.y) * 0.24 + origUv.x * 0.08;
+      let ct = clamp((p - (cWave + r1 * 0.20)) / 0.48, 0.0, 1.0);
       if (ct <= 0.0 || ct >= 1.0) {
         continue;
       }
