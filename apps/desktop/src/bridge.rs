@@ -1,8 +1,8 @@
 //! 宿主桥组件（P0.9 联调）—— TSX 模块与 `pally` CLI 之间唯一的通道。
 //!
 //! - **宿主 → 模块**：后台线程每 2s 轮询 IPC（`task.list` + `approval.list`），
-//!   快照变化时 `emit("snapshot", JSON 字符串)`；无变化但探测成功时发
-//!   `emit("heartbeat", …)`，让模块区分「空闲」与「掉线」。
+//!   首帧 `emit("snapshot", JSON 字符串)` 全量下发；之后只把变化的段经
+//!   `emit("snapshotDelta", …)` 增量下发，无变化但探测成功时发 `emit("heartbeat", …)`。
 //! - **模块 → 宿主**：`ref.command(...)`（主线程到达）：
 //!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send/stream`，真实 SSE
 //!     帧经 `emit("chat.stream.frame", …)` 回模块；A2UI renderer event 只转发到 CLI。
@@ -14,6 +14,8 @@
 //! 桥只转发数据与意图；风险判定、参数哈希、状态转移都在 CLI。
 //! CLI 未运行时轮询静默失败，模块保持 mock 演示。
 
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -1523,6 +1525,8 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
         // 上次快照字符串 + 探测到的最新 event_id。
         let mut last = String::new();
         let mut last_event_id: Option<Option<String>> = None;
+        let mut segment_hashes: HashMap<String, u64> = HashMap::new();
+        let mut full_sent = false;
         // Endpoint 的发现文件只在 `pally serve` 启停时变化：按 mtime 缓存，
         // 没变就不重读、不解析（省掉每次轮询的 open + JSON parse）。
         let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
@@ -1531,12 +1535,24 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            match poll_once(&mut ep_cache, &mut last_event_id, &last) {
-                PollOutcome::Updated(snap) => {
+            match poll_once(
+                &mut ep_cache,
+                &mut last_event_id,
+                &last,
+                &mut segment_hashes,
+                full_sent,
+            ) {
+                PollOutcome::Updated { full, delta } => {
                     backoff = 0;
-                    last = snap.clone();
-                    crate::notify::observe(&snap);
-                    ctx.emit("snapshot", serde_json::Value::String(snap));
+                    last = full.clone();
+                    crate::notify::observe(&full);
+                    match delta {
+                        None => {
+                            ctx.emit("snapshot", serde_json::Value::String(full));
+                            full_sent = true;
+                        }
+                        Some(delta) => ctx.emit("snapshotDelta", serde_json::Value::String(delta)),
+                    }
                 }
                 PollOutcome::Unchanged => {
                     backoff = 0;
@@ -1677,7 +1693,11 @@ fn spawn_browser_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                             );
                             last = payload;
                         }
-                        std::thread::sleep(if idle { BROWSER_POLL_IDLE } else { BROWSER_POLL });
+                        std::thread::sleep(if idle {
+                            BROWSER_POLL_IDLE
+                        } else {
+                            BROWSER_POLL
+                        });
                         continue;
                     }
                     Err(_) => {
@@ -1728,9 +1748,20 @@ fn spawn_location_poll(stop: Arc<AtomicBool>) {
 
 /// 一次轮询的结果：新快照 / 无变化 / CLI 不可达。
 enum PollOutcome {
-    Updated(String),
+    /// `delta = None` 表示首帧全量；`Some` 是只含变化段的增量包。
+    Updated {
+        full: String,
+        delta: Option<String>,
+    },
     Unchanged,
     Failed,
+}
+
+/// 对一段快照做稳定哈希：内容没变就不下发，避免整包 JSON 垃圾。
+fn segment_hash(value: &serde_json::Value) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.to_string().hash(&mut hasher);
+    hasher.finish()
 }
 
 /// 拉一次快照（任务 + 待审批 + 连接器列表）。
@@ -1763,6 +1794,8 @@ fn poll_once(
     ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>,
     last_event_id: &mut Option<Option<String>>,
     last_snapshot: &str,
+    segment_hashes: &mut HashMap<String, u64>,
+    full_sent: bool,
 ) -> PollOutcome {
     let ep = match ep_cache {
         Some((mtime, ep)) if mtime_of_ipc_json() == Some(*mtime) => ep.clone(),
@@ -1790,29 +1823,56 @@ fn poll_once(
     if !should_refetch(last_event_id, &newest) {
         return PollOutcome::Unchanged;
     }
-    match build_snapshot(&ep) {
-        Ok(snap) if snap != last_snapshot => {
+    match build_snapshot_value(&ep) {
+        Ok(snap) => {
+            let full = snap.to_string();
+            let mut delta = serde_json::Map::new();
+            if let Some(obj) = snap.as_object() {
+                for (key, value) in obj {
+                    let hash = segment_hash(value);
+                    if segment_hashes.get(key).copied() != Some(hash) {
+                        segment_hashes.insert(key.clone(), hash);
+                        delta.insert(key.clone(), value.clone());
+                    }
+                }
+            }
             *last_event_id = Some(newest);
-            PollOutcome::Updated(snap)
+            if full == last_snapshot {
+                return PollOutcome::Unchanged;
+            }
+            if !full_sent {
+                return PollOutcome::Updated { full, delta: None };
+            }
+            if delta.is_empty() {
+                PollOutcome::Unchanged
+            } else {
+                PollOutcome::Updated {
+                    full,
+                    delta: Some(serde_json::Value::Object(delta).to_string()),
+                }
+            }
         }
-        // 事件变了但列表内容恰好相同（幂等事件）；游标仍要推进。
-        Ok(_) => {
-            *last_event_id = Some(newest);
-            PollOutcome::Unchanged
-        }
+        // 探测游标变了但内容没变（幂等事件）；这里已推进游标。
         Err(_) => PollOutcome::Failed,
     }
 }
 
 /// 探测到新事件后并发重拉全部列表并序列化成快照。
 fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
+    build_snapshot_value(ep).map(|v| v.to_string())
+}
+
+/// 与 `build_snapshot` 同口径，但保留 JSON 结构供按段 diff。
+fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String> {
     // 先并发拉取两个必需核心端点（CLI 不可达时立刻失败，不发其余 14 个请求）。
     let (tasks_res, approvals_res) = std::thread::scope(|s| {
         let t = s.spawn(|| ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false));
         let a = s.spawn(|| ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false));
         (
-            t.join().unwrap_or_else(|_| Err("task/list 线程异常".into())),
-            a.join().unwrap_or_else(|_| Err("approval/list 线程异常".into())),
+            t.join()
+                .unwrap_or_else(|_| Err("task/list 线程异常".into())),
+            a.join()
+                .unwrap_or_else(|_| Err("approval/list 线程异常".into())),
         )
     });
     let mut tasks = tasks_res?;
@@ -1980,8 +2040,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "deliverables": deliverables_data,
         "notifications": notifications_data,
         "chat": chat_data,
-    })
-    .to_string())
+    }))
 }
 
 fn emit_chat_stream_started(ctx: &ComponentContext, receipt: &serde_json::Value) {
@@ -2335,7 +2394,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(15);
+        let (addr, handle) = serve_canned(16);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -2389,7 +2448,7 @@ mod bridge_tests {
         );
         assert_eq!(snap["deliverables"]["dev_servers"][0]["task_id"], "t1");
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 15, "应请求十五个端点：{seen:?}");
+        assert_eq!(seen.len(), 16, "应请求十六个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"
