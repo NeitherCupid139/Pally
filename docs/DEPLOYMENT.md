@@ -309,6 +309,8 @@ EOF
 ```
 
 优先级：`--base` / 进程环境变量 > `<data_dir>/.env` > `~/.pally/config.toml` 的 `[account] base_url`。
+
+仓库路由器统一注入地址：`nsh run <target>` 默认指向已部署的 `https://pally-server.2694674113.workers.dev`（Relay 用 `wss://`）；`nsh run dev [target]` 指向本地 `http://localhost:8787`（Relay 用 `ws://`），`dev` 未给 target 时默认运行桌面壳。路由器写入的进程环境变量优先于 `.env` 与 `config.toml`。
 模板与全部变量见 [`apps/cli/.env.example`](../apps/cli/.env.example)、[`apps/cli/README.md`](../apps/cli/README.md) §环境变量。
 
 ### 5.2 网络与运营事实

@@ -8,6 +8,7 @@
 # 用法（与 apps/ 目录 1:1 对应，彻底消除歧义）：
 #   nsh run cli                       启动本地后端 = pally serve（Rust，业务真源）
 #   nsh run cli <子命令…>             运行 CLI 子命令（如 nsh run cli task list）
+#   nsh run dev [target] [args...]    以开发模式运行（默认 desktop；指向本地 server）
 #   nsh run server [args...]          启动云端中转 = Hono (apps/server, wrangler dev)
 #   nsh run desktop [args...]         运行 macOS 桌面壳 (apps/desktop)
 #   nsh run ui [args...]              在开发宿主中运行主应用界面 (shared/ui)
@@ -98,6 +99,7 @@ Pally NSH Workspace Command Router (nsh.dev)
 目标运行（与 apps/ 目录 1:1 对应，消除前后端与中转歧义）：
   nsh run cli [args...]             启动本地 Rust Agent 运行时 (pally serve)
                                     或执行 CLI 子命令 (如 nsh run cli task list)
+  nsh run dev [target] [args...]    以开发模式运行（默认 desktop；指向本地 server）
   nsh run server [args...]          启动云端中转层 (apps/server, Hono on Workers)
   nsh run desktop [args...]         运行 macOS 桌面宿主壳 (apps/desktop)
   nsh run ui [args...]              在开发宿主中运行主应用界面 (shared/ui)
@@ -129,6 +131,20 @@ case "$1" in
 
   run)
     shift
+    # 服务地址由路由器统一决定：dev → 本地 wrangler dev；默认 → 已部署 Cloudflare Worker。
+    # 这里显式覆盖环境变量，优先级高于 ~/.pally/.env 与 config.toml，保证同一条命令的语义稳定。
+    if [ "$1" = "dev" ]; then
+      shift
+      export PALLY_ACCOUNT_URL="http://localhost:8787"
+      export PALLY_RELAY_URL="ws://localhost:8787"
+      echo "🔧 开发模式：账户 / Relay 指向 http://localhost:8787"
+      if [ -z "$1" ]; then
+        set -- desktop
+      fi
+    else
+      export PALLY_ACCOUNT_URL="https://pally-server.2694674113.workers.dev"
+      export PALLY_RELAY_URL="wss://pally-server.2694674113.workers.dev"
+    fi
     target="$1"
     case "$target" in
       ""|help|--help|-h)
@@ -137,6 +153,7 @@ case "$1" in
 
 目标列表（与 apps/ 目录 1:1 对应，消除歧义）：
   cli       启动本地 Rust Agent 运行时 (无参启动 pally serve，有参透传子命令)
+  dev       以开发模式运行目标（默认 desktop），账户 / Relay 指向本地 server
   server    启动云端中转层 (apps/server, Hono on Workers → wrangler dev)
   desktop   运行 macOS 桌面宿主壳 (apps/desktop)
   ui        在开发宿主中运行主应用界面 (shared/ui)
@@ -145,6 +162,7 @@ case "$1" in
 口径约定：
   - nsh run cli    → 本地 Rust Agent（业务真源，无参等价 pally serve）
   - nsh run server → 云端 Hono 中转（apps/server，仅做转发与身份，不做业务决策）
+  - nsh run dev    → 本地 server；不带 dev → 已部署的 Cloudflare Worker
 EOF
         exit 0
         ;;

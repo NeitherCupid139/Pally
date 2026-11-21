@@ -66,6 +66,7 @@ Pally/
 
 > **工作区命令路由**：仓库提供 `./nsh` 路由器。执行一次 `./nsh setup`（写入 `~/.zshrc` 拦截函数）后，在仓库内可直接执行：
 > - `nsh run cli [subcommand]`（启动本地 Agent CLI 运行时 / IPC 服务，无参等价 `pally serve`）
+> - `nsh run dev [target]`（开发模式：默认启动桌面壳，账户 / Relay 指向本地 `http://localhost:8787`）
 > - `nsh run server`（启动云端中转层 Hono / Cloudflare Workers，`wrangler dev`）
 > - `nsh run desktop`（运行桌面宿主壳）
 > - `nsh run ui` / `nsh run gallery`（运行 TSX 界面 / 组件画廊）
