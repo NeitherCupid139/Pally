@@ -479,11 +479,12 @@ export default function TasksPage(props: {
             {(t: import("nsh").Accessor<LiveTask>) => {
               // 审批行**当场读**：算进 const 就是挂载快照（COMPAT C-28）。
               const approval = () => liveApprovals().find((a) => a.task_id === t().id)
+              const displayTitle = () => parseCliTaskTitle(t().title).text.trim() || "未命名任务"
               return (
                 <View
                   onPress={() => detailTarget.set(t())}
                   role="button"
-                  accessibilityLabel={`查看任务详情：${t().title}`}
+                  accessibilityLabel={`查看任务详情：${displayTitle()}`}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -503,7 +504,7 @@ export default function TasksPage(props: {
                       {taskStateLabel(t().state)}
                     </Text>
                     <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}>
-                      {t().title}
+                      {displayTitle()}
                     </Text>
                   </View>
                   <If

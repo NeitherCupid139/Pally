@@ -11,12 +11,12 @@ function inboxSection(texts: string[]) {
 
 function inboxTitles(texts: string[]) {
   return inboxSection(texts).filter((text) =>
-    text.startsWith("运行待办-") || text.startsWith("中断的任务 · t"),
+    text.startsWith("运行待办-") || text.startsWith("correctness-"),
   )
 }
 
 function legacyInboxTitles(texts: string[]) {
-  return inboxSection(texts).filter((text) => text.startsWith("中断的任务 · t"))
+  return inboxSection(texts).filter((text) => text.startsWith("correctness-"))
 }
 
 test("task inbox keeps filtering, sorting and resume state fresh", async () => {
@@ -30,12 +30,12 @@ test("task inbox keeps filtering, sorting and resume state fresh", async () => {
   const initial = app.texts()
   expect(initial).toContain("待办收件箱 · 120")
   expect(inboxTitles(initial)).toHaveLength(120)
-  expect(legacyInboxTitles(initial)[0]).toBe("中断的任务 · t0000119")
+  expect(legacyInboxTitles(initial)[0]).toBe("correctness-119")
   expect(initial.filter((text) => text === "继续")).toHaveLength(1)
 
   await app.press("调整任务排序")
-  await app.waitUntil(() => legacyInboxTitles(app.texts())[0] === "中断的任务 · t0000040")
-  expect(legacyInboxTitles(app.texts())[0]).toBe("中断的任务 · t0000040")
+  await app.waitUntil(() => legacyInboxTitles(app.texts())[0] === "correctness-40")
+  expect(legacyInboxTitles(app.texts())[0]).toBe("correctness-40")
   expect(app.texts()).toContain("待办收件箱 · 120")
 
   await app.press("改变恢复任务状态")

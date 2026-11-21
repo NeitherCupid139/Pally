@@ -30,7 +30,6 @@ import {
   isLegacyInboxTask,
   runInboxStatus,
   runInboxTitle,
-  taskShortTitle,
   taskResumeRouteCompatible,
   taskStatus,
 } from "../task-inbox"
@@ -175,7 +174,12 @@ function TeachDraft() {
 
 /* ------------------------------------------------------------------ 任务 */
 
-/** Run 收件箱只读 task.inbox v3；旧 task/list 仅以安全短标签作为兼容展示。 */
+/** 任务页展示用的名称：剥离内部 `bot:<id>:` / `[steer]:` 前缀，不拼接任务 ID。 */
+function taskDisplayTitle(task: LiveTask): string {
+  return parseCliTaskTitle(task.title).text.trim() || "未命名任务"
+}
+
+/** Run 收件箱只读 task.inbox v3；旧 task/list 仅展示清理后的任务名称。 */
 export function TasksPage(props: {
   onOpen: (t: LiveTask) => void
   onContinue: (t: LiveTask) => void
@@ -204,7 +208,7 @@ export function TasksPage(props: {
     ).map((task) => ({
       key: `task:${task.id}`,
       taskId: task.id,
-      title: taskShortTitle(task),
+      title: taskDisplayTitle(task),
       status: taskStatus(task),
       statusCode: task.state,
       resumeItem: null,
@@ -267,7 +271,7 @@ export function TasksPage(props: {
           </Text>
           <TaskList
             tasks={tasks}
-            title={taskShortTitle}
+            title={taskDisplayTitle}
             onOpen={props.onOpen}
           />
         </ScrollShadow>
