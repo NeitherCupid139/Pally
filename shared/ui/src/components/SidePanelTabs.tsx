@@ -159,7 +159,7 @@ function TeachDraft() {
         </Text>
         <If when={!!draft() && !saved()}>
           <StyledButton
-            label={saving() ? "保存中…" : "保存为技能"}
+            label={() => (saving() ? "保存中…" : "保存为技能")}
             variant={0}
             size="sm"
             disabled={() => saving()}
@@ -524,17 +524,29 @@ export function AppsPage(props: {
                     {on() ? `已连接 · ${APP_SCOPES[a()]}` : APP_SCOPES[a()]}
                   </Text>
                 </View>
-                <StyledButton
-                  label={on() ? "断开" : pending(a()) ? "授权中…" : "连接"}
-                  variant={on() ? 2 : 0}
-                  size="sm"
-                  disabled={() => pending(a())}
-                  onPress={() => {
-                    if (on()) props.setConnection(a(), false)
-                    else if (remote(a())) connectConnectorViaBrowser(a())
-                    else props.setConnection(a(), true)
-                  }}
-                />
+                <If
+                  when={on()}
+                  else={
+                    <StyledButton
+                      label={() => (pending(a()) ? "授权中…" : "连接")}
+                      variant={0}
+                      size="sm"
+                      disabled={() => pending(a())}
+                      onPress={() => {
+                        if (remote(a())) connectConnectorViaBrowser(a())
+                        else props.setConnection(a(), true)
+                      }}
+                    />
+                  }
+                >
+                  <StyledButton
+                    label="断开"
+                    variant={2}
+                    size="sm"
+                    disabled={() => pending(a())}
+                    onPress={() => props.setConnection(a(), false)}
+                  />
+                </If>
               </KitCard>
             )
         }}

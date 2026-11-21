@@ -395,83 +395,85 @@ export default function CommandPalette(props: CommandPaletteProps) {
           </View>
         </If>
 
-        {filtered().map((item, index) => {
-          const isHighlighted = () => selected() === index
-          return (
-            <View
-              onMouseEnter={() => pointer.set(index)}
-              onMouseLeave={() => pointer.set(-1)}
-            >
-              <Button
-                onPress={() => {
-                  if (!item.disabled) item.action()
-                }}
-                accessibilityLabel={item.title}
-                disabled={item.disabled}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                borderRadius: 14,
-                backgroundColor: isHighlighted() ? "rgba(0,0,0,0.05)" : "transparent",
-                ...MOTION_FEEDBACK,
-              }}
-              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
-              activeStyle={{ backgroundColor: "rgba(0,0,0,0.09)", transform: [{ scale: 0.99 }] }}
-              focusStyle={{ boxShadow: FOCUS_RING }}
-            >
-              <If when={item.kind === "bot" && !!item.bot}>
-                <Avatar look={item.bot!} size={30} />
-              </If>
-              <If when={item.kind === "action" || item.kind === "task" || item.kind === "message"}>
-                <View
+        <Each of={filtered()} key={(item) => item.id}>
+          {(item, index) => {
+            const isHighlighted = () => selected() === index()
+            return (
+              <View
+                onMouseEnter={() => pointer.set(index())}
+                onMouseLeave={() => pointer.set(-1)}
+              >
+                <Button
+                  onPress={() => {
+                    if (!item().disabled) item().action()
+                  }}
+                  accessibilityLabel={item().title}
+                  disabled={item().disabled}
                   style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 8,
-                    backgroundColor: "rgba(0,0,0,0.05)",
+                    flexDirection: "row",
                     alignItems: "center",
-                    justifyContent: "center",
+                    gap: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    borderRadius: 14,
+                    backgroundColor: isHighlighted() ? "rgba(0,0,0,0.05)" : "transparent",
+                    ...MOTION_FEEDBACK,
                   }}
+                  hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
+                  activeStyle={{ backgroundColor: "rgba(0,0,0,0.09)", transform: [{ scale: 0.99 }] }}
+                  focusStyle={{ boxShadow: FOCUS_RING }}
                 >
-                  <Icons name={item.icon ?? "zap"} size={16} color="rgba(0,0,0,0.6)" />
-                </View>
-              </If>
+                  <If when={item().kind === "bot" && !!item().bot}>
+                    <Avatar look={item().bot!} size={30} />
+                  </If>
+                  <If when={item().kind === "action" || item().kind === "task" || item().kind === "message"}>
+                    <View
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 8,
+                        backgroundColor: "rgba(0,0,0,0.05)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Icons name={item().icon ?? "zap"} size={16} color="rgba(0,0,0,0.6)" />
+                    </View>
+                  </If>
 
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "500", color: "#141414" }}>
-                    {item.title}
-                  </Text>
-                </View>
-                <If when={!!item.desc}>
-                  <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                    {item.desc}
-                  </Text>
-                </If>
-              </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "500", color: "#141414" }}>
+                        {item().title}
+                      </Text>
+                    </View>
+                    <If when={!!item().desc}>
+                      <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+                        {item().desc}
+                      </Text>
+                    </If>
+                  </View>
 
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <View
-                  style={{
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                    borderRadius: 6,
-                    backgroundColor: "rgba(0,0,0,0.04)",
-                  }}
-                >
-                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-                    {item.category}
-                  </Text>
-                </View>
-                <Text style={[MOTION_REVEAL, { opacity: isHighlighted() ? 1 : 0, fontSize: 12, color: "rgba(0,0,0,0.35)", fontWeight: "500" }]}>↵</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 6,
+                        backgroundColor: "rgba(0,0,0,0.04)",
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
+                        {item().category}
+                      </Text>
+                    </View>
+                    <Text style={[MOTION_REVEAL, { opacity: isHighlighted() ? 1 : 0, fontSize: 12, color: "rgba(0,0,0,0.35)", fontWeight: "500" }]}>↵</Text>
+                  </View>
+                </Button>
               </View>
-              </Button>
-            </View>
-          )
-        })}
+            )
+          }}
+        </Each>
       </ScrollShadow>
 
       {/* 底部按键提示 */}

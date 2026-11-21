@@ -271,21 +271,23 @@ export default function AssistantGroupsPage(props: {
             {selectedGroup() ? `${selectedGroup()!.members.length} 位成员 · 群主为人类用户` : "正在载入群组…"}
           </Text>
         </View>
-        <StyledButton label={props.data().loading ? "刷新中…" : "刷新"} variant={4} size="sm" disabled={() => props.data().loading} onPress={props.onRefresh} />
+        <StyledButton label={() => (props.data().loading ? "刷新中…" : "刷新")} variant={4} size="sm" disabled={() => props.data().loading} onPress={props.onRefresh} />
       </View>
 
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <If when={!!selectedGroup()} else={<EmptyGroup loading={props.data().loading} />}>
+        <If when={!!selectedGroup()} else={<EmptyGroup loading={() => props.data().loading} />}>
           <View style={{ flex: 1, minHeight: 0 }}>
             <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ padding: 14, gap: 12 }}>
               <View style={{ gap: 8 }}>
                 <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>群组成员 · 群主为人类用户</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                  {selectedGroup()?.members.map((member) => (
-                    <View style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 9, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.07)" }}>
-                      <Text style={{ fontSize: 11.5, color: "#242424" }}>{member.name} · {member.actorType === "user" ? "人类用户" : "助理"} · {roleLabel(member.role)} · {member.status}</Text>
-                    </View>
-                  ))}
+                  <Each of={selectedGroup()?.members ?? []} key={(member) => member.id}>
+                    {(member) => (
+                      <View style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 9, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.07)" }}>
+                        <Text style={{ fontSize: 11.5, color: "#242424" }}>{member().name} · {member().actorType === "user" ? "人类用户" : "助理"} · {roleLabel(member().role)} · {member().status}</Text>
+                      </View>
+                    )}
+                  </Each>
                 </View>
               </View>
 
@@ -298,25 +300,29 @@ export default function AssistantGroupsPage(props: {
                 <If when={!messages().length}>
                   <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>还没有消息。可以先讨论，再选择需要交给助理的上下文。</Text>
                 </If>
-                {messages().map((message) => {
-                  const userMessage = message.senderType === "user"
-                  return (
-                    <View style={{ alignSelf: userMessage ? "flex-end" : "flex-start", maxWidth: "88%", padding: 10, borderRadius: 12, backgroundColor: userMessage ? "#E9F0FF" : "#FFFFFF", borderWidth: 1, borderColor: userMessage ? "#DCE7FF" : "rgba(0,0,0,0.06)", gap: 4 }}>
-                      <Text style={{ fontSize: 10.5, fontWeight: "600", color: userMessage ? "#2457C5" : "#636363" }}>{userMessage ? "用户" : "助理"} · {message.senderName} · {message.createdAt}</Text>
-                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: "#171717" }}>{message.body}</Text>
-                      {message.attachments.map((attachment) => (
-                        <Text style={{ fontSize: 11, color: "#4A5E84" }}>附件：{attachment.name} · 引用</Text>
-                      ))}
-                    </View>
-                  )
-                })}
+                <Each of={messages()} key={(message) => message.id}>
+                  {(message) => {
+                    const userMessage = () => message().senderType === "user"
+                    return (
+                      <View style={{ alignSelf: userMessage() ? "flex-end" : "flex-start", maxWidth: "88%", padding: 10, borderRadius: 12, backgroundColor: userMessage() ? "#E9F0FF" : "#FFFFFF", borderWidth: 1, borderColor: userMessage() ? "#DCE7FF" : "rgba(0,0,0,0.06)", gap: 4 }}>
+                        <Text style={{ fontSize: 10.5, fontWeight: "600", color: userMessage() ? "#2457C5" : "#636363" }}>{userMessage() ? "用户" : "助理"} · {message().senderName} · {message().createdAt}</Text>
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: "#171717" }}>{message().body}</Text>
+                        <Each of={message().attachments} key={(attachment) => attachment.id}>
+                          {(attachment) => (
+                            <Text style={{ fontSize: 11, color: "#4A5E84" }}>附件：{attachment().name} · 引用</Text>
+                          )}
+                        </Each>
+                      </View>
+                    )
+                  }}
+                </Each>
               </View>
 
               <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.07)" }} />
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: "#111" }}>群组任务 · 复用 Run</Text>
-                  <StyledButton label="从所选上下文分派" variant={0} size="sm" disabled={!canCreate()} onPress={openDelegate} />
+                  <StyledButton label="从所选上下文分派" variant={0} size="sm" disabled={() => !canCreate()} onPress={openDelegate} />
                 </View>
                 <If when={assignmentNotice()}>
                   <Text style={{ fontSize: 11, color: "#27734A" }}>{assignmentNotice()}</Text>
@@ -324,30 +330,32 @@ export default function AssistantGroupsPage(props: {
                 <If when={!tasks().length}>
                   <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>暂无任务。分派时只会包含你在预览中选择的消息和附件，不会附带整段群聊。</Text>
                 </If>
-                {tasks().map((task) => (
-                  <View style={{ padding: 11, borderRadius: 11, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.06)", gap: 6 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: "#171717" }}>{task.title}</Text>
-                      <Text style={{ fontSize: 10.5, color: task.status === "cancel_requested" ? "#8A5B13" : "rgba(0,0,0,0.5)" }}>{assignmentStatusLabel(task.status)}</Text>
+                <Each of={tasks()} key={(task) => task.id}>
+                  {(task) => (
+                    <View style={{ padding: 11, borderRadius: 11, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.06)", gap: 6 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: "#171717" }}>{task().title}</Text>
+                        <Text style={{ fontSize: 10.5, color: task().status === "cancel_requested" ? "#8A5B13" : "rgba(0,0,0,0.5)" }}>{assignmentStatusLabel(task().status)}</Text>
+                      </View>
+                      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.55)" }}>发起人：{task().createdBy} · 负责人：{task().assignedTo}</Text>
+                      <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>{task().runId ? `Run：${task().runId} · ` : "执行尚未开始 · "}{accessLabel(task())}</Text>
+                      <If when={!!task().approval?.required}>
+                        <Text style={{ fontSize: 11, color: "#8A5B13" }}>此操作需要用户针对具体内容确认：{task().approval?.summary ?? "待服务端提供确认详情"}</Text>
+                      </If>
+                      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                        <If when={task().canResume}>
+                          <Text style={{ alignSelf: "center", fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>可续跑资格由服务端提供</Text>
+                        </If>
+                        <If when={task().canCancel && task().status !== "cancel_requested"}>
+                          <StyledButton label="取消任务" variant={6} size="sm" onPress={() => props.onCancel(selectedGroup()!.id, task().id)} />
+                        </If>
+                        <If when={task().status === "cancel_requested"}>
+                          <Text style={{ alignSelf: "center", fontSize: 11, color: "#8A5B13" }}>取消请求中…</Text>
+                        </If>
+                      </View>
                     </View>
-                    <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.55)" }}>发起人：{task.createdBy} · 负责人：{task.assignedTo}</Text>
-                    <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>{task.runId ? `Run：${task.runId} · ` : "执行尚未开始 · "}{accessLabel(task)}</Text>
-                    <If when={task.approval?.required}>
-                      <Text style={{ fontSize: 11, color: "#8A5B13" }}>此操作需要用户针对具体内容确认：{task.approval?.summary ?? "待服务端提供确认详情"}</Text>
-                    </If>
-                    <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-                      <If when={task.canResume}>
-                        <Text style={{ alignSelf: "center", fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>可续跑资格由服务端提供</Text>
-                      </If>
-                      <If when={task.canCancel && task.status !== "cancel_requested"}>
-                        <StyledButton label="取消任务" variant={6} size="sm" onPress={() => props.onCancel(selectedGroup()!.id, task.id)} />
-                      </If>
-                      <If when={task.status === "cancel_requested"}>
-                        <Text style={{ alignSelf: "center", fontSize: 11, color: "#8A5B13" }}>取消请求中…</Text>
-                      </If>
-                    </View>
-                  </View>
-                ))}
+                  )}
+                </Each>
               </View>
               <If when={!!selectedGroup() && selectedGroup()!.members.some((m) => m.role === "observer")}>
                 <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.42)" }}>群组角色和助理消息都不构成用户审批；需要审批时，只接受用户本人对具体动作与内容的确认。</Text>
@@ -369,29 +377,35 @@ export default function AssistantGroupsPage(props: {
           <KitInput value={() => taskTitle()} onChange={(v: string) => taskTitle.set(v)} placeholder="任务标题" />
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理</Text>
-            {props.data().assistants.map((agent) => (
-              <View onPress={() => { assignee.set(agent.id); invalidatePreview() }} role="radio" accessibilityLabel={`分配给 ${agent.name}`} style={{ flexDirection: "row", alignItems: "center", gap: 7, padding: 7, borderRadius: 8, backgroundColor: assignee() === agent.id ? "#EEF3FF" : "transparent" }}>
-                <Icons name={assignee() === agent.id ? "check" : "circle"} size={13} color={assignee() === agent.id ? "#2457C5" : "rgba(0,0,0,0.35)"} />
-                <Text style={{ fontSize: 12, color: "#222" }}>{agent.name}</Text>
-              </View>
-            ))}
+            <Each of={props.data().assistants} key={(agent) => agent.id}>
+              {(agent) => (
+                <View onPress={() => { assignee.set(agent().id); invalidatePreview() }} role="radio" accessibilityLabel={`分配给 ${agent().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 7, padding: 7, borderRadius: 8, backgroundColor: assignee() === agent().id ? "#EEF3FF" : "transparent" }}>
+                  <Icons name={assignee() === agent().id ? "check" : "circle"} size={13} color={assignee() === agent().id ? "#2457C5" : "rgba(0,0,0,0.35)"} />
+                  <Text style={{ fontSize: 12, color: "#222" }}>{agent().name}</Text>
+                </View>
+              )}
+            </Each>
           </View>
           <ScrollShadow style={{ maxHeight: 180 }} edge="#FFFFFF" scrollbar={false} contentStyle={{ gap: 4 }}>
-            {messages().map((message) => (
-              <View style={{ padding: 8, borderRadius: 8, backgroundColor: selectedMessages().includes(message.id) ? "#EEF3FF" : "#F7F7F5", gap: 3 }}>
-                <View onPress={() => toggleMessage(message)} role="checkbox" accessibilityLabel={`${selectedMessages().includes(message.id) ? "已选择" : "选择"} ${message.senderName} 的消息`} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <Icons name={selectedMessages().includes(message.id) ? "check" : "circle"} size={12} color={selectedMessages().includes(message.id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
-                  <Text style={{ fontSize: 10.5, fontWeight: "600", color: message.senderType === "user" ? "#2457C5" : "#666" }}>{message.senderType === "user" ? "用户消息" : "助理消息"} · {message.senderName}</Text>
-                </View>
-                <Text style={{ numberOfLines: 2, fontSize: 11.5, color: "#222" }}>{message.body}</Text>
-                {message.attachments.map((file) => (
-                  <View onPress={() => { toggle(selectedAttachments, file.id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${selectedAttachments().includes(file.id) ? "已选择" : "选择"} 附件 ${file.name}`} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 2 }}>
-                    <Icons name={selectedAttachments().includes(file.id) ? "check" : "paperclip"} size={12} color="#4A5E84" />
-                    <Text style={{ fontSize: 10.5, color: "#4A5E84" }}>{file.name} · 仅引用</Text>
+            <Each of={messages()} key={(message) => message.id}>
+              {(message) => (
+                <View style={{ padding: 8, borderRadius: 8, backgroundColor: selectedMessages().includes(message().id) ? "#EEF3FF" : "#F7F7F5", gap: 3 }}>
+                  <View onPress={() => toggleMessage(message())} role="checkbox" accessibilityLabel={`${selectedMessages().includes(message().id) ? "已选择" : "选择"} ${message().senderName} 的消息`} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <Icons name={selectedMessages().includes(message().id) ? "check" : "circle"} size={12} color={selectedMessages().includes(message().id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
+                    <Text style={{ fontSize: 10.5, fontWeight: "600", color: message().senderType === "user" ? "#2457C5" : "#666" }}>{message().senderType === "user" ? "用户消息" : "助理消息"} · {message().senderName}</Text>
                   </View>
-                ))}
-              </View>
-            ))}
+                  <Text style={{ numberOfLines: 2, fontSize: 11.5, color: "#222" }}>{message().body}</Text>
+                  <Each of={message().attachments} key={(file) => file.id}>
+                    {(file) => (
+                      <View onPress={() => { toggle(selectedAttachments, file().id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${selectedAttachments().includes(file().id) ? "已选择" : "选择"} 附件 ${file().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 2 }}>
+                        <Icons name={selectedAttachments().includes(file().id) ? "check" : "paperclip"} size={12} color="#4A5E84" />
+                        <Text style={{ fontSize: 10.5, color: "#4A5E84" }}>{file().name} · 仅引用</Text>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              )}
+            </Each>
           </ScrollShadow>
           <View style={{ padding: 10, borderRadius: 10, backgroundColor: "#F6F6F3", gap: 6 }}>
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理可执行的动作</Text>
@@ -416,12 +430,16 @@ export default function AssistantGroupsPage(props: {
                 <Text style={{ fontSize: 10.5, color: "#9A3B2E" }}>此预览已失效。以下摘要仅供查看，旧 previewId 不会再次提交；请重新预览后再确认。</Text>
               </If>
               <Text style={{ fontSize: 10.5, color: "#4A5565" }}>接收助理：{preview()?.recipientAgentId} · 范围：{preview()?.accessMode === "read_only" ? "只读" : "限定动作"}</Text>
-              {preview()?.items.map((item) => (
-                <View style={{ gap: 2 }}>
-                  <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#333" }}>{item.kind === "message" ? "消息" : "附件"} · {item.label}{item.mimeType ? ` · ${item.mimeType}` : ""} · 只读</Text>
-                  {item.safeExcerpt && <Text style={{ fontSize: 10.5, lineHeight: 14, color: "#4A4A4A" }}>{item.safeExcerpt}</Text>}
-                </View>
-              ))}
+              <Each of={preview()?.items ?? []} key={(item, i) => `${i}:${item.kind}:${item.label}`}>
+                {(item) => (
+                  <View style={{ gap: 2 }}>
+                    <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#333" }}>{item().kind === "message" ? "消息" : "附件"} · {item().label}{item().mimeType ? ` · ${item().mimeType}` : ""} · 只读</Text>
+                    <If when={!!item().safeExcerpt}>
+                      <Text style={{ fontSize: 10.5, lineHeight: 14, color: "#4A4A4A" }}>{item().safeExcerpt}</Text>
+                    </If>
+                  </View>
+                )}
+              </Each>
               <Text style={{ fontSize: 10.5, color: "#4A5565" }}>请求动作：{preview()?.requestedActions.join("、") || "无"}</Text>
               <Text style={{ fontSize: 10.5, color: "#4A5565" }}>生效动作：{preview()?.effectiveActions.join("、") || "无"}</Text>
               <If when={!!preview()?.deniedActions.length}>
@@ -435,13 +453,13 @@ export default function AssistantGroupsPage(props: {
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
             <StyledButton label="返回修改" variant={4} size="sm" onPress={() => delegateOpen.set(false)} />
             <If when={!preview()}>
-              <StyledButton label={previewBusy() ? "生成预览…" : "预览共享范围"} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length || !allowedActions().length} onPress={requestPreview} />
+              <StyledButton label={() => (previewBusy() ? "生成预览…" : "预览共享范围")} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length || !allowedActions().length} onPress={requestPreview} />
             </If>
             <If when={!!preview() && previewStale()}>
-              <StyledButton label={previewBusy() ? "重新预览中…" : "重新预览"} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length} onPress={requestPreview} />
+              <StyledButton label={() => (previewBusy() ? "重新预览中…" : "重新预览")} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length} onPress={requestPreview} />
             </If>
             <If when={!!preview() && !previewStale()}>
-              <StyledButton label={assignmentBusy() ? "正在创建…" : delegateError() && isTransientCollaborationError(delegateError()) ? "重试确认" : "确认所选内容并分派"} variant={0} size="sm" disabled={() => assignmentBusy() || !taskTitle().trim() || !assignee() || !selectedMessages().length || !allowedActions().length} onPress={submitDelegate} />
+              <StyledButton label={() => (assignmentBusy() ? "正在创建…" : delegateError() && isTransientCollaborationError(delegateError()) ? "重试确认" : "确认所选内容并分派")} variant={0} size="sm" disabled={() => assignmentBusy() || !taskTitle().trim() || !assignee() || !selectedMessages().length || !allowedActions().length} onPress={submitDelegate} />
             </If>
           </View>
         </View>
@@ -451,11 +469,11 @@ export default function AssistantGroupsPage(props: {
   )
 }
 
-function EmptyGroup(props: { loading: boolean }) {
+function EmptyGroup(props: { loading: () => boolean }) {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, padding: 24 }}>
       <Icons name="users" size={24} color="rgba(0,0,0,0.32)" />
-      <Text style={{ fontSize: 13, fontWeight: "600", color: "#222" }}>{props.loading ? "正在载入群组…" : "选择一个群组"}</Text>
+      <Text style={{ fontSize: 13, fontWeight: "600", color: "#222" }}>{props.loading() ? "正在载入群组…" : "选择一个群组"}</Text>
       <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.46)", textAlign: "center" }}>群组、消息与任务状态由服务端提供。</Text>
     </View>
   )
