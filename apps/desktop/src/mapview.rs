@@ -45,13 +45,19 @@ const PAGE_TEMPLATE: &str = include_str!("map_page/map.html");
 const LEAFLET_CSS: &str = include_str!("map_page/leaflet.css");
 const LEAFLET_JS: &str = include_str!("map_page/leaflet.js");
 
-/// 内联 Leaflet 后的整页（进程内只拼一次）。
+/// 内联 Leaflet 与可选高德密钥后的整页（进程内只拼一次）。
+/// 环境变量 `PALLY_AMAP_KEY` / `PALLY_AMAP_SECURITY_CODE` 可选：有则自动启用官方高德
+/// JS API 2.0 矢量底图；缺省则免 Key 使用高德高分瓦片 + 内置 WGS84→GCJ-02 纠偏。
 fn page_html() -> &'static str {
     static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PAGE.get_or_init(|| {
+        let amap_key = std::env::var("PALLY_AMAP_KEY").unwrap_or_default();
+        let amap_sec = std::env::var("PALLY_AMAP_SECURITY_CODE").unwrap_or_default();
         PAGE_TEMPLATE
             .replace("/*__LEAFLET_CSS__*/", LEAFLET_CSS)
             .replace("__LEAFLET_JS__", LEAFLET_JS)
+            .replace("__AMAP_KEY__", &amap_key.replace('"', ""))
+            .replace("__AMAP_SECURITY_CODE__", &amap_sec.replace('"', ""))
     })
 }
 
