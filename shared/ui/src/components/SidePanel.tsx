@@ -3,7 +3,7 @@
 // 2026-11-12 人工指示：去掉「本机 / 资源」标签页，两页内容合成一条工作台；
 // 面板底部放入口（工作台 + 任务 / 记忆 / 应用 / 通讯），点进去像导航栈一样换页。
 
-import { PanResponder, effect, signal, Text, View, type JSX } from "nsh"
+import { PanResponder, effect, signal, Text, View, windowSize, type JSX } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { pageSlideMotion } from "../../../components/src/kit/motion"
@@ -66,13 +66,20 @@ export default function SidePanel(props: {
 }) {
   const isDesk = () => (typeof props.desktop === "function" ? (props.desktop as () => boolean)() : !!props.desktop)
 
-  const MIN_PANEL_WIDTH = 320
+  const MIN_PANEL_WIDTH = 300
   const MAX_PANEL_WIDTH = 720
   const DEFAULT_PANEL_WIDTH = 396
+  const maxPanelWidth = () => {
+    const winW = windowSize().width
+    if (!Number.isFinite(winW) || winW <= 0) return MAX_PANEL_WIDTH
+    return Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, Math.floor(winW * 0.6)))
+  }
+  const clampWidth = (n: number) => Math.round(Math.min(maxPanelWidth(), Math.max(MIN_PANEL_WIDTH, n)))
 
   /** 桌面停靠列宽度（移动端整行，不参与）。 */
   const width = signal(DEFAULT_PANEL_WIDTH)
   const isDragging = signal(false)
+  const isHoveringHandle = signal(false)
 
   // 跨启动持久化面板宽度（与左侧栏的 `pally.sidebar_width` 同款）。
   effect(() => {
@@ -81,7 +88,7 @@ export default function SidePanel(props: {
         if (v) {
           const n = Number(v)
           if (Number.isFinite(n) && n >= MIN_PANEL_WIDTH && n <= MAX_PANEL_WIDTH) {
-            width.set(n)
+            width.set(clampWidth(n))
           }
         }
       })
@@ -90,17 +97,18 @@ export default function SidePanel(props: {
 
   let startWidth = DEFAULT_PANEL_WIDTH
   // 拖宽合帧：pan move 一秒能来上百次，宽度又是一列 Yoga 重排——只记目标值，
-  // requestAnimationFrame 每帧最多提交一次（松手清掉挂着的帧）。同 `Sidebar`。
+  // requestAnimationFrame 每帧最多提交一次（松手提交最后一帧再持久化）。
   let dragFrame = 0
   let dragTarget = DEFAULT_PANEL_WIDTH
   const commitDragFrame = () => {
     dragFrame = 0
     width.set(dragTarget)
   }
-  const cancelDragFrame = () => {
+  const flushDragFrame = () => {
     if (dragFrame) {
       cancelAnimationFrame(dragFrame)
       dragFrame = 0
+      width.set(dragTarget)
     }
   }
   // 面板贴窗口右缘：向左拖（dx 为负）变宽，故取 `startWidth - gs.dx`。
@@ -110,20 +118,19 @@ export default function SidePanel(props: {
     onPanResponderGrant: () => {
       isDragging.set(true)
       startWidth = width()
+      dragTarget = startWidth
     },
     onPanResponderMove: (_e, gs) => {
-      dragTarget = Math.round(
-        Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, startWidth - gs.dx))
-      )
+      dragTarget = clampWidth(startWidth - gs.dx)
       if (!dragFrame) dragFrame = requestAnimationFrame(commitDragFrame)
     },
     onPanResponderRelease: () => {
-      cancelDragFrame()
+      flushDragFrame()
       isDragging.set(false)
       void setItem("pally.panel_width", String(width())).catch(() => {})
     },
     onPanResponderTerminate: () => {
-      cancelDragFrame()
+      flushDragFrame()
       isDragging.set(false)
       void setItem("pally.panel_width", String(width())).catch(() => {})
     },
@@ -150,12 +157,11 @@ export default function SidePanel(props: {
       <View
         style={{
           // 停靠 = 桌面可拖宽的列（默认 396，`pally.panel_width` 持久化）/ 移动整行。
-          // `position: "relative"` + 不设 `overflow` 是为了左缘那 8pt 手柄能跨越面板
-          // 边界（同左侧栏的做法）；页面的裁切由里面那层页面栈自己负责。
+          // 注意不可用 `flex: 0` 简写：Yoga 会把 `flexBasis` 置 0 并覆盖 `width`。
           position: "relative",
+          flexGrow: isDesk() ? 0 : 1,
           flexShrink: 0,
-          width: isDesk() ? width() : "100%",
-          flex: isDesk() ? 0 : 1,
+          width: isDesk() ? clampWidth(width()) : "100%",
           minWidth: isDesk() ? MIN_PANEL_WIDTH : undefined,
           flexDirection: "column",
           backgroundColor: PANEL,
@@ -262,26 +268,46 @@ export default function SidePanel(props: {
           />
         </View>
 
-        {/* 桌面端左边缘拖拽调宽手柄：与左侧栏的右缘手柄镜像（`right: -4, width: 8`）——
-            8pt 里 4pt 压在中间列上，正好骑在分隔线两侧。 */}
-        {isDesk() && (
+        {/* 桌面端左边缘拖拽调宽手柄：完整落在面板 bounds 内（left: 0, width: 10），
+            避免 macOS AppKit hitTest 裁掉负坐标区域；用 <If> 保证响应式挂载。 */}
+        <If when={isDesk()}>
           <View
             {...resizePan.panHandlers}
+            onMouseEnter={() => isHoveringHandle.set(true)}
+            onMouseLeave={() => isHoveringHandle.set(false)}
+            accessibilityLabel="拖拽调整右侧边栏宽度"
             style={{
               position: "absolute",
               top: 0,
               bottom: 0,
-              left: -4,
-              width: 8,
+              left: 0,
+              width: 10,
               zIndex: 99,
               cursor: "col-resize",
-              backgroundColor: isDragging() ? "rgba(0,0,0,0.12)" : "transparent",
+              alignItems: "flex-start",
+              justifyContent: "center",
+              backgroundColor: isDragging()
+                ? "rgba(0,0,0,0.08)"
+                : isHoveringHandle()
+                  ? "rgba(0,0,0,0.04)"
+                  : "transparent",
             }}
-            hoverStyle={{
-              backgroundColor: "rgba(0,0,0,0.06)",
-            }}
-          />
-        )}
+          >
+            <View
+              style={{
+                width: 3,
+                height: isDragging() ? 48 : 32,
+                marginLeft: 1,
+                borderRadius: 999,
+                backgroundColor: isDragging()
+                  ? "rgba(0,0,0,0.38)"
+                  : isHoveringHandle()
+                    ? "rgba(0,0,0,0.24)"
+                    : "rgba(0,0,0,0.12)",
+              }}
+            />
+          </View>
+        </If>
       </View>
     </If>
   )
