@@ -206,10 +206,24 @@ async fn session(
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Message>();
 
-    // 出站写任务：所有发往 Relay 的帧都走 tx（handler 与会话层共用）。
+    // 出站写任务：所有发往 Relay 的帧（含保活 Ping）都走 tx。
     let writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
             if sink.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    // 心跳保活：每 25s 发一次 RFC 6455 Ping，防止 Cloudflare 边缘在 ~60s 空闲后掐断连接；
+    // Cloudflare DO Hibernation 会由边缘自动回 Pong，不会额外唤醒 DO。
+    let ping_tx = tx.clone();
+    let heartbeat = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(25));
+        interval.tick().await; // 跳过首帧立即触发
+        loop {
+            interval.tick().await;
+            if ping_tx.send(Message::Ping(Vec::new().into())).is_err() {
                 break;
             }
         }
@@ -223,7 +237,11 @@ async fn session(
         };
         let text = match msg {
             Message::Text(t) => t,
-            Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => continue,
+            Message::Ping(payload) => {
+                let _ = tx.send(Message::Pong(payload));
+                continue;
+            }
+            Message::Pong(_) | Message::Frame(_) => continue,
             Message::Close(_) => break Ok(()),
             Message::Binary(_) => continue,
         };
@@ -307,6 +325,7 @@ async fn session(
         }
     };
 
+    heartbeat.abort();
     writer.abort();
     // 会话结束：全部桥接 socket 一并清掉（DO 侧 dropTunnels 已关客户端）。
     for (_, token) in crate::util::lock(ws_tokens).drain() {
