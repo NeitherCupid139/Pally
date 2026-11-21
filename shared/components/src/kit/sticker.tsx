@@ -24,13 +24,16 @@
 
 import {
 	PanResponder,
+	ShaderEffect,
 	Text,
 	View,
 	createAnimatedValue,
 	createMotion,
 	effect,
 	reduceMotion,
+	shadersAvailable,
 	signal,
+	type AnimatedValue,
 	type ViewRef,
 } from "nsh";
 import { Button } from "nsh/base";
@@ -38,7 +41,7 @@ import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 import { TShadow } from "./kit";
 
 /** 气泡角上的默认贴纸边长。 */
-export const STICKER_SIZE = 40;
+export const STICKER_SIZE = 44;
 
 /** 选择器纸底：贴纸是白边的，底子要偏灰一点的纸色，刀口才看得出来。 */
 const PAPER = "#f2f2ee";
@@ -87,39 +90,127 @@ export function stickerTilt(e: string): number {
 	return (Math.abs(h) % 15) - 7;
 }
 
-/** 白边的 8 个方向（8 等分圆周，半径 1，用前乘刀口宽度）。 */
-const U = Math.SQRT1_2;
-const CUT_DIRS: readonly (readonly [number, number])[] = [
-	[1, 0], [-1, 0], [0, 1], [0, -1],
-	[U, U], [-U, -U], [U, -U], [-U, U],
-];
+/** 兜底白边的 12 个方向（无 GPU Shader 时的退化路径）。 */
+const CUT_DIRS_FALLBACK: readonly (readonly [number, number])[] = Array.from({ length: 12 }, (_, i) => {
+	const a = (i * Math.PI * 2) / 12;
+	return [Math.cos(a), Math.sin(a)] as const;
+});
 
-/** 把一张 emoji 压成纯白剪影：`brightness(0)` 把颜色抹平（alpha 不动），`invert(1)`
- *  再翻成纯白。白边就是这份剪影的一份份副本摊出来的。 */
 const WHITE_CUT = "brightness(0) invert(1)";
+const FACE_SHADOW = "drop-shadow(1.5px 2.5px 3px #00000048)";
 
-/** 静态档的软影（选择器里的贴纸、飞行中的那一颗）：贴着纸面淡淡的落差。
- *  可撕的那张不用它——它的影要随掀起变大变软，由 PeelSticker 自己画。 */
-const FACE_SHADOW = "drop-shadow(0px 1.3px 2.2px #00000052)";
-
-/** 一颗贴纸的排版量：emoji 字号（留出刀口与影的边距）、行高（1.1 倍，emoji 的行盒
- *  要比字形略高才不裁顶）与刀口宽度（随尺寸线性，最小 1.4pt）。 */
+/** 一颗贴纸的排版量：emoji 字号（为厚白边留出边距）、行高与刀口宽度。 */
 function glyphMetrics(size: number) {
-	const fontSize = size * 0.74;
-	return { fontSize, lineHeight: fontSize * 1.1, cut: Math.max(1.4, size * 0.055) };
+	const fontSize = size * 0.66;
+	return { fontSize, lineHeight: fontSize * 1.12, cut: Math.max(2.6, size * 0.075) };
 }
 
-/** 贴纸本体：白边剪影 + 居中 emoji。旋转 / 影 / 缩放都归调用方（PeelSticker 自己管
- *  掀起），这里只管「一颗贴纸长什么样」。
- *
- *  白边是 8 份白剪影按 8 等分方向摊开的并集——每份只挪一个方向，并集因此是贴着
- *  字形轮廓均匀宽一刀的刀口。**不要改成一串 `drop-shadow`**：滤镜链是累加的（每步
- *  复制的是上一步的全部结果），8 步的并集变成这 8 个偏移的全部子集和，45° 方向上
- *  会长出 1.4 倍半径的角，白边就随方向宽窄不一了。 */
-function StickerArt(props: { e: string; size: number }) {
+/**
+ * 模切贴纸原生 WGSL 着色器：
+ * 1. 16 方向平滑扩张生成饱满的纯白模切描边 + 极细浅灰纸缘（在纯白背景上也清晰）；
+ * 2. 悬浮抬升（uniforms.lift 0→1）：贴纸本体向左上轻抬，右下角投射出明显偏移且变大变柔的阴影，
+ *    在二维平面上营造出真实的浮空高度感；
+ * 3. 从上到下扫过的覆膜高光（uniforms.sheen 0→1）：仅裁剪在贴纸白边与图案内部。
+ */
+const DIE_CUT_STICKER_WGSL = /* wgsl */ `
+struct Uniforms {
+  lift: f32,
+  sheen: f32,
+};
+
+fn sampleSafe(uv: vec2f) -> vec4f {
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    return vec4f(0.0, 0.0, 0.0, 0.0);
+  }
+  return sample_content(uv);
+}
+
+fn shade(uv: vec2f) -> vec4f {
+  let size = max(nsh.size, vec2f(1.0, 1.0));
+  let lift = clamp(uniforms.lift, 0.0, 1.0);
+  let sheen = clamp(uniforms.sheen, 0.0, 1.0);
+
+  // 悬浮抬升时，贴纸本体向左上微移，与右下角投影拉开层次感
+  let faceShift = vec2f(-1.6, -3.4) * lift;
+  let faceUv = uv - faceShift / size;
+
+  let cutPx = max(2.8, min(size.x, size.y) * 0.082);
+  let fg = sampleSafe(faceUv);
+
+  // 16 方向外圈 + 8 方向中圈采样，生成均匀圆润的白色模切刀口
+  var maxA = fg.a;
+  for (var i = 0; i < 16; i = i + 1) {
+    let ang = f32(i) * 0.39269908;
+    let off = vec2f(cos(ang), sin(ang)) * cutPx / size;
+    maxA = max(maxA, sampleSafe(faceUv + off).a);
+  }
+  for (var j = 0; j < 8; j = j + 1) {
+    let ang = f32(j) * 0.78539816;
+    let off = vec2f(cos(ang), sin(ang)) * (cutPx * 0.55) / size;
+    maxA = max(maxA, sampleSafe(faceUv + off).a);
+  }
+
+  let cutA = smoothstep(0.14, 0.54, maxA);
+  // 外缘极细浅灰纸边，保证贴纸在纯白气泡背景上依然有清晰轮廓
+  let rim = smoothstep(0.14, 0.40, maxA) * (1.0 - smoothstep(0.40, 0.74, maxA));
+  let vinylRgb = mix(vec3f(0.996, 0.996, 0.996), vec3f(0.84, 0.86, 0.89), rim * 0.68);
+  var stickerRgb = mix(vinylRgb, fg.rgb, fg.a);
+
+  // 从上到下扫过贴纸表面的覆膜反光（严格裁剪在贴纸轮廓内）
+  if (sheen > 0.001 && sheen < 0.999 && cutA > 0.01) {
+    let sweepPos = mix(-0.32, 1.32, sheen);
+    let sweepCoord = faceUv.y + (faceUv.x - 0.5) * 0.24;
+    let d = sweepCoord - sweepPos;
+    let coreGlow = exp(-(d * d) / 0.007);
+    let softGlow = exp(-(d * d) / 0.038);
+    let env = smoothstep(0.0, 0.12, sheen) * (1.0 - smoothstep(0.86, 1.0, sheen));
+    let sheenAmt = clamp((coreGlow * 0.68 + softGlow * 0.26) * env, 0.0, 0.82);
+    stickerRgb = mix(stickerRgb, vec3f(1.0, 1.0, 1.0), sheenAmt);
+  }
+
+  // 悬浮态轻微顶部环境高光，增强立体感
+  if (lift > 0.01 && cutA > 0.01) {
+    let topGlint = (1.0 - smoothstep(0.05, 0.52, faceUv.y)) * 0.08 * lift;
+    stickerRgb = mix(stickerRgb, vec3f(1.0, 1.0, 1.0), topGlint);
+  }
+
+  // 动态右下角阴影：平贴时紧实靠近；悬浮时大幅向右下偏移并柔和扩散
+  let shOff = mix(vec2f(1.8, 2.6), vec2f(7.8, 10.6), lift);
+  let shBlur = mix(2.2, 6.2, lift);
+  let shUv = uv - shOff / size;
+
+  var shAcc = sampleSafe(shUv).a * 1.4;
+  var shWeight = 1.4;
+  for (var k = 0; k < 8; k = k + 1) {
+    let ang = f32(k) * 0.78539816;
+    let dir = vec2f(cos(ang), sin(ang));
+    shAcc = shAcc + sampleSafe(shUv + dir * (cutPx * 0.72) / size).a * 1.1;
+    shAcc = shAcc + sampleSafe(shUv + dir * (cutPx + shBlur * 0.78) / size).a * 0.75;
+    shWeight = shWeight + 1.85;
+  }
+  let shMask = smoothstep(0.02, 0.55, shAcc / shWeight);
+  let shA = clamp(shMask * mix(0.32, 0.27, lift), 0.0, 0.42);
+  let shRgb = vec3f(0.06, 0.07, 0.11);
+
+  // Straight-alpha 合成：贴纸本体叠在右下阴影之上
+  let outA = cutA + shA * (1.0 - cutA);
+  if (outA <= 0.001) {
+    return vec4f(0.0, 0.0, 0.0, 0.0);
+  }
+  let outRgb = (stickerRgb * cutA + shRgb * shA * (1.0 - cutA)) / outA;
+  return vec4f(clamp(outRgb, vec3f(0.0, 0.0, 0.0), vec3f(1.0, 1.0, 1.0)), clamp(outA, 0.0, 1.0));
+}
+`;
+
+/** 贴纸本体：GPU 可用时走原生 WGSL 模切白边 + 动态右下投影 + 扫光；无 GPU 时退化为多方向白剪影。 */
+function StickerArt(props: {
+	e: string;
+	size: number;
+	lift?: number | AnimatedValue;
+	sheen?: number | AnimatedValue;
+}) {
 	const size = props.size;
 	const { fontSize, lineHeight, cut } = glyphMetrics(size);
-	/** 居中一份 emoji 的整块盒子；白边副本都在这块盒子上挪位置。 */
 	const layer = {
 		position: "absolute",
 		left: 0,
@@ -129,14 +220,33 @@ function StickerArt(props: { e: string; size: number }) {
 		alignItems: "center",
 		justifyContent: "center",
 	} as const;
+
+	if (shadersAvailable()) {
+		return (
+			<ShaderEffect
+				source={DIE_CUT_STICKER_WGSL}
+				paused
+				uniforms={{
+					lift: props.lift ?? 0,
+					sheen: props.sheen ?? 0,
+				}}
+				maxSampleOffset={24}
+				style={{ width: size, height: size }}
+			>
+				<View style={layer}>
+					<Text style={{ fontSize, lineHeight }}>{props.e}</Text>
+				</View>
+			</ShaderEffect>
+		);
+	}
+
 	return (
-		<View style={{ position: "relative", width: size, height: size }}>
-			{CUT_DIRS.map(([dx, dy]) => (
+		<View style={{ position: "relative", width: size, height: size, filter: FACE_SHADOW }}>
+			{CUT_DIRS_FALLBACK.map(([dx, dy]) => (
 				<View style={{ ...layer, transform: [{ translateX: dx * cut }, { translateY: dy * cut }] }}>
 					<Text style={{ fontSize, lineHeight, filter: WHITE_CUT }}>{props.e}</Text>
 				</View>
 			))}
-			{/* 正文：彩色 emoji，压在白边上（先画 = 在下） */}
 			<View style={layer}>
 				<Text style={{ fontSize, lineHeight }}>{props.e}</Text>
 			</View>
@@ -144,18 +254,18 @@ function StickerArt(props: { e: string; size: number }) {
 	);
 }
 
-/** 一颗静态模切贴纸：白边 + emoji + 确定性微倾 + 软影。
- *  `tilt` 缺省按 emoji 算；PeelSticker 自己管旋转，传 0 关掉这里的倾。
- *  `shadow` 关掉时由调用方画可动影（PeelSticker 的影随掀起变化）。 */
+/** 一颗模切贴纸：厚白边 + emoji + 确定性微倾 + 动态右下阴影与扫光。
+ *  `tilt` 缺省按 emoji 算；PeelSticker 自己管旋转，传 0 关掉这里的倾。 */
 export function StickerFace(props: {
 	e: string;
 	size?: number;
 	tilt?: number;
 	shadow?: boolean;
+	lift?: number | AnimatedValue;
+	sheen?: number | AnimatedValue;
 }) {
 	const S = props.size ?? STICKER_SIZE;
 	const tilt = props.tilt ?? stickerTilt(props.e);
-	const shadow = props.shadow ?? true;
 	return (
 		<View
 			style={{
@@ -164,17 +274,14 @@ export function StickerFace(props: {
 				position: "relative",
 				transform: [{ rotate: `${tilt}deg` }],
 				transformOrigin: "50% 50%",
-				...(shadow ? { filter: FACE_SHADOW } : {}),
 			}}
 		>
-			<StickerArt e={props.e} size={S} />
+			<StickerArt e={props.e} size={S} lift={props.lift} sheen={props.sheen} />
 		</View>
 	);
 }
 
-/** 贴在气泡角上的可撕贴纸：入场「贴上」、拖拽 / 轻点「撕下」。
- *  `by` 决定入场从哪侧落位（助理从左、用户从右），贴纸外观两者一致。
- *  移除（拖过阈值 / 甩出 / 轻点 / 回车）回调 `onRemove`，由调用方改数据。 */
+/** 贴在气泡角上的可撕贴纸：入场「贴上」、悬浮「抬升 + 右下阴影偏移 + 从上到下扫光」、拖拽 / 轻点「撕下」。 */
 export function PeelSticker(props: {
 	e: string;
 	size?: number;
@@ -182,20 +289,27 @@ export function PeelSticker(props: {
 	onRemove: () => void;
 }) {
 	const S = props.size ?? STICKER_SIZE;
-	// 影那份剪影用同一套排版量：同一个字形、同一个位置，只是压黑 + 模糊。
-	const { fontSize, lineHeight } = glyphMetrics(S);
 	const still = reduceMotion();
 	const baseTilt = stickerTilt(props.e);
 	const fromX = props.by === "bot" ? -10 : 10;
 
-	// peel：0 = 贴平，1 = 完全掀起。拖拽时 .set 直驱，松手 spring / timing。
+	// peel：0 = 贴平，1 = 完全掀起。hoverLift：0 = 平贴，1 = 悬浮抬高。sheen：0 → 1 顶部到底部扫光。
 	const peel = createAnimatedValue(0);
+	const hoverLift = createAnimatedValue(0);
+	const sheen = createAnimatedValue(0);
 	const enter = createMotion({ initial: { opacity: 0, scale: 1.3, translateX: fromX, translateY: -12 } });
 	const fly = createMotion();
 	const dragging = signal(false);
+	let hovered = false;
 	let removing = false;
 	let peelNow = 0;
 	let entered = false;
+
+	const triggerSheen = () => {
+		if (still) return;
+		sheen.set(0);
+		void sheen.timing(1, { duration: 650, easing: [0.22, 1, 0.36, 1] });
+	};
 
 	// 掀起 → 绕底边 3D 翻起 + 微卷 + 抬升。
 	const rotX = peel.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-58deg"] });
@@ -203,12 +317,9 @@ export function PeelSticker(props: {
 	const curl = peel.interpolate({ inputRange: [0, 1], outputRange: [`${baseTilt}deg`, `${baseTilt - 16}deg`] });
 	const lift = peel.interpolate({ inputRange: [0, 1], outputRange: [0, -6] });
 	const grow = peel.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] });
-	// 影：贴平时小而实，掀起时大而软、沉下去。
-	const shOpacity = peel.interpolate({ inputRange: [0, 1], outputRange: [0.32, 0.16] });
-	const shScale = peel.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
-	const shDrop = peel.interpolate({ inputRange: [0, 1], outputRange: [1.5, 8] });
+	const hoverScale = hoverLift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] });
 
-	// 入场：先 lifted 翘角，再压平——keyframes 在落 0 前留一档回弹。
+	// 入场：先 lifted 翘角，再压平，落定后轻扫一道高光。
 	effect(() => {
 		if (entered) return;
 		entered = true;
@@ -220,6 +331,10 @@ export function PeelSticker(props: {
 		});
 		peel.set(0.6);
 		void peel.keyframes([0.6, 0.76, 0.12, 0], { duration: 660, easing: EASE_ARRIVAL });
+		const t = setTimeout(() => {
+			if (!removing) triggerSheen();
+		}, 380);
+		return () => clearTimeout(t);
 	});
 
 	const peelOff = () => {
@@ -231,6 +346,7 @@ export function PeelSticker(props: {
 		}
 		peel.set(Math.max(peelNow, 0.3));
 		void peel.timing(1, { duration: 200, easing: "easeIn" });
+		void hoverLift.timing(1, { duration: 180, easing: "easeOut" });
 		void fly
 			.play({
 				duration: 340,
@@ -243,10 +359,9 @@ export function PeelSticker(props: {
 	const settle = () => {
 		peelNow = 0;
 		void peel.spring(0, { stiffness: 220, damping: 18 });
+		void hoverLift.spring(hovered ? 1 : 0, { stiffness: 260, damping: 22 });
 	};
 
-	// 轻点 / 回车走 onPress（onStartShouldSet 不接管， stationary 触摸留给按钮）；
-	// 一旦移动超过阈值，PanResponder 接管做撕扯。
 	const pan = PanResponder.create({
 		onStartShouldSetPanResponder: () => false,
 		onMoveShouldSetPanResponder: () => !removing,
@@ -255,6 +370,7 @@ export function PeelSticker(props: {
 			if (removing) return;
 			peelNow = Math.min(1, Math.hypot(g.dx, g.dy) / (S * 1.6));
 			peel.set(peelNow);
+			hoverLift.set(Math.max(hovered ? 1 : 0, peelNow));
 		},
 		onPanResponderRelease: (_e, g) => {
 			dragging.set(false);
@@ -274,6 +390,25 @@ export function PeelSticker(props: {
 			role="button"
 			accessibilityLabel={`贴纸 ${props.e}，点按或拖拽撕下`}
 			onPress={peelOff}
+			onMouseEnter={() => {
+				hovered = true;
+				if (removing) return;
+				if (still) {
+					hoverLift.set(1);
+					return;
+				}
+				void hoverLift.spring(1, { stiffness: 310, damping: 22 });
+				triggerSheen();
+			}}
+			onMouseLeave={() => {
+				hovered = false;
+				if (removing || dragging()) return;
+				if (still) {
+					hoverLift.set(0);
+					return;
+				}
+				void hoverLift.spring(0, { stiffness: 260, damping: 22 });
+			}}
 			style={[
 				{
 					width: S,
@@ -284,31 +419,10 @@ export function PeelSticker(props: {
 				},
 				dragging() ? { cursor: "grabbing" as const } : { cursor: "grab" as const },
 			]}
-			hoverStyle={{ scale: 1.06 }}
 			activeStyle={{ scale: 0.96 }}
 			focusStyle={{ boxShadow: FOCUS_RING }}
 		>
 			<View style={[{ width: "100%", height: "100%" }, still ? {} : enter.style, fly.style]}>
-				{/* 影：emoji 压成黑剪影再模糊——白边那圈不另画，模糊本身就漫得过去。
-				    贴平时小而实，掀起时随 peel 变大、下沉、变淡。 */}
-				<View
-					style={{
-						position: "absolute",
-						left: 0,
-						top: 0,
-						width: S,
-						height: S,
-						alignItems: "center",
-						justifyContent: "center",
-						opacity: shOpacity,
-						transform: [{ translateY: shDrop }, { scale: shScale }],
-					}}
-				>
-					<Text style={{ fontSize, lineHeight, filter: "brightness(0) blur(3px)" }}>
-						{props.e}
-					</Text>
-				</View>
-				{/* 贴纸本体：绕底边 3D 掀起 */}
 				<View
 					style={{
 						width: "100%",
@@ -321,13 +435,64 @@ export function PeelSticker(props: {
 							{ rotate: curl },
 							{ translateY: lift },
 							{ scale: grow },
+							{ scale: hoverScale },
 						],
 					}}
 				>
-					<StickerFace e={props.e} size={S} tilt={0} shadow={false} />
+					<StickerFace e={props.e} size={S} tilt={0} lift={hoverLift} sheen={sheen} />
 				</View>
 			</View>
 		</View>
+	);
+}
+
+/** 选择器里的单颗贴纸按钮：悬浮时同样抬高、投射右下偏移阴影并从上到下扫光。 */
+function PickerStickerTile(props: {
+	emoji: StickerEmoji;
+	still: boolean;
+	onPick: () => void;
+}) {
+	const hoverLift = createAnimatedValue(0);
+	const sheen = createAnimatedValue(0);
+	const hoverScale = hoverLift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] });
+
+	return (
+		<Button
+			accessibilityLabel={props.emoji.label}
+			onPress={props.onPick}
+			onMouseEnter={() => {
+				if (props.still) {
+					hoverLift.set(1);
+					return;
+				}
+				void hoverLift.spring(1, { stiffness: 320, damping: 22 });
+				sheen.set(0);
+				void sheen.timing(1, { duration: 600, easing: [0.22, 1, 0.36, 1] });
+			}}
+			onMouseLeave={() => {
+				if (props.still) {
+					hoverLift.set(0);
+					return;
+				}
+				void hoverLift.spring(0, { stiffness: 260, damping: 22 });
+			}}
+			style={{
+				width: STICKER_CELL,
+				height: STICKER_CELL,
+				alignItems: "center",
+				justifyContent: "center",
+				borderRadius: 12,
+				backgroundColor: "transparent",
+				...MOTION_FEEDBACK,
+			}}
+			hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+			activeStyle={{ scale: 0.92 }}
+			focusStyle={{ boxShadow: FOCUS_RING }}
+		>
+			<View style={{ transform: [{ scale: hoverScale }] }}>
+				<StickerFace e={props.emoji.e} size={STICKER_CELL * 0.86} lift={hoverLift} sheen={sheen} />
+			</View>
+		</Button>
 	);
 }
 
@@ -342,8 +507,7 @@ export function stickerPickerWidth(cols = STICKER_COLS): number {
 	return cols * STICKER_CELL + (cols - 1) * STICKER_GAP + (STICKER_PAD + STICKER_BORDER) * 2;
 }
 
-/** 贴纸选择器（浮层内容）：一张纸底上摊开模切贴纸，逐颗错峰入场，悬停放大、
- *  按下缩回、键盘焦点有环。onPick 带上那颗的节点，调用方赶在浮层卸载前量飞行起点。 */
+/** 贴纸选择器（浮层内容）：一张纸底上摊开模切贴纸，逐颗错峰入场，悬停抬升并扫光。 */
 export function StickerPicker(props: {
 	emojis?: StickerEmoji[];
 	onPick: (emoji: string, node: ViewRef | null) => void;
@@ -377,24 +541,11 @@ export function StickerPicker(props: {
 						ref={(node) => nodes.set(m().e, node)}
 						style={still ? {} : entrances[index()].style}
 					>
-						<Button
-							accessibilityLabel={m().label}
-							onPress={() => props.onPick(m().e, nodes.get(m().e) ?? null)}
-							style={{
-								width: STICKER_CELL,
-								height: STICKER_CELL,
-								alignItems: "center",
-								justifyContent: "center",
-								borderRadius: 12,
-								backgroundColor: "transparent",
-								...MOTION_FEEDBACK,
-							}}
-							hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)", scale: 1.1 }}
-							activeStyle={{ scale: 0.9 }}
-							focusStyle={{ boxShadow: FOCUS_RING }}
-						>
-							<StickerFace e={m().e} size={STICKER_CELL * 0.86} />
-						</Button>
+						<PickerStickerTile
+							emoji={m()}
+							still={still}
+							onPick={() => props.onPick(m().e, nodes.get(m().e) ?? null)}
+						/>
 					</View>
 				)}
 			</Each>
