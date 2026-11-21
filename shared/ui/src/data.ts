@@ -34,21 +34,77 @@ export type AppId =
   | "outlook"
   | "gcal"
   | "outlook-calendar"
+  // 国内生活与出行 MCP
   | "didi"
   | "amap"
   | "baidumap"
   | "luckin"
   | "mcdonalds"
-  | "linkedin"
-  | "salesforce"
-  | "hex"
-  | "slack"
+  | "meituan"
+  | "eleme"
+  | "dianping"
+  | "starbucks"
+  | "12306"
+  | "ctrip"
+  | "fliggy"
+  | "variflight"
+  | "kuaidi100"
+  | "xiaohongshu"
+  | "bilibili"
+  | "douban"
+  | "alipay"
+  // 文档与协作办公 MCP
   | "notion"
-  | "ramp"
+  | "feishu"
+  | "dingtalk"
+  | "wecom"
+  | "yuque"
+  | "flomo"
+  | "obsidian"
+  | "gdrive"
+  | "gdocs"
+  | "gsheets"
+  | "slack"
+  | "discord"
+  | "zoom"
+  | "airtable"
+  // 研发与代码工具 MCP
   | "github"
+  | "gitlab"
+  | "linear"
+  | "jira"
+  | "figma"
+  | "vercel"
   | "cloudflare"
+  | "supabase"
+  | "postgres"
+  | "docker"
+  | "sentry"
+  | "playwright"
+  | "context7"
+  | "exa"
+  // 商业、金融、媒体与全球出行 MCP
+  | "stripe"
+  | "salesforce"
+  | "hubspot"
+  | "linkedin"
+  | "hex"
+  | "ramp"
+  | "spotify"
+  | "youtube"
   | "booking"
   | "uber"
+  | "todoist"
+
+export type AppCategory = "system" | "cn_life" | "docs" | "dev" | "biz"
+
+export const APP_CATEGORIES: { id: AppCategory; label: string }[] = [
+  { id: "system", label: "本机与邮件" },
+  { id: "cn_life", label: "国内生活" },
+  { id: "docs", label: "文档协作" },
+  { id: "dev", label: "研发工具" },
+  { id: "biz", label: "商业与全球" },
+]
 
 /** 头像：12 张空白脸肖像之一 + 20 套表情之一的原站序号。 */
 export interface Look {
@@ -1811,32 +1867,157 @@ export const APPS: Record<AppId, {
   outlook: { name: "Outlook", bg: "#0078D4", fg: "#FFFFFF", glyph: "O", icon: "outlook" },
   gcal: { name: "Google 日历", bg: "#FFFFFF", fg: "#4285F4", glyph: "31" },
   "outlook-calendar": { name: "Outlook 日历", bg: "#0078D4", fg: "#FFFFFF", glyph: "31" },
+  // 国内生活与出行 MCP
   didi: { name: "滴滴出行", bg: "#FF7D00", fg: "#FFFFFF", glyph: "滴" },
   amap: { name: "高德地图", bg: "#0091FF", fg: "#FFFFFF", glyph: "高" },
   baidumap: { name: "百度地图", bg: "#2E5BFF", fg: "#FFFFFF", glyph: "度" },
   luckin: { name: "瑞幸咖啡", bg: "#0B1A42", fg: "#FFFFFF", glyph: "鹿" },
   mcdonalds: { name: "麦当劳", bg: "#DA291C", fg: "#FFC72C", glyph: "M" },
-  linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#fff", glyph: "in" },
-  salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#fff", glyph: "sf" },
+  meituan: { name: "美团", bg: "#FFD100", fg: "#111111", glyph: "美" },
+  eleme: { name: "饿了么", bg: "#0096FF", fg: "#FFFFFF", glyph: "饿" },
+  dianping: { name: "大众点评", bg: "#FF6633", fg: "#FFFFFF", glyph: "评" },
+  starbucks: { name: "星巴克", bg: "#00704A", fg: "#FFFFFF", glyph: "星" },
+  "12306": { name: "铁路 12306", bg: "#2B6CB0", fg: "#FFFFFF", glyph: "铁" },
+  ctrip: { name: "携程旅行", bg: "#2577E3", fg: "#FFFFFF", glyph: "携" },
+  fliggy: { name: "飞猪旅行", bg: "#FFCC00", fg: "#111111", glyph: "猪" },
+  variflight: { name: "飞常准", bg: "#1E62D0", fg: "#FFFFFF", glyph: "飞" },
+  kuaidi100: { name: "快递 100", bg: "#3278F6", fg: "#FFFFFF", glyph: "递" },
+  xiaohongshu: { name: "小红书", bg: "#FF2442", fg: "#FFFFFF", glyph: "红" },
+  bilibili: { name: "哔哩哔哩", bg: "#FB7299", fg: "#FFFFFF", glyph: "B" },
+  douban: { name: "豆瓣", bg: "#007722", fg: "#FFFFFF", glyph: "豆" },
+  alipay: { name: "支付宝", bg: "#1677FF", fg: "#FFFFFF", glyph: "支" },
+  // 文档与协作办公 MCP
+  notion: { name: "Notion", bg: "#191919", fg: "#FFFFFF", glyph: "N" },
+  feishu: { name: "飞书文档", bg: "#3370FF", fg: "#FFFFFF", glyph: "飞" },
+  dingtalk: { name: "钉钉", bg: "#0089FF", fg: "#FFFFFF", glyph: "钉" },
+  wecom: { name: "企业微信", bg: "#2E7CF6", fg: "#FFFFFF", glyph: "企" },
+  yuque: { name: "语雀", bg: "#00B96B", fg: "#FFFFFF", glyph: "雀" },
+  flomo: { name: "flomo 浮墨", bg: "#30CF79", fg: "#FFFFFF", glyph: "f" },
+  obsidian: { name: "Obsidian", bg: "#7C3AED", fg: "#FFFFFF", glyph: "Ob" },
+  gdrive: { name: "Google Drive", bg: "#0F9D58", fg: "#FFFFFF", glyph: "GD" },
+  gdocs: { name: "Google Docs", bg: "#4285F4", fg: "#FFFFFF", glyph: "Do" },
+  gsheets: { name: "Google Sheets", bg: "#0F9D58", fg: "#FFFFFF", glyph: "Sh" },
+  slack: { name: "Slack", bg: "#4A154B", fg: "#FFFFFF", glyph: "#" },
+  discord: { name: "Discord", bg: "#5865F2", fg: "#FFFFFF", glyph: "Dc" },
+  zoom: { name: "Zoom", bg: "#0B5CFF", fg: "#FFFFFF", glyph: "Zm" },
+  airtable: { name: "Airtable", bg: "#18BFFF", fg: "#FFFFFF", glyph: "At" },
+  // 研发与代码工具 MCP
+  github: { name: "GitHub", bg: "#1F2328", fg: "#FFFFFF", glyph: "gh" },
+  gitlab: { name: "GitLab", bg: "#FC6D26", fg: "#FFFFFF", glyph: "GL" },
+  linear: { name: "Linear", bg: "#5E6AD2", fg: "#FFFFFF", glyph: "Ln" },
+  jira: { name: "Jira", bg: "#0052CC", fg: "#FFFFFF", glyph: "Jr" },
+  figma: { name: "Figma", bg: "#F24E1E", fg: "#FFFFFF", glyph: "Fg" },
+  vercel: { name: "Vercel", bg: "#000000", fg: "#FFFFFF", glyph: "▲" },
+  cloudflare: { name: "Cloudflare", bg: "#F38020", fg: "#FFFFFF", glyph: "cf" },
+  supabase: { name: "Supabase", bg: "#3ECF8E", fg: "#111111", glyph: "Sb" },
+  postgres: { name: "PostgreSQL", bg: "#336791", fg: "#FFFFFF", glyph: "PG" },
+  docker: { name: "Docker", bg: "#2496ED", fg: "#FFFFFF", glyph: "Dk" },
+  sentry: { name: "Sentry", bg: "#362D59", fg: "#FFFFFF", glyph: "Sn" },
+  playwright: { name: "Playwright", bg: "#2EAD33", fg: "#FFFFFF", glyph: "Pw" },
+  context7: { name: "Context7", bg: "#18181B", fg: "#FFFFFF", glyph: "C7" },
+  exa: { name: "Exa Search", bg: "#1D4ED8", fg: "#FFFFFF", glyph: "Ex" },
+  // 商业、金融、媒体与全球出行 MCP
+  stripe: { name: "Stripe", bg: "#635BFF", fg: "#FFFFFF", glyph: "St" },
+  salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#FFFFFF", glyph: "sf" },
+  hubspot: { name: "HubSpot", bg: "#FF7A59", fg: "#FFFFFF", glyph: "Hs" },
+  linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#FFFFFF", glyph: "in" },
   hex: { name: "Hex", bg: "#2B2633", fg: "#F5B3E1", glyph: "H" },
-  slack: { name: "Slack", bg: "#4A154B", fg: "#fff", glyph: "#" },
-  notion: { name: "Notion", bg: "#191919", fg: "#fff", glyph: "N" },
-  ramp: { name: "Ramp", bg: "#E4F222", fg: "#111", glyph: "R" },
-  github: { name: "GitHub", bg: "#1F2328", fg: "#fff", glyph: "gh" },
-  cloudflare: { name: "Cloudflare", bg: "#F38020", fg: "#fff", glyph: "cf" },
-  booking: { name: "Booking.com", bg: "#003B95", fg: "#fff", glyph: "B." },
-  uber: { name: "Uber", bg: "#000000", fg: "#fff", glyph: "U" },
+  ramp: { name: "Ramp", bg: "#E4F222", fg: "#111111", glyph: "R" },
+  spotify: { name: "Spotify", bg: "#1DB954", fg: "#FFFFFF", glyph: "Sp" },
+  youtube: { name: "YouTube", bg: "#FF0000", fg: "#FFFFFF", glyph: "YT" },
+  booking: { name: "Booking.com", bg: "#003B95", fg: "#FFFFFF", glyph: "B." },
+  uber: { name: "Uber", bg: "#000000", fg: "#FFFFFF", glyph: "U" },
+  todoist: { name: "Todoist", bg: "#E44332", fg: "#FFFFFF", glyph: "Td" },
+}
+
+export const APP_CATEGORY: Record<AppId, AppCategory> = {
+  mail: "system",
+  gmail: "system",
+  outlook: "system",
+  calendar: "system",
+  gcal: "system",
+  "outlook-calendar": "system",
+  reminders: "system",
+  notes: "system",
+  location: "system",
+  health: "system",
+  photos: "system",
+  weather: "system",
+  maps: "system",
+  music: "system",
+  home: "system",
+  didi: "cn_life",
+  amap: "cn_life",
+  baidumap: "cn_life",
+  luckin: "cn_life",
+  mcdonalds: "cn_life",
+  meituan: "cn_life",
+  eleme: "cn_life",
+  dianping: "cn_life",
+  starbucks: "cn_life",
+  "12306": "cn_life",
+  ctrip: "cn_life",
+  fliggy: "cn_life",
+  variflight: "cn_life",
+  kuaidi100: "cn_life",
+  xiaohongshu: "cn_life",
+  bilibili: "cn_life",
+  douban: "cn_life",
+  alipay: "cn_life",
+  notion: "docs",
+  feishu: "docs",
+  dingtalk: "docs",
+  wecom: "docs",
+  yuque: "docs",
+  flomo: "docs",
+  obsidian: "docs",
+  gdrive: "docs",
+  gdocs: "docs",
+  gsheets: "docs",
+  slack: "docs",
+  discord: "docs",
+  zoom: "docs",
+  airtable: "docs",
+  github: "dev",
+  gitlab: "dev",
+  linear: "dev",
+  jira: "dev",
+  figma: "dev",
+  vercel: "dev",
+  cloudflare: "dev",
+  supabase: "dev",
+  postgres: "dev",
+  docker: "dev",
+  sentry: "dev",
+  playwright: "dev",
+  context7: "dev",
+  exa: "dev",
+  stripe: "biz",
+  salesforce: "biz",
+  hubspot: "biz",
+  linkedin: "biz",
+  hex: "biz",
+  ramp: "biz",
+  spotify: "biz",
+  youtube: "biz",
+  booking: "biz",
+  uber: "biz",
+  todoist: "biz",
 }
 
 /** 连接器设置中对外展示的应用：macOS 三项原生 + 两个第三方邮箱。 */
 export const CONNECTOR_APPS: AppId[] = ["mail", "gmail", "outlook", "calendar", "reminders"]
 
-/** 设置 → 连接器与应用页共用的名单。Apple 健康是 iOS 壳专属（HealthKit），
- *  桌面没有这个连接器，所以只按平台在末尾追加；「位置」两端都有（系统定位），
- *  常驻追加——避免两页各写一份条件。 */
+/** 设置 → 连接器使用的系统连接器名单（iOS 额外包含 Apple 健康）。 */
 export function connectorApps(os: string): AppId[] {
   const base: AppId[] = [...CONNECTOR_APPS, "location"]
   return os === "ios" ? [...base, "health"] : base
+}
+
+/** 右侧工作面板「应用」页展示的完整目录（本机连接器 + 常用国内/全球 MCP 与技能）。 */
+export function panelApps(os: string): AppId[] {
+  const all = Object.keys(APP_CATEGORY) as AppId[]
+  return os === "ios" ? all : all.filter((id) => id !== "health")
 }
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
@@ -1940,16 +2121,58 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   baidumap: false,
   luckin: false,
   mcdonalds: false,
-  linkedin: false,
-  salesforce: false,
-  hex: false,
-  slack: false,
+  meituan: false,
+  eleme: false,
+  dianping: false,
+  starbucks: false,
+  "12306": false,
+  ctrip: false,
+  fliggy: false,
+  variflight: false,
+  kuaidi100: false,
+  xiaohongshu: false,
+  bilibili: false,
+  douban: false,
+  alipay: false,
   notion: false,
-  ramp: false,
+  feishu: false,
+  dingtalk: false,
+  wecom: false,
+  yuque: false,
+  flomo: false,
+  obsidian: false,
+  gdrive: false,
+  gdocs: false,
+  gsheets: false,
+  slack: false,
+  discord: false,
+  zoom: false,
+  airtable: false,
   github: false,
+  gitlab: false,
+  linear: false,
+  jira: false,
+  figma: false,
+  vercel: false,
   cloudflare: false,
+  supabase: false,
+  postgres: false,
+  docker: false,
+  sentry: false,
+  playwright: false,
+  context7: false,
+  exa: false,
+  stripe: false,
+  salesforce: false,
+  hubspot: false,
+  linkedin: false,
+  hex: false,
+  ramp: false,
+  spotify: false,
+  youtube: false,
   booking: false,
   uber: false,
+  todoist: false,
 }
 
 export const APP_SCOPES: Record<AppId, string> = {
@@ -1966,21 +2189,63 @@ export const APP_SCOPES: Record<AppId, string> = {
   maps: "地点查找与通勤路线规划",
   gmail: "读写草稿、重要邮件读取",
   outlook: "读写邮件与日历行程",
-  gcal: "读取日程、创建会议与空闲时段",
-  "outlook-calendar": "Microsoft 365 日程与会议安排",
+  gcal: "读取日程、创建会议与空闲时段 (MCP)",
+  "outlook-calendar": "Microsoft 365 日程与会议安排 (MCP)",
   didi: "呼叫网约车、接送机预约与电子行程单 (MCP)",
-  amap: "高德地图路线规划、红绿灯路况与通勤预测 (MCP)",
-  baidumap: "百度地图地点检索、周边商户与导航规划 (MCP)",
+  amap: "高德路线规划、实时路况、周边检索与通勤预测 (MCP)",
+  baidumap: "百度地图地点检索、驾车公交规划与商户信息 (MCP)",
   luckin: "自动下单取餐、咖啡提货码与优惠卡券 (MCP)",
   mcdonalds: "到店取餐、随心配选单与早餐定时 (MCP)",
-  slack: "读频道、发动态",
-  linkedin: "找人、发消息",
-  salesforce: "客户、联系人、商机",
-  hex: "读仪表盘和用量",
-  notion: "读写文档",
-  ramp: "票据与报销",
-  github: "读仓库、开 PR",
-  cloudflare: "部署 Workers、读日志",
-  booking: "搜索和预订住宿",
-  uber: "叫车和预约行程",
+  meituan: "外卖点餐、到店团购与附近美食检索 (MCP)",
+  eleme: "附近外卖比价、下单与配送进度查询 (MCP)",
+  dianping: "餐厅榜单、真实评价检索与排号预约 (MCP)",
+  starbucks: "啡快点单、饮品定制与星享卡积分 (MCP)",
+  "12306": "高铁车次余票查询、中转方案与正晚点 (MCP)",
+  ctrip: "机票酒店比价、行程查询与退改政策 (MCP)",
+  fliggy: "机酒套餐、景点门票与出行攻略 (MCP)",
+  variflight: "实时航班动态、登机口变更与延误预警 (MCP)",
+  kuaidi100: "全网快递单号识别与实时物流轨迹 (MCP)",
+  xiaohongshu: "种草笔记检索、旅行美食攻略与热词趋势 (MCP)",
+  bilibili: "视频搜索、字幕摘要提取与热门榜单 (MCP)",
+  douban: "电影图书评分查询、影评摘要与书影音清单 (MCP)",
+  alipay: "账单分类查询、缴费提醒与卡包票券 (MCP)",
+  notion: "读写页面、数据库查询与知识库检索 (MCP)",
+  feishu: "飞书云文档读写、多维表格与日程审批 (MCP)",
+  dingtalk: "群消息摘要、钉钉文档与考勤审批 (MCP)",
+  wecom: "企业日程、微盘文档与工作群通知 (MCP)",
+  yuque: "知识库文档检索、笔记归档与团队协作 (MCP)",
+  flomo: "快速记录卡片笔记、标签检索与回顾 (MCP)",
+  obsidian: "本地 Markdown 笔记库读写与双向链接检索 (MCP)",
+  gdrive: "云端文件检索、文档读取与权限共享 (MCP)",
+  gdocs: "在线文档起草、批注整理与内容同步 (MCP)",
+  gsheets: "电子表格读写、公式汇总与数据导出 (MCP)",
+  slack: "频道消息检索、发送动态与线程总结 (MCP)",
+  discord: "服务器频道读取、社区动态与机器人通知 (MCP)",
+  zoom: "会议预约、参会链接生成与纪要归档 (MCP)",
+  airtable: "多维数据表查询、视图筛选与记录更新 (MCP)",
+  github: "仓库代码检索、Issue 管理与 PR 评审 (MCP)",
+  gitlab: "项目仓库、Merge Request 与 CI 流水线 (MCP)",
+  linear: "研发任务追踪、周期排期与缺陷流转 (MCP)",
+  jira: "工单创建、冲刺看板与状态流转 (MCP)",
+  figma: "读取设计稿节点、标注令牌与导出切图 (MCP)",
+  vercel: "部署状态查看、预览链接与构建日志 (MCP)",
+  cloudflare: "部署 Workers、KV/D1 存储与实时日志 (MCP)",
+  supabase: "数据库查询、表结构检查与边缘函数 (MCP)",
+  postgres: "只读 SQL 查询、表结构分析与慢查询排查 (MCP)",
+  docker: "本机容器状态查看、日志排查与镜像管理 (MCP)",
+  sentry: "线上报错堆栈追踪、崩溃趋势与告警定位 (MCP)",
+  playwright: "浏览器自动化操作、页面截图与端到端验证 (MCP)",
+  context7: "实时拉取开源框架最新版官方文档与示例 (MCP)",
+  exa: "语义化联网深度检索与高质量网页摘要 (MCP)",
+  stripe: "订单账单查询、退款处理与订阅状态 (MCP)",
+  salesforce: "客户档案、联系人与商机阶段管理 (MCP)",
+  hubspot: "销售线索、客户跟进与营销活动数据 (MCP)",
+  linkedin: "职场人脉检索、公司背景与动态跟进 (MCP)",
+  hex: "数据看板读取、SQL 笔记本与用量分析 (MCP)",
+  ramp: "企业票据识别、费用审批与报销汇总 (MCP)",
+  spotify: "歌单管理、曲库检索与播放控制 (MCP)",
+  youtube: "视频检索、字幕提取与内容要点总结 (MCP)",
+  booking: "全球酒店检索、比价与预订行程管理 (MCP)",
+  uber: "全球叫车、接机预约与行程费用明细 (MCP)",
+  todoist: "跨平台待办任务、项目分组与提醒同步 (MCP)",
 }

@@ -34,16 +34,26 @@ import {
   taskResumeRouteCompatible,
   taskStatus,
 } from "../task-inbox"
-import { Text, View, computed, effect, platform, signal } from "nsh"
+import { Image, Scroll, Text, View, computed, effect, platform, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { StyledButton } from "../../../components/src/kit/kit"
+import { StyledButton, T } from "../../../components/src/kit/kit"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard } from "../../../components/src/kit/kit-display"
-import { APP_SCOPES, APPS, connectorApps, type AppId, type Bot } from "../data"
+import {
+  APP_CATEGORIES,
+  APP_CATEGORY,
+  APP_SCOPES,
+  APPS,
+  panelApps,
+  type AppCategory,
+  type AppId,
+  type Bot,
+} from "../data"
+import { appIcon } from "../asset-registry"
 import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
 import { msgTime } from "../lib"
@@ -371,86 +381,158 @@ export function MemoryPage(props: { bot?: () => Bot | undefined }) {
 
 /* ------------------------------------------------------------------ 应用 */
 
-/** 连接器：与设置 → 连接器同一份真源（`connections` / `setConnection`）。 */
+/** 应用与 MCP 目录：展示本机连接器及常用国内/全球 MCP 与技能，支持搜索与分类筛选。 */
 export function AppsPage(props: {
   connections: () => Record<AppId, boolean>
   setConnection: (app: AppId, on: boolean) => void
 }) {
   const remote = (a: AppId) => a === "gmail" || a === "outlook"
   const pending = (a: AppId) => connectorPending() === a
-  // 与设置 → 连接器同一份名单：两端都有「位置」，iOS 另追加 Apple 健康。
-  const apps = () => connectorApps(platform.os)
+  const query = signal("")
+  const category = signal<AppCategory | "all">("all")
+  const allApps = () => panelApps(platform.os)
+  const connectedCount = computed(() =>
+    allApps().filter((id) => !!props.connections()[id]).length,
+  )
+  const filtered = computed(() => {
+    const q = query().trim().toLowerCase()
+    const cat = category()
+    return allApps().filter((id) => {
+      if (cat !== "all" && APP_CATEGORY[id] !== cat) return false
+      if (!q) return true
+      return (
+        APPS[id].name.toLowerCase().includes(q) ||
+        APP_SCOPES[id].toLowerCase().includes(q) ||
+        id.toLowerCase().includes(q)
+      )
+    })
+  })
+  const chips: { id: AppCategory | "all"; label: string }[] = [
+    { id: "all", label: "全部" },
+    ...APP_CATEGORIES,
+  ]
   return (
-    <ScrollShadow
-      style={{ flex: 1, minHeight: 0 }}
-      edge={PANEL}
-      scrollbar={false}
-      contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
-    >
-      <If when={!!connectorError()}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            borderRadius: 12,
-            backgroundColor: "#FDF2E3",
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-          }}
-        >
-          <Icons name="triangle-alert" size={13} color="#B45309" />
-          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#92400E" }}>
-            {connectorError()}
-          </Text>
-        </View>
-      </If>
-      <Each of={apps()} key={(a) => a}>
-        {(a) => {
-          const on = () => !!props.connections()[a()]
-          return (
-            <KitCard
-              style={{
-                width: "100%",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                padding: 12,
-                borderRadius: 12,
-              }}
-            >
-              <AppTile app={a()} size={30} />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-                  {APPS[a()].name}
-                </Text>
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
+        <KitInput
+          value={() => query()}
+          onChange={(v) => query.set(v)}
+          placeholder="搜索应用、MCP 或技能…"
+        />
+        <Scroll horizontal scrollbar={false} contentStyle={{ flexDirection: "row", gap: 6 }}>
+          {chips.map((c) => {
+            const active = () => category() === c.id
+            return (
+              <View
+                role="button"
+                accessibilityLabel={c.label}
+                onPress={() => category.set(c.id)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: active() ? T.foreground : T.defaultBg,
+                }}
+                hoverStyle={{
+                  backgroundColor: active() ? T.foreground : T.defaultHover,
+                }}
+              >
                 <Text
                   style={{
-                    numberOfLines: 2,
                     fontSize: 11.5,
-                    lineHeight: 16,
-                    color: "rgba(0,0,0,0.45)",
+                    lineHeight: 15,
+                    fontWeight: "500",
+                    color: active() ? T.surface : T.foreground,
                   }}
                 >
-                  {on() ? `已连接 · ${APP_SCOPES[a()]}` : APP_SCOPES[a()]}
+                  {c.label}
                 </Text>
               </View>
-              <StyledButton
-                label={on() ? "断开" : pending(a()) ? "授权中…" : "连接"}
-                variant={on() ? 2 : 0}
-                size="sm"
-                disabled={() => pending(a())}
-                onPress={() => {
-                  if (on()) props.setConnection(a(), false)
-                  else if (remote(a())) connectConnectorViaBrowser(a())
-                  else props.setConnection(a(), true)
+            )
+          })}
+        </Scroll>
+        <Text style={{ fontSize: 11, color: T.muted }}>
+          {`已连接 ${connectedCount()} · 当前显示 ${filtered().length} / ${allApps().length} 款`}
+        </Text>
+      </View>
+      <ScrollShadow
+        style={{ flex: 1, minHeight: 0 }}
+        edge={PANEL}
+        scrollbar={false}
+        contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
+      >
+        <If when={!!connectorError()}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 12,
+              backgroundColor: "#FDF2E3",
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+            }}
+          >
+            <Icons name="triangle-alert" size={13} color="#B45309" />
+            <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#92400E" }}>
+              {connectorError()}
+            </Text>
+          </View>
+        </If>
+        <If when={filtered().length === 0}>
+          <InlineEmpty
+            icon="search"
+            title="没有找到匹配的应用"
+            body="试试换个关键词或切换分类。"
+          />
+        </If>
+        <Each of={filtered()} key={(a) => a}>
+          {(a) => {
+            const on = () => !!props.connections()[a()]
+            return (
+              <KitCard
+                style={{
+                  width: "100%",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: 12,
                 }}
-              />
-            </KitCard>
-          )
-        }}
-      </Each>
-    </ScrollShadow>
+              >
+                <AppTile app={a()} size={30} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
+                    {APPS[a()].name}
+                  </Text>
+                  <Text
+                    style={{
+                      numberOfLines: 2,
+                      fontSize: 11.5,
+                      lineHeight: 16,
+                      color: "rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    {on() ? `已连接 · ${APP_SCOPES[a()]}` : APP_SCOPES[a()]}
+                  </Text>
+                </View>
+                <StyledButton
+                  label={on() ? "断开" : pending(a()) ? "授权中…" : "连接"}
+                  variant={on() ? 2 : 0}
+                  size="sm"
+                  disabled={() => pending(a())}
+                  onPress={() => {
+                    if (on()) props.setConnection(a(), false)
+                    else if (remote(a())) connectConnectorViaBrowser(a())
+                    else props.setConnection(a(), true)
+                  }}
+                />
+              </KitCard>
+            )
+          }}
+        </Each>
+      </ScrollShadow>
+    </View>
   )
 }
 
