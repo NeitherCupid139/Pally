@@ -180,7 +180,7 @@ sequenceDiagram
 | `desktop` | `GET /v1/desktop/status`、`GET /v1/desktop/sessions` | agent-desktop 观察面（ADR-0029）：安装/权限状态 + 活跃目标与最新帧路径；形状同 browser，宿主合并双源 |
 | `diagnostics` | `GET /v1/diagnostics`（原生专用） | 按需检查本机服务、Relay、设备配对、连接器读取授权及桌面权限；只回状态、固定说明与恢复动作，不回原始错误、密钥、账号详情或消息正文 |
 | `plugins` | `GET /v1/plugins`（**已下线**：固定返回空列表） | 插件挂点已下线（ADR-0014）；端点保留为空壳，不再扩展 |
-| `billing` | `GET /v1/billing/checkout` | 只回 Dodo 托管收银台的 https 跳转地址：CLI 不跟随重定向、不代收；宿主拿地址走 `openExternal` 白名单。服务端权益查询 `GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，email 只从会话取；CLI 的权益闸门（`plugin::entitlement`）按 Free / Paid 收紧任务创建（ADR-0016） |
+| `billing` | `GET /v1/billing/checkout?plan=go\|plus\|max` | 只回 Dodo 托管收银台的 https 跳转地址：`plan` 可选，Worker 按档位选静态收款链接并写入 `metadata_pally_user_id` / `metadata_pally_plan`；CLI 不跟随重定向、不代收，宿主拿地址走 `openExternal` 白名单。`GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，优先按用户 ID、旧账号回落 email 匹配权益；CLI 的权益闸门（`plugin::entitlement`）按 Free / Paid 收紧任务创建（ADR-0016） |
 | `teach` | `POST /v1/teach/start`、`POST /v1/teach/stop` | 「教它一个任务」演示录制（ADR-0029）：start 只记起点，stop 把录制窗口内 `tool_started` 事件的工具名归纳成技能草稿 `{draft, steps}`，不落盘；用户确认后经 `skills.save` 存成技能。只取工具名，不带参数明文与模型正文 |
 | `x.*`（插件端点） | `/v1/x/<plugin_id>/…` | **已下线**（ADR-0014）：当前不存在任何此类端点，也不会再挂载新端点 |
 
@@ -1013,7 +1013,7 @@ flowchart LR
 | `collaboration.*` | typed methods 和允许的字段见 `shared/ui/src/bridge.tsx`；写操作带 `idempotencyKey` | 桌面/iOS host 仅通过固定 method allowlist 映射到 §6.3.16 路由并代发；不接收任意 URL 或客户端 owner。结果以 `requestId` 经 `collaborationResult` 返回，事件由 cursor poll 经 `collaborationEvent` 投递 |
 | `previewArtifact` | `{ path }` 或 `{ url }`（互斥） | **宿主原生**打开产物预览。文件模式：校验绝对路径 canonicalize 后落在 `GET /v1/resources` 的 `data.storage.work_dir` 内、普通文件、扩展名 `.html`/`.htm`、≤ 20 MiB，然后原生 WKWebView（macOS 独立窗口 / iOS 模态）载入，只授予该文件所在目录读权限并拒绝一切非 `file:` 导航。URL 模式（本地 dev server，ADR-0018）：只收 `http` + 字面回环地址（`127.0.0.1` / `[::1]`）+ 显式端口（1–65535）、无 userinfo，载入只放行与目标 origin 完全一致的导航。失败只记宿主日志，**无回执**；模块不校验、不读文件 |
 | `openExternal` | `{ url }` | 宿主白名单外链：`apps/desktop/src/external.rs` 校验 scheme（`https` / `message` / `music` / `ical` / `x-apple-reminderkit` / `notes` / `photos-redirect`）、长度、无 userinfo，再 `NSWorkspace.openURL`；iOS 用同款 scheme 白名单 + `UIApplication.open`（`PallyBridgeComponent.swift`）。拒绝 `file:` / `javascript:` / `data:` / `http:`。失败只记宿主日志 |
-| `billingCheckout` | 无 | `GET /v1/billing/checkout` 取 Dodo 托管收银台的 https 地址，再走宿主 `openExternal` 白名单打开；结果经 `billingResult` 回模块。引导页选付费档离开第 3 步时自动发一次，设置 → 套餐也有入口 |
+| `billingCheckout` | `{ plan?: "go" \| "plus" \| "max" }` | `GET /v1/billing/checkout` 取 Dodo 托管收银台的 https 地址，再走宿主 `openExternal` 白名单打开；结果经 `billingResult` 回模块。引导页选付费档点「前往购买」时自动发一次并停在套餐页，设置 → 套餐也有入口（不带 plan） |
 | `teachStart` / `teachStop` | 无 | `POST /v1/teach/start` / `stop`：屏幕卡「教它一个任务」的开始 / 结束意图；`stop` 的技能草稿经 `teachResult` 回模块，用户确认后由模块发 `settingsApi` 的 `skills.save` 落盘 |
 
 **硬约束**（`ARCHITECTURE.md` §2.4.1）：`secret.*` / `model.import.apply` 的**密钥**只在宿主原生路径与 CLI 之间流动；`approval.*` 的决定由应用内 Kit 审批弹窗采集（ADR-0035），桥只转发**数据与意图**，风险分级 / 放行 / 哈希复核 / 状态转移全在 CLI。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。

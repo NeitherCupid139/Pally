@@ -34,6 +34,12 @@ declare global {
     GOOGLE_CLIENT_SECRET?: string
     MICROSOFT_CLIENT_ID?: string
     MICROSOFT_CLIENT_SECRET?: string
+    DODO_CHECKOUT_URL?: string
+    DODO_CHECKOUT_URL_GO?: string
+    DODO_CHECKOUT_URL_PLUS?: string
+    DODO_CHECKOUT_URL_MAX?: string
+    DODO_WEBHOOK_SECRET?: string
+    DODO_PLAN?: string
   }
 }
 

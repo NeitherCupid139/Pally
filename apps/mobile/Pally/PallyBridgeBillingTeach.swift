@@ -5,11 +5,16 @@ import UIKit
 /// 订阅收银台与「教它一个任务」录制：模块只发意图，端点与外链判定在 CLI / 宿主。
 /// 与 PallyBridgeComponent 的 switch 分开，便于两端命令表逐条对齐。
 enum PallyBridgeBillingTeach {
-    static func handle(_ name: String, ctx: NshComponentContext) {
+    static func handle(
+        _ name: String, ctx: NshComponentContext, args: [String: Any]? = nil
+    ) {
         switch name {
         case "billingCheckout":
+            let plan = args?["plan"] as? String
+            let allowed = ["go", "plus", "max"].contains(plan ?? "")
+            let path = allowed ? "v1/billing/checkout?plan=\(plan!)" : "v1/billing/checkout"
             IPCClient.shared.settingsRequest(
-                method: "GET", path: "v1/billing/checkout", body: nil
+                method: "GET", path: path, body: nil
             ) { result in
                 switch result {
                 case .failure(let e):

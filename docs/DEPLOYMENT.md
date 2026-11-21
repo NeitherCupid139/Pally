@@ -336,10 +336,11 @@ Worker 侧（全部在 `apps/server` 下执行，密钥只走 wrangler secret）
 | `BETTER_AUTH_SECRET` | `wrangler secret put` | 非 loopback 环境必需，缺省时账户服务拒绝启动 |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`（或 Google / Microsoft） | `wrangler secret put` | 至少配一家 OAuth，否则登录页无可用方式 |
 | `TICKET_SECRET` | `wrangler secret put` | 数据面验票密钥，须等于本机 `~/.pally/ipc.key` |
-| `DODO_CHECKOUT_URL` | `wrangler.toml [vars]` | Dodo 静态收款链接；留空时结账端点 503 |
+| `DODO_CHECKOUT_URL_GO` / `_PLUS` / `_MAX` | `wrangler.toml [vars]` | 三档各自的 Dodo 静态收款链接；未指定档位时回落 `DODO_CHECKOUT_URL` |
+| `DODO_CHECKOUT_URL` | `wrangler.toml [vars]` | 兜底收款链接；全部为空时结账端点 503 |
 | `DODO_WEBHOOK_SECRET` | `wrangler secret put` | Dodo webhook 验签 |
 
-远端建表与迁移仍按本节上线步骤执行。验证顺序：`/v1/health` 200 → `/v1/auth/providers` 非空 → `/api/billing/checkout` 返回指向 `https` 的 302。
+远端建表与迁移仍按本节上线步骤执行，且必须应用 `0003_billing_user_identity.sql`（权益改按用户 ID 匹配，旧邮箱行自动回填）。验证顺序：`/v1/health` 200 → `/v1/auth/providers` 非空 → 带 Bearer 与 `?plan=plus` 请求 `/api/billing/checkout` 返回指向 `https://checkout.dodopayments.com/...` 且含 `metadata_pally_user_id` 的 302。
 模板与全部变量见 [`apps/cli/.env.example`](../apps/cli/.env.example)、[`apps/cli/README.md`](../apps/cli/README.md) §环境变量。
 
 ### 5.2 网络与运营事实

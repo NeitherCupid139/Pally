@@ -1682,9 +1682,9 @@ export interface BillingResult {
   error?: string
 }
 export const billingResult = signal<BillingResult | null>(null)
-export function openBillingCheckout() {
+export function openBillingCheckout(plan?: string) {
   billingResult.set(null)
-  bridgeCommand("billingCheckout")
+  bridgeCommand("billingCheckout", plan ? { plan } : undefined)
 }
 
 /** 打开外链：校验与打开都在宿主侧（模块没有 openUrl 能力）。 */

@@ -225,7 +225,7 @@ export function StepR3(props: {
           label="前往订阅平台完成支付"
           variant={0}
           size="sm"
-          onPress={() => openBillingCheckout()}
+          onPress={() => openBillingCheckout(selectedTierId())}
         />
         <If when={!!billingResult() && !billingResult()!.ok}>
           <Text style={{ fontSize: 12, color: "#B42318" }}>

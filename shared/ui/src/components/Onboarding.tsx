@@ -597,8 +597,12 @@ export default function Onboarding(props: {
   const currentTier = () => TIERS.find((t) => t.id === selectedTierId()) ?? TIERS[0]
 
   const confirmPlan = () => {
-    if (selectedTierId() !== "free" && !billingResult()) openBillingCheckout()
-    goStep(4)
+    if (selectedTierId() === "free") {
+      goStep(4)
+      return
+    }
+    // 付费档：下一步直接拉起 Dodo 托管收银台；支付未完成前留在套餐页。
+    if (!billingResult()) openBillingCheckout(selectedTierId())
   }
 
   // 5. 互动式新手教程（渐进解锁）：
@@ -1333,25 +1337,14 @@ export default function Onboarding(props: {
               })}
             </View>
 
-            <If when={selectedTierId() !== "free" && !!signIn()}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <StyledButton
-                  label="前往订阅平台完成支付"
-                  variant={3}
-                  size="sm"
-                  onPress={() => openBillingCheckout()}
-                />
-                <If when={!!billingResult() && !billingResult()!.ok}>
-                  <Text style={{ fontSize: 12, color: "#B42318" }}>
-                    {billingResult()?.error ?? "订阅通道不可用"}
-                  </Text>
-                </If>
-              </View>
-            </If>
-
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+              <If when={!!billingResult() && !billingResult()!.ok}>
+                <Text style={{ flex: 1, fontSize: 12, color: "#B42318" }}>
+                  {billingResult()?.error ?? "订阅通道不可用"}
+                </Text>
+              </If>
               <StyledButton
-                label={() => `继续使用 ${currentTier().title}`}
+                label={() => (selectedTierId() === "free" ? "继续使用 Free" : `前往购买 ${currentTier().title}`)}
                 variant={0}
                 size="md"
                 onPress={confirmPlan}

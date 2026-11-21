@@ -1194,10 +1194,18 @@ impl NativeComponent for PallyBridge {
             // 订阅收银台（ADR-0016）：CLI 只回 https 跳转地址，打开外链走宿主白名单。
             "billingCheckout" => {
                 let ctx = self.ctx.clone();
+                let plan = args["plan"]
+                    .as_str()
+                    .filter(|p| matches!(*p, "go" | "plus" | "max"))
+                    .map(str::to_string);
                 std::thread::spawn(move || {
                     let (ok, error) = match (|| -> Result<String, String> {
                         let ep = ipc::Endpoint::discover().map_err(|e| e.to_string())?;
-                        let resp = ipc::request(&ep, "GET", "/v1/billing/checkout", None, true)
+                        let path = match &plan {
+                            Some(p) => format!("/v1/billing/checkout?plan={p}"),
+                            None => "/v1/billing/checkout".to_string(),
+                        };
+                        let resp = ipc::request(&ep, "GET", &path, None, true)
                             .map_err(|e| e.to_string())?;
                         resp["data"]["url"]
                             .as_str()

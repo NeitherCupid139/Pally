@@ -10,7 +10,8 @@
  *   key = secret 去掉 `whsec_` 前缀后的 base64 解码；
  *   `webhook-signature` 形如 `v1,<b64> v1,<b64>…`（任一命中即过，恒时比较）；
  *   时间戳偏差 >5 分钟拒绝（防重放），`webhook-id` 做幂等键（重投递只记一条）；
- * - 权益按 Dodo 客户邮箱对齐 Better Auth 账户邮箱（同邮箱 = 同一人）；
+ * - 权益按登录用户 ID 对齐：结账 URL 带 `metadata_pally_user_id` / `metadata_pally_plan`，
+ *   webhook 优先读 metadata；无 metadata 的老事件回落 email（兼容旧订单）；
  *   事件白名单：`payment.succeeded` / `subscription.active` → active，
  *   `subscription.canceled` / `subscription.expired` → canceled；其余只记订单。
  * - 没配 secret / 链接时 fail closed（503），不吐半截行为。
@@ -25,12 +26,20 @@ const WEBHOOK_TOLERANCE_SECS = 5 * 60
 interface DodoEvent {
   type?: string
   data?: {
-    customer?: { email?: string }
+    customer?: { email?: string; id?: string }
     product_id?: string
     subscription_id?: string
     total_amount?: number
     currency?: string
+    metadata?: Record<string, string | number | boolean>
   }
+}
+
+const PAID_PLANS = ["go", "plus", "max"] as const
+
+function subjectKeyFor(userId: string, email: string): string {
+  if (userId) return `u:${userId}`
+  return email ? `e:${email.trim().toLowerCase()}` : ""
 }
 
 function base64Decode(s: string): Uint8Array {
@@ -64,8 +73,43 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 /** GET /api/billing/checkout：把用户送到 Dodo 托管收银台（Pally 不代收）。 */
 export async function dodoCheckout(c: Context<{ Bindings: RelayEnv }>): Promise<Response> {
-  const url = (c.env as { DODO_CHECKOUT_URL?: string }).DODO_CHECKOUT_URL
-  if (!url) {
+  const header = c.req.header("authorization") ?? ""
+  if (!header.startsWith("Bearer ")) {
+    return c.json(
+      {
+        status: "err",
+        error: { code: "unauthorized", message: "缺会话凭据", retryable: false },
+        schema_version: 1,
+      },
+      401,
+    )
+  }
+  const auth = createAuth(c.env, c.req.url)
+  const session = (await auth.api.getSession({ headers: c.req.raw.headers })) as
+    | { user?: { id?: string } }
+    | null
+  const userId = session?.user?.id?.trim() ?? ""
+  if (!userId) {
+    return c.json(
+      {
+        status: "err",
+        error: { code: "unauthorized", message: "会话无效", retryable: false },
+        schema_version: 1,
+      },
+      401,
+    )
+  }
+
+  const requested = c.req.query("plan") ?? ""
+  const plan = (PAID_PLANS as readonly string[]).includes(requested) ? requested : ""
+  const env = c.env as RelayEnv
+  const byPlan: Record<string, string | undefined> = {
+    go: env.DODO_CHECKOUT_URL_GO,
+    plus: env.DODO_CHECKOUT_URL_PLUS,
+    max: env.DODO_CHECKOUT_URL_MAX,
+  }
+  const base = (plan ? byPlan[plan] : undefined) || env.DODO_CHECKOUT_URL
+  if (!base) {
     return c.json(
       {
         status: "err",
@@ -75,7 +119,11 @@ export async function dodoCheckout(c: Context<{ Bindings: RelayEnv }>): Promise<
       503,
     )
   }
-  return Response.redirect(url, 302)
+
+  const url = new URL(base)
+  url.searchParams.set("metadata_pally_user_id", userId)
+  url.searchParams.set("metadata_pally_plan", plan || env.DODO_PLAN || "pro")
+  return Response.redirect(url.toString(), 302)
 }
 
 /** POST /api/billing/webhook：Dodo 事实回传（验签 → 幂等落库 → 更新权益）。 */
@@ -141,16 +189,23 @@ export async function dodoWebhook(c: Context<{ Bindings: RelayEnv }>): Promise<R
   }
   const type = event.type ?? ""
   const email = event.data?.customer?.email ?? ""
+  const meta = event.data?.metadata ?? {}
+  const metaUserId = typeof meta.pally_user_id === "string" ? meta.pally_user_id.trim() : ""
+  const metaPlan = typeof meta.pally_plan === "string" ? meta.pally_plan.trim() : ""
+  const subject = subjectKeyFor(metaUserId, email)
+  const plan = metaPlan || (c.env as { DODO_PLAN?: string }).DODO_PLAN || "pro"
   const db = c.env.DB
   // 幂等：webhook-id 主键，重投递只记一条。
   await db
     .prepare(
-      "INSERT OR IGNORE INTO billing_orders (webhook_id, event_type, customer_email, product_id, amount, currency, status, occurred_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'received', ?7)",
+      "INSERT OR IGNORE INTO billing_orders (webhook_id, event_type, customer_email, subject_key, plan, product_id, amount, currency, status, occurred_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'received', ?9)",
     )
     .bind(
       id,
       type,
       email || null,
+      subject || null,
+      plan,
       event.data?.product_id ?? null,
       event.data?.total_amount ?? null,
       event.data?.currency ?? null,
@@ -159,24 +214,23 @@ export async function dodoWebhook(c: Context<{ Bindings: RelayEnv }>): Promise<R
     .run()
 
   // 权益白名单：其余事件类型只记订单不改权益。
-  const plan = (c.env as { DODO_PLAN?: string }).DODO_PLAN ?? "pro"
   const toActive = type === "payment.succeeded" || type === "subscription.active"
   const toCanceled = type === "subscription.canceled" || type === "subscription.expired"
-  if (email && (toActive || toCanceled)) {
+  if (subject && (toActive || toCanceled)) {
     const status = toActive ? "active" : "canceled"
     await db
       .prepare(
-        "INSERT INTO billing_entitlements (email, plan, status, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET plan = ?2, status = ?3, updated_at = ?4",
+        "INSERT INTO billing_entitlements (subject_key, email, plan, status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(subject_key) DO UPDATE SET plan = excluded.plan, status = excluded.status, updated_at = excluded.updated_at, email = excluded.email",
       )
-      .bind(email, plan, status, nowSecs * 1000)
+      .bind(subject, email || null, plan, status, nowSecs * 1000)
       .run()
   }
   return c.json({ status: "ok", data: { received: true }, schema_version: 1 })
 }
 
 /** GET /api/billing/entitlements：查当前登录会话的权益（CLI 配额判定用）。
- *  鉴权与账户服务同源：Bearer 会话 token 由 Better Auth 校验，email 只从会话取，
- *  不接受 query 传入，避免枚举他人权益；只回状态不回明细。 */
+ *  鉴权与账户服务同源：Bearer 会话 token 由 Better Auth 校验，
+ *  优先用用户 ID、旧账号回落 email；不接受 query 传入，避免枚举他人权益。 */
 export async function billingEntitlements(c: Context<{ Bindings: RelayEnv }>): Promise<Response> {
   if (!(c.req.header("authorization") ?? "").startsWith("Bearer ")) {
     return c.json(
@@ -186,17 +240,17 @@ export async function billingEntitlements(c: Context<{ Bindings: RelayEnv }>): P
   }
   const auth = createAuth(c.env, c.req.url)
   const session = (await auth.api.getSession({ headers: c.req.raw.headers })) as
-    | { user?: { email?: string } }
+    | { user?: { id?: string; email?: string } }
     | null
-  const email = session?.user?.email?.trim() ?? ""
-  if (!email) {
+  const subject = subjectKeyFor(session?.user?.id?.trim() ?? "", session?.user?.email ?? "")
+  if (!subject) {
     return c.json(
       { status: "err", error: { code: "unauthorized", message: "会话无效", retryable: false }, schema_version: 1 },
       401,
     )
   }
-  const row = await c.env.DB.prepare("SELECT plan, status, updated_at FROM billing_entitlements WHERE email = ?1")
-    .bind(email)
+  const row = await c.env.DB.prepare("SELECT plan, status, updated_at FROM billing_entitlements WHERE subject_key = ?1")
+    .bind(subject)
     .first<{ plan: string; status: string; updated_at: number }>()
   return c.json({ status: "ok", data: row ?? { plan: "free", status: "none", updated_at: 0 }, schema_version: 1 })
 }

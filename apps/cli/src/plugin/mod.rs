@@ -740,19 +740,24 @@ pub mod entitlement {
     }
 
     /// 取 Dodo 托管收银台的跳转地址：只读 302 Location，不跟随、不代收、不落正文。
-    pub fn checkout_url(cfg: &Config) -> Result<String> {
+    /// `plan` 为 go / plus / max 时由 Worker 选对应收款链接并写入用户身份 metadata。
+    pub fn checkout_url(cfg: &Config, plan: &str) -> Result<String> {
+        let session = crate::account::stored()?
+            .ok_or_else(|| Error::config("请先登录账户后再订阅"))?;
         // 显式配置（dev / prod 路由器注入的 PALLY_ACCOUNT_URL）优先于旧会话里缓存的
         // base：否则从本地开发切回线上后，结账请求仍会打到 localhost。
         let base = cfg
             .account_base()
-            .or_else(|| {
-                crate::account::stored()
-                    .ok()
-                    .flatten()
-                    .map(|s| s.base)
-                    .filter(|s| !s.is_empty())
-            })
-            .ok_or_else(|| Error::config("未配置账户服务（PALLY_ACCOUNT_URL）"))?;
+            .unwrap_or_else(|| session.base.trim_end_matches('/').to_string());
+        let mut endpoint = reqwest::Url::parse(&format!(
+            "{}/api/billing/checkout",
+            base.trim_end_matches('/')
+        ))
+        .map_err(|e| Error::config(format!("账户服务地址非法：{e}")))?;
+        if !plan.is_empty() {
+            endpoint.query_pairs_mut().append_pair("plan", plan);
+        }
+        let token = session.token.clone();
         // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
         crate::util::off_runtime(move || {
             let client = reqwest::blocking::Client::builder()
@@ -761,12 +766,13 @@ pub mod entitlement {
                 .build()
                 .map_err(|e| Error::config(format!("HTTP 客户端初始化失败：{e}")))?;
             let resp = client
-                .get(format!(
-                    "{}/api/billing/checkout",
-                    base.trim_end_matches('/')
-                ))
+                .get(endpoint)
+                .bearer_auth(&token)
                 .send()
                 .map_err(|e| Error::config(format!("订阅通道不可达：{e}")))?;
+            if resp.status().as_u16() == 401 {
+                return Err(Error::config("登录会话已失效，请重新登录"));
+            }
             if !matches!(resp.status().as_u16(), 302 | 303) {
                 return Err(Error::config("订阅通道未配置或已关闭"));
             }

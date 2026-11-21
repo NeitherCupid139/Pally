@@ -586,7 +586,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             }
             browserPip?.sync(want: want)
         case "billingCheckout", "teachStart", "teachStop":
-            PallyBridgeBillingTeach.handle(name, ctx: ctx)
+            PallyBridgeBillingTeach.handle(name, ctx: ctx, args: args as? [String: Any])
         default:
             NSLog("pally: 未知桥命令 \(name)（UI 与壳不一致）")
         }

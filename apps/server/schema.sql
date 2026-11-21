@@ -93,7 +93,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "deviceCode_deviceCode_unique" ON "deviceCode"
 -- ---------------------------------------------------------------------------
 -- 订阅与充值（Dodo Payments，ADR-0016）。
 -- 只存订单事实与权益状态；不存卡号/支付凭据（卡在 Dodo 托管收银台，PCI 红线）。
--- 权益按邮箱对齐 Better Auth 账户（同邮箱 = 同一人）。
+-- 权益按登录用户 ID 对齐（subject_key = u:<user_id>，旧账号回落 e:<email>）。
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS billing_orders (
@@ -108,8 +108,8 @@ CREATE TABLE IF NOT EXISTS billing_orders (
 );
 
 CREATE TABLE IF NOT EXISTS billing_entitlements (
-    email      TEXT PRIMARY KEY,       -- 对齐 Better Auth 的 user.email
-    plan       TEXT NOT NULL,          -- free / pro（DODO_PLAN）
+    email      TEXT PRIMARY KEY,       -- 旧版匹配键；升级后由 0003 迁移新增 subject_key
+    plan       TEXT NOT NULL,          -- free / pro（DODO_PLAN；新档位由 webhook metadata 写入）
     status     TEXT NOT NULL,          -- active / canceled
     updated_at INTEGER NOT NULL
 );

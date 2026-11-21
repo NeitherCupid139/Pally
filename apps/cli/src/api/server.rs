@@ -1137,10 +1137,15 @@ async fn plugins_list(_auth: Authed) -> ApiResult {
 }
 
 /// `GET /v1/billing/checkout` —— 只回 Dodo 托管收银台的 https 跳转地址（ADR-0016）。
-/// CLI 不跟随重定向、不代收；打开外链由宿主原生侧做。
-async fn billing_checkout(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+/// `plan` 可选 go / plus / max；CLI 不跟随重定向、不代收，外链由宿主原生侧打开。
+async fn billing_checkout(
+    _auth: Authed,
+    Query(q): Query<BillingCheckoutQuery>,
+    State(st): State<Arc<ApiState>>,
+) -> ApiResult {
     crate::plugin::entitlement::invalidate_cache();
-    match crate::plugin::entitlement::checkout_url(&st.runtime.config) {
+    let plan = q.plan.unwrap_or_default();
+    match crate::plugin::entitlement::checkout_url(&st.runtime.config, &plan) {
         Ok(url) => api_ok(serde_json::json!({ "url": url })),
         Err(e) => Err(err_json(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2394,6 +2399,12 @@ struct TaskListQuery {
 #[derive(serde::Deserialize)]
 struct IdQuery {
     id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct BillingCheckoutQuery {
+    /// go / plus / max；空 = 走 Worker 的缺省收款链接。
+    plan: Option<String>,
 }
 
 async fn task_show(

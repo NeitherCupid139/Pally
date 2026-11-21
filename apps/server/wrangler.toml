@@ -24,7 +24,11 @@ new_sqlite_classes = ["TunnelDO"]
 # 空值 = 未配置，checkout 端点 fail closed（503）。
 # 另需 `wrangler secret put DODO_WEBHOOK_SECRET`（webhook 验签，whsec_ 开头）。
 [vars]
+# 兼容旧入口（设置页 / 未指定档位时）；推荐分别配置三档静态收款链接。
 DODO_CHECKOUT_URL = ""
+DODO_CHECKOUT_URL_GO = ""
+DODO_CHECKOUT_URL_PLUS = ""
+DODO_CHECKOUT_URL_MAX = ""
 DODO_PLAN = "pro"
 
 [[d1_databases]]
