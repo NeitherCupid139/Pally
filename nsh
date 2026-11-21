@@ -143,7 +143,8 @@ case "$1" in
       fi
     else
       export PALLY_ACCOUNT_URL="https://pally-server.2694674113.workers.dev"
-      export PALLY_RELAY_URL="wss://pally-server.2694674113.workers.dev"
+      # 本地默认只走 loopback IPC，不强制连接云端 Relay（避免纯本地对话空耗资源）；
+      # 需要手机/异地远程访问时，可显式设置 PALLY_RELAY_URL 或传 `--relay <url>`。
     fi
     target="$1"
     case "$target" in
