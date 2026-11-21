@@ -13,6 +13,7 @@ import {
   View,
   computed,
   createAnimatedValue,
+  createMotion,
   effect,
   keymap,
   reduceMotion,
@@ -38,7 +39,7 @@ import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
+import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "../../../components/src/kit/motion"
 import { BubbleTail, FloatingBubbleRow, StreamWord, SwapText, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { T } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
@@ -48,8 +49,6 @@ import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
 import { Spinner } from "./Spinner"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
-import { InlineEmpty } from "./SidePanelTabs"
-import { preview } from "./Sidebar"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { getItem, setItem } from "../store"
 
@@ -810,6 +809,257 @@ function Composer(props: {
   )
 }
 
+/** 历史对话条目：合并当前会话里的用户消息（可跳回定位）与本轮发送历史（可回填）。 */
+interface HistoryEntry {
+  key: string
+  text: string
+  msgId?: string
+  sentAt?: number
+}
+
+function historyTimeLabel(sentAt: number | undefined): string {
+  if (!sentAt) return ""
+  const d = new Date(sentAt)
+  const hh = String(d.getHours()).padStart(2, "0")
+  const mm = String(d.getMinutes()).padStart(2, "0")
+  return `${dayDividerLabel(sentAt, Date.now())} ${hh}:${mm}`
+}
+
+/** 历史对话浮层里的单行条目：轻浮于薄雾遮罩之上，错峰渐显。 */
+function HistoryVeilRow(props: {
+  entry: HistoryEntry
+  index: number
+  onJump: (msgId: string) => void
+  onFill: (text: string) => void
+}) {
+  const enter = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], translateX: [-8, 0] },
+      duration: TDuration.medium,
+      easing: TEase.smoothOut,
+    },
+    delay: Math.min(props.index, 10) * 28,
+  })
+  const stamp = historyTimeLabel(props.entry.sentAt)
+  return (
+    <View style={enter.style}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+          borderRadius: 14,
+          backgroundColor: "transparent",
+          ...MOTION_FEEDBACK,
+        }}
+        hoverStyle={{
+          backgroundColor: "rgba(255,255,255,0.72)",
+          boxShadow: "0 2px 10px -4px rgba(0,0,0,0.08)",
+        }}
+      >
+        <View
+          role="button"
+          accessibilityLabel={props.entry.msgId ? `跳到历史对话：${props.entry.text}` : `回填历史消息：${props.entry.text}`}
+          onPress={() => {
+            if (props.entry.msgId) props.onJump(props.entry.msgId)
+            else props.onFill(props.entry.text)
+          }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 10,
+            paddingVertical: 2,
+            borderRadius: 10,
+            ...MOTION_FEEDBACK,
+          }}
+          activeStyle={{ transform: [{ scale: 0.99 }] }}
+          focusStyle={{ boxShadow: FOCUS_RING }}
+        >
+          <View
+            style={{
+              width: 5,
+              height: 5,
+              borderRadius: 999,
+              marginTop: 7,
+              backgroundColor: "rgba(0,0,0,0.2)",
+              flexShrink: 0,
+            }}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text
+              style={{
+                fontSize: 13.5 * fontScale(),
+                lineHeight: 19 * fontScale(),
+                color: "rgba(0,0,0,0.76)",
+                numberOfLines: 2,
+              }}
+            >
+              {props.entry.text}
+            </Text>
+            <If when={stamp !== ""}>
+              <Text style={{ fontSize: 11, lineHeight: 15, color: "rgba(0,0,0,0.34)" }}>
+                {stamp}
+              </Text>
+            </If>
+          </View>
+        </View>
+        <View
+          role="button"
+          accessibilityLabel="回填到输入框"
+          onPress={() => props.onFill(props.entry.text)}
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 999,
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            ...MOTION_FEEDBACK,
+          }}
+          hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
+          activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)", transform: [{ scale: 0.94 }] }}
+          focusStyle={{ boxShadow: FOCUS_RING }}
+        >
+          <Icons name="reply" size={13} color="rgba(0,0,0,0.42)" />
+        </View>
+      </View>
+    </View>
+  )
+}
+
+/** 若有若无的薄雾历史对话浮层：从侧栏右侧边缘漫出，无硬边框与实底卡片，
+ *  点击右侧渐隐区域或按 ESC 轻盈收起。 */
+function HistoryVeil(props: {
+  entries: () => HistoryEntry[]
+  onClose: () => void
+  onJump: (msgId: string) => void
+  onFill: (text: string) => void
+}) {
+  const scrimMotion = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1] },
+      duration: TDuration.slow,
+      easing: TEase.smoothOut,
+    },
+  })
+  const columnMotion = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], translateX: [-14, 0] },
+      duration: TDuration.slow,
+      easing: TEase.smoothOut,
+    },
+  })
+
+  return (
+    <View
+      style={{
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 15,
+        overflow: "hidden",
+      }}
+    >
+      {/* 渐隐薄雾遮罩：左侧柔和半透明毛玻璃，向右自然消散至全透明；点击即收起。 */}
+      <View
+        role="button"
+        accessibilityLabel="收起历史对话"
+        onPress={props.onClose}
+        style={[
+          {
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backdropFilter: "blur(10px)",
+            backgroundImage:
+              "linear-gradient(to right, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.78) 220px, rgba(255,255,255,0.34) 400px, rgba(255,255,255,0.06) 620px, rgba(255,255,255,0) 100%)",
+          },
+          scrimMotion.style,
+        ]}
+      />
+
+      {/* 轻浮在左侧薄雾之上的历史对话列：无边框、无卡片底，自然浮现。 */}
+      <View
+        style={[
+          {
+            position: "absolute",
+            top: 56,
+            bottom: 0,
+            left: 0,
+            width: 320,
+            maxWidth: "86%",
+            flexDirection: "column",
+            pointerEvents: "box-none",
+          },
+          columnMotion.style,
+        ]}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 18,
+            paddingTop: 8,
+            paddingBottom: 10,
+          }}
+        >
+          <Icons name="clock" size={13} color="rgba(0,0,0,0.38)" />
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: "600",
+              letterSpacing: 0.3,
+              color: "rgba(0,0,0,0.44)",
+            }}
+          >
+            {props.entries().length > 0 ? `历史对话 · ${props.entries().length}` : "历史对话"}
+          </Text>
+        </View>
+
+        <If
+          when={props.entries().length > 0}
+          else={
+            <View style={{ paddingHorizontal: 18, paddingTop: 28, gap: 6 }}>
+              <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.48)" }}>
+                {"暂无历史对话"}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 18, color: "rgba(0,0,0,0.34)" }}>
+                {"发出的消息会浮现在这里，随时定位回看或回填输入框"}
+              </Text>
+            </View>
+          }
+        >
+          <ScrollShadow
+            scrollbar={false}
+            style={{ flex: 1 }}
+            contentStyle={{ paddingHorizontal: 8, paddingBottom: 32, gap: 2 }}
+          >
+            <Each of={props.entries()} key={(entry) => entry.key}>
+              {(entry, index) => (
+                <HistoryVeilRow
+                  entry={entry()}
+                  index={index()}
+                  onJump={props.onJump}
+                  onFill={props.onFill}
+                />
+              )}
+            </Each>
+          </ScrollShadow>
+        </If>
+      </View>
+    </View>
+  )
+}
+
 /** 消息流的日期分隔行：今天 / 昨天 / M月D日（样式同系统消息胶囊，居中、不抢视觉）。 */
 function DayDivider(props: { label: () => string }) {
   return (
@@ -852,8 +1102,8 @@ export default function Chat(props: {
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
   actions: Actions
-  /** 左上角「负一屏」：把左栏切到原主页内容那一屏（App 持有开关）。 */
-  onHomeScreen: () => void
+  /** 移动端左上角返回助理列表（桌面端左栏常驻，不显示此钮）。 */
+  onBack?: () => void
   onSend: (text: string) => void
   /** 打开右侧工作面板（App 持有开关）。 */
   onSidePanel: () => void
@@ -954,60 +1204,50 @@ export default function Chat(props: {
   // 消息流尾部窗口化（默认 ~80 条，切会话重置；防长时间对话 DOM/渲染爆炸）。
   const CHAT_WINDOW_SIZE = 80
   const windowLimit = signal(CHAT_WINDOW_SIZE)
-  /** 只看卡片：长对话里把文字气泡收起来，只留富卡片与 ready 天气，方便回翻
-   *  算过的账 / 排过的行程。切会话重置，免得上一个会话的筛选把新会话清空。 */
-  const cardsOnly = signal(false)
-  /** 卡片索引面板是否展开（切会话自动收起，同 cardsOnly）。 */
-  const indexOpen = signal(false)
-  /** 卡片索引里的搜索词：摘要与卡型名都参与匹配，敲字即筛。 */
-  const indexQuery = signal("")
-  /** 顶栏左侧「发送历史」弹层状态与锚点，选中一条回填到 Composer。 */
+  /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿。 */
   const historyOpen = signal(false)
-  const historyAnchor = signal<ViewRef | null>(null)
   const historyPick = signal<{ text: string; nonce: number } | null>(null)
+  effect(() => {
+    if (!historyOpen()) return
+    return keymap.bind("escape", () => historyOpen.set(false), { when: "always" })
+  })
+  const historyEntries = computed<HistoryEntry[]>(() => {
+    const out: HistoryEntry[] = []
+    const seen = new Set<string>()
+    const messages = bot().messages
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (!m || m.kind !== "user") continue
+      const t = m.text.trim()
+      if (!t) continue
+      out.push({ key: `msg:${m.id}`, text: t, msgId: m.id, sentAt: m.sentAt })
+      seen.add(t)
+    }
+    const sent = sendHistory(bot().id)
+    for (let i = sent.length - 1; i >= 0; i--) {
+      const t = sent[i]!.trim()
+      if (!t || seen.has(t)) continue
+      seen.add(t)
+      out.push({ key: `hist:${i}:${t.slice(0, 16)}`, text: t })
+    }
+    return out
+  })
+  const jumpToHistoryMessage = async (id: string) => {
+    historyOpen.set(false)
+    const all = bot().messages
+    const at = all.findIndex((m) => m.id === id)
+    if (at >= 0 && all.length - at > windowLimit()) windowLimit.set(all.length)
+    setTimeout(() => void jumpToMessage(id), 40)
+  }
   let lastBotId = ""
   effect(() => {
     const currentId = bot().id
     if (currentId !== lastBotId) {
       lastBotId = currentId
       windowLimit.set(CHAT_WINDOW_SIZE)
-      cardsOnly.set(false)
-      indexOpen.set(false)
-      indexQuery.set("")
       historyOpen.set(false)
     }
   })
-  /** 卡片索引（最新在前）：扫全量消息，不受尾部窗口限制——索引的价值就在于
-   *  能跳到窗口外那些早就滚出视口的卡。摘要复用侧栏 preview，文案不会两处漂移。 */
-  const cardEntries = computed(() => cardIndex(bot().messages, preview))
-  /** 搜索后的索引：输入 `loan` 也能筛出房贷卡（卡型名 / 合并卡源围栏名与摘要同权）。 */
-  const shownEntries = computed(() => {
-    const q = indexQuery().trim().toLowerCase()
-    const all = cardEntries()
-    if (q === "") return all
-    return all.filter(
-      (e) =>
-        e.summary.toLowerCase().includes(q) ||
-        e.kind.toLowerCase().includes(q) ||
-        (e.alias?.toLowerCase().includes(q) ?? false),
-    )
-  })
-  /** 收起索引并清掉搜索词（点面板外 / 关闭钮 / 跳到卡片后都走这里）。 */
-  const closeIndex = () => {
-    indexOpen.set(false)
-    indexQuery.set("")
-  }
-  /** 跳到某张卡：先关面板再跳，免得面板盖住落点；窗口外的行先放宽窗口再跳。 */
-  const jumpToCard = async (id: string) => {
-    indexOpen.set(false)
-    indexQuery.set("")
-    const all = bot().messages
-    const at = all.findIndex((m) => m.id === id)
-    // 目标在尾部窗口之外：把窗口放大到能覆盖它（否则行没挂载，量不到位置）。
-    if (at >= 0 && all.length - at > windowLimit()) windowLimit.set(all.length)
-    // 等一帧让窗口内的行挂载后再量位置。
-    setTimeout(() => void jumpToMessage(id), 40)
-  }
   const visibleMessages = () => {
     const all = bot().messages
     const limit = windowLimit()
@@ -1015,12 +1255,6 @@ export default function Chat(props: {
     const handoffId = replyHandoff()?.id
     return visible.filter((message) => {
       if (handoffId && message.id === handoffId) return false
-      // 只看卡片：卡片消息与 ready 天气留下，其余（含 loading / error 天气）收起。
-      if (cardsOnly()) {
-        const isCard = message.kind === "card"
-        const isReadyWeather = message.kind === "weather" && message.state === "ready" && !!message.data
-        if (!isCard && !isReadyWeather) return false
-      }
       // 等模型吐第一个字的流式占位（正文还是空）不画空泡泡：这段时间由三点
       // 气泡代表「它在打字」（2026-11-16）。
       return !(
@@ -1414,12 +1648,12 @@ export default function Chat(props: {
       </If>
       <View
         style={{
-          zIndex: 10,
+          zIndex: 20,
           flexShrink: 0,
-          backgroundColor: "rgba(255,255,255,0.85)",
+          backgroundColor: historyOpen() ? "transparent" : "rgba(255,255,255,0.85)",
         }}
       >
-        {/* 顶部导航行：左负一屏 ｜ 居中助理灵动岛 ｜ 右查看电脑 */}
+        {/* 顶部导航行：左历史对话（移动端含返回） ｜ 居中助理灵动岛 ｜ 右查看电脑 */}
         <View
           style={{
             height: 56,
@@ -1429,60 +1663,33 @@ export default function Chat(props: {
             position: "relative",
           }}
         >
-          {/* 左：负一屏 + 发送历史（引导态隐藏，留出简洁顶栏）。 */}
+          {/* 左：历史对话（引导态隐藏，留出简洁顶栏；移动端保留返回列表钮）。 */}
           <If when={!props.onboarding?.()}>
             <View style={{ zIndex: 10, position: "relative", flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <StyledButton
-                label="负一屏"
-                icon="panel-left"
-                iconOnly
-                variant={3}
-                size="lg"
-                onPress={props.onHomeScreen}
-              />
-              <If when={sendHistory(bot().id).length > 0}>
-                <View style={{ position: "relative" }}>
-                  <View ref={(node) => historyAnchor.set(node)}>
-                    <StyledButton
-                      label="发送历史"
-                      icon="clock"
-                      iconOnly
-                      variant={historyOpen() ? 1 : 3}
-                      size="lg"
-                      onPress={() => historyOpen.update((o) => !o)}
-                    />
-                  </View>
-                  <KitPopover
-                    open={historyOpen}
-                    anchor={historyAnchor}
-                    width={300}
-                    placement="bottom"
-                    align="start"
-                    onClose={() => historyOpen.set(false)}
-                  >
-                    <MenuBody
-                      items={sendHistory(bot().id)
-                        .slice()
-                        .reverse()
-                        .map((entry) => ({
-                          label: entry.length > 40 ? `${entry.slice(0, 40)}…` : entry,
-                          icon: "message-circle" as const,
-                        }))}
-                      picked={() => ""}
-                      onPick={(label) => {
-                        const list = sendHistory(bot().id)
-                        const hit = list.find((entry) => {
-                          const shown = entry.length > 40 ? `${entry.slice(0, 40)}…` : entry
-                          return shown === label
-                        })
-                        if (!hit) return
-                        historyOpen.set(false)
-                        historyPick.set({ text: hit, nonce: Date.now() })
-                      }}
-                    />
-                  </KitPopover>
-                </View>
+              <If when={!props.desktop && !!props.onBack}>
+                <StyledButton
+                  label="返回"
+                  icon="chevron-left"
+                  iconOnly
+                  variant={3}
+                  size="lg"
+                  onPress={() => props.onBack?.()}
+                />
               </If>
+              <StyledButton
+                label="发送历史"
+                icon="clock"
+                iconOnly
+                variant={historyOpen() ? 1 : 3}
+                size="lg"
+                onPress={() => {
+                  const next = !historyOpen()
+                  if (next) {
+                    islandOpen.set(false)
+                  }
+                  historyOpen.set(next)
+                }}
+              />
             </View>
           </If>
 
@@ -1544,32 +1751,9 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：正式会话给只看卡片 + 卡片索引 + 打开右侧工作面板；引导态不显示跳过钮。 */}
+          {/* 右：正式会话给打开右侧工作面板；引导态不显示跳过钮。 */}
           <View style={{ flex: 1 }} />
           <If when={!props.onboarding?.()}>
-            <View style={{ zIndex: 10, marginRight: 2 }}>
-              <StyledButton
-                label={cardsOnly() ? "显示全部消息" : "只看卡片"}
-                icon="layers"
-                iconOnly
-                variant={cardsOnly() ? 1 : 3}
-                size="lg"
-                onPress={() => cardsOnly.update((v) => !v)}
-              />
-            </View>
-            {/* 卡片索引：长对话里把算过的账收成一份可点跳的清单（有卡片才出现）。 */}
-            <If when={cardEntries().length > 0}>
-              <View style={{ zIndex: 10, marginRight: 2 }}>
-                <StyledButton
-                  label="卡片索引"
-                  icon="list"
-                  iconOnly
-                  variant={indexOpen() ? 1 : 3}
-                  size="lg"
-                  onPress={() => (indexOpen() ? closeIndex() : indexOpen.set(true))}
-                />
-              </View>
-            </If>
             <If when={!props.sideOpen()}>
               <View style={{ zIndex: 10 }}>
                 <StyledButton
@@ -1669,7 +1853,7 @@ export default function Chat(props: {
             </View>
           </View>
         </If>
-        {/* 空会话不再整页空白：卡片筛选态给空态卡，正常会话给 iMessage 风格轻浮问候气泡 */}
+        {/* 空会话不再整页空白：给 iMessage 风格轻浮问候气泡 */}
         <If
           when={
             !props.onboarding?.() &&
@@ -1678,36 +1862,25 @@ export default function Chat(props: {
             !typingBubble()
           }
         >
-          <If
-            when={cardsOnly()}
-            else={
-              <FloatingBubbleRow floating style={{ alignSelf: "flex-start", paddingLeft: 8, paddingTop: 4 }}>
-                <View style={{ position: "relative" }}>
-                  <BubbleTail side="left" color={voiceBubbleBg} />
-                  <View
-                    style={{
-                      alignSelf: "flex-start",
-                      maxWidth: 280,
-                      borderRadius: 18,
-                      backgroundColor: voiceBubbleBg(),
-                      paddingHorizontal: 14,
-                      paddingVertical: 9,
-                    }}
-                  >
-                    <Text style={{ fontSize: 15 * fontScale(), lineHeight: 22 * fontScale(), color: T.foreground }}>
-                      {"今天有什么我可以帮你的吗？"}
-                    </Text>
-                  </View>
-                </View>
-              </FloatingBubbleRow>
-            }
-          >
-            <InlineEmpty
-              icon="layers"
-              title="这个会话还没有卡片"
-              body="算一笔账、排个行程，卡片就会出现在这里。"
-            />
-          </If>
+          <FloatingBubbleRow floating style={{ alignSelf: "flex-start", paddingLeft: 8, paddingTop: 4 }}>
+            <View style={{ position: "relative" }}>
+              <BubbleTail side="left" color={voiceBubbleBg} />
+              <View
+                style={{
+                  alignSelf: "flex-start",
+                  maxWidth: 280,
+                  borderRadius: 18,
+                  backgroundColor: voiceBubbleBg(),
+                  paddingHorizontal: 14,
+                  paddingVertical: 9,
+                }}
+              >
+                <Text style={{ fontSize: 15 * fontScale(), lineHeight: 22 * fontScale(), color: T.foreground }}>
+                  {"今天有什么我可以帮你的吗？"}
+                </Text>
+              </View>
+            </View>
+          </FloatingBubbleRow>
         </If>
         <Each of={streamRows()} key={(r) => (r.kind === "msg" ? r.m.id : r.key)}>
           {(r) =>
@@ -1738,116 +1911,18 @@ export default function Chat(props: {
         <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>
 
-      {/* 卡片索引面板：贴在顶栏下方右侧，点行跳到那张卡并短暂着色。用绝对定位
-          浮在消息流上（不挤压布局）；点面板外 / ✕ / 再按一次入口都收起。
-          搜索框按摘要与卡型名过滤（输入 loan 也能筛出房贷卡）。 */}
-      <If when={indexOpen()}>
-        {/* 透明遮罩：吃面板外的点击就收起（在面板之下，不会挡住面板里的行）。
-            与岛遮罩同层（9 < 顶栏 10）：顶栏保持可点，「再按一次入口」直接收起。 */}
-        <View
-          role="button"
-          accessibilityLabel="收起卡片索引"
-          onPress={closeIndex}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            right: 16,
-            top: 60,
-            width: 300,
-            maxHeight: 460,
-            borderRadius: 18,
-            backgroundColor: "#fff",
-            boxShadow: "0 18px 48px -12px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(0,0,0,0.08)",
-            overflow: "hidden",
-            zIndex: 20,
+      {/* 历史对话薄雾浮层：在侧栏右侧的主对话区上方轻浮出一层半透明渐隐遮罩，
+          历史上浮于左侧薄雾中，点击右侧或按 ESC 收起。 */}
+      <If when={historyOpen()}>
+        <HistoryVeil
+          entries={historyEntries}
+          onClose={() => historyOpen.set(false)}
+          onJump={(id) => void jumpToHistoryMessage(id)}
+          onFill={(text) => {
+            historyOpen.set(false)
+            historyPick.set({ text, nonce: Date.now() })
           }}
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 14,
-              paddingTop: 12,
-              paddingBottom: 8,
-            }}
-          >
-            <Icons name="list" size={13} color="rgba(0,0,0,0.45)" />
-            <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
-              {indexQuery().trim() === "" ? `卡片 · ${cardEntries().length}` : `${shownEntries().length} / ${cardEntries().length}`}
-            </Text>
-            <View
-              role="button"
-              accessibilityLabel="收起卡片索引"
-              onPress={closeIndex}
-              style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" }}
-              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
-              activeStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
-            >
-              <Icons name="x" size={13} color="rgba(0,0,0,0.45)" />
-            </View>
-          </View>
-          <View style={{ paddingHorizontal: 10, paddingBottom: 8 }}>
-            <Input
-              value={indexQuery()}
-              onChange={({ value }) => indexQuery.set(value)}
-              accessibilityLabel="搜索卡片"
-              placeholder="搜索卡片…"
-              style={{
-                height: 30,
-                borderRadius: 9,
-                paddingHorizontal: 10,
-                fontSize: 12.5,
-                color: "rgba(0,0,0,0.8)",
-                backgroundColor: "rgba(0,0,0,0.045)",
-              }}
-            />
-          </View>
-          <If when={shownEntries().length === 0}>
-            <View style={{ paddingVertical: 30, alignItems: "center" }}>
-              <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.4)" }}>
-                {"没有匹配的卡片"}
-              </Text>
-            </View>
-          </If>
-          <ScrollShadow height={330} contentStyle={{ paddingHorizontal: 8, paddingBottom: 10, gap: 2 }}>
-            <Each of={shownEntries()} key={(e) => e.id}>
-              {(e) => (
-                <View
-                  role="button"
-                  accessibilityLabel={`跳到卡片 ${e().seq}：${e().summary}`}
-                  onPress={() => void jumpToCard(e().id)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                    paddingHorizontal: 8,
-                    paddingVertical: 8,
-                    borderRadius: 10,
-                  }}
-                  hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
-                  activeStyle={{ backgroundColor: "rgba(0,0,0,0.07)" }}
-                >
-                  <Text
-                    style={{
-                      width: 26,
-                      fontVariant: ["tabular-nums"],
-                      fontSize: 11,
-                      color: "rgba(0,0,0,0.35)",
-                    }}
-                  >
-                    {`#${e().seq}`}
-                  </Text>
-                  <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.78)", numberOfLines: 1 }}>
-                    {e().summary}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </ScrollShadow>
-        </View>
+        />
       </If>
 
       {/* 回到底部：离底超过一段缓冲才弹（ScrollShadow 汇报），点了回到最新。

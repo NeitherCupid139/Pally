@@ -1594,7 +1594,7 @@ export function App(): JSX.Element {
           enterToSend={() => prefs().enterToSend}
           onSetBotModel={setBotModel}
           actions={actions}
-          onHomeScreen={toggleHomeScreen}
+          onBack={openList}
           onSend={(text) => {
             if (onboarded() === false) {
               onboardingPrompt.set({ text, nonce: Date.now() })
