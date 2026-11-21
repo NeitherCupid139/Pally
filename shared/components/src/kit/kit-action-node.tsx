@@ -31,53 +31,12 @@ const R = DOT / 2;
 /** 相邻落点的弧长间隔。 */
 const SPACING = DOT + 12;
 /** 错峰节拍（满档 stagger 时的相邻延迟）。 */
-const BEAT = 90;
+const BEAT = 55;
 
 export const springOf = (tune: number) => ({
 	k: 0.08 + (tune / 100) * 0.16,
 	d: 0.62 + (tune / 100) * 0.2,
 });
-
-/** 弹簧：signal + rAF；`instant`（reduceMotion）时直达目标。 */
-function useSpring(target: () => number, tune: () => number, instant: boolean) {
-	const at = signal(target());
-	const cur = { value: target() };
-	const vel = { value: 0 };
-	let raf = 0;
-	effect(() => {
-		const to = target();
-		const knobs = springOf(tune());
-		if (instant || (Math.abs(to - cur.value) < 0.02 && Math.abs(vel.value) < 0.02)) {
-			cur.value = to;
-			vel.value = 0;
-			if (at() !== to) at.set(to);
-			return;
-		}
-		let prev = 0;
-		const tick = (t: number) => {
-			const dt = prev ? clamp((t - prev) / 16.67, 0, 2.5) : 1;
-			prev = t;
-			vel.value += (to - cur.value) * knobs.k * dt;
-			vel.value *= Math.pow(knobs.d, dt);
-			cur.value += vel.value * dt;
-			if (Math.abs(to - cur.value) < 0.02 && Math.abs(vel.value) < 0.02) {
-				cur.value = to;
-				vel.value = 0;
-				at.set(to);
-				raf = 0;
-				return;
-			}
-			at.set(cur.value);
-			raf = requestAnimationFrame(tick);
-		};
-		raf = requestAnimationFrame(tick);
-		return () => {
-			cancelAnimationFrame(raf);
-			raf = 0;
-		};
-	});
-	return at;
-}
 
 /** 弧长 s → 角上落点（相对右上角点：0 = 角点正上 `off`，len = 角点正右
  *  `corner`，中间沿四分之一圆弧）。其他角做 x 镜像。 */
@@ -135,6 +94,8 @@ export function ActionFan(props: {
 	cornerRadius?: number
 	/** 外部指定的常开锁定信号（如弹窗/选择器激活态）。 */
 	pinned?: () => boolean
+	/** 扇面展开/收起状态变化通知（便于外层容器临时抬高 zIndex）。 */
+	onOpenChange?: (open: boolean) => void
 }) {
 	const reach = props.reach ?? 25;
 	const bounce = props.bounce ?? 20;
@@ -150,19 +111,30 @@ export function ActionFan(props: {
 		!!(props.pinned?.() || internalPinned() || props.acts.some((a) => a.pinned?.()));
 
 	const on = signal(touch);
-	const lit = Array.from({ length: n }, () => signal(touch));
+	// 原生 UI 线程动画值：避免每帧通过 JS signal 重建按钮子树导致卡顿与无法点击。
+	const anims = Array.from({ length: n }, () => createAnimatedValue(touch ? 1 : 0));
+	const stiffness = 280 + clamp(bounce, 0, 100) * 2.2;
+	const damping = 26 - clamp(bounce, 0, 100) * 0.08;
+
 	let timers: number[] = [];
 	effect(() => {
 		timers.forEach(clearTimeout);
 		timers = [];
 		const isOn = on();
+		props.onOpenChange?.(isOn);
 		const gap = still ? 0 : (clamp(stagger, 0, 100) / 100) * BEAT;
 		for (let i = 0; i < n; i += 1) {
 			const place = isOn ? i : n - 1 - i;
 			const atMs = gap * place;
-			const set = () => lit[i].set(isOn);
-			if (atMs <= 0) set();
-			else timers.push(setTimeout(set, atMs));
+			const run = () => {
+				if (still) {
+					anims[i].set(isOn ? 1 : 0);
+				} else {
+					void anims[i].spring(isOn ? 1 : 0, { stiffness, damping });
+				}
+			};
+			if (atMs <= 0) run();
+			else timers.push(setTimeout(run, atMs));
 		}
 		return () => {
 			timers.forEach(clearTimeout);
@@ -218,10 +190,6 @@ export function ActionFan(props: {
 		};
 	});
 
-	const springs = Array.from({ length: n }, (_, i) =>
-		useSpring(() => (lit[i]() ? 100 : 0), () => bounce, still),
-	);
-
 	const off = gapPx(reach) + R;
 	const mid = ((c + off) * Math.PI) / 4;
 	const spots = Array.from({ length: n }, (_, i) =>
@@ -231,8 +199,8 @@ export function ActionFan(props: {
 	const deep = hideAt(c) / Math.SQRT2;
 	const hid = props.corner === "tl" ? { x: deep, y: deep } : { x: -deep, y: deep };
 
-	// 扇层外接盒（含 14pt 余量）：命中矩形盖住它，展开时平滑接驳指针。
-	const BLEED = 14;
+	// 扇层外接盒（含 16pt 余量）：给扇层实体尺寸而非 0×0，确保所有扇钮都在父视图命中范围内可正常点击。
+	const BLEED = 16;
 	const box = spots.reduce(
 		(b, s) => ({
 			l: Math.min(b.l, s.x - R - BLEED),
@@ -240,11 +208,13 @@ export function ActionFan(props: {
 			t: Math.min(b.t, s.y - R - BLEED),
 			d: Math.max(b.d, s.y + R + BLEED),
 		}),
-		{ l: 0, r: 0, t: 0, d: 0 },
+		{ l: Math.min(0, hid.x - R), r: Math.max(0, hid.x + R), t: Math.min(0, hid.y - R), d: Math.max(0, hid.y + R) },
 	);
-	const put = (a: number, b: number, u: number) => a + (b - a) * u;
 
-	const anchor = props.corner === "tl" ? { top: 0, left: 0 } : { top: 0, right: 0 };
+	const fanBoxPos =
+		props.corner === "tl"
+			? { left: box.l, top: box.t, width: box.r - box.l, height: box.d - box.t }
+			: { right: -box.r, top: box.t, width: box.r - box.l, height: box.d - box.t };
 
 	const closeFan = () => {
 		if (!isPinned()) {
@@ -253,59 +223,57 @@ export function ActionFan(props: {
 		}
 	};
 
+	// 预先构造每颗按钮的原生插值轨道，按钮节点只挂载一次、动画期间绝不重建。
+	const items = props.acts.slice(0, n).map((a, i) => {
+		const spot = spots[i];
+		const anim = anims[i];
+		return {
+			a,
+			tx: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.x, spot.x] }),
+			ty: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.y, spot.y] }),
+			sc: anim.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }),
+			op: anim.interpolate({ inputRange: [0, 0.18, 1], outputRange: [0, 1, 1] }),
+		};
+	});
+
 	return (
 		<View
-			style={{ position: "relative" }}
+			style={{ position: "relative", zIndex: on() ? 20 : undefined }}
 			onMouseEnter={handleEnter}
 			onMouseLeave={handleLeave}
 		>
 			{/* 卡 / 气泡：zIndex 1 压在扇层上——待命圆钮藏在它后面，滑出才露头。 */}
 			<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
 			<View
+				onMouseEnter={handleEnter}
+				onMouseLeave={handleLeave}
 				style={{
 					position: "absolute",
-					width: 0,
-					height: 0,
 					zIndex: 0,
-					pointerEvents: "box-none",
-					...anchor,
+					pointerEvents: on() ? "auto" : "none",
+					...fanBoxPos,
 				}}
 			>
-				{/* 命中矩形：展开时才收指针（收起时 none，不挡卡面）。 */}
-				<View
-					style={{
-						position: "absolute",
-						left: box.l,
-						top: box.t,
-						width: box.r - box.l,
-						height: box.d - box.t,
-						backgroundColor: "transparent",
-						pointerEvents: on() ? "auto" : "none",
-					}}
-				/>
-				{props.acts.slice(0, n).map((a, i) => {
-					const spot = spots[i];
-					const u = clamp(springs[i]() / 100, 0, 1.4);
-					return (
-						<View
-							testID={`action-fan-${a.id}`}
-							accessibilityElementsHidden={!on()}
-							style={{
-								position: "absolute",
-								top: 0,
-								left: 0,
-								width: DOT,
-								height: DOT,
-								marginTop: -R,
-								marginLeft: -R,
-								translate: [put(hid.x, spot.x, u), put(hid.y, spot.y, u)],
-								scale: 0.82 + 0.18 * Math.min(u, 1),
-							}}
-						>
-							{a.node(closeFan, (v) => internalPinned.set(v))}
-						</View>
-					);
-				})}
+				{items.map(({ a, tx, ty, sc, op }) => (
+					<View
+						testID={`action-fan-${a.id}`}
+						accessibilityElementsHidden={!on()}
+						style={{
+							position: "absolute",
+							left: -box.l,
+							top: -box.t,
+							width: DOT,
+							height: DOT,
+							marginTop: -R,
+							marginLeft: -R,
+							opacity: op,
+							translate: [tx, ty],
+							scale: sc,
+						}}
+					>
+						{a.node(closeFan, (v) => internalPinned.set(v))}
+					</View>
+				))}
 			</View>
 		</View>
 	);
