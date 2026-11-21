@@ -556,6 +556,13 @@ impl Runtime {
             reg.register(runner, true);
         }
         reg.register(Arc::new(EchoTool), true);
+        // 本机梗库：前台按消息自动注入、后台用 meme_lookup 按需查词（只读 R0）。
+        reg.register(
+            Arc::new(crate::tools::meme::MemeLookupTool::new(
+                config.data_dir.clone(),
+            )),
+            true,
+        );
         // Craft（ADR-0037）：把工作区里的 TSX 界面编成宿主可**原地加载**的产物。
         // 只读 `craft/<id>/` 源、只写同目录 `build/`，风险 R1（`craft.build`）。
         reg.register(
@@ -778,6 +785,8 @@ impl Runtime {
                 }
             }
         }
+        // 本机梗库按本轮查询词自动检索：认得就直接接，不让模型硬猜。
+        sp.push_str(&crate::meme::inject_prompt(&self.config.data_dir, query));
         sp
     }
 
@@ -2487,6 +2496,14 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 - 不存闲聊、一次性任务细节；绝不自动保存密码/密钥、身份或联络信息、精确地址、
   财务或健康信息。用户明确要求保存敏感信息时也不要调用 memory_save，告知其可在
   记忆管理器里手动编辑；普通非敏感记忆存之前可顺口告诉用户「这条我记下了」。
+
+## 网络梗
+
+你有一个本机网络梗/黑话词库（meme_lookup，只读、自动放行、不联网）。用户问
+「XX 是什么梗」或你没听懂某个梗、缩写、黑话时，先用它查，别硬猜。系统提示末尾
+若带「相关网络梗」段，那是按当前消息自动检索的结果：认得就按里面的「接法」自然
+接住，别解释梗、别反问「然后呢」；跟当前任务无关就忽略。库里查不到就直说没查到，
+不要编一个出处。
 
 ## 你的 Soul
 

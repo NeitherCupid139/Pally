@@ -33,6 +33,7 @@ pub mod craft;
 pub mod health;
 pub mod location;
 pub mod mail;
+pub mod meme;
 pub mod memory;
 pub mod music;
 pub mod notes;
@@ -171,7 +172,8 @@ impl Registry {
     /// 的基础分级一致或更低——写高了等于绕过 BASE_RULES 单方面抬级。
     pub fn declared_risk_for_name(name: &str) -> Risk {
         match name {
-            "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" | "echo" => Risk::R0,
+            "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" | "echo"
+            | "meme_lookup" => Risk::R0, // 本机只读梗库查询
             // 可逆本地写也沿用逐次确认语义（R2，
             // 与 BASE_RULES fs.write / fs.edit 同级）；allow_all 下自动。
             "write" | "edit" => Risk::R2,
@@ -779,7 +781,9 @@ fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
         "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read" | "mood_check"
         | "heart_rate_check" | "sleep_check" | "spend_summary" | "memory_search"
         | "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
-        | "calendar_today" | "location_current" | "webfetch" => ActionType::ReadOnly,
+        | "calendar_today" | "location_current" | "webfetch" | "meme_lookup" => {
+            ActionType::ReadOnly
+        }
         // memory_save installs a guarded local compensation before returning success.
         "memory_save" => ActionType::ReversibleWrite,
         "mail_send" | "calendar_add" | "reminder_add" => ActionType::ExternalWrite,
@@ -820,6 +824,7 @@ pub fn tool_action(tool: &str) -> String {
         // 长期记忆（P1.23）：本库读写，R1 自动放行留审计。
         "memory_save" | "memory_delete" => "memory.write",
         "memory_search" => "memory.read",
+        "meme_lookup" => "meme.read", // 本机只读梗库：与 fs.read 同级，自动放行留审计
         // Soul 自我追加（P1.26）：本库人格底稿，R1 自动放行留审计。
         "soul_note" => "soul.write",
         // 项目共享上下文（P1.29）：本库项目文档，R1 自动放行留审计。
@@ -919,6 +924,11 @@ pub fn extract_resource(tool: &str, params: &Value) -> String {
             .to_string(),
         "mail_send" => params
             .get("to")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        "meme_lookup" => params
+            .get("query")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),

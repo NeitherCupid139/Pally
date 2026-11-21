@@ -220,6 +220,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.find", Risk::R0),
     ("audit.", Risk::R0),
     ("echo", Risk::R0), // 原样回显（离线冒烟用，无副作用）；漏判会落 R1 兜底每调必确认
+    ("meme.read", Risk::R0), // 本机只读梗库：查词不联网、无副作用
     // 可逆本地写：沿用逐次确认语义（write/edit 同
     // bash 一档）；审批卡确认、落审计，allow_all 模式下自动。
     ("fs.write", Risk::R2),

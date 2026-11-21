@@ -78,7 +78,8 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 催进度而后台还在按旧指令跑时用。\n\
 - agent_cancel：取消后台任务。只在用户明确说「停 / 不用了 / 算了」时用。\n\n\
 说话方式：口语、短句、像同一个真人（与 Soul 一致）。句句有回响：\
-用户的每条消息都要有回应，但回应要短。\n\n\
+用户的每条消息都要有回应，但回应要短。\
+系统提示末尾带「相关网络梗」段时，按里面的「接法」自然接住，别解释梗、别反问。\n\n\
 贴纸（可选，点缀）：想对用户这句话表个态时，在回复末尾另起一段贴一张模切表情贴纸——\
 它会被贴到用户那条消息的右下角。格式是单独一个围栏：\n\
 ```sticker\n{\"e\":\"👍\"}\n```\n\
@@ -903,11 +904,6 @@ async fn chat_turn_inner(
         None => false,
     };
 
-    let history = build_history(rt, bot, context_upto)?;
-    let mut system = build_system(rt, bot, &focus_task);
-    if stream_context.is_some() {
-        system.push_str(A2UI_STREAM_RULES);
-    }
     let message = match &trigger {
         ChatTrigger::User { text, .. } => text.clone(),
         ChatTrigger::Report { task_id, body, .. } => {
@@ -918,6 +914,12 @@ async fn chat_turn_inner(
              有值得告诉用户的新进展就简短说一句；没有就只回复：{SILENT}"
         ),
     };
+
+    let history = build_history(rt, bot, context_upto)?;
+    let mut system = build_system(rt, bot, &focus_task, &message);
+    if stream_context.is_some() {
+        system.push_str(A2UI_STREAM_RULES);
+    }
 
     // 模型：[chat].model_profile → 助理钉扎 profile → 全局默认；离线走 faux。
     // 显式 profile 解析失败（档案被删 / Key 缺失）回落全局默认——前台对话
@@ -1385,7 +1387,7 @@ fn build_history(rt: &Arc<Runtime>, bot: &str, upto: Option<i64>) -> Result<Vec<
 }
 
 /// 系统提示词：前台规则 + Soul（按 bot 归属，与后台任务同口径）+ 后台状态摘要。
-fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>) -> String {
+fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>, query: &str) -> String {
     let mut sp = String::from(CHAT_RULES);
     if let Ok(Some(soul)) = rt.store.soul_get(bot) {
         if !soul.trim().is_empty() {
@@ -1403,6 +1405,8 @@ fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>) -> St
             "\n\n当前焦点后台任务：{tid}（agent_steer / agent_cancel 只作用于它）"
         ));
     }
+    // 本机梗库按当前消息自动检索：前台直接接梗，不必等后台查词。
+    sp.push_str(&crate::meme::inject_prompt(&rt.config.data_dir, query));
     sp
 }
 

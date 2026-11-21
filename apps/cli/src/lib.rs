@@ -59,6 +59,7 @@ pub mod logging;
 pub mod mail_card;
 pub mod map;
 pub mod mcp;
+pub mod meme;
 pub mod model;
 pub mod nat;
 pub mod plugin;
