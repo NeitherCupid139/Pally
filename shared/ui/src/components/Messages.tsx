@@ -307,7 +307,7 @@ function BotCardRow(props: { children: JSX.Element; spotlight?: () => boolean })
   )
 }
 
-/** 依次弹跳的三点；模糊副层让相邻点在靠近时产生黏连感。 */
+/** 依次弹跳的三点：纯原生动画值驱动，不再叠实时 blur/contrast 滤镜。 */
 function GooDots() {
   const dots = [0, 1, 2].map((i) => {
     const y = createAnimatedValue(0)
@@ -319,17 +319,8 @@ function GooDots() {
     }
     return { i, y, scale }
   })
-  const layer = (soft: boolean) => (
-    <View
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        width: 42,
-        height: 24,
-        ...(soft ? { filter: "blur(2px) contrast(12)", opacity: 0.55 } : {}),
-      }}
-    >
+  return (
+    <View style={{ width: 42, height: 24, position: "relative" }}>
       {dots.map((dot) => (
         <View
           style={{
@@ -344,12 +335,6 @@ function GooDots() {
           }}
         />
       ))}
-    </View>
-  )
-  return (
-    <View style={{ width: 42, height: 24, position: "relative" }}>
-      {layer(true)}
-      {layer(false)}
     </View>
   )
 }

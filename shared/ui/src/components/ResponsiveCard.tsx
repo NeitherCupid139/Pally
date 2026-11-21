@@ -58,65 +58,29 @@ export function ResponsiveWidgetCard(props: {
   const effectiveSize = () =>
     resizable ? resolveWidgetCardSize(preferredSize(), availableWidth()) : "small"
 
-  // 宽度弹簧（NSH 原生动画不支持绑定 width，沿用 Chat 灵动岛同款 rAF 弹簧积分）：
-  // 切换 small(300) ↔ medium(600) 时平滑伸缩，ActionFan 紧贴右上角随之滑动。
+  // 宽度过渡：width 不能被 AnimatedValue 绑定，但能走样式的原生 transition。
+  // 一次提交新宽度 + transition（spring）让 UI 线程插值，不再逐帧写 JS。
   const targetWidth = () => WIDGET_SIZE[effectiveSize()].width
   const frameWidth = signal(targetWidth())
   const animating = signal(false)
-  const spring = { w: targetWidth(), v: 0 }
-  let raf = 0
 
   const contentOpacity = createAnimatedValue(1)
   const contentScale = createAnimatedValue(1)
   let lastSize: WidgetSize = effectiveSize()
-
-  const wakeSpring = (to: number) => {
-    if (reduceMotion() || Math.abs(to - spring.w) < 0.5) {
-      if (raf) {
-        cancelAnimationFrame(raf)
-        raf = 0
-      }
-      spring.w = to
-      spring.v = 0
-      if (frameWidth() !== to) frameWidth.set(to)
-      if (animating()) animating.set(false)
-      return
-    }
-    animating.set(true)
-    if (raf) return
-    const K = 360
-    const C = 32
-    let prev = 0
-    const tick = (t: number) => {
-      const dt = prev ? Math.min(2.5, Math.max(0, (t - prev) / 16.67)) : 1
-      prev = t
-      const h = dt / 60
-      const goal = targetWidth()
-      const nv = spring.v + ((goal - spring.w) * K - spring.v * C) * h
-      const nw = spring.w + nv * h
-      if (Math.abs(goal - nw) < 0.35 && Math.abs(nv) < 0.35) {
-        spring.w = goal
-        spring.v = 0
-        frameWidth.set(goal)
-        animating.set(false)
-        raf = 0
-        return
-      }
-      spring.w = nw
-      spring.v = nv
-      frameWidth.set(nw)
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-  }
 
   effect(() => {
     if (!resizable) return
     const next = effectiveSize()
     if (next === lastSize) return
     lastSize = next
-    wakeSpring(WIDGET_SIZE[next].width)
+    frameWidth.set(WIDGET_SIZE[next].width)
     if (!reduceMotion()) {
+      animating.set(true)
+      if (settleTimer !== null) clearTimeout(settleTimer)
+      settleTimer = setTimeout(() => {
+        animating.set(false)
+        settleTimer = null
+      }, 420)
       contentOpacity.set(0.35)
       contentScale.set(0.975)
       void contentOpacity.timing(1, { duration: TDuration.fast, easing: TEase.smoothOut })
@@ -125,10 +89,11 @@ export function ResponsiveWidgetCard(props: {
   })
 
   let pinTimer: ReturnType<typeof setTimeout> | null = null
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
   effect(() => () => {
-    if (raf) {
-      cancelAnimationFrame(raf)
-      raf = 0
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer)
+      settleTimer = null
     }
     if (pinTimer !== null) {
       clearTimeout(pinTimer)
@@ -184,6 +149,8 @@ export function ResponsiveWidgetCard(props: {
           maxWidth: "100%",
           borderRadius: cornerRadius,
           overflow: animating() ? "hidden" : "visible",
+          transitionProperty: reduceMotion() ? "none" : "width",
+          transitionTimingFunction: "spring(360, 32)",
         }}
       >
         <View

@@ -1797,8 +1797,8 @@ function SettingsDetail(props: {
             flexShrink: 0,
             borderBottomWidth: 1,
             borderBottomColor: "rgba(0,0,0,0.06)",
-            backgroundColor: "rgba(255,255,255,0.85)",
-            backdropFilter: "blur(10px)",
+            backgroundColor: "rgba(255,255,255,0.92)",
+            backdropFilter: "blur(4px)",
           }}
         >
           <View style={{ height: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 }}>
