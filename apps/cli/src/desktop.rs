@@ -28,6 +28,9 @@ pub const PREFERRED_SESSION: &str = "pally";
 /// 目标的新鲜窗口：最近这么久内有过 agent-desktop 调用才截图/上注册表。
 const TARGET_FRESH_MS: i64 = 120_000;
 const POLL_SECS: u64 = 2;
+/// 面板预览缩略图上限（最长边）与 JPEG 质量。
+const FRAME_MAX_DIM: u32 = 960;
+const FRAME_QUALITY: u8 = 75;
 /// 每个目标在磁盘上保留的最新帧数。
 const KEEP_FRAMES: usize = 3;
 /// 单条截图命令的超时（进程 spawn 每帧一次，比常驻流重）。
@@ -188,7 +191,11 @@ async fn watch(data_dir: PathBuf) {
                     };
                     let final_path = frames_dir.join(format!("{frame_name}-{seq}.jpg"));
                     let tmp = frames_dir.join(format!(".{frame_name}-{seq}.tmp"));
-                    if shoot(&t, &tmp).await && promote(&tmp, &final_path).await {
+                    if shoot(&t, &tmp).await && {
+                        let _ =
+                            crate::util::downscale_frame(&tmp, FRAME_MAX_DIM, FRAME_QUALITY).await;
+                        promote(&tmp, &final_path).await
+                    } {
                         upsert(BrowserSessionView {
                             name: if t.app.is_empty() {
                                 "frontmost".to_string()

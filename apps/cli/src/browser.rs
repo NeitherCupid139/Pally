@@ -31,6 +31,9 @@ const BIN: &str = "agent-browser";
 pub const PREFERRED_SESSION: &str = "pally";
 const POLL_SECS: u64 = 2;
 const FRAME_MAX_FPS: u32 = 2;
+/// 面板预览只需缩略图：落盘前按最长边压到 960、JPEG 质量 75。
+const FRAME_MAX_DIM: u32 = 960;
+const FRAME_QUALITY: u8 = 75;
 /// 每个会话在磁盘上保留的最新帧数（旧帧即删，消费方早已换新名）。
 const KEEP_FRAMES: usize = 3;
 
@@ -310,9 +313,12 @@ async fn write_frame(
     let final_path = frames_dir.join(format!("{session}-{seq}.jpg"));
     let tmp = frames_dir.join(format!(".{session}-{seq}.tmp"));
     // rename 原子替换：消费方永远看不到半张帧。
-    if tokio::fs::write(&tmp, &bytes).await.is_err()
-        || tokio::fs::rename(&tmp, &final_path).await.is_err()
-    {
+    if tokio::fs::write(&tmp, &bytes).await.is_err() {
+        return false;
+    }
+    // 缩略失败就保留原帧，观察面仍可用；成功则写回 tmp 后再原子换名。
+    let _ = crate::util::downscale_frame(&tmp, FRAME_MAX_DIM, FRAME_QUALITY).await;
+    if tokio::fs::rename(&tmp, &final_path).await.is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
         return false;
     }

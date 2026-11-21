@@ -84,6 +84,39 @@ pub async fn prune_frames(frames_dir: &std::path::Path, keep: &[String]) -> usiz
     removed
 }
 
+/// 把观察面 JPEG 帧压到面板预览尺寸，避免 Retina 全尺寸图在原生图片缓存里占几 MB。
+/// macOS 用系统自带的 `sips`（不引图像库依赖）；其它平台原样保留，功能降级不报错。
+pub async fn downscale_frame(path: &std::path::Path, max_dim: u32, quality: u8) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let out = path.with_extension("resized.jpg");
+        let status = tokio::process::Command::new("sips")
+            .arg("-Z")
+            .arg(max_dim.to_string())
+            .arg("--setProperty")
+            .arg("format")
+            .arg("jpeg")
+            .arg("--setProperty")
+            .arg("formatOptions")
+            .arg(quality.to_string())
+            .arg(path)
+            .arg("--out")
+            .arg(&out)
+            .status()
+            .await;
+        if matches!(status, Ok(s) if s.success()) && tokio::fs::rename(&out, path).await.is_ok() {
+            return true;
+        }
+        let _ = tokio::fs::remove_file(&out).await;
+        false
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (path, max_dim, quality);
+        true
+    }
+}
+
 /// 展示用短 id：取尾部 8 位（UUIDv7 前 48 位是毫秒时间戳，取前缀会撞）。
 pub fn short(id: &str) -> String {
     let mut start = id.len().saturating_sub(8);
