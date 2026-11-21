@@ -158,27 +158,38 @@ impl Identity {
         Ok(b64(&self.signing_key()?.sign(data).to_bytes()))
     }
 
-    /// 读取（或创建）本机身份。
+    /// 读取（或创建）本机身份：统一存于 `<data_dir>/secrets.db`（单主密钥加密），
+    /// 若磁盘仍残留旧版明文 `federation.json`，首次读取时自动迁入密钥库并移除明文文件。
     pub fn load_or_create(
         data_dir: &std::path::Path,
         device_id: &str,
         now_ms: i64,
     ) -> Result<Self> {
-        let path = data_dir.join("federation.json");
-        if let Ok(raw) = std::fs::read_to_string(&path) {
+        let store = crate::secret::Store::open_named_in(data_dir, "federation-identity")?;
+        if let Some(raw) = store.get_named()? {
             if let Ok(id) = serde_json::from_str::<Identity>(&raw) {
                 return Ok(id);
             }
         }
-        let id = Identity::generate(device_id, now_ms);
-        std::fs::create_dir_all(data_dir)?;
-        std::fs::write(&path, serde_json::to_vec_pretty(&id)?)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        let legacy_path = data_dir.join("federation.json");
+        if let Ok(raw) = std::fs::read_to_string(&legacy_path) {
+            if let Ok(id) = serde_json::from_str::<Identity>(&raw) {
+                if store.set_named(&raw).is_ok() {
+                    let _ = std::fs::remove_file(&legacy_path);
+                }
+                return Ok(id);
+            }
         }
+        let id = Identity::generate(device_id, now_ms);
+        id.save(data_dir)?;
         Ok(id)
+    }
+
+    /// 将本机身份（含私钥）加密保存到 `<data_dir>/secrets.db`。
+    pub fn save(&self, data_dir: &std::path::Path) -> Result<()> {
+        let store = crate::secret::Store::open_named_in(data_dir, "federation-identity")?;
+        let raw = serde_json::to_string(self)?;
+        store.set_named(&raw)
     }
 }
 

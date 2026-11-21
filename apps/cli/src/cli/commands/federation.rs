@@ -746,12 +746,5 @@ fn local_device_id(data_dir: &std::path::Path) -> String {
 }
 
 fn save_identity(data_dir: &std::path::Path, id: &federation::Identity) -> Result<()> {
-    let path = data_dir.join("federation.json");
-    std::fs::write(&path, serde_json::to_vec_pretty(id)?)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
+    id.save(data_dir)
 }
