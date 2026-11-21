@@ -59,7 +59,8 @@ const BUNDLE_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh/bundle.
 /// 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
 ///
 /// `shared/ui` 只加载 `images.unsplash.com` 的远程图片与 `tile.openstreetmap.org`
-/// 的地图底图（ADR-0022），另用 `clipboard` 做消息「复制」（纯本机写入、用户主动触发）；
+/// 的地图底图（ADR-0022），另用 `clipboard` 做消息「复制」（纯本机写入、用户主动触发）
+/// 与 `speech` 做语音输入（系统语音识别，首次使用时由系统弹窗授权）；
 /// webview / statusBar 不授。
 /// **特别注意**：绝不授予 loopback 网络——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
 /// 授予内容单一真源是 `shared/host-capabilities.json`（iOS 侧由 sync.sh 拷贝到

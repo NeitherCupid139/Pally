@@ -28,7 +28,7 @@ import {
 	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
-import { T } from "./kit";
+import { Spinner, T } from "./kit";
 import { Icons } from "../Icons";
 
 // ---------------------------------------------------------------------------
@@ -56,9 +56,28 @@ export const VOICE_CAPTIONS: Record<VoicePhase, string> = {
 	thinking: "请稍候",
 };
 
-const DEMO_WORDS = "帮我找一家附近安静、Wi-Fi 稳定的咖啡馆，下午去办公".split("");
 const DEMO_WORD_MS = 120;
 const VOICE_STRENGTH = 0.6;
+const STOP_FINALIZE_TIMEOUT_MS = 4000;
+
+function speechErrorMessage(code: string | null | undefined): string | null {
+	switch (code) {
+		case "no-speech":
+			return null;
+		case "not-allowed":
+			return "请在系统设置中允许 Pally 使用麦克风和语音识别";
+		case "audio-capture":
+			return "无法访问麦克风，请检查输入设备";
+		case "network":
+			return "语音识别暂时不可用，请检查网络连接";
+		case "language-not-supported":
+			return "当前系统语言暂不支持语音识别";
+		case "unavailable":
+			return "当前环境不支持语音识别";
+		default:
+			return "语音识别失败，请重试";
+	}
+}
 
 // ---------------------------------------------------------------------------
 // 主题令牌映射（--stage-* → Pally T 色板）
@@ -442,12 +461,15 @@ const WAVE_DELAYS = [0, 270, 540, 135, 405] as const;
 
 export function VoiceMicButton(props: {
 	live: () => boolean;
+	/** 正在识别/收尾阶段：用加载旋转动画替代声波条，不显示文字提示。 */
+	loading?: () => boolean;
 	label: () => string;
 	onPress: () => void;
 	size?: number;
 }) {
 	const size = props.size ?? 48;
 	const scaleRatio = size / 48;
+	const isLoading = () => !!props.loading?.();
 	const bars = WAVE_HEIGHTS.map((h, idx) => ({
 		h: Math.max(4, Math.round(h * scaleRatio)),
 		delay: WAVE_DELAYS[idx],
@@ -455,7 +477,7 @@ export function VoiceMicButton(props: {
 	}));
 
 	effect(() => {
-		const isLive = props.live();
+		const isLive = props.live() && !isLoading();
 		const still = reduceMotion();
 		for (const bar of bars) {
 			if (isLive && !still) {
@@ -474,7 +496,10 @@ export function VoiceMicButton(props: {
 	return (
 		<Button
 			accessibilityLabel={props.label()}
-			onPress={props.onPress}
+			onPress={() => {
+				if (isLoading()) return;
+				props.onPress();
+			}}
 			style={{
 				width: size,
 				height: size,
@@ -487,36 +512,43 @@ export function VoiceMicButton(props: {
 				transitionDuration: reduceMotion() ? 0 : PRESS_DUR_MS,
 				transitionTimingFunction: "ease-out",
 			}}
-			hoverStyle={{ backgroundColor: vaBtnHoverBg() }}
+			hoverStyle={isLoading() ? {} : { backgroundColor: vaBtnHoverBg() }}
 			activeStyle={
-				reduceMotion()
+				reduceMotion() || isLoading()
 					? {}
 					: { transform: [{ scale: PRESS_SCALE_MIC }] }
 			}
 			focusStyle={{ boxShadow: vaFocusShadow() }}
 		>
-			<View
-				accessibilityElementsHidden
-				style={{
-					flexDirection: "row",
-					alignItems: "center",
-					justifyContent: "center",
-					gap: 2,
-					height: Math.round(20 * scaleRatio),
-				}}
-			>
-				{bars.map((bar) => (
+			<If
+				when={isLoading()}
+				else={
 					<View
+						accessibilityElementsHidden
 						style={{
-							width: 2,
-							height: bar.h,
-							borderRadius: 1,
-							backgroundColor: props.live() ? T.accent : T.foreground,
-							transform: [{ scaleY: bar.scaleY }],
+							flexDirection: "row",
+							alignItems: "center",
+							justifyContent: "center",
+							gap: 2,
+							height: Math.round(20 * scaleRatio),
 						}}
-					/>
-				))}
-			</View>
+					>
+						{bars.map((bar) => (
+							<View
+								style={{
+									width: 2,
+									height: bar.h,
+									borderRadius: 1,
+									backgroundColor: props.live() ? T.accent : T.foreground,
+									transform: [{ scaleY: bar.scaleY }],
+								}}
+							/>
+						))}
+					</View>
+				}
+			>
+				<Spinner size={Math.max(14, Math.round(20 * scaleRatio))} color={T.accent} />
+			</If>
 		</Button>
 	);
 }
@@ -546,6 +578,8 @@ export interface VoiceController {
 	tokens: () => string[];
 	revealedCount: () => number;
 	demoMode: () => boolean;
+	error: () => string | null;
+	clearError: () => void;
 	level: AnimatedValue;
 	processing: AnimatedValue;
 	beamOpacity: AnimatedValue;
@@ -555,7 +589,7 @@ export interface VoiceController {
 	dispose: () => void;
 }
 
-/** 语音输入状态机（供内联输入框与独立录音卡共用：含 Speech 识别、演示模式、光晕电平与思考态过渡）。 */
+/** 语音输入状态机（供内联输入框与独立录音卡共用：正常会话始终走真实原生 Speech 识别；仅在显式传入 `demoText` 的新手引导里演示）。 */
 export function createVoiceController(options: {
 	demoText?: () => string | null;
 	onComplete: (text: string) => void;
@@ -565,14 +599,35 @@ export function createVoiceController(options: {
 	const tokens = signal<string[]>([]);
 	const revealedCount = signal(0);
 	const demoMode = signal(false);
+	const error = signal<string | null>(null);
 	const level = createAnimatedValue(0.06);
 	const processing = createAnimatedValue(0);
 	const beamOpacity = createAnimatedValue(0);
 
 	let session: SpeechSession | null = null;
+	let latestTranscript = "";
 	let timers: ReturnType<typeof setTimeout>[] = [];
+	let errorTimer: ReturnType<typeof setTimeout> | null = null;
 	let levelInterval: ReturnType<typeof setInterval> | null = null;
 	let mounted = true;
+
+	const clearError = () => {
+		if (errorTimer !== null) {
+			clearTimeout(errorTimer);
+			errorTimer = null;
+		}
+		error.set(null);
+	};
+
+	const reportError = (msg: string | null) => {
+		clearError();
+		if (!msg || !mounted) return;
+		error.set(msg);
+		errorTimer = setTimeout(() => {
+			errorTimer = null;
+			if (mounted) error.set(null);
+		}, 4500);
+	};
 
 	const clearTimers = () => {
 		for (const t of timers) clearTimeout(t);
@@ -583,13 +638,10 @@ export function createVoiceController(options: {
 		}
 	};
 
-	const stopSession = (abort: boolean) => {
-		if (!session) return;
-		const s = session;
-		session = null;
+	const disposeSession = (s: SpeechSession | null, abort: boolean) => {
+		if (!s) return;
 		try {
 			if (abort) s.abort();
-			else s.stop();
 		} catch {
 			// 已结束的会话忽略
 		}
@@ -598,6 +650,12 @@ export function createVoiceController(options: {
 		} catch {
 			// 忽略释放错误
 		}
+	};
+
+	const abortActiveSession = () => {
+		const s = session;
+		session = null;
+		disposeSession(s, true);
 	};
 
 	const later = (fn: () => void, ms: number) => {
@@ -612,6 +670,17 @@ export function createVoiceController(options: {
 		void processing.timing(0, { duration: 220, easing: EASE_SMOOTH_OUT });
 		void level.timing(0.06, { duration: 220, easing: EASE_SMOOTH_OUT });
 		void beamOpacity.timing(0, { duration: 220, easing: EASE_SMOOTH_OUT });
+	};
+
+	const finishIdle = (finalText?: string) => {
+		clearTimers();
+		resetBeam();
+		phase.set("idle");
+		tokens.set([]);
+		revealedCount.set(0);
+		latestTranscript = "";
+		const trimmed = finalText?.trim() ?? "";
+		if (trimmed) options.onComplete(trimmed);
 	};
 
 	const startLevelPulse = () => {
@@ -634,24 +703,23 @@ export function createVoiceController(options: {
 		levelInterval = setInterval(tick, 90);
 	};
 
-	const finishThinking = (finalText: string) => {
+	const enterThinking = () => {
 		clearTimers();
 		phase.set("thinking");
 		void level.timing(0.14, { duration: 240, easing: EASE_SMOOTH_OUT });
 		void processing.timing(1, { duration: 260, easing: EASE_SMOOTH_OUT });
-		later(() => {
-			resetBeam();
-			phase.set("idle");
-			tokens.set([]);
-			revealedCount.set(0);
-			const trimmed = finalText.trim();
-			if (trimmed) options.onComplete(trimmed);
-		}, reduceMotion() ? 220 : 850);
 	};
 
-	const startDemo = (customText?: string) => {
-		const words = customText ? tokenizeTranscript(customText) : DEMO_WORDS;
-		const fullText = customText ?? DEMO_WORDS.join("");
+	const finishThinking = (finalText: string) => {
+		enterThinking();
+		later(() => {
+			finishIdle(finalText);
+		}, reduceMotion() ? 220 : 650);
+	};
+
+	const startDemo = (customText: string) => {
+		const words = tokenizeTranscript(customText);
+		const fullText = customText;
 		demoMode.set(true);
 		clearTimers();
 		tokens.set(words);
@@ -675,10 +743,12 @@ export function createVoiceController(options: {
 	};
 
 	const start = () => {
+		clearError();
 		clearTimers();
-		stopSession(true);
+		abortActiveSession();
 		tokens.set([]);
 		revealedCount.set(0);
+		latestTranscript = "";
 		demoMode.set(false);
 		const scripted = options.demoText?.()?.trim();
 		if (scripted) {
@@ -690,56 +760,84 @@ export function createVoiceController(options: {
 		void processing.timing(0, { duration: 180, easing: EASE_SMOOTH_OUT });
 		startLevelPulse();
 
-		// 优先走 NSH 原生 Speech API；未授权或平台不支持时平滑切到语音动效演示
+		// 正式会话始终走 NSH 原生系统 Speech 识别，不再回落到模拟文本。
 		void Speech.available()
 			.then((ok) => {
 				if (!mounted || phase() !== "listening") return;
 				if (!ok) {
-					startDemo();
+					finishIdle();
+					reportError(speechErrorMessage("unavailable"));
 					return;
 				}
 				try {
 					const s = Speech.start({ interim: true });
 					session = s;
 					s.on("result", (res) => {
-						if (!mounted) return;
+						if (!mounted || session !== s) return;
+						latestTranscript = res.text;
 						const nextTokens = tokenizeTranscript(res.text);
 						tokens.set(nextTokens);
 						revealedCount.set(nextTokens.length);
 					});
 					s.on("end", (end) => {
-						if (!mounted) return;
-						session = null;
-						if (end.error && !end.text.trim()) {
-							// 权限未授或平台不可用 → 切到语音动效演示，不卡死
-							startDemo();
+						const isCurrent = session === s;
+						if (isCurrent) session = null;
+						disposeSession(s, false);
+						if (!mounted || !isCurrent) return;
+						const finalText = (end.text || latestTranscript).trim();
+						if (end.error && !finalText) {
+							finishIdle();
+							reportError(speechErrorMessage(end.error));
 							return;
 						}
-						if (end.text.trim()) {
-							finishThinking(end.text);
-						} else {
-							clearTimers();
-							phase.set("idle");
-							resetBeam();
-						}
+						finishIdle(finalText);
 					});
-				} catch {
-					startDemo();
+				} catch (err) {
+					finishIdle();
+					const code = (err as { code?: string } | null)?.code;
+					reportError(
+						code === "ERR_ACCESS_DENIED"
+							? "应用未授予语音识别能力"
+							: speechErrorMessage("failed"),
+					);
 				}
 			})
 			.catch(() => {
-				if (mounted && phase() === "listening") startDemo();
+				if (mounted && phase() === "listening") {
+					finishIdle();
+					reportError(speechErrorMessage("unavailable"));
+				}
 			});
 	};
 
 	const tapMic = () => {
 		if (phase() === "listening") {
 			if (session) {
-				stopSession(false);
-			} else {
+				// 停止收音并切到识别加载态；保留 session 等待原生最终 result 与 end 事件后再释放。
+				const activeSession = session;
+				enterThinking();
+				try {
+					activeSession.stop();
+				} catch {
+					session = null;
+					disposeSession(activeSession, false);
+					finishIdle(latestTranscript);
+					return;
+				}
+				later(() => {
+					if (session === activeSession && phase() === "thinking") {
+						session = null;
+						disposeSession(activeSession, true);
+						finishIdle(latestTranscript);
+					}
+				}, STOP_FINALIZE_TIMEOUT_MS);
+			} else if (demoMode()) {
 				clearTimers();
 				revealedCount.set(tokens().length);
 				finishThinking(tokens().join(""));
+			} else {
+				// 仍在等待 Speech.available() 返回时再次点击：直接取消回常态。
+				finishIdle();
 			}
 		} else if (phase() === "idle") {
 			start();
@@ -747,19 +845,18 @@ export function createVoiceController(options: {
 	};
 
 	const cancel = () => {
+		clearError();
 		clearTimers();
-		stopSession(true);
-		phase.set("idle");
-		tokens.set([]);
-		revealedCount.set(0);
-		resetBeam();
+		abortActiveSession();
+		finishIdle();
 		options.onCancel?.();
 	};
 
 	const dispose = () => {
 		mounted = false;
+		clearError();
 		clearTimers();
-		stopSession(true);
+		abortActiveSession();
 	};
 
 	return {
@@ -770,6 +867,8 @@ export function createVoiceController(options: {
 		tokens,
 		revealedCount,
 		demoMode,
+		error,
+		clearError,
 		level,
 		processing,
 		beamOpacity,
@@ -807,7 +906,6 @@ export function VoiceRecorderPanel(props: {
 	const level = ctrl.level;
 	const proc = ctrl.processing;
 	const live = ctrl.live;
-	const caption = ctrl.caption;
 	const onTapMic = ctrl.tapMic;
 	const onCancel = ctrl.cancel;
 
@@ -888,12 +986,12 @@ export function VoiceRecorderPanel(props: {
 					</If>
 				</View>
 
-				{/* 底部：SwapText 状态字幕 + 5 根声波条圆按钮 */}
+				{/* 底部：5 根声波条圆按钮（识别中切加载动画） */}
 				<View style={{ alignItems: "center", gap: 10 }}>
-					<SwapText value={caption} />
 					<VoiceMicButton
 						live={live}
-						label={() => (live() ? "停止录音" : "开始说话")}
+						loading={() => phase() === "thinking"}
+						label={() => (phase() === "thinking" ? "正在识别" : live() ? "停止录音" : "开始说话")}
 						onPress={onTapMic}
 						size={48}
 					/>

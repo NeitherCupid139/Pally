@@ -70,6 +70,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
          授权框文案就是这句；没有它 CoreLocation 直接不给授权。 -->
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>用于在助理需要时取一次当前位置（天气 / 附近 / 路线等）；坐标只发给你自己的 Pally。</string>
+    <!-- 语音输入：使用系统麦克风与语音识别将语音转为对话文字。 -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>用于语音输入，将你说的话转为文字发送给助理。</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>用于语音输入，通过系统语音识别将你说的话转为文字。</string>
 ${sparkle_plist}
 </dict>
 </plist>

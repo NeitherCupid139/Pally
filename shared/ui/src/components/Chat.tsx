@@ -41,7 +41,7 @@ import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "../../../components/src/kit/motion"
-import { BubbleTail, FloatingBubbleRow, StreamWord, SwapText, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
+import { BubbleTail, FloatingBubbleRow, StreamWord, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { T } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
@@ -515,6 +515,16 @@ function Composer(props: {
           onClose={() => props.onCancelQuote?.()}
         />
       </If>
+      {/* 语音识别异常提示（如系统未授权麦克风或语音识别）：简洁展示、可关闭，不再静默回落模拟文本。 */}
+      <If when={!!voice.error()}>
+        <Alert
+          status="warning"
+          title={voice.error() ?? ""}
+          width="100%"
+          closable
+          onClose={() => voice.clearError()}
+        />
+      </If>
       {/* 统一输入框：语音输入直接在同一胶囊内点亮 VoiceBeam 底部光晕、逐字流式转写与 5 根声波按钮，不切换成独立弹窗卡片。 */}
       <VoiceBeam
         level={voice.level}
@@ -702,54 +712,25 @@ function Composer(props: {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
                   paddingHorizontal: 4,
                   paddingVertical: 4,
                 }}
               >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <If
-                    when={voice.tokens().length > 0}
-                    else={
-                      <SwapText
-                        value={() => (voice.live() ? "正在聆听，请说话…" : voice.caption())}
-                        style={{
-                          fontSize: 15 * fontScale(),
-                          lineHeight: 22 * fontScale(),
-                          color: T.muted,
-                        }}
-                      />
-                    }
-                  >
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
-                      <Each of={voice.tokens()} key={(w, i) => `${i}:${w}`}>
-                        {(w, i) => (
-                          <StreamWord
-                            text={/^[\u4e00-\u9fff]$/.test(w()) ? w() : `${w()} `}
-                            visible={() => i() < voice.revealedCount()}
-                            style={{
-                              fontSize: 15.5 * fontScale(),
-                              lineHeight: 22 * fontScale(),
-                              color: T.foreground,
-                            }}
-                          />
-                        )}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
                 <If when={voice.tokens().length > 0}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                    <View
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: 999,
-                        backgroundColor: voice.live() ? T.accent : T.warning,
-                      }}
-                    />
-                    <SwapText value={voice.caption} />
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+                    <Each of={voice.tokens()} key={(w, i) => `${i}:${w}`}>
+                      {(w, i) => (
+                        <StreamWord
+                          text={/^[\u4e00-\u9fff]$/.test(w()) ? w() : `${w()} `}
+                          visible={() => i() < voice.revealedCount()}
+                          style={{
+                            fontSize: 15.5 * fontScale(),
+                            lineHeight: 22 * fontScale(),
+                            color: T.foreground,
+                          }}
+                        />
+                      )}
+                    </Each>
                   </View>
                 </If>
               </View>
@@ -793,12 +774,15 @@ function Composer(props: {
             >
               <VoiceMicButton
                 live={() => voice.live() || (voiceEnabled() && !recording() && !!props.voiceDemoPrompt?.())}
+                loading={() => voice.phase() === "thinking"}
                 label={() =>
-                  voice.live()
-                    ? "停止录音"
-                    : props.voiceDemoPrompt?.()
-                      ? "点击体验语音输入"
-                      : "语音输入"
+                  voice.phase() === "thinking"
+                    ? "正在识别"
+                    : voice.live()
+                      ? "停止录音"
+                      : props.voiceDemoPrompt?.()
+                        ? "点击体验语音输入"
+                        : "语音输入"
                 }
                 onPress={onPressVoice}
                 size={40}

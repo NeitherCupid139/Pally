@@ -5,6 +5,7 @@
   "build": 1,
   "capabilities": {
     "clipboard": true,
+    "speech": true,
     "application": true,
     "network": {
       "hosts": [
