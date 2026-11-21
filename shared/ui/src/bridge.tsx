@@ -263,7 +263,12 @@ let tickerStarted = false
 function ensureClock() {
   if (tickerStarted) return
   tickerStarted = true
-  setInterval(() => nowTick.set(Date.now()), 2000)
+  // 心跳正常时 bridgeStatus 的值一直是在线，无条件推进时钟只会每 2s 白推一次
+  // 信号、让所有订阅者重算。只在「上次快照已经旧了」时才推进——离线判定窗口
+  // 是 8s，4s 之后才开始走依旧能在 8s 整点翻到 offline，不漏判。
+  setInterval(() => {
+    if (Date.now() - lastSnapshotAt() > 4000) nowTick.set(Date.now())
+  }, 2000)
 }
 
 /**
