@@ -148,7 +148,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `fs.read` / `fs.list` / `fs.grep` / `fs.find` | R0 | 只读 |
 | `audit.` | R0 | 审计查询（按命名假定只读） |
 | `echo` | R0 | 原样回显（离线冒烟用，无副作用） |
-| `meme.read` | R0 | 本机网络梗库只读查询（`meme_lookup`）：读 `<data_dir>/memes.db` 与内置种子，不联网、无副作用 |
+| `meme.read` | R0 | 本机网络梗库只读查询（`meme_lookup`）：读 `<data_dir>/memes.db` 与内置种子，不联网、无副作用。匹配大小写不敏感，支持标题括号剥离与前缀 / 反向 / 包含四档；日常常用词（如 `房间` / `nice`）要求消息在问梗或本身就是裸词。注意：查询文本会进入策略求值的 `resource`，含「token / secret / password」等敏感词时会按通用规则上调 R3，属预期行为 |
 | `fs.write` / `fs.edit` | R2 | 可逆本地写，逐次确认（审批卡；`allow_all` 模式下自动）——沿用 bash/write/edit 逐次确认语义 |
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
 | `connector.read` | R1 | 连接器读（含邮件读：`mail_list` / `mail_read`） |
