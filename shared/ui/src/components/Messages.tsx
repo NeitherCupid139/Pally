@@ -126,7 +126,7 @@ import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { DocCard } from "../../../components/src/kit/kit-doc"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
-import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, bubbleEnterMotion, enterMotion, loopValue } from "../../../components/src/kit/motion"
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, TCssEase, TDuration, bubbleEnterMotion, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
@@ -262,12 +262,47 @@ function MsgTime(props: {
   )
 }
 
+/** 聚光灯聚焦：其余消息柔和压暗退隐，只照亮目标气泡 / 卡片本身（不涂整行底色）。 */
+const SPOTLIGHT_DIM_OPACITY = 0.28
+const SPOTLIGHT_USER_SHADOW =
+  "0 0 0 3px rgba(4,133,247,0.22), 0 10px 28px -4px rgba(4,133,247,0.34), 0 0 38px 4px rgba(4,133,247,0.16)"
+const SPOTLIGHT_CARD_SHADOW =
+  "0 0 0 2px rgba(4,133,247,0.20), 0 12px 30px -6px rgba(0,0,0,0.14), 0 0 34px 4px rgba(4,133,247,0.16)"
+
+/** 聚光灯落点时的轻盈微浮脉冲（尊重系统「减少动态效果」）。 */
+function createSpotlightPulse(active?: () => boolean): AnimatedValue {
+  const scale = createAnimatedValue(1)
+  let wasActive = false
+  effect(() => {
+    const on = !!active?.()
+    if (on && !wasActive && !reduceMotion()) {
+      void scale.keyframes([1, 1.024, 1], { duration: 480, easing: EASE_ARRIVAL })
+    }
+    wasActive = on
+  })
+  return scale
+}
+
 /** 卡片行的外壳：卡片自带边框与影，靠底部这 8pt 与下一行拉开距离——消息流的行距
  *  为文本气泡收紧到 6（Chat.tsx），卡片不吃那套，否则两张卡会贴在一起。 */
-function BotCardRow(props: { children: JSX.Element }) {
+function BotCardRow(props: { children: JSX.Element; spotlight?: () => boolean }) {
+  const spotlightScale = createSpotlightPulse(props.spotlight)
   return (
     <View style={{ width: "100%", maxWidth: 620, minWidth: 0, paddingBottom: 8 }}>
-      {props.children}
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          borderRadius: 20,
+          transform: [{ scale: spotlightScale }],
+          boxShadow: props.spotlight?.() ? SPOTLIGHT_CARD_SHADOW : undefined,
+          transitionProperty: "shadow",
+          transitionDuration: TDuration.medium,
+          transitionTimingFunction: TCssEase.smoothOut,
+        }}
+      >
+        {props.children}
+      </View>
     </View>
   )
 }
@@ -1751,6 +1786,8 @@ export function CardMessageView(props: {
   compose?: (text: string) => void
   /** 引用（会话页传入）：把卡片 / ready 天气的确定性转写挂成引用条。 */
   quote?: (msgId: string) => void
+  /** 聚光灯聚焦态（历史跳回 / 引用跳回落点）。 */
+  spotlight?: () => boolean
 }): JSX.Element {
   const m = props.m
   const reveal = createMetaReveal()
@@ -1790,7 +1827,7 @@ export function CardMessageView(props: {
       style={{ width: "100%", minWidth: 0 }}
     >
       {m().kind === "weather" ? (
-        <BotCardRow>
+        <BotCardRow spotlight={props.spotlight}>
           <ResponsiveWidgetCard
             resizable={resizable}
             showFan={weatherReady}
@@ -1801,7 +1838,7 @@ export function CardMessageView(props: {
           />
         </BotCardRow>
       ) : (
-        <BotCardRow>
+        <BotCardRow spotlight={props.spotlight}>
           <ResponsiveWidgetCard
             resizable={resizable}
             extraActs={extraActs}
@@ -1823,7 +1860,7 @@ export default function MessageView(props: {
   a: Actions
   /** 行节点登记（供「引用跳回」定位滚动；卸载时 node 传 null 注销）。 */
   registerRow?: (id: string, node: unknown) => void
-  /** 高亮中的消息 id（引用跳回落点短暂着色）。 */
+  /** 聚光灯聚焦中的消息 id（历史 / 引用 / ⌘K 跳回落点）。 */
   flash?: () => string | null
   /** 点引用 chip 跳回被引消息。 */
   onJumpQuote?: (id: string) => void
@@ -1831,23 +1868,26 @@ export default function MessageView(props: {
   // 消息的 kind 在生成后固定不变。按 kind 直接分发，避免为每条消息挂载多余的 If 响应节点。
   const m = props.m
   const kind = m().kind
+  const activeFlash = () => props.flash?.() ?? null
+  const focused = () => activeFlash() === m().id
+  const dimmed = () => activeFlash() !== null && !focused()
   const body = (() => {
     switch (kind) {
     case "user":
-      return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} onJumpQuote={props.onJumpQuote} />
+      return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} onJumpQuote={props.onJumpQuote} spotlight={focused} />
     case "system":
-      return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
+      return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} spotlight={focused} />
     case "bot":
-      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} a={props.a} />
+      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} a={props.a} spotlight={focused} />
     case "approval":
       return (
-        <BotCardRow>
+        <BotCardRow spotlight={focused}>
           <ApprovalMessage m={() => m() as Extract<Message, { kind: "approval" }>} />
         </BotCardRow>
       )
     case "ask":
       return (
-        <BotCardRow>
+        <BotCardRow spotlight={focused}>
           <AskMessage m={() => m() as Extract<Message, { kind: "ask" }>} />
         </BotCardRow>
       )
@@ -1858,22 +1898,24 @@ export default function MessageView(props: {
           m={() => m() as Extract<Message, { kind: "card" | "weather" }>}
           compose={props.a.compose}
           quote={props.a.quote}
+          spotlight={focused}
         />
       )
     }
   })()
-  // 会话页给每条消息挂行节点与高亮（引用跳回落点）；旧调用点（回复交接预览）
-  // 不传这些 props，包壳仍然无害——透明底不参与绘制。
+  // 聚光灯聚焦：不给整行涂底色，而是让其余行柔和压暗退隐，只照亮目标气泡 / 卡片本身。
   return (
     <View
       ref={(node) => props.registerRow?.(m().id, node)}
       style={{
         width: "100%",
         minWidth: 0,
-        borderRadius: 18,
-        transitionProperty: "background-color",
-        transitionDuration: 300,
-        backgroundColor: props.flash?.() === m().id ? "rgba(4,133,247,0.10)" : "transparent",
+        position: "relative",
+        zIndex: focused() ? 2 : 0,
+        opacity: dimmed() ? SPOTLIGHT_DIM_OPACITY : 1,
+        transitionProperty: "opacity",
+        transitionDuration: TDuration.medium,
+        transitionTimingFunction: TCssEase.smoothOut,
       }}
     >
       {body}
@@ -1886,6 +1928,8 @@ function UserView(props: {
   a: Actions
   /** 点引用 chip 跳回被引消息（会话页提供；预览等调用点没有）。 */
   onJumpQuote?: (id: string) => void
+  /** 聚光灯聚焦态（历史跳回 / 引用跳回落点）。 */
+  spotlight?: () => boolean
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("user", windowSize().width)
@@ -1896,6 +1940,7 @@ function UserView(props: {
   let seenEditedAt = props.m().editedAt ?? 0
   const editSwapOpacity = createAnimatedValue(1)
   const editSwapScale = createAnimatedValue(1)
+  const spotlightScale = createSpotlightPulse(props.spotlight)
   effect(() => {
     const at = props.m().editedAt
     if (!at || at === seenEditedAt) return
@@ -1973,7 +2018,7 @@ function UserView(props: {
                   minWidth: 0,
                   flexShrink: 1,
                   opacity: editSwapOpacity,
-                  transform: [{ scale: editSwapScale }],
+                  transform: [{ scale: editSwapScale }, { scale: spotlightScale }],
                 }}
               >
                 <BubbleTail side="right" color={() => T.accent} />
@@ -1988,6 +2033,10 @@ function UserView(props: {
                     backgroundColor: T.accent,
                     paddingHorizontal: 14,
                     paddingVertical: 9,
+                    boxShadow: props.spotlight?.() ? SPOTLIGHT_USER_SHADOW : undefined,
+                    transitionProperty: "shadow",
+                    transitionDuration: TDuration.medium,
+                    transitionTimingFunction: TCssEase.smoothOut,
                   }}
                 >
                   {/* 引用 chip：发送时正文带同一份 blockquote（给 CLI 看出处），气泡里
@@ -2055,7 +2104,9 @@ function SystemView(props: {
   m: () => Extract<Message, { kind: "system" }>
   bot: Bot
   a: Actions
+  spotlight?: () => boolean
 }) {
+  const spotlightScale = createSpotlightPulse(props.spotlight)
   return (
     <View
       style={{
@@ -2073,6 +2124,11 @@ function SystemView(props: {
           backgroundColor: "rgba(0,0,0,0.04)",
           paddingHorizontal: 12,
           paddingVertical: 4,
+          transform: [{ scale: spotlightScale }],
+          boxShadow: props.spotlight?.() ? SPOTLIGHT_CARD_SHADOW : undefined,
+          transitionProperty: "shadow",
+          transitionDuration: TDuration.medium,
+          transitionTimingFunction: TCssEase.smoothOut,
         }}
       >
         <Text
@@ -2105,12 +2161,14 @@ function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
   bot: Bot
   a: Actions
+  spotlight?: () => boolean
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("bot", windowSize().width)
   const sentAt = props.m().sentAt
   const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
   const enter = isFresh ? bubbleEnterMotion("left") : null
+  const spotlightScale = createSpotlightPulse(props.spotlight)
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   const stickerPickerOpen = signal(false)
@@ -2211,7 +2269,16 @@ function BotView(props: {
             corner="tr"
             acts={botFanActs()}
           >
-          <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+          <View
+            style={{
+              position: "relative",
+              width: "100%",
+              maxWidth: "100%",
+              minWidth: 0,
+              flexShrink: 1,
+              transform: [{ scale: spotlightScale }],
+            }}
+          >
             <BubbleTail side="left" color={voiceBubbleBg} />
             <View
               style={{
@@ -2228,6 +2295,10 @@ function BotView(props: {
                 backgroundColor: voiceBubbleBg(),
                 paddingHorizontal: 14,
                 paddingVertical: 9,
+                boxShadow: props.spotlight?.() ? SPOTLIGHT_CARD_SHADOW : undefined,
+                transitionProperty: "shadow",
+                transitionDuration: TDuration.medium,
+                transitionTimingFunction: TCssEase.smoothOut,
               }}
             >
               <Markdown

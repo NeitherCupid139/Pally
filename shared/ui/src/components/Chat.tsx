@@ -40,7 +40,7 @@ import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
-import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "../../../components/src/kit/motion"
+import { FOCUS_RING, MOTION_FEEDBACK, TCssEase, TDuration, TEase } from "../../../components/src/kit/motion"
 import { BubbleTail, FloatingBubbleRow, StreamWord, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { T } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
@@ -1047,9 +1047,19 @@ function HistoryVeil(props: {
 }
 
 /** 消息流的日期分隔行：今天 / 昨天 / M月D日（样式同系统消息胶囊，居中、不抢视觉）。 */
-function DayDivider(props: { label: () => string }) {
+function DayDivider(props: { label: () => string; dimmed?: () => boolean }) {
   return (
-    <View style={{ width: "100%", paddingVertical: 6, alignItems: "center" }}>
+    <View
+      style={{
+        width: "100%",
+        paddingVertical: 6,
+        alignItems: "center",
+        opacity: props.dimmed?.() ? 0.28 : 1,
+        transitionProperty: "opacity",
+        transitionDuration: TDuration.medium,
+        transitionTimingFunction: TCssEase.smoothOut,
+      }}
+    >
       <View
         style={{
           borderRadius: 999,
@@ -1154,20 +1164,30 @@ export default function Chat(props: {
   const rowNodes = new Map<string, { measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null> }>()
   const scrollOffset = signal(0)
   const flashId = signal<string | null>(null)
+  let flashTimer: ReturnType<typeof setTimeout> | null = null
+  const clearFlash = () => {
+    if (flashTimer !== null) clearTimeout(flashTimer)
+    flashTimer = null
+    flashId.set(null)
+  }
+  effect(() => clearFlash)
   const jumpToMessage = async (id: string) => {
     const row = rowNodes.get(id)
     const s = scroller()
     if (!row || !s?.scrollTo || !s.measure) return
     const [rowPos, scrollerPos] = await Promise.all([row.measure(), s.measure()])
     if (!rowPos || !scrollerPos) return
-    // 目标行滚到视口顶 88px（留一行呼吸）；pagePosition 已含滚动位移，差值即视口内位置。
+    // 目标行落到视口上四分之一处，上下留出被压暗的上下文，聚光灯聚焦感更自然。
     const rowInView = rowPos.pagePosition.y - scrollerPos.pagePosition.y
-    const target = Math.max(0, scrollOffset() + rowInView - 88)
+    const lead = Math.max(88, Math.min(180, Math.round(scrollerPos.bounds.size.height * 0.25)))
+    const target = Math.max(0, scrollOffset() + rowInView - lead)
     s.scrollTo({ y: target, animated: true })
+    if (flashTimer !== null) clearTimeout(flashTimer)
     flashId.set(id)
-    setTimeout(() => {
+    flashTimer = setTimeout(() => {
+      flashTimer = null
       if (flashId() === id) flashId.set(null)
-    }, 1600)
+    }, 1900)
   }
   const replyHandoff = signal<Extract<Message, { kind: "bot" }> | null>(null)
   const replySeenForWork = signal(false)
@@ -1232,6 +1252,7 @@ export default function Chat(props: {
       lastBotId = currentId
       windowLimit.set(CHAT_WINDOW_SIZE)
       historyOpen.set(false)
+      clearFlash()
     }
   })
   const visibleMessages = () => {
@@ -1698,6 +1719,7 @@ export default function Chat(props: {
                   const next = !historyOpen()
                   if (next) {
                     islandOpen.set(false)
+                    clearFlash()
                   }
                   historyOpen.set(next)
                 }}
@@ -1909,7 +1931,7 @@ export default function Chat(props: {
                 onJumpQuote={jumpToMessage}
               />
             ) : (
-              <DayDivider label={() => (r() as { label: string }).label} />
+              <DayDivider label={() => (r() as { label: string }).label} dimmed={() => flashId() !== null} />
             )
           }
         </Each>

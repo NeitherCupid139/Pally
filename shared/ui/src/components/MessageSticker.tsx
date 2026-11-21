@@ -102,6 +102,7 @@ export function MessageSticker(props: {
         width: S,
         height: S,
         zIndex: 3,
+        pointerEvents: "box-none",
       }}
     >
       <Each
