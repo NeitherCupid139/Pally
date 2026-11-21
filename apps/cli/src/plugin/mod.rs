@@ -741,12 +741,17 @@ pub mod entitlement {
 
     /// 取 Dodo 托管收银台的跳转地址：只读 302 Location，不跟随、不代收、不落正文。
     pub fn checkout_url(cfg: &Config) -> Result<String> {
-        let base = crate::account::stored()
-            .ok()
-            .flatten()
-            .map(|s| s.base)
-            .filter(|s| !s.is_empty())
-            .or_else(|| cfg.account_base())
+        // 显式配置（dev / prod 路由器注入的 PALLY_ACCOUNT_URL）优先于旧会话里缓存的
+        // base：否则从本地开发切回线上后，结账请求仍会打到 localhost。
+        let base = cfg
+            .account_base()
+            .or_else(|| {
+                crate::account::stored()
+                    .ok()
+                    .flatten()
+                    .map(|s| s.base)
+                    .filter(|s| !s.is_empty())
+            })
             .ok_or_else(|| Error::config("未配置账户服务（PALLY_ACCOUNT_URL）"))?;
         // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
         crate::util::off_runtime(move || {

@@ -311,6 +311,35 @@ EOF
 优先级：`--base` / 进程环境变量 > `<data_dir>/.env` > `~/.pally/config.toml` 的 `[account] base_url`。
 
 仓库路由器统一注入地址：`nsh run <target>` 默认指向已部署的 `https://pally-server.2694674113.workers.dev`（Relay 用 `wss://`）；`nsh run dev [target]` 指向本地 `http://localhost:8787`（Relay 用 `ws://`），`dev` 未给 target 时默认运行桌面壳。路由器写入的进程环境变量优先于 `.env` 与 `config.toml`。
+
+#### 线上模式配置清单
+
+直接运行 `pally` / 桌面壳而不走路由器时，先确认 `~/.pally/.env` 里没有残留的本地地址：
+
+```bash
+PALLY_ACCOUNT_URL=https://pally-server.2694674113.workers.dev
+PALLY_RELAY_URL=wss://pally-server.2694674113.workers.dev
+```
+
+从本地开发切回线上还要重新登录：会话 token 绑定原服务，旧会话里的 `base` 会让 `/v1/billing/checkout` 继续请求 localhost。
+
+```bash
+pally account logout
+pally account login --base https://pally-server.2694674113.workers.dev --provider github
+```
+
+Worker 侧（全部在 `apps/server` 下执行，密钥只走 wrangler secret）：
+
+| 配置 | 位置 | 用途 |
+| --- | --- | --- |
+| `BETTER_AUTH_URL` | `wrangler.toml [vars]` | 线上对外基址；缺省取请求 origin，建议显式固定 |
+| `BETTER_AUTH_SECRET` | `wrangler secret put` | 非 loopback 环境必需，缺省时账户服务拒绝启动 |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`（或 Google / Microsoft） | `wrangler secret put` | 至少配一家 OAuth，否则登录页无可用方式 |
+| `TICKET_SECRET` | `wrangler secret put` | 数据面验票密钥，须等于本机 `~/.pally/ipc.key` |
+| `DODO_CHECKOUT_URL` | `wrangler.toml [vars]` | Dodo 静态收款链接；留空时结账端点 503 |
+| `DODO_WEBHOOK_SECRET` | `wrangler secret put` | Dodo webhook 验签 |
+
+远端建表与迁移仍按本节上线步骤执行。验证顺序：`/v1/health` 200 → `/v1/auth/providers` 非空 → `/api/billing/checkout` 返回指向 `https` 的 302。
 模板与全部变量见 [`apps/cli/.env.example`](../apps/cli/.env.example)、[`apps/cli/README.md`](../apps/cli/README.md) §环境变量。
 
 ### 5.2 网络与运营事实
