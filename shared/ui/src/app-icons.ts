@@ -21,6 +21,12 @@ import gmailSvg from "./assets/apps/gmail.svg"
 import outlookSvg from "./assets/apps/outlook.svg"
 import gcalSvg from "./assets/apps/gcal.svg"
 import outlookCalendarSvg from "./assets/apps/outlook-calendar.svg"
+import feishuSvg from "./assets/apps/feishu.svg"
+import larkSvg from "./assets/apps/lark.svg"
+import dingtalkSvg from "./assets/apps/dingtalk.svg"
+import wechatSvg from "./assets/apps/wechat.svg"
+import telegramSvg from "./assets/apps/telegram.svg"
+import slackSvg from "./assets/apps/slack.svg"
 
 import googleSvg from "./assets/brands/google.svg"
 import microsoftSvg from "./assets/brands/microsoft.svg"
@@ -43,6 +49,12 @@ const APP_ICONS: Partial<Record<AppId | string, ImageAsset>> = {
   outlook: outlookSvg,
   gcal: gcalSvg,
   "outlook-calendar": outlookCalendarSvg,
+  feishu: feishuSvg,
+  lark: larkSvg,
+  dingtalk: dingtalkSvg,
+  wechat: wechatSvg,
+  telegram: telegramSvg,
+  slack: slackSvg,
   "apple-calendar": appleCalendarPng,
   "apple-health": appleHealthPng,
   "apple-home": appleHomePng,
