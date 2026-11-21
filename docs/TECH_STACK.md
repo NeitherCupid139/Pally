@@ -237,7 +237,7 @@ R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`�
 | 状态 | NSH signals：`signal`、`computed`、`effect`、`batch`、`untracked`、`context` |
 | 样式 | Tailwind 类名，**由 NSH 原生解析**（非浏览器 CSS 引擎）；设计令牌在 `shared/ui/src/theme.ts` 与 `shared/components/src/kit/tokens.ts` |
 | 模块 API | 实际引用：`nsh`（元素、signals、`Clipboard`、`Storage`、`keymap`、`windowSize`、`platform`、`nativeComponent`）、`nsh/base`、`nsh/desktop`、`nsh/test`；`shared/components` 另引 `nsh/native` 与 `nsh/device`（`.nsh/types` 未生成这两个子路径的声明） |
-| 产物 | `bundle.nshc`（字节码）+ `bundle.js` + `.map` + `capabilities.json` + `assets/` |
+| 产物 | `bundle.nshc`（字节码）+ `bundle.js` + `.map` + `capabilities.json` + `assets/`；生产入口 `App.tsx`，`nsh run ui` 用 `DevApp.tsx`（独立引入 `src/mock-bridge.tsx`，不进生产 bundle） |
 
 **禁止**：`react`、`react-dom`、DOM API、`localStorage`、任何浏览器专有对象。
 **类型来源**：`.nsh/types`（由 NSH 从自身 Rust 源码生成；`nsh` 侧）+ 契约 v1 的类型以 `apps/cli/src/api/` 为唯一真源（`pally contract` 输出的 TS 骨架，壳侧不得手写同名类型）。

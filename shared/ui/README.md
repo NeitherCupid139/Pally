@@ -17,12 +17,16 @@ nsh build                     # 产出 bundle.nshc（宿主壳构建期取它内
 nsh package --target web      # 打包静态站产物
 ```
 
-仓库根的 `./nsh` 路由器另有 `nsh check ui` / `nsh build ui` / `nsh run ui`。
+仓库根的 `./nsh` 路由器另有 `nsh check ui` / `nsh build ui` / `nsh run ui`
+（`nsh run ui` 跑的是 `DevApp.tsx`，带 UI 预览模拟桥）。
 
 ## 结构
 
 ```
-App.tsx                  # 入口：mount(App)，主窗界面与交互接线
+App.tsx                  # 生产入口：mount(AppView)，主窗界面与交互接线（不引 mock）
+DevApp.tsx               # 开发入口（`nsh run ui`）：额外装 UI 预览用的模拟桥
+src/AppView.tsx          # 界面与交互接线本体（App.tsx 与 DevApp.tsx 共用）
+src/mock-bridge.tsx      # UI 预览模式的模拟桥（只在 DevApp.tsx 里被引入，不进生产 bundle）
 nsh.json                 # app 元数据（id dev.pally.app + capabilities）
 tsconfig.json            # extends .nsh/tsconfig.json（生成物）
 tests/ui.test.tsx        # 无头测试

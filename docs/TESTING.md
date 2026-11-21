@@ -62,7 +62,7 @@
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
 | 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（19 项：信封、错误码、TaskView、契约清单、resources、deliverables、connector、R3、sync、离线 provider、schedule、通知 feed 与设备权限） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v4.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；契约加法时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx` 与 `tests/a2ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁；a2ui 流回合行口径另见 `nsh test tests/a2ui.test.tsx`，9 项） | **已实现**（50 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接、消息字号档乘数） |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx` 与 `tests/a2ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁；a2ui 流回合行口径另见 `nsh test tests/a2ui.test.tsx`，9 项） | **已实现**（50 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接、消息字号档乘数；消息流与目录改原生 `<List>` 虚拟化后仍按同一批用例断言可达性） |
 | 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例 + 3 项实时用例；实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`。本轮 iPhone 17 / iOS 27 Simulator 运行结果为 10 项启动崩溃、3 项跳过：崩溃报告为 SIGBUS，栈落在 NativeShell 的 `NshAppView.onError` / `nsh_app_set_error_handlers` 路径，根因尚未确认；因此配对交互尚未验收。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
@@ -127,6 +127,7 @@
 > 只写**测法与口径**；实测数值记在 `ROADMAP.md` §5.1 B 的对应行（本文不给结论值）。
 
 - **环境入账**：机型 / 系统 / 构建档（debug|release）/ provider（faux|真实）/ 负载态（空闲 | 任务运行中），缺一不可复算。
+- **构建档**：跑帧率 / 内存压测时用发布档（`nsh run cli --release`、`nsh run desktop --release`）；仓库路由把 `--release` / `-r` 透传给 Cargo，默认 dev 档带 debuginfo 且未完全内联，数字不可与发布档混用。
 - **采样**：进程起来并探活通过后，`ps -o rss= -p <pid>` 每 2 秒一次，≥30 个样本；负载态在采样窗口内经 `POST /v1/task/run` 打入 faux 任务。
 - **统计**：对样本排序取 P50 / P95 / max（KB→MB）；样本与脚本不入仓库（临时目录）。
 - **口径**：`ps rss` 是物理驻留页（不含被换出页），macOS 与 iOS 的 XCUITest 侧同法；两条进程各报各的（`pally serve` 与壳），不合并。
@@ -150,7 +151,7 @@
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lint | 同上 | 可运行（clippy 已随 toolchain 锁定；警告即失败） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
 | `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（152 项 = 132 单元 + 20 集成/契约，见 §2.1） |
-| `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.6.0`） |
+| `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（生产入口 App.tsx + 开发入口 DevApp.tsx） | 可运行（需 `nsh 0.6.0`） |
 | `nsh test tests/ui.test.tsx` | 界面逻辑（headless 引擎） | `shared/ui` | 可运行 |
 | `tsc --noEmit` | TS 类型检查（先 `wrangler types` 生成绑定类型） | `apps/server`（`bun run check`） | 可运行 |
 | `apps/server/scripts/smoke-local.sh` | 本机端到端冒烟（wrangler 本地模拟 D1 + DO + 路由，无需云账号；含登录方式发现端点与 `/device` 无人工登录入口的断言） | `apps/server` | 可运行 |
@@ -164,7 +165,7 @@
 | 环境 | 命令 |
 | --- | --- |
 | 任意 | `cargo fmt --all --check` → `cargo clippy --workspace --all-targets -- -D warnings` → `cargo test --workspace`（单元 + 集成 + 契约 + 快照） |
-| 需 `nsh` | `cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx`；改了画廊时 `cd apps/gallery && nsh check && nsh test` |
+| 需 `nsh` | `cd shared/ui && nsh check App.tsx && nsh check DevApp.tsx && nsh test tests/ui.test.tsx`；改了画廊时 `cd apps/gallery && nsh check && nsh test` |
 | 需 Bun | `cd apps/server && bun install && bun run check` → `./scripts/smoke-local.sh`（真实执行路径：D1 + DO + 路由） |
 | macOS + Xcode | `apps/mobile` 的 `xcodegen generate` → `xcodebuild test`（XCUITest）→ `./scripts/drill-signing.sh`（签名下发 → 验签加载 → 吊销拒绝） |
 | macOS + nsh | `cargo build --workspace` → `./apps/desktop/scripts/observe-bridge.sh --assert 16` |

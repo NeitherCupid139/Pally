@@ -176,8 +176,8 @@ sequenceDiagram
 | `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。 |
 | `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`GET /v1/federation/rules`（权限中心最小规则视图）、`POST /v1/federation/rule/revoke`、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` / `rules` / `rule/revoke` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /v1/usage`、`GET /v1/usage/daily`（按本地自然日聚合，`bot=<id>` 过滤单个助理） | 用量记账：只含数字（前者按 provider+model 聚合、后者按天，均不含提示词/正文） |
-| `browser` | `GET /v1/browser/status`、`GET /v1/browser/sessions` | agent-browser 观察面（ADR-0029）：安装状态 + 活跃会话与最新帧路径；帧字节不过 API，浏览器操作本身走 agent-browser 的 MCP server（R2 闸门） |
-| `desktop` | `GET /v1/desktop/status`、`GET /v1/desktop/sessions` | agent-desktop 观察面（ADR-0029）：安装/权限状态 + 活跃目标与最新帧路径；形状同 browser，宿主合并双源 |
+| `browser` | `GET /v1/browser/status`、`GET /v1/browser/sessions` | agent-browser 观察面（ADR-0029）：安装状态 + 活跃会话与最新帧路径；帧落盘前压到最长边 960 / JPEG 75，每会话只留最近 3 帧；帧字节不过 API，浏览器操作本身走 agent-browser 的 MCP server（R2 闸门） |
+| `desktop` | `GET /v1/desktop/status`、`GET /v1/desktop/sessions` | agent-desktop 观察面（ADR-0029）：安装/权限状态 + 活跃目标与最新帧路径；同 browser 做缩略与 3 帧环形清理；形状同 browser，宿主合并双源 |
 | `diagnostics` | `GET /v1/diagnostics`（原生专用） | 按需检查本机服务、Relay、设备配对、连接器读取授权及桌面权限；只回状态、固定说明与恢复动作，不回原始错误、密钥、账号详情或消息正文 |
 | `plugins` | `GET /v1/plugins`（**已下线**：固定返回空列表） | 插件挂点已下线（ADR-0014）；端点保留为空壳，不再扩展 |
 | `billing` | `GET /v1/billing/checkout?plan=plus\|pro\|ultra` | 只回 Dodo 托管收银台的 https 跳转地址：`plan` 可选，Worker 按档位选静态收款链接并写入 `metadata_pally_user_id` / `metadata_pally_plan`；CLI 不跟随重定向、不代收，宿主拿地址走 `openExternal` 白名单。`GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，优先按用户 ID、旧账号回落 email 匹配权益；CLI 的权益闸门（`plugin::entitlement`）按 Free / Paid 收紧任务创建（ADR-0016） |
@@ -965,11 +965,12 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelProfiles` / `usageDaily` / `soulResult` / `browserSessions` / `browserPipClosed` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `approvalDecision` / `fedShareResult` / `settingsResult` / `billingResult` / `teachResult` / `voiceResult` / `chatMessages` / `collaborationResult` / `collaborationEvent`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `snapshotDelta` / `heartbeat` / `modelImports` / `modelProfiles` / `usageDaily` / `soulResult` / `browserSessions` / `browserPipClosed` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `approvalDecision` / `fedShareResult` / `settingsResult` / `billingResult` / `teachResult` / `voiceResult` / `chatMessages` / `collaborationResult` / `collaborationEvent`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ tasks, approvals, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **十四段快照（桌面同形；iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0033/0045）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
+| `snapshot` | `{ tasks, task_inbox, approvals, asks, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **全量快照（首帧与显式 resync；桌面同形，iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0033/0045）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
+| `snapshotDelta` | 只含变化字段的 `snapshot` 子集 | 桌面壳在首帧全量之后按段哈希比对，只下发真正变化的段；模块合并到本地缓存后按全量快照同一套 diff 更新信号。iOS 仍只发全量 `snapshot`。 |
 | `chatMessages` | `{ messages: ChatFeedRow[], userSeq? }` | `chatSend` 的即时回复（ADR-0033/0045）：`chat/send` 响应里的 `reply` 数组原样转发，`userSeq` 为本轮 user 行 seq（v4 加法，壳回填编辑锚点）；与快照 `chat` 段同源，模块按持久化游标 `seq` 去重 |
 | `collaborationResult` | `{ requestId, method, ok, data?, code?, retryable?, error? }` | typed collaboration host command 的关联响应。服务端 API 错误保留其 `code/retryable`；无权威响应的传输故障用 `network_failure/retryable=true`。`preview_stale` 为 `409/retryable=false`，需刷新预览和幂等键；网络失败写重试只能复用原 key |
 | `collaborationEvent` | `{ sequence, group_id, type, payload, created_at }` | 宿主按单调游标轮询 `GET /v1/collaboration/events`，重连后从已处理游标补拉；收到序号缺口时模块自动补拉，事件按 sequence 去重 |
