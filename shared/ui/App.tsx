@@ -17,6 +17,7 @@ import { Modal } from "../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../components/src/native"
 import {
   PallyBridgeView,
+  activateUiMockBridge,
   bridgeCommand,
   browserSessions,
   browserPipClosed,
@@ -178,9 +179,11 @@ export function App(): JSX.Element {
   // 桌面壳会自己在原生窗口上再设一遍（隐藏标题文字 + 52pt 工具栏），且 NSH 0.6.0 起
   // 主窗口 API 受 `application` 能力闸门约束——`shared/ui/nsh.json` 声明 `application: true`
   // 供开发宿主（`nsh run ui`）隐藏标题栏；最小权限桌面壳不授此能力，权限拒绝时静默跳过（COMPAT C-24）。
+  let uiPreviewHost = false
   if (desktopShell) {
     try {
       currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
+      uiPreviewHost = true
     } catch {
       /* 桌面壳未授予 application 能力，由原生 build_main_window 负责标题栏 */
     }
@@ -198,6 +201,11 @@ export function App(): JSX.Element {
   // Bot 列表从空开始：第一个助理由引导页（第 5 步）或「新建」创建。
   // 会话与任务亦经宿主桥（PallyBridgeView）与 `pally` CLI 保持联动。
   const bots = signal<Bot[]>([])
+  // 仅在 `nsh run ui` 开发预览宿主（具备 application 能力、无 Rust 宿主桥）下启用
+  // 桌面端模拟桥，让对话、任务、审批、记忆、连接器、IM、协作与设置都与桌面端一致。
+  if (uiPreviewHost) {
+    activateUiMockBridge({ getBots: () => bots() })
+  }
   const activeId = signal("")
   const activeGroupId = signal("")
   const mobileView = signal<"list" | "chat">("list")
