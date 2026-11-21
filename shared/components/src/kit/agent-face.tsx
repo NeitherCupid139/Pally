@@ -14,6 +14,7 @@ import {
 	Path2D,
 	Text,
 	View,
+	createAnimatedValue,
 	effect,
 	reduceMotion,
 	signal,
@@ -162,15 +163,26 @@ export function AgentFace(
 		to: AGENT_FACES[start]!,
 		rollFrom: initialRoll,
 		rollTo: initialRoll,
-		morph: 1,
-		velocity: 0,
 	};
-	const frame = signal(0);
-	let raf = 0,
-		lastMs = 0;
+	/** 原生动画值：Canvas 路径直接绑定它，UI 线程逐帧重绘，不再跑 JS rAF。 */
+	const morph = createAnimatedValue(0);
+	const MORPH_MS = 420;
+	let morphStartMs = 0;
+	/** 事件到来时估算当前进度（只在切换瞬间算一次，不参与逐帧）。 */
+	const morphValue = () =>
+		still ? 1 : Math.min(1, Math.max(0, (performance.now() - morphStartMs) / MORPH_MS));
+	const playMorph = () => {
+		if (still) {
+			morph.set(1);
+			return;
+		}
+		morph.set(0);
+		morphStartMs = performance.now();
+		void morph.timing(1, { duration: MORPH_MS, easing: [0.22, 1, 0.36, 1] });
+	};
 
-	const snapshot = (): AgentExpression => {
-		const t = clamp(S.morph, 0, 1);
+	const snapshot = (progress: number): AgentExpression => {
+		const t = clamp(progress, 0, 1);
 		return [
 			S.from[0].map(
 				(p, i) =>
@@ -189,31 +201,6 @@ export function AgentFace(
 		];
 	};
 
-	const tick = () => {
-		const now = performance.now();
-		const dt = lastMs ? Math.min(0.05, (now - lastMs) / 1000) : 1 / 60;
-		lastMs = now;
-		S.velocity += (-14 * S.velocity - 49 * (S.morph - 1)) * dt;
-		S.morph += S.velocity * dt;
-		if (!Number.isFinite(S.morph)) {
-			S.morph = 1;
-			S.velocity = 0;
-		}
-		const done = Math.abs(S.morph - 1) < 0.001 && Math.abs(S.velocity) < 0.001;
-		if (done) {
-			S.morph = 1;
-			S.velocity = 0;
-			raf = 0;
-		}
-		frame.set(now);
-		if (!done) raf = requestAnimationFrame(tick);
-	};
-	const wake = () => {
-		if (still || raf) return;
-		lastMs = 0;
-		raf = requestAnimationFrame(tick);
-	};
-
 	const expr = signal(start);
 	let first = true;
 	effect(() => {
@@ -222,23 +209,11 @@ export function AgentFace(
 			first = false;
 			return;
 		}
-		S.from = snapshot();
+		S.from = snapshot(morphValue());
 		S.to = AGENT_FACES[i]!;
-		S.rollFrom = S.rollFrom + (S.rollTo - S.rollFrom) * clamp(S.morph, 0, 1);
+		S.rollFrom = S.rollFrom + (S.rollTo - S.rollFrom) * morphValue();
 		S.rollTo = props.roll ?? untracked(() => roll()[i]!);
-		S.morph = 0;
-		S.velocity = 0;
-		if (still) {
-			S.morph = 1;
-			frame.set(performance.now());
-		} else wake();
-	});
-	effect(() => {
-		if (still) frame.set(1);
-		return () => {
-			cancelAnimationFrame(raf);
-			raf = 0;
-		};
+		playMorph();
 	});
 	effect(() => {
 		const next = props.expression;
@@ -250,16 +225,15 @@ export function AgentFace(
 		if (nextRoll === undefined) return;
 		S.rollFrom = nextRoll;
 		S.rollTo = nextRoll;
-		frame.set(performance.now());
+		playMorph();
 	});
 	effect(() => {
 		void props.portrait;
 		void portrait();
-		frame.set(performance.now());
+		playMorph();
 	});
 
 	const draw = (cx: CanvasRenderingContext2D, box: { width: number; height: number }) => {
-		void frame();
 		const spec = activePortrait();
 		cx.clearRect(0, 0, box.width, box.height);
 		cx.save();
@@ -276,10 +250,9 @@ export function AgentFace(
 			cx.scale(box.width / VB, box.height / VB);
 			cx.fillStyle = color.foreground;
 		}
-		const t = clamp(S.morph, 0, 1);
-		const rollDeg = S.rollFrom + (S.rollTo - S.rollFrom) * t;
+		const rollDeg = morph.mul(S.rollTo - S.rollFrom).add(S.rollFrom);
 		cx.translate(PAIR_CX, PAIR_CY);
-		cx.rotate(-rollDeg * DEG);
+		cx.rotate(rollDeg.mul(-DEG));
 		cx.translate(-PAIR_CX, -PAIR_CY);
 		for (let e = 0; e < 2; e++) {
 			const a = S.from[e]!,
@@ -288,8 +261,8 @@ export function AgentFace(
 			for (let i = 0; i < a.length; i++) {
 				const q = a[i]!,
 					r = b[i]!;
-				const x = q[0] + (r[0] - q[0]) * t;
-				const y = q[1] + (r[1] - q[1]) * t;
+				const x = morph.mul(r[0] - q[0]).add(q[0]);
+				const y = morph.mul(r[1] - q[1]).add(q[1]);
 				if (i === 0) path.moveTo(x, y);
 				else path.lineTo(x, y);
 			}
@@ -326,7 +299,7 @@ export function AgentFace(
 
 	const pickPortrait = (i: number) => {
 		portrait.set(i);
-		frame.set(performance.now());
+		playMorph();
 	};
 
 	const pickExpr = (i: number) => {
@@ -340,7 +313,7 @@ export function AgentFace(
 		roll.set(next);
 		S.rollFrom = deg;
 		S.rollTo = deg;
-		frame.set(performance.now());
+		playMorph();
 		props.onRollChange?.(deg);
 	};
 
