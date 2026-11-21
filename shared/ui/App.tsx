@@ -50,7 +50,7 @@ import AssistantGroupsPage, { cancellationIdempotencyKey } from "./src/component
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
 import Onboarding, { type OnboardingComposerHint, type OnboardingPreview, type OnboardingResult } from "./src/components/Onboarding"
-import { CHOICES, DEFAULT_ASSISTANT } from "./src/components/onboarding/tiers"
+import { DEFAULT_ASSISTANT } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import SidePanel from "./src/components/SidePanel"
@@ -1343,9 +1343,9 @@ export function App(): JSX.Element {
   /** Onboarding 完成：持久化标记，记住连接过的 app，留在同一个对话页（必要时创建首个 Bot 并发送首句）。 */
   const finishOnboarding = (r: OnboardingResult) => {
     writeOnboarded()
-    // 引导里勾选的连接器直接走真实授权（会触发系统权限弹窗）；没勾的不动。
-    for (const k of CHOICES) {
-      if (r.apps.includes(k)) setConnection(k, true)
+    // 引导里勾选的应用与连接器全部生效（本机连接器触发真实授权，目录应用写入已连偏好）。
+    for (const k of r.apps) {
+      setConnection(k, true)
     }
     tab.set("home")
     onboarded.set(true)

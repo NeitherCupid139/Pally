@@ -134,8 +134,9 @@ async function passOnboarding(app: { waitFor: (s: string, opts?: { timeout?: num
   await app.press("点击体验语音输入")
   await app.waitFor("开始使用", { timeout: 20000 })
   await app.press("开始使用")
-  // 逐条粒子消散结束后交还控制权进入主界面。
+  // 焚烧消散结束后交还控制权进入主界面；再等一拍让会话页拿到焦点。
   await app.waitFor(HOME_MARK, { timeout: 10000 })
+  await app.wait(300)
 }
 
 test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () => {
