@@ -10,13 +10,13 @@
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
 import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
-import { Button, TextView } from "nsh/base"
+import { Button } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { T } from "../../../components/src/kit/kit"
-import { markdownTableStyles } from "../../../components/src/kit/kit-display"
+import { Markdown } from "../../../components/src/kit/kit-markdown"
 import {
   ChoiceCard,
   type ChoiceRecommendation,
@@ -1799,7 +1799,6 @@ export function CardMessageView(props: {
               <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} size={size} />
             )}
           />
-          <FollowUpChips kind="weather" compose={props.compose} />
         </BotCardRow>
       ) : (
         <BotCardRow>
@@ -1809,11 +1808,6 @@ export function CardMessageView(props: {
             render={(size) => (
               <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} size={size} />
             )}
-          />
-          <FollowUpChips
-            kind={(m() as Extract<Message, { kind: "card" }>).card.type}
-            alias={mergedCardFence((m() as Extract<Message, { kind: "card" }>).card)}
-            compose={props.compose}
           />
         </BotCardRow>
       )}
@@ -2236,28 +2230,14 @@ function BotView(props: {
                 paddingVertical: 9,
               }}
             >
-              <TextView
+              <Markdown
                 markdown={props.m().text}
                 selectable
                 links="open"
-                // 代码块右上角的复制钮（平台内置行为：复制后短暂显示勾）。
-                // 此前没挂，聊天里的代码块只能整段选中复制。
-                codeBlockActions={[{ id: "copy" }]}
+                fontSize={15 * fontScale()}
+                lineHeight={22 * fontScale()}
+                color={T.foreground}
                 style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
-                styles={{
-                  ...markdownTableStyles(),
-                  root: {
-                    fontSize: 15 * fontScale(),
-                    lineHeight: 22 * fontScale(),
-                    color: T.foreground,
-                    maxWidth: "100%",
-                    minWidth: 0,
-                  },
-                  // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
-                  // 否则宽表格 / 长代码行会把气泡撑到栏宽之外（表格键见共享函数）。
-                  codeBlock: { maxWidth: "100%", minWidth: 0 },
-                  codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
-                }}
               />
             </View>
           </View>

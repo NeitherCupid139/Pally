@@ -13,15 +13,15 @@
 // `network.hosts` 都放行了这一台（`docs/ARCHITECTURE.md` §权限）；换图改 `IMG`。
 
 import { View } from "nsh";
-import { TextView } from "nsh/base";
 import { DemoBlock, T, TShadow } from "../../../shared/components/src/kit/kit";
-import { markdownTableStyles } from "../../../shared/components/src/kit/kit-display";
+import { Markdown } from "../../../shared/components/src/kit/kit-markdown";
 
 /** 图片示例（`images.unsplash.com`，宿主已放行）。 */
 const IMG = "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=520";
 
-/** 一张卡里的 Markdown：与主 app 同一套用法与同一套宽块覆盖——表格 / 代码块在
- *  自己的卡内横向滚动，不把卡撑宽（会话气泡与结果卡都是这个口径）。 */
+/** 一张卡里的 Markdown：与主 app 同一套 `Markdown` 套件组件——告警复用 `Alert`、
+ *  表格复用 `Table` 视觉规格、任务列表复用 `Checkbox`、代码块带语言栏与常显复制钮，
+ *  宽表格与长代码块在各自卡内横向滚动，不把卡撑宽。 */
 function Md(props: { md: string; width?: number }) {
 	return (
 		<View
@@ -35,23 +35,13 @@ function Md(props: { md: string; width?: number }) {
 				overflow: "hidden",
 			}}
 		>
-			<TextView
+			<Markdown
 				markdown={props.md}
 				selectable
 				links="open"
-				style={{ maxWidth: "100%", minWidth: 0 }}
-				styles={{
-					...markdownTableStyles(),
-					root: {
-						fontSize: 14,
-						lineHeight: 21,
-						color: T.foreground,
-						maxWidth: "100%",
-						minWidth: 0,
-					},
-					codeBlock: { maxWidth: "100%", minWidth: 0 },
-					codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
-				}}
+				fontSize={14}
+				lineHeight={21}
+				color={T.foreground}
 			/>
 		</View>
 	);
