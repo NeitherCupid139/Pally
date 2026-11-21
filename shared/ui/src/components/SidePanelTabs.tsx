@@ -1383,6 +1383,114 @@ export function CommsPage(props: {
           <If when={scanPhase()?.phase === "failed"}>
             <StyledButton label="重新发起" variant={0} size="sm" onPress={regenerateScan} />
           </If>
+          <If when={meta().manual}>
+            <StyledButton
+              label="改用手动填写凭据"
+              variant={4}
+              size="sm"
+              onPress={openManual}
+            />
+          </If>
+        </View>
+      </Modal>
+
+      {/* 凭据连接弹窗：Telegram / Slack 及飞书 / Lark / 钉钉手动填写统一弹窗承接，
+          不再在列表下方直接展开表单。 */}
+      <Modal open={() => manualOpen()} onClose={closeManual} width={360} padding={20}>
+        <View style={{ position: "absolute", top: 12, right: 12 }}>
+          <CloseButton label="关闭" onPress={closeManual} />
+        </View>
+        <View style={{ width: "100%", gap: 12 }}>
+          <View style={{ width: "100%", alignItems: "center", gap: 8, paddingTop: 2 }}>
+            <ImProviderIcon provider={provider} size={38} radius={10} />
+            <Text style={{ fontSize: 15, fontWeight: "600" }}>{`连接${meta().label}`}</Text>
+            <Text
+              style={{
+                fontSize: 11.5,
+                lineHeight: 16,
+                color: "rgba(0,0,0,0.45)",
+                textAlign: "center",
+              }}
+            >
+              {meta().manualHint}
+            </Text>
+          </View>
+          <If when={!meta().idAuto}>
+            <View style={{ width: "100%", gap: 4 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+                {meta().idLabel}
+              </Text>
+              <KitInput
+                value={() => appId()}
+                onChange={(v) => appId.set(v)}
+                placeholder={meta().idPlaceholder}
+              />
+            </View>
+          </If>
+          <View style={{ width: "100%", gap: 4 }}>
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+              {meta().secretLabel}
+            </Text>
+            <KitInput
+              value={() => appSecret()}
+              onChange={(v) => appSecret.set(v)}
+              placeholder="只保存到本机 Keychain，保存后不再回显"
+            />
+          </View>
+          <If when={!!meta().secret2Label}>
+            <View style={{ width: "100%", gap: 4 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+                {meta().secret2Label}
+              </Text>
+              <KitInput
+                value={() => appSecret2()}
+                onChange={(v) => appSecret2.set(v)}
+                placeholder="只保存到本机 Keychain，保存后不再回显"
+              />
+            </View>
+          </If>
+          <If when={error() !== ""}>
+            <View
+              style={{
+                width: "100%",
+                borderRadius: 12,
+                backgroundColor: "#FDECEA",
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, lineHeight: 16, color: "#A12D24" }}>{error()}</Text>
+            </View>
+          </If>
+          <View style={{ width: "100%", gap: 6, paddingTop: 2 }}>
+            <StyledButton
+              label={() => (loading() ? "验证凭据中…" : `连接${meta().label}`)}
+              variant={0}
+              size="md"
+              stretch
+              disabled={() => loading()}
+              onPress={connect}
+            />
+            <If when={meta().supportsScan}>
+              <StyledButton
+                label="返回扫码连接"
+                variant={4}
+                size="sm"
+                stretch
+                onPress={openScan}
+              />
+            </If>
+          </View>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 15,
+              color: "rgba(0,0,0,0.4)",
+              textAlign: "center",
+            }}
+          >
+            凭据只写入本机 OS Keychain；不会进日志、不会回显。
+          </Text>
         </View>
       </Modal>
     </View>
