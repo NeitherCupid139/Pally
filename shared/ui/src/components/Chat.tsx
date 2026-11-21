@@ -1861,7 +1861,7 @@ export default function Chat(props: {
           gap: 6,
         }}
         onScrollEnd={({ offset }) => {
-          const estimated = feedRows().length * 88 + composerH() - windowSize().height
+          const estimated = (feedRows()?.length ?? 0) * 88 + composerH() - windowSize().height
           nearBottom.set(offset.y >= Math.max(0, estimated - 160))
         }}
       >
@@ -1918,12 +1918,12 @@ export default function Chat(props: {
             )
           }
           if (row.kind === "day") {
-            return <DayDivider label={() => row.label} dimmed={() => flashId() !== null} />
+            return <DayDivider label={() => (r() as { kind: "day"; label: string }).label} dimmed={() => flashId() !== null} />
           }
           if (row.kind === "msg") {
             return (
               <MessageView
-                m={() => row.m}
+                m={() => (r() as { kind: "msg"; m: Message }).m}
                 bot={bot()}
                 a={props.actions}
                 flash={() => flashId()}
