@@ -15,7 +15,7 @@ import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
-import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
+import { MenuBody, Tabs, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import type { AppId, Bot, Message } from "../data"
 import { cardToText, weatherToText } from "../card-text"
 import type { GroupView } from "./AssistantGroupsPage"
@@ -1387,8 +1387,30 @@ export default function Sidebar(props: {
       </ScrollShadow>
       </If>
 
-      {/* 底部操作区（桌面）：头像菜单与连接设备入口——两屏共用（负一屏也要能进设置）。 */}
-      {desktop && (
+      {/* 底部操作区：桌面放头像菜单 + 对话/负一屏切换 Tabs + 连接手机；移动端居中放对话/负一屏切换 Tabs。 */}
+      <If
+        when={desktop}
+        else={
+          <View
+            style={{
+              flexShrink: 0,
+              paddingHorizontal: 12,
+              paddingTop: 6,
+              paddingBottom: 14,
+              alignItems: "center",
+            }}
+          >
+            <Tabs
+              tabs={["对话", "负一屏"]}
+              icons={["message-circle", "layout-dashboard"]}
+              size="sm"
+              active={() => (props.screen() === "home" ? 1 : 0)}
+              onChange={(index) => props.onScreen(index === 1 ? "home" : "list")}
+              label="侧栏视图切换"
+            />
+          </View>
+        }
+      >
         <View
           style={{
             flexShrink: 0,
@@ -1397,7 +1419,7 @@ export default function Sidebar(props: {
             paddingBottom: 14,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <View ref={accountButtonRef} style={{ alignSelf: "flex-start" }}>
               <StyledButton
                 label="账户菜单"
@@ -1423,6 +1445,14 @@ export default function Sidebar(props: {
                 }
               />
             </View>
+            <Tabs
+              tabs={["对话", "负一屏"]}
+              icons={["message-circle", "layout-dashboard"]}
+              size="sm"
+              active={() => (props.screen() === "home" ? 1 : 0)}
+              onChange={(index) => props.onScreen(index === 1 ? "home" : "list")}
+              label="侧栏视图切换"
+            />
             <View ref={pairingButtonRef} style={{ alignSelf: "flex-start" }}>
               <StyledButton
                 label="连接手机"
@@ -1435,7 +1465,7 @@ export default function Sidebar(props: {
             </View>
           </View>
         </View>
-      )}
+      </If>
 
       <KitPopover
         open={() => accountMenuOpen()}
