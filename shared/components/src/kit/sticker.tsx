@@ -208,6 +208,8 @@ function StickerArt(props: {
 	size: number;
 	lift?: number | AnimatedValue;
 	sheen?: number | AnimatedValue;
+	/** 由调用方决定是否启用 ShaderEffect（选择器只给当前悬停的一颗开）。 */
+	shader?: () => boolean;
 }) {
 	const size = props.size;
 	const { fontSize, lineHeight, cut } = glyphMetrics(size);
@@ -221,7 +223,7 @@ function StickerArt(props: {
 		justifyContent: "center",
 	} as const;
 
-	if (shadersAvailable()) {
+	if ((props.shader?.() ?? shadersAvailable()) && shadersAvailable()) {
 		return (
 			<ShaderEffect
 				source={DIE_CUT_STICKER_WGSL}
@@ -263,6 +265,7 @@ export function StickerFace(props: {
 	shadow?: boolean;
 	lift?: number | AnimatedValue;
 	sheen?: number | AnimatedValue;
+	shader?: () => boolean;
 }) {
 	const S = props.size ?? STICKER_SIZE;
 	const tilt = props.tilt ?? stickerTilt(props.e);
@@ -276,7 +279,7 @@ export function StickerFace(props: {
 				transformOrigin: "50% 50%",
 			}}
 		>
-			<StickerArt e={props.e} size={S} lift={props.lift} sheen={props.sheen} />
+			<StickerArt e={props.e} size={S} lift={props.lift} sheen={props.sheen} shader={props.shader} />
 		</View>
 	);
 }
@@ -454,6 +457,7 @@ function PickerStickerTile(props: {
 }) {
 	const hoverLift = createAnimatedValue(0);
 	const sheen = createAnimatedValue(0);
+	const shaderOn = signal(false);
 	const hoverScale = hoverLift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] });
 
 	return (
@@ -461,6 +465,7 @@ function PickerStickerTile(props: {
 			accessibilityLabel={props.emoji.label}
 			onPress={props.onPick}
 			onMouseEnter={() => {
+				shaderOn.set(true);
 				if (props.still) {
 					hoverLift.set(1);
 					return;
@@ -470,6 +475,7 @@ function PickerStickerTile(props: {
 				void sheen.timing(1, { duration: 600, easing: [0.22, 1, 0.36, 1] });
 			}}
 			onMouseLeave={() => {
+				shaderOn.set(false);
 				if (props.still) {
 					hoverLift.set(0);
 					return;
@@ -490,7 +496,13 @@ function PickerStickerTile(props: {
 			focusStyle={{ boxShadow: FOCUS_RING }}
 		>
 			<View style={{ transform: [{ scale: hoverScale }] }}>
-				<StickerFace e={props.emoji.e} size={STICKER_CELL * 0.86} lift={hoverLift} sheen={sheen} />
+				<StickerFace
+					e={props.emoji.e}
+					size={STICKER_CELL * 0.86}
+					lift={hoverLift}
+					sheen={sheen}
+					shader={shaderOn}
+				/>
 			</View>
 		</Button>
 	);

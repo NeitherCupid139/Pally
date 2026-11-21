@@ -9,7 +9,7 @@
 
 import {
 	Canvas,
-	Path2D,
+	Image,
 	Shader,
 	Speech,
 	Text,
@@ -116,9 +116,30 @@ function vaFocusShadow(): string {
 // 1. iMessage 风格气泡尾巴 + 轻浮容器
 // ---------------------------------------------------------------------------
 
+/** 与 borderRadius: 18 气泡无缝贴合的 iMessage 弧尾：外侧沿气泡左壁切出，
+ *  底缘收进气泡圆角内部，避免底部直角台阶。 */
+const BUBBLE_TAIL_PATH =
+	"M 6 2 L 6 6.5 C 6 13.2 3.8 17.4 0.5 19.0 C 0.17 19.33 0.47 19.6 1.4 19.8 C 6.5 19.8 10.5 18.6 13.8 15.8 L 14 2 Z";
+const BUBBLE_TAIL_CACHE = new Map<string, string>();
+
+/** 同一颜色/方向只生成一次 data URL：80 条消息共享两张图，不再每条一个离屏 Canvas。 */
+function bubbleTailSrc(color: string, isLeft: boolean): string {
+	const key = `${isLeft ? "l" : "r"}:${color}`;
+	const cached = BUBBLE_TAIL_CACHE.get(key);
+	if (cached) return cached;
+	const fill = color.replace(/["'<>]/g, "");
+	const transform = isLeft ? "" : ' transform="translate(16 0) scale(-1 1)"';
+	const svg =
+		`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="20" viewBox="0 0 16 20">` +
+		`<path d="${BUBBLE_TAIL_PATH}" fill="${fill}"${transform}/></svg>`;
+	const src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+	BUBBLE_TAIL_CACHE.set(key, src);
+	return src;
+}
+
 /**
- * iMessage 风格弧形尾巴（`<Canvas>` 矢量化绘制，在任意背景色与 Retina 屏下无锯齿、无遮罩接缝）。
- * 挂在气泡外层 `position: "relative"` 兄弟位，避免被气泡内容区的 `overflow: "hidden"` 裁切。
+ * iMessage 风格弧形尾巴：静态 SVG 资源按颜色缓存，挂在气泡外层兄弟位，
+ * 不再为每条消息创建独立 Canvas 纹理。
  */
 export function BubbleTail(props: {
 	side: "left" | "right";
@@ -126,8 +147,9 @@ export function BubbleTail(props: {
 }) {
 	const isLeft = props.side === "left";
 	return (
-		<View
+		<Image
 			accessibilityElementsHidden
+			src={bubbleTailSrc(props.color(), isLeft)}
 			style={{
 				position: "absolute",
 				bottom: 0,
@@ -136,28 +158,7 @@ export function BubbleTail(props: {
 				height: 20,
 				pointerEvents: "none",
 			}}
-		>
-			<Canvas
-				style={{ width: 16, height: 20 }}
-				draw={(cx) => {
-					const fill = props.color();
-					cx.clearRect(0, 0, 16, 20);
-					cx.save();
-					if (!isLeft) {
-						cx.translate(16, 0);
-						cx.scale(-1, 1);
-					}
-					// 与 borderRadius: 18 气泡无缝贴合的 iMessage 弧尾：
-					// 外侧沿气泡左壁 (x=6) 垂直切出，底缘向上收进气泡左下圆角内部，消除底部直角台阶。
-					const path = new Path2D(
-						"M 6 2 L 6 6.5 C 6 13.2 3.8 17.4 0.5 19.0 C 0.17 19.33 0.47 19.6 1.4 19.8 C 6.5 19.8 10.5 18.6 13.8 15.8 L 14 2 Z",
-					);
-					cx.fillStyle = fill;
-					cx.fill(path);
-					cx.restore();
-				}}
-			/>
-		</View>
+		/>
 	);
 }
 
