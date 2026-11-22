@@ -1167,6 +1167,22 @@ final class IPCClient {
         }
     }
 
+    /// `POST /v1/chat/send`：对话回合（与桌面桥 `chatSend` 同体）。回合判定、
+    /// 落库与回复生成全在 CLI；这里只转发并交回 `data`（含 `reply` / `user_seq`）。
+    func chatSend(
+        _ body: [String: Any],
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        request("POST", "v1/chat/send", body: body, nativeOnly: false, timeout: 20) { result in
+            switch result {
+            case .failure(let e):
+                completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
@@ -1190,6 +1206,9 @@ final class IPCClient {
             ("mail", "v1/connector/mail/list?limit=5&unread_only=true"),
             ("reminders", "v1/connector/reminders/list?limit=10"),
             ("calendar", "v1/connector/calendar/list?limit=10"),
+            // 对话 feed（ADR-0033）：与桌面桥快照同名同路径，模块的 `chatFeed`
+            // 才能收到历史行；缺了它只靠 `chatMessages` 事件，重启后就空了。
+            ("chat", "v1/chat/messages?limit=50"),
             ("resources", "v1/resources"),
             ("account", "v1/account/session"),
             ("connectors", "v1/connectors"),

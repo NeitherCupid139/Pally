@@ -72,6 +72,41 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     NSLog("pally: 建任务失败：\(e.message)")
                 }
             }
+        case "chatSend":
+            // 对话回合（ADR-0033）：与桌面桥 `chatSend` 同体、同端点，桥只转发。
+            // 此前 iOS 没有这个 case，消息落入 default 只 NSLog——气泡照常上屏、
+            // 挂「正在回复」，CLI 永远收不到请求，对话主功能整体失效。
+            guard let prompt = args?["prompt"] as? String,
+                  !prompt.trimmingCharacters(in: .whitespaces).isEmpty
+            else { return }
+            let botId = args?["botId"] as? String
+            let profile = args?["modelProfile"] as? String
+            var body: [String: Any] = [
+                "schema_version": 2,
+                "idempotency_key": Self.chatIdempotencyKey(botId: botId, prompt: prompt),
+                "client": "ios-bridge",
+                "prompt": prompt,
+                "bot_id": botId.map { $0 as Any } ?? NSNull(),
+                "title": botId.map { "bot:\($0):\(prompt)" as Any } ?? NSNull(),
+                "model_profile": profile.map { $0 as Any } ?? NSNull(),
+            ]
+            if let editSeq = (args?["editSeq"] as? NSNumber)?.int64Value {
+                body["edit_seq"] = editSeq
+            }
+            IPCClient.shared.chatSend(body) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .failure(let e):
+                    NSLog("pally: 发消息失败：\(e.message)")
+                case .success(let data):
+                    // 与桌面桥同形：`{messages, userSeq}`——模块据此回填 feed 与
+                    // 刚发出那条用户消息的 feedSeq。
+                    self.emitJSON("chatMessages", [
+                        "messages": data["reply"] ?? NSNull(),
+                        "userSeq": data["user_seq"] ?? NSNull(),
+                    ])
+                }
+            }
         case "connectorConnect", "connectorDisconnect":
             guard let args else { return }
             // location：定位在本壳读（ADR-0043），不经 CLI 的连接器。
@@ -617,6 +652,17 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 }
             }
         }
+    }
+
+    /// 聊天幂等键（AGENTS.md §3）：同一 (bot, prompt) 的重试必须复用。
+    /// FNV-1a 64——稳定、无依赖，客户端侧生成即可。
+    private static func chatIdempotencyKey(botId: String?, prompt: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in "\(botId ?? ""):\(prompt):".utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return "ios-chat:" + String(hash, radix: 16)
     }
 
     /// 发一帧连接器结果给模块（与 `connectorResult` 同形）。
