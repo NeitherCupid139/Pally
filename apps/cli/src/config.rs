@@ -409,17 +409,46 @@ impl Config {
         }
     }
 
-    /// 本机 Federation 设备 id（复用出站 agent 身份；没有就生成一个）。
+    /// 本机设备 id：隧道寻址（`relay_agent.json`）与 Federation 身份**同一份**。
+    ///
+    /// 文件缺失或损坏时生成并**持久化**一个。旧实现只在这边临时随机：
+    /// `relay_agent.json` 一坏，隧道侧覆写持久化新 id、federation 侧每次调用
+    /// 都换一个新的，两条身份路径当场分叉（联邦对端看到的发送方 id 永远对不上）。
     pub fn local_device_id(&self) -> String {
-        let agent = self.data_dir.join("relay_agent.json");
-        if let Ok(raw) = std::fs::read_to_string(&agent) {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
-                if let Some(id) = v["device_id"].as_str() {
-                    return id.to_string();
+        match self.try_load_or_create_device_id() {
+            Ok(id) => id,
+            Err(error) => {
+                tracing::warn!(
+                    target: "pally::config",
+                    %error,
+                    "relay_agent.json 写入失败，本次使用临时设备 id"
+                );
+                Self::new_device_id()
+            }
+        }
+    }
+
+    fn new_device_id() -> String {
+        format!("dev_{}", uuid::Uuid::now_v7().simple())
+    }
+
+    fn try_load_or_create_device_id(&self) -> Result<String> {
+        let path = self.data_dir.join("relay_agent.json");
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(id) = value["device_id"]
+                    .as_str()
+                    .filter(|id| !id.trim().is_empty())
+                {
+                    return Ok(id.to_string());
                 }
             }
         }
-        format!("dev_{}", uuid::Uuid::now_v7().simple())
+        std::fs::create_dir_all(&self.data_dir)?;
+        let id = Self::new_device_id();
+        let body = serde_json::to_vec_pretty(&serde_json::json!({ "device_id": id }))?;
+        crate::util::write_atomic(&path, &body)?;
+        Ok(id)
     }
 
     pub fn db_path(&self) -> PathBuf {
@@ -537,6 +566,34 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `relay_agent.json` 损坏时必须**重新持久化**一个 id 并复用：否则隧道
+    /// 身份（覆写新值）与 federation 身份（每次临时随机）会分叉。
+    #[test]
+    fn corrupt_relay_agent_file_persists_one_device_id() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("relay_agent.json"), "{ not json").expect("write");
+        let cfg = Config {
+            data_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
+        let first = cfg.local_device_id();
+        assert!(first.starts_with("dev_"), "{first}");
+        assert_eq!(
+            cfg.local_device_id(),
+            first,
+            "损坏后必须持久化并复用同一个 id"
+        );
+        assert_eq!(
+            crate::relay_agent::agent_device_id(&cfg).expect("relay id"),
+            first,
+            "隧道身份与 federation 身份必须同源"
+        );
+        // 落盘的是合法 JSON，重启后（读同一文件）仍是同一个 id。
+        let raw = std::fs::read_to_string(dir.path().join("relay_agent.json")).expect("read");
+        let parsed: serde_json::Value = serde_json::from_str(&raw).expect("合法 JSON");
+        assert_eq!(parsed["device_id"], first);
+    }
 
     // LO-1（P0 退出标准）：本地 API 只允许 loopback 或 UDS 路径。
     #[test]

@@ -41,21 +41,15 @@ struct AgentIdentity {
 }
 
 fn load_or_create_identity(cfg: &crate::config::Config) -> Result<AgentIdentity> {
-    let path = cfg.data_dir.join("relay_agent.json");
-    if let Ok(raw) = std::fs::read_to_string(&path) {
-        if let Ok(id) = serde_json::from_str::<AgentIdentity>(&raw) {
-            return Ok(id);
-        }
-    }
-    // 本机 agent 身份：与外部设备同一命名空间（Relay 按它寻址 DO），
-    // 但不进 D1 设备表——它的票据由本机实例密钥自签自验。
-    let id = AgentIdentity {
-        device_id: format!("dev_{}", uuid::Uuid::now_v7().simple()),
-    };
-    std::fs::create_dir_all(&cfg.data_dir)?;
-    std::fs::write(&path, serde_json::to_string_pretty(&id)?)
-        .map_err(|e| Error::config(format!("写 {} 失败：{e}", path.display())))?;
-    Ok(id)
+    // 身份的唯一真源在 `Config::local_device_id`（Federation 也读同一份）：
+    // 此前两处各写一套，`relay_agent.json` 损坏时隧道 id 被覆写、federation
+    // 侧每次临时随机，两条身份路径分叉。
+    //
+    // 本机 agent 身份与外部设备同一命名空间（Relay 按它寻址 DO），但不进 D1
+    // 设备表——它的票据由本机实例密钥自签自验。
+    Ok(AgentIdentity {
+        device_id: cfg.local_device_id(),
+    })
 }
 
 /// 本机 agent 的 `device_id`（没有就生成并持久化）。
