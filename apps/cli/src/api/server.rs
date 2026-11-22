@@ -4217,9 +4217,11 @@ async fn deliver_to_peer(st: &Arc<ApiState>, peer: &str, envelope: &str, message
         "envelope": envelope,
         "attestation": serde_json::to_string(&attestation).unwrap_or_default(),
     });
+    // 不带 `x-pally-token`：对端 `federation_deliver` 只验 attestation（其注释
+    // 明说「对端不认发送方的 IPC token」）。带上本机 owner token 毫无用途，却会
+    // 经 Relay 与对端进程白送凭据。
     match reqwest::Client::new()
         .post(&url)
-        .header("x-pally-token", &st.runtime.instance_token)
         .json(&body)
         .timeout(std::time::Duration::from_secs(15))
         .send()
