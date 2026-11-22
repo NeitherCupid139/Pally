@@ -69,8 +69,8 @@ const MAX_PREVIEW_BYTES: u64 = 20 * 1024 * 1024;
 /// CLI 换工作区（重启）后也能很快跟上。
 const WORK_DIR_TTL: Duration = Duration::from_secs(10);
 
-/// `GET /v1/resources` 里 `storage.work_dir` 的短 TTL 缓存（进程内单份）。
-static WORK_DIR: Mutex<Option<(Instant, PathBuf)>> = Mutex::new(None);
+/// `GET /v1/resources` 里允许预览的工作区列表短 TTL 缓存（进程内单份）。
+static WORK_DIRS: Mutex<Option<(Instant, Vec<PathBuf>)>> = Mutex::new(None);
 
 /// 校验通过的目标：canonicalize 过的文件 + 只授予读权限的目录。
 #[derive(Debug)]
@@ -98,8 +98,8 @@ pub struct UrlTarget {
 /// 可在**任意线程**调用：校验（含一次 `/v1/resources` 请求）在当前线程完成，
 /// 窗口创建派发回主线程。`bridge.rs` 因此在后台线程调它，主线程不被 IPC 卡住。
 pub fn open(path: &str) -> Result<(), String> {
-    let work_dir = work_dir()?;
-    let target = validate(&work_dir, path)?;
+    let dirs = work_dirs()?;
+    let target = validate_in(&dirs, path)?;
     present_on_main(target)
 }
 
@@ -112,15 +112,16 @@ pub fn open_url(url: &str) -> Result<(), String> {
     present_url_on_main(target)
 }
 
-/// `work_dir`：`GET /v1/resources` 的 `data.storage.work_dir`，短 TTL 缓存。
+/// 允许预览的工作区列表：`GET /v1/resources` 的 `storage.work_dir` 与
+/// `storage.work_dirs`（含各助理绑定的工作区），短 TTL 缓存。
 ///
 /// CLI 未运行时如实报错（预览不能猜一个目录出来——猜错就等于把闸门拆了）。
-fn work_dir() -> Result<PathBuf, String> {
+fn work_dirs() -> Result<Vec<PathBuf>, String> {
     let now = Instant::now();
-    if let Ok(guard) = WORK_DIR.lock() {
-        if let Some((at, dir)) = guard.as_ref() {
+    if let Ok(guard) = WORK_DIRS.lock() {
+        if let Some((at, dirs)) = guard.as_ref() {
             if now.duration_since(*at) < WORK_DIR_TTL {
-                return Ok(dir.clone());
+                return Ok(dirs.clone());
             }
         }
     }
@@ -129,32 +130,53 @@ fn work_dir() -> Result<PathBuf, String> {
     let raw = res["data"]["storage"]["work_dir"]
         .as_str()
         .ok_or("`/v1/resources` 未给出 storage.work_dir（CLI 版本过旧？）")?;
-    let dir = PathBuf::from(raw);
-    if !dir.is_absolute() {
+    let default_dir = PathBuf::from(raw);
+    if !default_dir.is_absolute() {
         return Err(format!("storage.work_dir 不是绝对路径：{raw}"));
     }
-    if let Ok(mut guard) = WORK_DIR.lock() {
-        *guard = Some((now, dir.clone()));
+    let mut dirs = vec![default_dir];
+    if let Some(arr) = res["data"]["storage"]["work_dirs"].as_array() {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                let p = PathBuf::from(s);
+                if p.is_absolute() && !dirs.contains(&p) {
+                    dirs.push(p);
+                }
+            }
+        }
     }
-    Ok(dir)
+    if let Ok(mut guard) = WORK_DIRS.lock() {
+        *guard = Some((now, dirs.clone()));
+    }
+    Ok(dirs)
 }
 
-/// 纯 Rust 的路径闸门（单测只测这一层，不碰 AppKit）。
+/// 纯 Rust 的路径闸门（单目录兼容入口，单测用）。
+#[cfg(test)]
 fn validate(work_dir: &Path, path: &str) -> Result<Target, String> {
-    // ① 绝对路径 → canonicalize → 必须落在 work_dir 内。
+    validate_in(&[work_dir.to_path_buf()], path)
+}
+
+/// 纯 Rust 的路径闸门（支持默认工作区 + 各助理绑定工作区）。
+fn validate_in(work_dirs: &[PathBuf], path: &str) -> Result<Target, String> {
+    // ① 绝对路径 → canonicalize → 必须落在任一允许的工作区内。
     //    先挡相对路径（`a/../../..` 这类伪装），再 canonicalize：
     //    canonicalize 解掉全部软链，越界软链在这一步就露出真实位置。
     let raw = Path::new(path);
     if !raw.is_absolute() {
         return Err(format!("预览路径必须是绝对路径：{path}"));
     }
-    let root = work_dir
-        .canonicalize()
-        .map_err(|e| format!("工作目录不可用：{}（{e}）", work_dir.display()))?;
+    let roots: Vec<PathBuf> = work_dirs
+        .iter()
+        .filter_map(|d| d.canonicalize().ok())
+        .collect();
+    if roots.is_empty() {
+        return Err("没有可用的工作目录".to_string());
+    }
     let file = raw
         .canonicalize()
         .map_err(|e| format!("预览文件不存在：{path}（{e}）"))?;
-    if !file.starts_with(&root) {
+    if !roots.iter().any(|root| file.starts_with(root)) {
         return Err(format!("预览文件不在工作目录内：{}", file.display()));
     }
 
@@ -551,6 +573,19 @@ mod tests {
             "读权限只给文件所在目录"
         );
         assert!(target.file.ends_with("report.html"));
+    }
+
+    #[test]
+    fn accepts_html_inside_any_configured_work_dir() {
+        let default_work = TempDir::new("default");
+        let agent_work = TempDir::new("agent");
+        let file = agent_work.write("card.html", 0);
+        let target = validate_in(
+            &[default_work.path().to_path_buf(), agent_work.path().to_path_buf()],
+            as_str(&file),
+        )
+        .expect("助理绑定工作区内的 HTML 应通过");
+        assert_eq!(target.dir, agent_work.path().canonicalize().unwrap());
     }
 
     #[test]

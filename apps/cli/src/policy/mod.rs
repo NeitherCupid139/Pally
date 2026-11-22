@@ -428,11 +428,15 @@ impl Engine {
     /// 纯词法归一（不访问文件系统）：绝对路径原样、相对路径按 work_dir 拼接、
     /// `..` 逐段消解——因此 `../../etc/passwd` 这类穿越在**判定阶段**就被拒，
     /// 不依赖工具内部是否做校验（纵深防御）。
-    fn fs_boundary_violation(&self, action: &Action) -> Option<String> {
+    fn fs_boundary_violation_in(
+        &self,
+        action: &Action,
+        work_dir: Option<&std::path::Path>,
+    ) -> Option<String> {
         if !action.action.starts_with("fs.") {
             return None;
         }
-        let work = self.work_dir.as_ref()?;
+        let work = work_dir.or(self.work_dir.as_deref())?;
         let resource = action.resource.trim();
         if resource.is_empty() {
             return None;
@@ -466,8 +470,20 @@ impl Engine {
     /// §3.3）。基础分级取 `max(base_risk, floor)`，动态上调规则照常生效。
     /// `floor = R0` 等价于 [`Self::evaluate`]。
     pub fn evaluate_with_floor(&self, action: &Action, floor: Risk, now: i64) -> Decision {
+        self.evaluate_with_floor_in(action, floor, now, None)
+    }
+
+    /// 带任务级工作目录覆盖的判定：`work_dir` 为 `Some` 时按该目录做 `fs.*`
+    /// 越界检查，否则回落到引擎全局 `self.work_dir`。
+    pub fn evaluate_with_floor_in(
+        &self,
+        action: &Action,
+        floor: Risk,
+        now: i64,
+        work_dir: Option<&std::path::Path>,
+    ) -> Decision {
         // 边界优先于分级：越界直接拒绝（不可通过审批放行）。
-        if let Some(reason) = self.fs_boundary_violation(action) {
+        if let Some(reason) = self.fs_boundary_violation_in(action, work_dir) {
             return Decision {
                 risk: Risk::R3,
                 allowed: false,
@@ -791,6 +807,18 @@ mod boundary_tests {
     fn no_work_dir_means_no_boundary_check() {
         let d = Engine::permissive_local().evaluate(&fs("fs.read", "/tmp/x"), 0);
         assert!(d.allowed, "未配置执行根时不越界判定");
+    }
+
+    #[test]
+    fn per_call_work_dir_overrides_engine_default() {
+        let e = engine();
+        let custom = std::path::Path::new("/custom/proj");
+        let inside = e.evaluate_with_floor_in(&fs("fs.read", "/custom/proj/a.txt"), Risk::R0, 0, Some(custom));
+        assert!(inside.allowed && !inside.needs_approval, "{}", inside.reason);
+
+        let outside = e.evaluate_with_floor_in(&fs("fs.read", "/work/dir/a.txt"), Risk::R0, 0, Some(custom));
+        assert!(!outside.allowed && !outside.needs_approval, "{}", outside.reason);
+        assert!(outside.reason.contains("越界"), "{}", outside.reason);
     }
 }
 

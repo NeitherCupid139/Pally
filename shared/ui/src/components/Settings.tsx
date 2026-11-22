@@ -13,7 +13,7 @@
 //   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
-import { Text, View, effect, signal, type JSX, type ViewStyle } from "nsh"
+import { Text, View, effect, signal, windowSize, type JSX, type ViewStyle } from "nsh"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../components/src/kit/kit-forms"
 import { StyledButton } from "../../../components/src/kit/kit"
@@ -1662,8 +1662,9 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
       accessibilityLabel="设置"
       style={{
         flexDirection: "row",
-        height: 660,
+        height: Math.min(640, Math.max(380, windowSize().height - 48)),
         width: "100%",
+        minHeight: 0,
         overflow: "hidden",
         borderRadius: 24,
         backgroundColor: "#fff",
@@ -1672,6 +1673,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
         <View
           style={{
             width: 240,
+            minHeight: 0,
             flexShrink: 0,
             flexDirection: "column",
             borderRightWidth: 1,
@@ -1711,7 +1713,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
               </Text>
             </View>
           </View>
-          <View style={{ gap: 3 }}>
+          <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ gap: 3, paddingBottom: 8 }}>
             {SECTIONS.map(({ id, label, tint, icon }) => (
               <View
                 onPress={() => sec.set(id)}
@@ -1743,19 +1745,19 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                 </Text>
               </View>
             ))}
-          </View>
-          <View style={{ marginTop: "auto", paddingHorizontal: 10, paddingBottom: 4 }}>
+          </ScrollShadow>
+          <View style={{ flexShrink: 0, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4 }}>
             <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.3)" }}>{`Pally ${APP_VERSION}`}</Text>
           </View>
         </View>
-        <View style={{ minWidth: 0, flex: 1, flexDirection: "column" }}>
+        <View style={{ minWidth: 0, minHeight: 0, flex: 1, flexDirection: "column" }}>
           <View style={{ height: 64, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 32, paddingRight: 16 }}>
             <Text style={{ fontSize: 20, fontWeight: "600", letterSpacing: -0.3 }}>
               {label(sec())}
             </Text>
             <CloseButton label="关闭设置" onPress={props.onClose} />
           </View>
-          <ScrollShadow style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
+          <ScrollShadow style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
             <SectionBody id={sec()} p={props} />
           </ScrollShadow>
         </View>
@@ -1791,7 +1793,7 @@ function SettingsDetail(props: {
   const cur = () => props.id() ?? "general"
 
   return (
-      <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
+      <View style={{ minWidth: 0, minHeight: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
         <View
           style={{
             flexShrink: 0,
@@ -1826,7 +1828,7 @@ function SettingsDetail(props: {
             </View>
           </View>
         </View>
-        <ScrollShadow style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 96, gap: 28 }}>
+        <ScrollShadow style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 96, gap: 28 }}>
           <SectionBody id={cur()} p={props.p} />
         </ScrollShadow>
       </View>
@@ -1835,7 +1837,7 @@ function SettingsDetail(props: {
 
 function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => void }) {
   return (
-    <ScrollShadow style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }} contentStyle={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 96 }}>
+    <ScrollShadow style={{ minWidth: 0, minHeight: 0, flex: 1, backgroundColor: "#fff" }} contentStyle={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 96 }}>
       <Text
         style={{
           paddingHorizontal: 4,

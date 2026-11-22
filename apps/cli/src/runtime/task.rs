@@ -161,6 +161,11 @@ pub struct Task {
     /// 项目共享上下文按它注入提示词（ADR-0034）。
     #[serde(default)]
     pub project_id: Option<String>,
+    /// 创建时钉扎的工作目录（绝对路径；None = 沿用全局 `config.work_dir`）。
+    /// 优先级：项目 `root_dir` > 助理绑定工作区 `agents.work_dir` > 全局默认。
+    /// 切换助理工作区只影响之后新建的任务，不改变已在运行或历史任务的边界。
+    #[serde(default)]
+    pub work_dir: Option<String>,
 }
 
 impl Task {
@@ -180,6 +185,7 @@ impl Task {
             result: None,
             model_profile: None,
             project_id: None,
+            work_dir: None,
         }
     }
 

@@ -407,10 +407,11 @@ impl Executor {
         }
         let action = self.action_of(&req);
         // 工具声明的风险是下限：策略只能上调，不能下调（ToolSpec::declared_risk）。
-        let decision = self.policy.evaluate_with_floor(
+        let decision = self.policy.evaluate_with_floor_in(
             &action,
             self.registry.declared_risk(&req.tool),
             now_ms(),
+            task.work_dir.as_deref().map(std::path::Path::new),
         );
         let policy_event = EventKind::PolicyEvaluated {
             risk: decision.risk.as_str().to_string(),

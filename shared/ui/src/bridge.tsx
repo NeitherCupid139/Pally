@@ -814,6 +814,7 @@ export type SettingsOp =
   | "memory.update"
   | "memory.delete"
   | "memory.migrate"
+  | "chat.messages.delete"
   | "permissions.devices"
   | "permissions.device.revoke"
   | "permissions.rules"
@@ -929,6 +930,11 @@ export function settleSettingsResult(r: SettingsResult): boolean {
   return false
 }
 
+/** 删除指定助理在 CLI 对话 feed 中的一条或多条消息（按 seq）。 */
+export function deleteChatMessages(botId: string, seqs: number[]): Promise<SettingsResult> {
+  return settingsCall("chat.messages.delete", { bot_id: botId, seqs })
+}
+
 // ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------
 
 /** 对话 feed 的一行（只含 assistant 角色；`seq` 单调递增）。 */
@@ -948,6 +954,11 @@ export const chatFeed = signal<ChatFeedRow[]>([])
 /** `chat.send` 响应的 user 行 seq 回执（随 `chatMessages` 事件到达）：壳据此把
  *  本地刚发出的用户消息回填 feedSeq——编辑重发从此有 CLI feed 锚。 */
 export const chatSendReceipt = signal<{ botId: string; userSeq: number } | null>(null)
+
+/** `chatSend` 失败通知（CLI 未运行 / IPC 超时 / 服务端报错）：用于及时收起
+ *  「正在回复」气泡并给出可重试的失败提示。 */
+export const chatSendError = signal<{ botId: string; prompt: string; error: string; nonce: number } | null>(null)
+let chatSendErrorNonce = 0
 export function sendA2UIRendererEvent(args: {
   botId: string
   taskId: string
@@ -1013,6 +1024,7 @@ const PallyBridge = nativeComponent<
     billingResult: string
     teachResult: string
     chatMessages: string
+    chatSendError: string
     "task.terminal": string
     "task.terminal.resync": string
     collaborationResult: string
@@ -1020,7 +1032,7 @@ const PallyBridge = nativeComponent<
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "snapshotDelta", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "task.terminal", "task.terminal.resync", "collaborationResult", "collaborationEvent"],
+  events: ["snapshot", "snapshotDelta", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "chatSendError", "task.terminal", "task.terminal.resync", "collaborationResult", "collaborationEvent"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -1645,15 +1657,30 @@ export function PallyBridgeView() {
     },
     onChatMessages: (data: string) => {
       try {
-        const r = JSON.parse(data) as { messages?: ChatFeedRow[]; userSeq?: number }
+        const r = JSON.parse(data) as { botId?: string; messages?: ChatFeedRow[]; userSeq?: number }
         if (Array.isArray(r.messages)) {
           chatFeed.set(r.messages)
-          // chat.send 响应附带的 user 行 seq：壳据此回填本地用户消息的 feedSeq
-          // （编辑重发的 CLI 锚点）。bot 取自回复行（同一响应只有一个 bot）。
-          if (Number.isFinite(r.userSeq) && r.messages.length > 0) {
-            const botId = r.messages[0]?.bot_id
-            if (botId) chatSendReceipt.set({ botId, userSeq: r.userSeq! })
-          }
+        }
+        // chat.send 响应附带的 user 行 seq：壳据此回填本地用户消息的 feedSeq
+        // （编辑重发的 CLI 锚点）。即使超时返回空 reply，只要带了 botId 仍照常落回执。
+        if (Number.isFinite(r.userSeq)) {
+          const botId = r.botId || (Array.isArray(r.messages) ? r.messages[0]?.bot_id : undefined)
+          if (botId) chatSendReceipt.set({ botId, userSeq: r.userSeq! })
+        }
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onChatSendError: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { botId?: string; prompt?: string; error?: string }
+        if (typeof r.botId === "string" && r.botId.length > 0) {
+          chatSendError.set({
+            botId: r.botId,
+            prompt: typeof r.prompt === "string" ? r.prompt : "",
+            error: typeof r.error === "string" && r.error.trim() ? r.error : "发送失败",
+            nonce: ++chatSendErrorNonce,
+          })
         }
       } catch {
         /* 坏帧丢弃 */

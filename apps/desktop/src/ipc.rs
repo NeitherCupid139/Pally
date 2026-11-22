@@ -49,12 +49,18 @@ impl Endpoint {
             .map_err(|_| format!("读取 {} 失败 —— 先启动 `pally serve`", path.display()))?;
         let v: serde_json::Value =
             serde_json::from_str(&raw).map_err(|e| format!("ipc.json 不合法：{e}"))?;
+        // `r` 是 serde_json::Map：缺键时 `r["..."]` 会 panic（no entry found
+        // for key），不像 `v["..."]`（Value）那样返回 Null。旧版 pally serve
+        // 写的 ipc.json 没有 e2e_root，必须当 None 读，回退路径会拒绝明文。
         let relay = v["relay"].as_object().and_then(|r| {
             Some(RelayEndpoint {
-                base: r["base"].as_str()?.trim_end_matches('/').to_string(),
-                agent_device_id: r["agent_device_id"].as_str()?.to_string(),
-                token: r["token"].as_str()?.to_string(),
-                e2e_root: r["e2e_root"].as_str().map(str::to_string),
+                base: r.get("base")?.as_str()?.trim_end_matches('/').to_string(),
+                agent_device_id: r.get("agent_device_id")?.as_str()?.to_string(),
+                token: r.get("token")?.as_str()?.to_string(),
+                e2e_root: r
+                    .get("e2e_root")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string),
             })
         });
         Ok(Self {

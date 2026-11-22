@@ -877,12 +877,19 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_events_global_order
         ON task_events(created_at, task_id, seq);
     "#,
+    // v38：助理绑定工作区与任务级 work_dir 钉扎。
+    // agents.work_dir 存每个助理当前选定的工作目录（NULL = 沿用全局默认工作区）；
+    // tasks.work_dir 在任务创建时钉扎有效工作目录，切换助理工作区不影响历史/在跑任务。
+    r#"
+    ALTER TABLE agents ADD COLUMN work_dir TEXT;
+    ALTER TABLE tasks ADD COLUMN work_dir TEXT;
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
 /// 加列必须同时改这里（否则插入/读取列序错位）。
 const TASK_COLUMNS: &str = "id,title,prompt,state,seq,step_seq,session_id,last_error,\
-created_at,updated_at,result,model_profile,project_id";
+created_at,updated_at,result,model_profile,project_id,work_dir";
 
 /// 一条待投递通知（桌面 feed）。不含正文/密钥。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1795,8 +1802,8 @@ impl Store {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,project_id,created_at,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,project_id,work_dir,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                 params![
                     task.id,
                     task.title,
@@ -1809,6 +1816,7 @@ impl Store {
                     task.result,
                     task.model_profile,
                     task.project_id,
+                    task.work_dir,
                     task.created_at,
                     task.updated_at,
                 ],
@@ -1857,6 +1865,7 @@ impl Store {
             result: r.get(10)?,
             model_profile: r.get(11)?,
             project_id: r.get(12)?,
+            work_dir: r.get(13)?,
         })
     }
 
@@ -3910,6 +3919,71 @@ impl Store {
         })
     }
 
+    /// 设置或清空助理绑定的工作目录（`None` 或空串 = 恢复沿用全局默认工作区）。
+    /// 助理尚未登记时自动建行，复用与 `agent_register` 一致的 ID 校验规则。
+    pub fn agent_set_work_dir(&self, agent_id: &str, work_dir: Option<&str>) -> Result<()> {
+        if agent_id == LEGACY_SHARED_AGENT_ID
+            || agent_id.is_empty()
+            || agent_id.len() > 80
+            || !agent_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(Error::store("无效或保留的 agent_id"));
+        }
+        let work_dir = work_dir.map(str::trim).filter(|s| !s.is_empty());
+        let now = crate::util::now_ms();
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO agents (agent_id, name, work_dir, created_at, updated_at)
+                 VALUES (?1, '', ?2, ?3, ?3)
+                 ON CONFLICT(agent_id) DO UPDATE SET
+                    work_dir = excluded.work_dir,
+                    updated_at = excluded.updated_at",
+                params![agent_id, work_dir, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 读取助理绑定的工作目录（None = 未自定义，沿用全局默认工作区）。
+    pub fn agent_get_work_dir(&self, agent_id: &str) -> Result<Option<String>> {
+        if agent_id.is_empty()
+            || agent_id.len() > 80
+            || !agent_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Ok(None);
+        }
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT work_dir FROM agents WHERE agent_id = ?1",
+                    params![agent_id],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten()
+                .filter(|s| !s.trim().is_empty()))
+        })
+    }
+
+    /// 列出所有已绑定自定义工作区的助理 `(agent_id, work_dir)`。
+    pub fn list_agent_work_dirs(&self) -> Result<Vec<(String, String)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT agent_id, work_dir FROM agents
+                 WHERE work_dir IS NOT NULL AND trim(work_dir) != ''
+                 ORDER BY updated_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
     /// `legacy_shared` 是保留所有者；其他 ID 必须已由宿主或任务登记。
     pub fn agent_is_registered(&self, agent_id: &str) -> Result<bool> {
         if agent_id == LEGACY_SHARED_AGENT_ID {
@@ -4461,6 +4535,108 @@ impl Store {
                 rusqlite::params![text, seq, bot_id],
             )?;
             Ok(n > 0)
+        })
+    }
+
+    /// 在事务内按外键依赖顺序删除指定 `bot_id` 的一组 `chat_messages` 行。
+    fn delete_chat_seqs_on_tx(
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &str,
+        seqs: &[i64],
+    ) -> Result<usize> {
+        let mut deleted = 0usize;
+        for &seq in seqs {
+            tx.execute(
+                "DELETE FROM a2ui_renderer_events WHERE bot_id = ?1 AND source_message_id = ?2",
+                rusqlite::params![bot_id, seq],
+            )?;
+            tx.execute(
+                "DELETE FROM a2ui_pending_functions WHERE bot_id = ?1 AND source_message_id = ?2",
+                rusqlite::params![bot_id, seq],
+            )?;
+            tx.execute(
+                "DELETE FROM a2ui_surfaces WHERE bot_id = ?1 AND source_message_id = ?2",
+                rusqlite::params![bot_id, seq],
+            )?;
+            tx.execute(
+                "DELETE FROM a2ui_session_envelopes WHERE bot_id = ?1 AND source_message_id = ?2",
+                rusqlite::params![bot_id, seq],
+            )?;
+            tx.execute(
+                "DELETE FROM a2ui_stream_frames
+                 WHERE stream_id IN (
+                     SELECT stream_id FROM a2ui_streams
+                     WHERE bot_id = ?1 AND source_message_id = ?2
+                 )",
+                rusqlite::params![bot_id, seq],
+            )?;
+            tx.execute(
+                "DELETE FROM a2ui_start_requests
+                 WHERE stream_id IN (
+                     SELECT stream_id FROM a2ui_streams
+                     WHERE bot_id = ?1 AND source_message_id = ?2
+                 )",
+                rusqlite::params![bot_id, seq],
+            )?;
+            tx.execute(
+                "DELETE FROM a2ui_streams WHERE bot_id = ?1 AND source_message_id = ?2",
+                rusqlite::params![bot_id, seq],
+            )?;
+            deleted += tx.execute(
+                "DELETE FROM chat_messages WHERE bot_id = ?1 AND seq = ?2",
+                rusqlite::params![bot_id, seq],
+            )?;
+        }
+        Ok(deleted)
+    }
+
+    /// 删除指定助理的一条或多条对话消息（按 `seq` 批量删除，单事务）。
+    ///
+    /// 先按外键依赖顺序清理引用该 `chat_messages` 行的 A2UI 记录，再删除
+    /// `chat_messages` 本身，避免 `PRAGMA foreign_keys = ON` 下触发 FK 报错。
+    /// 仅删除归属 `bot_id` 的行；不存在或不属于该助理的 `seq` 静默跳过。
+    /// 返回实际删除的 `chat_messages` 行数。
+    pub fn delete_chat_messages(&self, bot_id: &str, seqs: &[i64]) -> Result<usize> {
+        let bot_id = bot_id.trim();
+        if bot_id.is_empty() {
+            return Err(Error::store("bot_id 不能为空"));
+        }
+        let mut unique_seqs: Vec<i64> = seqs.iter().copied().filter(|&s| s > 0).collect();
+        unique_seqs.sort_unstable();
+        unique_seqs.dedup();
+        if unique_seqs.is_empty() {
+            return Ok(0);
+        }
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let deleted = Self::delete_chat_seqs_on_tx(&tx, bot_id, &unique_seqs)?;
+            tx.commit()?;
+            Ok(deleted)
+        })
+    }
+
+    /// 删除指定助理在 `after_seq` 之后（严格大于）的所有对话消息（编辑重发截断用）。
+    /// 同样按外键依赖顺序清理关联 A2UI 表，避免旧回复回流或重启复活。
+    pub fn delete_chat_messages_after(&self, bot_id: &str, after_seq: i64) -> Result<usize> {
+        let bot_id = bot_id.trim();
+        if bot_id.is_empty() {
+            return Err(Error::store("bot_id 不能为空"));
+        }
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let seqs: Vec<i64> = {
+                let mut stmt = tx.prepare(
+                    "SELECT seq FROM chat_messages WHERE bot_id = ?1 AND seq > ?2 ORDER BY seq ASC",
+                )?;
+                stmt.query_map(rusqlite::params![bot_id, after_seq], |r| r.get(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+            };
+            if seqs.is_empty() {
+                return Ok(0);
+            }
+            let deleted = Self::delete_chat_seqs_on_tx(&tx, bot_id, &seqs)?;
+            tx.commit()?;
+            Ok(deleted)
         })
     }
 
@@ -5756,6 +5932,66 @@ mod chat_feed_tests {
             .expect("rows");
         let got: Vec<i64> = rows.iter().map(|r| r.seq).collect();
         assert_eq!(got, vec![a[2], a[3]], "增量按全局 seq 游标走且按 bot 过滤");
+    }
+
+    #[test]
+    fn delete_chat_messages_supports_single_batch_and_bot_isolation() {
+        let store = Store::in_memory().expect("store");
+        let a = seed_assistant_rows(&store, "bot-a", 4);
+        let b = seed_assistant_rows(&store, "bot-b", 2);
+
+        // 单条删除
+        assert_eq!(
+            store.delete_chat_messages("bot-a", &[a[1]]).expect("single"),
+            1
+        );
+        // 跨助理隔离 + 重复 seq 去重 + 批量删除
+        assert_eq!(
+            store
+                .delete_chat_messages("bot-a", &[a[0], a[0], a[3], b[0], 9999])
+                .expect("batch"),
+            2
+        );
+        let rem_a: Vec<i64> = store
+            .recent_chat_messages("bot-a", 20)
+            .expect("rem_a")
+            .into_iter()
+            .map(|r| r.seq)
+            .collect();
+        assert_eq!(rem_a, vec![a[2]]);
+        let rem_b: Vec<i64> = store
+            .recent_chat_messages("bot-b", 20)
+            .expect("rem_b")
+            .into_iter()
+            .map(|r| r.seq)
+            .collect();
+        assert_eq!(rem_b, b, "其他助理的消息不受影响");
+    }
+
+    #[test]
+    fn delete_chat_messages_after_purges_subsequent_rows_only() {
+        let store = Store::in_memory().expect("store");
+        let a = seed_assistant_rows(&store, "bot-a", 4);
+        let b = seed_assistant_rows(&store, "bot-b", 2);
+
+        assert_eq!(
+            store.delete_chat_messages_after("bot-a", a[1]).expect("after"),
+            2
+        );
+        let rem_a: Vec<i64> = store
+            .recent_chat_messages("bot-a", 20)
+            .expect("rem_a")
+            .into_iter()
+            .map(|r| r.seq)
+            .collect();
+        assert_eq!(rem_a, vec![a[0], a[1]]);
+        let rem_b: Vec<i64> = store
+            .recent_chat_messages("bot-b", 20)
+            .expect("rem_b")
+            .into_iter()
+            .map(|r| r.seq)
+            .collect();
+        assert_eq!(rem_b, b, "其他助理的消息不受影响");
     }
 }
 
