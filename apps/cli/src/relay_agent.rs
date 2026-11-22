@@ -332,7 +332,13 @@ async fn session(
 
     heartbeat.abort();
     writer.abort();
-    // 会话结束：全部桥接 socket 一并清掉（DO 侧 dropTunnels 已关客户端）。
+    // 会话结束：在途 HTTP 转发也要停。此前只 `clear()` 了取消令牌表，任务
+    // 继续从本地 API 拉流并往已死的 channel 发送（`let _ =` 吞错），SSE 这类
+    // 永不结束的响应就是一条无限泄漏的转发任务。
+    for (_, token) in crate::util::lock(aborts).drain() {
+        token.cancel();
+    }
+    // 全部桥接 socket 一并清掉（DO 侧 dropTunnels 已关客户端）。
     for (_, token) in crate::util::lock(ws_tokens).drain() {
         token.cancel();
     }
