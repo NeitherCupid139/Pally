@@ -283,10 +283,12 @@ sequenceDiagram
 响应：
 
 ```json
-{ "status": "ok", "data": { "contract_version": 1, "tasks": 0 }, "schema_version": 1 }
+{ "status": "ok", "data": { "contract_version": 4, "tasks": 0, "uds_accept_failures": 0 }, "schema_version": 4 }
 ```
 
 `data.tasks` 为当前任务数（`COUNT(*)`，不含正文）；`data.contract_version` 供客户端快速对版本。
+`data.uds_accept_failures`（加法字段）为 UDS 模式下累计 accept 失败次数（非 UDS 默认绑定恒为 0）：
+fd 耗尽时它能区分「没请求」与「接入层在退避重试」，只供观测，不参与业务判定。
 
 `GET /v1/ws/echo`（需鉴权）——WebSocket 升级端点：收到文本回文本、收到二进制回二进制，收到 Close 帧即结束。用于桥接验证与将来实时推送的参考实现。
 

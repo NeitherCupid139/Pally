@@ -163,9 +163,34 @@ impl Server {
             let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
             let target = addr;
             tokio::spawn(async move {
+                // accept 持续性错误（最典型是 fd 耗尽 EMFILE）时不能空转：
+                // 立即 `continue` 会烧满一个核，而且让 fd 压力更久不释放。
+                let mut backoff = UDS_ACCEPT_BACKOFF_START;
+                let mut failures: u64 = 0;
                 loop {
-                    let Ok((mut client, _)) = uds.accept().await else {
-                        continue;
+                    let (mut client, _) = match uds.accept().await {
+                        Ok(pair) => {
+                            failures = 0;
+                            backoff = UDS_ACCEPT_BACKOFF_START;
+                            pair
+                        }
+                        Err(e) => {
+                            failures += 1;
+                            UDS_ACCEPT_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if failures == 1 || failures % 100 == 0 {
+                                tracing::warn!(
+                                    target: "pally::api",
+                                    error = %e,
+                                    failures,
+                                    total = UDS_ACCEPT_FAILURES
+                                        .load(std::sync::atomic::Ordering::Relaxed),
+                                    "UDS accept 失败，退避后重试"
+                                );
+                            }
+                            tokio::time::sleep(backoff).await;
+                            backoff = next_accept_backoff(backoff);
+                            continue;
+                        }
                     };
                     let Ok(mut upstream) = tokio::net::TcpStream::connect(target).await else {
                         continue;
@@ -412,6 +437,61 @@ async fn catch_panic(req: axum::extract::Request, next: axum::middleware::Next) 
             tracing::error!(target: "pally::api", "handler panic: {msg}");
             err_json(StatusCode::INTERNAL_SERVER_ERROR, "internal", "内部错误").into_response()
         }
+    }
+}
+
+/// UDS accept 失败退避的起点（fd 耗尽时第一次等待）。
+#[cfg(unix)]
+const UDS_ACCEPT_BACKOFF_START: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// UDS accept 累计失败次数（`GET /v1/health` 的 `data.uds_accept_failures`）。
+///
+/// 进程内只有一个 `serve`（实例锁），所以用模块级计数器。它是「本地 IPC 的
+/// 接入层是否在受苦」的唯一观测面：退避不改变业务行为，但 fd 打满时看得到。
+#[cfg(unix)]
+static UDS_ACCEPT_FAILURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 退避翻倍，封顶 1s：EMFILE 需要时间让别人释放 fd，翻倍太慢/太快都不对。
+#[cfg(unix)]
+fn next_accept_backoff(current: std::time::Duration) -> std::time::Duration {
+    (current * 2).min(std::time::Duration::from_secs(1))
+}
+
+#[cfg(unix)]
+fn uds_accept_failures() -> u64 {
+    UDS_ACCEPT_FAILURES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(not(unix))]
+fn uds_accept_failures() -> u64 {
+    0
+}
+
+#[cfg(all(test, unix))]
+mod uds_accept_backoff_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn backoff_doubles_and_caps_at_one_second() {
+        let mut backoff = UDS_ACCEPT_BACKOFF_START;
+        assert_eq!(backoff, Duration::from_millis(50));
+        backoff = next_accept_backoff(backoff);
+        assert_eq!(backoff, Duration::from_millis(100));
+        backoff = next_accept_backoff(backoff);
+        assert_eq!(backoff, Duration::from_millis(200));
+        for _ in 0..10 {
+            backoff = next_accept_backoff(backoff);
+        }
+        assert_eq!(backoff, Duration::from_secs(1), "封顶 1s，不能无限翻倍");
+    }
+
+    /// 连续失败计数与 `GET /v1/health` 读的是同一份值。
+    #[test]
+    fn failure_counter_is_exposed() {
+        let before = uds_accept_failures();
+        UDS_ACCEPT_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(uds_accept_failures(), before + 1);
     }
 }
 
@@ -1113,7 +1193,12 @@ async fn health(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     .await?;
     Ok(Json(serde_json::json!({
         "status": "ok",
-        "data": { "contract_version": CONTRACT_VERSION, "tasks": tasks },
+        "data": {
+            "contract_version": CONTRACT_VERSION,
+            "tasks": tasks,
+            // 加法字段：本地 IPC 接入层的累计 accept 失败（非 UDS 模式恒为 0）。
+            "uds_accept_failures": uds_accept_failures(),
+        },
         "schema_version": CONTRACT_VERSION,
     })))
 }
