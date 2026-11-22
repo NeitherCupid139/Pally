@@ -1189,7 +1189,9 @@ function CardDemo() {
 					<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
 						<View style={{ flex: 1, gap: space.x4 }}>
 							<Card>
-								<View style={{ position: "absolute", right: 12, top: 12 }}>
+								{/* 关闭钮浮在卡内容之上（同 AlertDialog / BottomSheet：
+								    第一个子节点会被后写的兄弟节点盖住）。 */}
+								<View style={{ position: "absolute", right: 12, top: 12, zIndex: 10 }}>
 									<CloseButton label="关闭通知" />
 								</View>
 								<CardHeader style={{ flexDirection: "row", alignItems: "center", gap: space.x3, paddingRight: 32 }}>

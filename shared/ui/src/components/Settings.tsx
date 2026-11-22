@@ -1821,7 +1821,10 @@ function SettingsDetail(props: {
               <Icons name="chevron-left" size={24} strokeWidth={2} color="rgba(0,0,0,0.7)" />
               <Text style={{ fontSize: 16, color: "rgba(0,0,0,0.7)" }}>设置</Text>
             </View>
-            <View style={{ position: "absolute", left: 0, right: 0, alignItems: "center" }}>
+            {/* 居中标题浮在返回钮之上，但不吃触摸：容器满宽 absolute，
+                不加 pointerEvents: none 会把返回钮那一带的按压全截走
+                （2026-11-22 排查）。 */}
+            <View style={{ position: "absolute", left: 0, right: 0, alignItems: "center", pointerEvents: "none" }}>
               <Text style={{ fontSize: 16.5, fontWeight: "600", letterSpacing: -0.2 }}>
                 {label(cur())}
               </Text>

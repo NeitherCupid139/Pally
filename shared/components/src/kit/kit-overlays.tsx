@@ -238,7 +238,10 @@ function AlertDialog(props: {
 					dimmed={dimmed}
 				>
 					<OverlayCard width={width ?? undefined} cover={size === "cover"}>
-						<View style={{ position: "absolute", right: 16, top: 16 }}>
+						{/* 关闭钮浮在卡内容之上：容器是卡的**第一个**子节点，同 zIndex 下
+						    后写的兄弟节点绘制在它上面——正文/标题一旦盖到右上角就
+						    把钮压住（2026-11-22 排查）。抬 zIndex 让它置顶。 */}
+						<View style={{ position: "absolute", right: 16, top: 16, zIndex: 10 }}>
 							<CloseButton onPress={() => props.onOpenChange(false)} />
 						</View>
 						<View style={{ gap: space.x3, alignItems: "flex-start" }}>
@@ -764,7 +767,10 @@ function BottomSheet(props: {
 							transform: [{ translateY: y }],
 						}}
 					>
-						<View style={{ position: "absolute", right: 16, top: 16 }}>
+						{/* 关闭钮浮在拖拽把手区之上：容器是面板的**第一个**子节点，
+						    同 zIndex 下后写的兄弟节点（标题/把手）绘制在它上面，
+						    盖住右上角（2026-11-22 排查）。抬 zIndex 让它置顶。 */}
+						<View style={{ position: "absolute", right: 16, top: 16, zIndex: 10 }}>
 							<CloseButton onPress={() => props.onOpenChange(false)} />
 						</View>
 						<View
