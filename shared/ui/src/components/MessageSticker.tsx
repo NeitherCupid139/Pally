@@ -59,6 +59,20 @@ export function MessageSticker(props: {
   const flight = signal<StickerFlight | null>(null)
   const landing = signal(false)
   const pending = { current: null as StickerPick | null }
+  let landTimer: ReturnType<typeof setTimeout> | null = null
+  const land = () => {
+    if (landTimer !== null) {
+      clearTimeout(landTimer)
+      landTimer = null
+    }
+    const f = flight()
+    flight.set(null)
+    if (!f) return
+    landing.set(false)
+  }
+  effect(() => () => {
+    if (landTimer !== null) clearTimeout(landTimer)
+  })
 
   // pick 事件 → 量角容器位置 → 起飞（落点 = 容器中心）；减弱动效不飞，直接贴上。
   effect(() => {
@@ -82,15 +96,11 @@ export function MessageSticker(props: {
         tx: S / 2,
         ty: S / 2,
       })
+      // 飞行回调偶发丢帧 / 被重挂载吞掉时兜底：绝不让 landing 卡在 true（贴纸消失）。
+      if (landTimer !== null) clearTimeout(landTimer)
+      landTimer = setTimeout(land, 1000)
     })()
   })
-
-  const land = () => {
-    const f = flight()
-    flight.set(null)
-    if (!f) return
-    landing.set(false)
-  }
 
   return (
     <View
