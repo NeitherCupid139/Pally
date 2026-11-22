@@ -64,13 +64,46 @@ fn applescript_date_bound(var: &str, date: NaiveDate) -> String {
 }
 
 /// 执行一段 AppleScript 并返回标准输出。
+///
+/// 带超时：Mail 弹 TCC 授权框或目标 app 无响应时 osascript 会一直挂着，而
+/// 这个函数跑在 `spawn_blocking` 里——不设上限就永久泄漏一个阻塞线程，工具
+/// 调用也永不返回。超时后 kill 子进程（与 reminders/calendar 的 kill_on_drop
+/// 同口径，但这里是同步版本，用轮询 + `kill` 实现）。
 pub fn run_apple_script(script: &str) -> Result<String> {
     #[cfg(target_os = "macos")]
     {
-        let output = std::process::Command::new("/usr/bin/osascript")
+        const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+        let mut child = std::process::Command::new("/usr/bin/osascript")
             .arg("-e")
             .arg(script)
-            .output()?;
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| Error::tool("apple_mail", format!("启动 osascript 失败：{e}")))?;
+        let deadline = std::time::Instant::now() + TIMEOUT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(Error::tool(
+                            "apple_mail",
+                            "读取 Apple Mail 超时（可能需要授予终端或宿主权限）",
+                        ));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    return Err(Error::tool("apple_mail", format!("等待子进程失败：{e}")));
+                }
+            }
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|e| Error::tool("apple_mail", format!("读取 AppleScript 输出失败：{e}")))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);

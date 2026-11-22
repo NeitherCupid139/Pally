@@ -56,6 +56,10 @@ pub async fn run_script_with_timeout(script: &str, timeout_secs: u64) -> Result<
             .arg(script)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
+            // 超时分支 drop 的是 `wait_with_output()` 的 future，`Child` 会跟着被
+            // drop；没有 kill_on_drop 就只被 drop 不被杀，osascript 变孤儿进程
+            // （TCC 弹窗 / 目标 app 无响应时正好会无限挂起）。
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| Error::tool("apple_reminders", format!("启动 osascript 失败：{e}")))?;
 

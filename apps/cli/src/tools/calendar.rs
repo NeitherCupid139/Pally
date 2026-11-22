@@ -56,6 +56,8 @@ pub async fn run_script_with_timeout(script: &str, timeout_secs: u64) -> Result<
             .arg(script)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
+            // 同 reminders：超时后必须真杀子进程，否则 osascript 变孤儿。
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| Error::tool("apple_calendar", format!("启动 osascript 失败：{e}")))?;
 
