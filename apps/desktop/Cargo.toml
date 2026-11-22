@@ -88,6 +88,12 @@ block2 = "0.6"
 dispatch2 = "0.3"
 serde_json = "1"
 ureq = { version = "2", default-features = false, features = ["tls"] }
+# 云端回退的帧加密（`relay_e2e.rs`）：与 CLI 同栈，三个依赖都已在依赖树里
+# （aes-gcm / base64 由 CLI 使用，getrandom 由 uuid 使用），不新增 C 依赖。
+aes-gcm = "0.10"
+base64 = "0.22"
+hex = "0.4"
+getrandom = "0.2"
 libc = "0.2"
 # 原生通知（ADR-0024 之后的桌面宿主能力）：待审批 / 任务中断 / 终态。
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = [

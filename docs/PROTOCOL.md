@@ -29,6 +29,7 @@ CLI agent（桌面）──WSS GET /agent?device=<device_id>──▶ TunnelDO�
 - 票据有效期由 payload 的 `e` 决定：控制面换票签发 15 分钟（`apps/server/src/index.ts` 的 `TICKET_TTL_SECS = 15 * 60`），CLI agent 用本机实例密钥自签 24 小时（`relay_agent.rs` 的 `86_400`，进程重启重签）。
 - Relay 接受**一组**信任根：`TICKET_SECRETS`（逗号分隔 hex，优先），退回单个 `TICKET_SECRET`；任一验过即通过——多实例自托管共用一个 Relay。未配置任何密钥时 register 一律被拒（`{t:'error'}` + close `4401`）。
 - 帧体加密（可选）：客户端 HTTP 头带 `x-pally-enc: a256gcm` + `x-pally-device` 时，帧内 `b` 字段为 `nonce(12) || ciphertext+tag`（AES-256-GCM，AAD = 请求 path），密钥由换票响应的 `e2e_root` 派生（`e2e::frame_key`）；Relay 只见密文。解密失败回 `herr`，不泄明文细节。
+- 分帧加密（流式）：`x-pally-enc: a256gcm-frames` 表示**每块**密文前加 4 字节大端长度——Relay 把 `hchunk` 拼成一条 HTTP body，客户端只有拿到长度边界才能逐块解密（SSE / 大响应多 chunk）。单次响应仍可用 `a256gcm`（一帧一块）。桌面壳的云端回退走 `a256gcm-frames`。
 
 ## 帧格式
 

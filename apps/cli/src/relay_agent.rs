@@ -375,7 +375,12 @@ async fn handle_hreq(
     // `x-pally-device`。密钥按 device_id 从实例密钥派生（与换票响应的
     // e2e_root 同源）——Relay 只见密文（PRD §6.2）。解密失败回 herr
     // （不回明文细节）。
-    let enc = frame["headers"]["x-pally-enc"].as_str() == Some("a256gcm");
+    // `a256gcm` = 一块密文（单响应）；`a256gcm-frames` = 每块前加 4 字节大端长度
+    // （流式 / 多 chunk 响应：Relay 把 `hchunk` 拼成一条 HTTP body，客户端只有
+    // 拿到长度边界才能逐块解密）。
+    let enc_mode = frame["headers"]["x-pally-enc"].as_str().unwrap_or("");
+    let frames = enc_mode == "a256gcm-frames";
+    let enc = frames || enc_mode == "a256gcm";
     tracing::info!(target: "pally::relay", id = %id, enc, "hreq 到达 agent");
     let client_device = frame["headers"]["x-pally-device"]
         .as_str()
@@ -414,9 +419,10 @@ async fn handle_hreq(
             }
         };
         tracing::info!(target: "pally::relay", id = %id, "e2e 解密成功，体 {}B", body.len());
+        // 回填客户端使用的模式，客户端据此决定一次解密还是按帧解密。
         e2e_headers.insert(
             "x-pally-enc".to_string(),
-            Value::String("a256gcm".to_string()),
+            Value::String(enc_mode.to_string()),
         );
         // 客户端加密时 content-type 是传输外壳（octet-stream）；解密后
         // 恢复内层类型——本地 API 全 JSON，固定回来。
@@ -470,7 +476,27 @@ async fn handle_hreq(
 
     // 本地 bind：agent 与 IPC 服务端同进程，直接连自己。
     let addr = format!("http://{}{}", rt.config.bind, path);
-    let client = reqwest::Client::new();
+    // 上限：连不上（10s）或本地 API 无响应（120s，与 Relay 的响应头超时同档）
+    // 都不该让转发任务无限期挂着。SSE 不设总超时（本来就长期不出结果），生命
+    // 周期靠 `hcancel` / 会话断开时统一 cancel 的令牌。
+    let streaming = frame["headers"]["accept"]
+        .as_str()
+        .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
+    let mut builder =
+        reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(10));
+    if !streaming {
+        builder = builder.timeout(std::time::Duration::from_secs(120));
+    }
+    let client = match builder.build() {
+        Ok(client) => client,
+        Err(e) => {
+            send(
+                &tx,
+                json!({ "t": "herr", "id": id, "message": format!("本地客户端构造失败：{e}") }),
+            );
+            return;
+        }
+    };
     let mut req = client.request(
         reqwest::Method::from_bytes(method.as_bytes()).unwrap_or(reqwest::Method::GET),
         &addr,
@@ -538,7 +564,13 @@ async fn handle_hreq(
                         Some(Ok(bytes)) => {
                             let payload = if enc {
                                 match crate::e2e::seal(&e2e_key, &path, &bytes) {
-                                    Ok(b) => b,
+                                    Ok(b) => {
+                                        if frames {
+                                            with_frame_len(b)
+                                        } else {
+                                            b
+                                        }
+                                    }
                                     Err(_) => {
                                         send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: encrypt failed" }));
                                         break;
@@ -717,6 +749,14 @@ async fn bridge_ws(
     });
     let _ = tokio::join!(upstream, downstream);
     let _ = aborts; // WS 桥接的生命周期走 ws_tokens；与 HTTP aborts 共存于会话清理。
+}
+
+/// 分帧模式：密文前加 4 字节大端长度。
+fn with_frame_len(sealed: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + sealed.len());
+    out.extend_from_slice(&(sealed.len() as u32).to_be_bytes());
+    out.extend_from_slice(&sealed);
+    out
 }
 
 fn base64_encode(bytes: &[u8]) -> String {

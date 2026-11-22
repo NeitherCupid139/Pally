@@ -12,6 +12,8 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::relay_e2e;
+
 /// 运行中的 `pally serve` 的连接信息。
 #[derive(Debug, Clone)]
 pub struct Endpoint {
@@ -29,6 +31,9 @@ pub struct RelayEndpoint {
     pub base: String,
     pub agent_device_id: String,
     pub token: String,
+    /// 帧加密根（与 `/v1/auth/ticket` 响应的 `e2e_root` 同源）：回退请求与
+    /// 响应都用它加解密，Relay 只见密文。
+    pub e2e_root: Option<String>,
 }
 
 impl Endpoint {
@@ -49,6 +54,7 @@ impl Endpoint {
                 base: r["base"].as_str()?.trim_end_matches('/').to_string(),
                 agent_device_id: r["agent_device_id"].as_str()?.to_string(),
                 token: r["token"].as_str()?.to_string(),
+                e2e_root: r["e2e_root"].as_str().map(str::to_string),
             })
         });
         Ok(Self {
@@ -368,27 +374,21 @@ where
         .timeout_read(Duration::from_secs(30))
         .build();
     let local_url = format!("http://{}{}", ep.addr, path);
-    let response = match open_sse(&agent, &local_url, &ep.token, None, native_only) {
-        Ok(response) => response,
+    let plain: Box<dyn Read> = match open_sse(&agent, &local_url, &ep.token, None, native_only) {
+        Ok(response) => Box::new(response.into_reader()),
         Err(OpenSseError::Transport(local_error)) => {
             let Some(relay) = &ep.relay else {
                 return Err(local_error);
             };
-            let url = relay_url(&relay.base, &relay.agent_device_id, path);
-            open_sse(
-                &agent,
-                &url,
-                &relay.token,
-                Some(&relay.agent_device_id),
-                native_only,
-            )
-            .map_err(|error| match error {
+            // 经 Relay 的实时流也只走密文（分帧模式）；没有 e2e_root 就报错，
+            // 不降级成明文。
+            open_sse_relay(&agent, relay, path, native_only).map_err(|error| match error {
                 OpenSseError::Transport(message) | OpenSseError::Response(message) => message,
             })?
         }
         Err(OpenSseError::Response(message)) => return Err(message),
     };
-    let mut reader = BufReader::new(response.into_reader());
+    let mut reader = BufReader::new(plain);
     let mut parser = SseParser::default();
     let mut line = String::new();
     loop {
@@ -457,6 +457,83 @@ fn open_sse(
         ));
     }
     Ok(response)
+}
+
+/// 回退所需的 e2e 密钥：没有 `e2e_root` 就不走 Relay（绝不降级成明文）。
+fn relay_key(relay: &RelayEndpoint) -> Result<[u8; 32], String> {
+    relay
+        .e2e_root
+        .as_deref()
+        .ok_or_else(|| "Relay 回退需要 e2e 根：升级 CLI 并重启 `pally serve`".to_string())
+        .and_then(relay_e2e::key_from_hex)
+}
+
+/// 给 Relay 请求加加密头（票据密文 + 帧加密标记）。
+fn relay_headers(
+    request: ureq::Request,
+    relay: &RelayEndpoint,
+    token: &str,
+    native_only: bool,
+) -> ureq::Request {
+    let request = request
+        .set("x-pally-enc", relay_e2e::ENC)
+        .set("x-pally-device", &relay.agent_device_id)
+        .set("x-pally-token-enc", token)
+        .set("content-type", "application/octet-stream");
+    if native_only {
+        request.set("x-pally-native", "1")
+    } else {
+        request
+    }
+}
+
+/// 经 Relay 的 SSE：与普通请求同一线格式（`a256gcm-frames`），返回解密后的
+/// 明文读取器。
+fn open_sse_relay(
+    agent: &ureq::Agent,
+    relay: &RelayEndpoint,
+    path: &str,
+    native_only: bool,
+) -> Result<Box<dyn Read>, OpenSseError> {
+    let key = relay_key(relay).map_err(OpenSseError::Transport)?;
+    let url = relay_url(&relay.base, &relay.agent_device_id, path);
+    let token = relay_e2e::seal_token(&key, path, &relay.token).map_err(OpenSseError::Transport)?;
+    // 同移动端：GET 也发加密的空 body（agent 对所有 E2E 请求都解封）。
+    let payload = relay_e2e::seal_body(&key, path, b"").map_err(OpenSseError::Transport)?;
+    let request = relay_headers(agent.get(&url), relay, &token, native_only)
+        .set("accept", "text/event-stream");
+    let response = match request.send_bytes(&payload) {
+        Ok(response) => response,
+        Err(ureq::Error::Status(status, response)) => {
+            let detail = relay_e2e::read_all(response.into_reader(), &key, path)
+                .ok()
+                .and_then(|plain| String::from_utf8(plain).ok())
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .and_then(|value| value["error"]["message"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "无法解密".to_string());
+            return Err(OpenSseError::Response(format!(
+                "SSE HTTP {status}: {detail}"
+            )));
+        }
+        Err(error) => return Err(OpenSseError::Transport(format!("SSE 请求失败：{error}"))),
+    };
+    let status = response.status();
+    if !(200..300).contains(&status) {
+        return Err(OpenSseError::Response(format!("SSE HTTP {status}")));
+    }
+    if !response
+        .header("content-type")
+        .is_some_and(|value| value.to_ascii_lowercase().starts_with("text/event-stream"))
+    {
+        return Err(OpenSseError::Response(
+            "SSE 响应 Content-Type 不正确".into(),
+        ));
+    }
+    Ok(Box::new(relay_e2e::FrameReader::new(
+        response.into_reader(),
+        key,
+        path,
+    )))
 }
 
 /// 发一次 IPC 请求，返回响应 JSON（`ApiResponse` 信封原样交回）。
@@ -552,32 +629,29 @@ fn request_relay(
     // Relay 的路由是 `/c/<device_id>/…`（`apps/server/src/index.ts` 的数据面
     // 正则 `^/c/(dev_[0-9a-f]{32})(/.*)$`）——只拼 `base + path` 会落到控制面
     // 的 404。`x-pally-device` 头不参与路由。
+    //
+    // 请求与响应都走 e2e（`x-pally-enc: a256gcm-frames`）：以前这里把 owner
+    // 主 token 明文放进 `x-pally-token`，Relay 运营方既能读全部正文，又能
+    // 拿 token + URL 里的 device_id 直接接管本机 API。
+    let key = relay_key(relay)?;
     let url = relay_url(&relay.base, &relay.agent_device_id, path);
-    let req = ureq::request(method, &url)
-        .set("x-pally-token", &relay.token)
-        .set("x-pally-device", &relay.agent_device_id);
-    let req = if native_only {
-        req.set("x-pally-native", "1")
-    } else {
-        req
-    };
-    let resp = match match body {
-        Some(b) => req
-            .set("content-type", "application/json")
-            .send_string(&b.to_string()),
-        None => req.call(),
-    } {
+    let body_text = body.map(|b| b.to_string());
+    let payload = relay_e2e::seal_body(&key, path, body_text.as_deref().unwrap_or("").as_bytes())?;
+    let token = relay_e2e::seal_token(&key, path, &relay.token)?;
+    let req = relay_headers(ureq::request(method, &url), relay, &token, native_only);
+    let resp = match req.send_bytes(&payload) {
         Ok(response) => response,
         // ureq 2 returns non-2xx responses as Status; the body still contains the
         // API envelope and must not be mistaken for a transport failure.
         Err(ureq::Error::Status(_, response)) => response,
         Err(error) => return Err(format!("Relay 请求失败：{error}")),
     };
-    let text = resp
-        .into_string()
-        .map_err(|e| format!("Relay 响应读取失败：{e}"))?;
+    let status = resp.status();
+    let plain = relay_e2e::read_all(resp.into_reader(), &key, path).map_err(|e| {
+        format!("Relay 响应无法解密（HTTP {status}，可能是 Relay 侧错误或 CLI 未升级）：{e}")
+    })?;
     let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("Relay 响应不是 JSON：{e}"))?;
+        serde_json::from_slice(&plain).map_err(|e| format!("Relay 响应不是 JSON：{e}"))?;
     if value["status"] == "err" {
         if path.starts_with("/v1/collaboration/") {
             return Err(format!("PALLY_COLLAB_API_ERROR:{}", value["error"]));
@@ -608,10 +682,10 @@ mod url_tests {
     use super::{relay_url, request, Endpoint, RelayEndpoint};
 
     /// 端到端：本机不可达且配置了 Relay 时，请求必须走到
-    /// `/c/<agent>/<path>`（数据面路由），而不是控制面的裸路径。
+    /// `/c/<agent>/<path>`（数据面路由），且只发密文（owner token 与正文都不出明文）。
     #[test]
     fn request_falls_back_to_relay_with_device_prefix() {
-        use std::io::{BufRead, BufReader, Write};
+        use std::io::{BufRead, BufReader, Read as _, Write};
         use std::net::TcpListener;
         use std::sync::mpsc;
 
@@ -628,14 +702,31 @@ mod url_tests {
             let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
             let mut headers = String::new();
             while reader.read_line(&mut headers).is_ok_and(|n| n > 2) {}
+            // 读完请求体再回包：否则服务端先关连接、客户端发送中的 socket 会报错。
+            let len = headers.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                (key.trim().eq_ignore_ascii_case("content-length"))
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            });
+            if let Some(len) = len {
+                let mut body = vec![0u8; len];
+                let _ = reader.read_exact(&mut body);
+            }
             let _ = tx.send(format!("{path}\n{headers}"));
-            let body = r#"{"status":"ok","data":{"contract_version":1},"schema_version":1}"#;
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
+            // 回一封分帧密文（与 `pally serve` 的 `a256gcm-frames` 同格式）。
+            let key = crate::relay_e2e::key_from_hex(&"ab".repeat(32)).expect("key");
+            let plain = r#"{"status":"ok","data":{"contract_version":1},"schema_version":1}"#;
+            let sealed =
+                crate::relay_e2e::seal(&key, "/v1/health", plain.as_bytes()).expect("seal");
+            let mut frame = (sealed.len() as u32).to_be_bytes().to_vec();
+            frame.extend_from_slice(&sealed);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nx-pally-enc: a256gcm-frames\r\nContent-Length: {}\r\n\r\n",
+                frame.len()
             );
-            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&frame);
             let _ = stream.flush();
         });
 
@@ -647,6 +738,7 @@ mod url_tests {
                 base: format!("http://{relay_addr}"),
                 agent_device_id: "dev_0123456789abcdef0123456789abcdef".into(),
                 token: "relay-token".into(),
+                e2e_root: Some("ab".repeat(32)),
             }),
         };
 
@@ -655,22 +747,48 @@ mod url_tests {
         let seen = rx
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("server saw request");
+        let lower = seen.to_lowercase();
         assert!(
             seen.starts_with("/c/dev_0123456789abcdef0123456789abcdef/v1/health"),
             "回退请求必须带数据面前缀：{seen}"
         );
         assert!(
-            seen.contains("x-pally-device: dev_0123"),
+            lower.contains("x-pally-device: dev_0123"),
             "应带 agent 头：{seen}"
         );
         assert!(
-            seen.contains("x-pally-token: relay-token"),
-            "应带 relay 凭据：{seen}"
+            lower.contains("x-pally-enc: a256gcm-frames"),
+            "回退必须走分帧密文：{seen}"
         );
         assert!(
-            seen.contains("x-pally-native: 1"),
+            lower.contains("x-pally-token-enc:"),
+            "票据要加密透传：{seen}"
+        );
+        assert!(
+            !lower.contains("x-pally-token: relay-token"),
+            "owner token 不得明文出机：{seen}"
+        );
+        assert!(
+            lower.contains("x-pally-native: 1"),
             "native 头要透传：{seen}"
         );
+    }
+
+    /// 没有 e2e 根就不回退：宁可报错，也不把 token 与正文明文交给 Relay。
+    #[test]
+    fn relay_fallback_requires_e2e_root() {
+        let ep = Endpoint {
+            addr: "127.0.0.1:1".into(),
+            token: "device-ticket".into(),
+            relay: Some(RelayEndpoint {
+                base: "http://127.0.0.1:1".into(),
+                agent_device_id: "dev_0123456789abcdef0123456789abcdef".into(),
+                token: "relay-token".into(),
+                e2e_root: None,
+            }),
+        };
+        let err = request(&ep, "GET", "/v1/health", None, false).expect_err("必须拒绝明文回退");
+        assert!(err.contains("e2e 根"), "{err}");
     }
 
     #[test]

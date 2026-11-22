@@ -81,9 +81,15 @@ impl Server {
                 } else {
                     ws.clone()
                 };
+                let agent_device_id = crate::relay_agent::agent_device_id(&self.runtime.config)?;
+                // `e2e_root`：桌面壳经 Relay 回退时用它派生帧加密密钥（与
+                // `/v1/auth/ticket` 响应里的 `e2e_root` 同源）。没有它，回退
+                // 只能证明文——Relay 可见 owner token 与全部请求/响应正文。
+                let e2e_root = self.runtime.e2e_root_for_device(&agent_device_id);
                 Some(serde_json::json!({
                     "base": base.trim_end_matches('/'),
-                    "agent_device_id": crate::relay_agent::agent_device_id(&self.runtime.config)?,
+                    "e2e_root": e2e_root,
+                    "agent_device_id": agent_device_id,
                     "token": token,
                 }))
             }

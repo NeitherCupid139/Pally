@@ -26,6 +26,8 @@ mod panels;
 mod pip;
 mod probe;
 mod registry;
+// 云端回退的帧加密（与 CLI `e2e.rs` 同口径）：Relay 只见密文。
+mod relay_e2e;
 mod tray;
 // 宿主 glue 两件底：panic 兜底（`crash.rs`）与不中毒的锁（`sync.rs`）。
 mod crash;
