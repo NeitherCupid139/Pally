@@ -45,8 +45,50 @@ pub fn save(data_dir: &Path, skills: &[Skill]) -> Result<()> {
         .map_err(|e| Error::config(format!("序列化技能失败：{e}")))?;
     std::fs::create_dir_all(data_dir)
         .map_err(|e| Error::config(format!("创建数据目录失败：{e}")))?;
-    std::fs::write(path(data_dir), text)
+    crate::util::write_atomic(&path(data_dir), text.as_bytes())
         .map_err(|e| Error::config(format!("写入 skills.json 失败：{e}")))
+}
+
+/// `skills.json` 的读-改-写互斥。
+///
+/// `skill_save/remove/toggle` 是 axum handler 的直接调用点：并发「读全文 → 改 →
+/// 整文件写回」会互相吞条目（后写覆盖先写）。connectors / im / mcp 已有同样的
+/// 串行化；下面三个原子变换把锁收在一处，调用方不再各自拼 RMW。
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 新增或替换一条技能（按 id）。
+pub fn upsert(data_dir: &Path, skill: Skill) -> Result<()> {
+    let _guard = crate::util::lock(&CONFIG_LOCK);
+    let mut list = load(data_dir);
+    match list.iter_mut().find(|s| s.id == skill.id) {
+        Some(slot) => *slot = skill,
+        None => list.push(skill),
+    }
+    save(data_dir, &list)
+}
+
+/// 删除一条技能；返回是否真的删到。
+pub fn remove(data_dir: &Path, id: &str) -> Result<bool> {
+    let _guard = crate::util::lock(&CONFIG_LOCK);
+    let list = load(data_dir);
+    let removed = list.iter().any(|s| s.id == id);
+    if removed {
+        let next: Vec<Skill> = list.into_iter().filter(|s| s.id != id).collect();
+        save(data_dir, &next)?;
+    }
+    Ok(removed)
+}
+
+/// 启停一条技能；返回是否命中。
+pub fn set_enabled(data_dir: &Path, id: &str, enabled: bool) -> Result<bool> {
+    let _guard = crate::util::lock(&CONFIG_LOCK);
+    let mut list = load(data_dir);
+    let Some(skill) = list.iter_mut().find(|s| s.id == id) else {
+        return Ok(false);
+    };
+    skill.enabled = enabled;
+    save(data_dir, &list)?;
+    Ok(true)
 }
 
 /// Pally 自己的技能目录（跨 agent 软链迁移的落点）。

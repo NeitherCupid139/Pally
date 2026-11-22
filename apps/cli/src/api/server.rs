@@ -3789,21 +3789,16 @@ async fn skill_save(
         )));
     }
     let dir = &st.runtime.config.data_dir;
-    let mut list = crate::skills::load(dir);
     let id =
         b.id.filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let skill = crate::skills::Skill {
-        id: id.clone(),
+        id,
         name: b.name,
         instructions: b.instructions,
         enabled: b.enabled,
     };
-    match list.iter_mut().find(|s| s.id == id) {
-        Some(slot) => *slot = skill,
-        None => list.push(skill),
-    }
-    crate::skills::save(dir, &list).map_err(bad_request)?;
+    crate::skills::upsert(dir, skill).map_err(bad_request)?;
     api_ok(crate::skills::load_all(dir))
 }
 
@@ -3823,11 +3818,7 @@ async fn skill_remove(
         }
         return api_ok(crate::skills::load_all(dir));
     }
-    let list: Vec<crate::skills::Skill> = crate::skills::load(dir)
-        .into_iter()
-        .filter(|s| s.id != b.id)
-        .collect();
-    crate::skills::save(dir, &list).map_err(bad_request)?;
+    crate::skills::remove(dir, &b.id).map_err(bad_request)?;
     api_ok(crate::skills::load_all(dir))
 }
 
@@ -3842,11 +3833,7 @@ async fn skill_toggle(
         )));
     }
     let dir = &st.runtime.config.data_dir;
-    let mut list = crate::skills::load(dir);
-    if let Some(s) = list.iter_mut().find(|s| s.id == b.id) {
-        s.enabled = b.enabled;
-    }
-    crate::skills::save(dir, &list).map_err(bad_request)?;
+    crate::skills::set_enabled(dir, &b.id, b.enabled).map_err(bad_request)?;
     api_ok(crate::skills::load_all(dir))
 }
 

@@ -640,7 +640,7 @@ impl ImManager {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&self.path, serde_json::to_vec_pretty(file)?)?;
+        crate::util::write_atomic(&self.path, &serde_json::to_vec_pretty(file)?)?;
         Ok(())
     }
 

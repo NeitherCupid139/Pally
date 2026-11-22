@@ -64,6 +64,13 @@ pub struct ServerCfg {
     pub headers: BTreeMap<String, String>,
 }
 
+/// `mcp.json` 的读-改-写互斥。
+///
+/// `save_server` / `remove_server` / `merge_server` 是 axum handler 的直接调用点，
+/// 并发执行时「读全文 → 改 → 整文件覆盖」会互相吞条目（后写覆盖先写）。connectors /
+/// im 已有 `file: Mutex` 保护同类 RMW，这里补同样的串行化。
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// 读 `<data_dir>/mcp.json`。文件不存在 = 不启用 MCP（默认零行为变化）。
 fn read_config(data_dir: &std::path::Path) -> ConfigFile {
     let path = data_dir.join("mcp.json");
@@ -82,7 +89,8 @@ fn write_config(data_dir: &std::path::Path, config: &ConfigFile) -> Result<()> {
         .map_err(|e| Error::config(format!("序列化 mcp.json 失败：{e}")))?;
     std::fs::create_dir_all(data_dir)
         .map_err(|e| Error::config(format!("创建数据目录失败：{e}")))?;
-    std::fs::write(&path, text).map_err(|e| Error::config(format!("写入 mcp.json 失败：{e}")))
+    crate::util::write_atomic(&path, text.as_bytes())
+        .map_err(|e| Error::config(format!("写入 mcp.json 失败：{e}")))
 }
 
 /// 设置页展示用的 server 概览（env / header 的**值不外泄**，只给键名）。
@@ -131,6 +139,7 @@ pub fn save_server(data_dir: &std::path::Path, name: &str, cfg: ServerCfg) -> Re
             "server 必须且只能配置 command(stdio) 或 url(http) 之一",
         ));
     }
+    let _guard = crate::util::lock(&CONFIG_LOCK);
     let mut config = read_config(data_dir);
     config.servers.insert(name.to_string(), cfg);
     write_config(data_dir, &config)
@@ -138,6 +147,7 @@ pub fn save_server(data_dir: &std::path::Path, name: &str, cfg: ServerCfg) -> Re
 
 /// 删除一个 server；返回是否真的删掉了。
 pub fn remove_server(data_dir: &std::path::Path, name: &str) -> Result<bool> {
+    let _guard = crate::util::lock(&CONFIG_LOCK);
     let mut config = read_config(data_dir);
     let removed = config.servers.remove(name).is_some();
     if removed {
@@ -157,6 +167,7 @@ pub fn merge_server(data_dir: &std::path::Path, name: &str, cfg: ServerCfg) -> R
             "server 必须且只能配置 command(stdio) 或 url(http) 之一",
         ));
     }
+    let _guard = crate::util::lock(&CONFIG_LOCK);
     let mut config = read_config(data_dir);
     if config.servers.contains_key(name) {
         return Ok(false);

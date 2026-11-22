@@ -131,7 +131,7 @@ pub fn load_or_create_instance_key(data_dir: &std::path::Path) -> Result<Vec<u8>
         Ok(t) => t,
         Err(_) => {
             let k = new_instance_key();
-            std::fs::write(&path, &k)?;
+            crate::util::write_atomic(&path, k.as_bytes())?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

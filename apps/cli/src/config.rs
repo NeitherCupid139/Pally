@@ -519,7 +519,7 @@ impl Config {
         if !seen {
             out.insert_str(0, &format!("approval_mode = \"{mode}\"\n"));
         }
-        std::fs::write(&path, out)?;
+        crate::util::write_atomic(&path, out.as_bytes())?;
         Ok(())
     }
 

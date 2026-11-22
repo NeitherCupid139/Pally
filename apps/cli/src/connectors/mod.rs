@@ -235,7 +235,7 @@ impl Connectors {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&self.path, raw)?;
+        crate::util::write_atomic(&self.path, &raw)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -25,6 +25,43 @@ where
         .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
 }
 
+/// 原子写文件：同目录临时文件 → `sync_all` → `rename` 覆盖。
+///
+/// 所有状态文件（`connectors.json` / `im.json` / `mcp.json` / `skills.json` /
+/// `config.toml` / `ipc.json` / `ipc.key` …）的写路径都走这里。以前直接
+/// `fs::write` 是 `O_TRUNC` 后写半截，崩溃或断电留下截断文件：
+/// `connectors.json` / `im.json` / `config.toml` 解析失败会让 `Runtime::open`
+/// 失败（所有命令起不来），`mcp.json` / `skills.json` 解析失败则静默降级为空
+/// （配置无声消失）。
+///
+/// 临时文件与目标同目录（同一文件系统，`rename` 才是原子的）；目标已存在时
+/// 继承它的权限位——`ipc.json` / `ipc.key` 的 0600 不会因为换 inode 退回默认。
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    std::fs::create_dir_all(parent)?;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
+    let tmp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
+    let result = (|| -> std::io::Result<()> {
+        {
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        if let Ok(meta) = std::fs::metadata(path) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
+        }
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// 毒化容忍加锁：统一 `.lock()` 的失败口径。
 ///
 /// 这些锁背后是普通 map / 计数器 / 标志位，不变量都很弱：一个线程在持锁期间
