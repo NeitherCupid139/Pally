@@ -699,40 +699,38 @@ function Autocomplete(props: {
 						</Text>
 					}
 				>
-					<Scroll style={{ maxHeight: 320 }}>
-						<View style={{ padding: space.x1_5, gap: space.x1 }}>
-							{visible().map((section) =>
-								section.kind === "separator" ? (
-									<View
+					<ScrollShadow maxHeight={320} edge={T.surface} contentStyle={{ padding: space.x1_5, gap: space.x1 }}>
+						{visible().map((section) =>
+							section.kind === "separator" ? (
+								<View
+									style={{
+										width: "94%",
+										alignSelf: "center",
+										height: 1,
+										backgroundColor: T.separator,
+									}}
+								/>
+							) : section.header === undefined ? (
+								section.items.map(itemRow)
+							) : (
+								<View style={{ alignItems: "stretch" }}>
+									<Text
 										style={{
-											width: "94%",
-											alignSelf: "center",
-											height: 1,
-											backgroundColor: T.separator,
+											fontSize: text.xs.size,
+											fontWeight: "500",
+											color: T.muted,
+											paddingLeft: space.x2,
+											paddingTop: space.x1_5,
+											paddingBottom: space.x1,
 										}}
-									/>
-								) : section.header === undefined ? (
-									section.items.map(itemRow)
-								) : (
-									<View style={{ alignItems: "stretch" }}>
-										<Text
-											style={{
-												fontSize: text.xs.size,
-												fontWeight: "500",
-												color: T.muted,
-												paddingLeft: space.x2,
-												paddingTop: space.x1_5,
-												paddingBottom: space.x1,
-											}}
-										>
-											{section.header}
-										</Text>
-										{section.items.map(itemRow)}
-									</View>
-								),
-							)}
-						</View>
-					</Scroll>
+									>
+										{section.header}
+									</Text>
+									{section.items.map(itemRow)}
+								</View>
+							),
+						)}
+					</ScrollShadow>
 				</If>
 			</KitPopover>
 		</View>
@@ -1095,6 +1093,8 @@ const NEAR_BOTTOM_PX = 120;
  * surface 时传 `edge` 指定渐隐层颜色（如看板列的浅色调底）。 */
 function ScrollShadow(props: {
 	height?: import("nsh").DimensionValue;
+	/** 自适应内容高度时的上限（px，弹窗 / 浮层内必须用它而非裸 maxHeight + flex:1）。 */
+	maxHeight?: number;
 	style?: import("nsh").ViewStyle;
 	contentStyle?: import("nsh").ViewStyle;
 	scrollerRef?: (node: unknown) => void;
@@ -1131,6 +1131,19 @@ function ScrollShadow(props: {
 	const offset = signal(0);
 	const viewLen = signal(0);
 	const contentLen = signal(0);
+	/** 纵向自适应高度上限（props.maxHeight 或 style.maxHeight 为数值时生效）。 */
+	const maxCap = (): number | undefined => {
+		if (!vertical) return undefined;
+		if (props.maxHeight !== undefined) return props.maxHeight;
+		const styleMax = props.style?.maxHeight;
+		return typeof styleMax === "number" ? styleMax : undefined;
+	};
+	const resolvedHeight = () => {
+		if (props.height !== undefined) return props.height;
+		const cap = maxCap();
+		if (cap !== undefined) return contentLen() > 0 ? Math.min(contentLen(), cap) : cap;
+		return undefined;
+	};
 	/** 内容确实超出视口（留 1px 容差防子像素误判）才允许滚动与回弹。 */
 	const canScroll = () => viewLen() > 0 && contentLen() > viewLen() + 1;
 	let scrollNode: { scrollTo?: (o: { x?: number; y?: number; animated?: boolean }) => void } | null = null;
@@ -1143,10 +1156,11 @@ function ScrollShadow(props: {
 	let lastNearBottom = true;
 	effect(() => {
 		const view = viewLen();
-		const max = Math.max(0, contentLen() - view);
+		const content = contentLen();
+		const max = Math.max(0, content - view);
 		const rawPos = offset();
-		// 内容变短或切到短会话后若偏移悬在末尾之外，立即收回到合法上限（无溢出即回 0）。
-		if (view > 0 && rawPos > max + 1) {
+		// 内容变短或切到短会话后若偏移悬在末尾之外，立即收回到合法上限（仅在 content 已实测时校正，避免首帧未量到内容高度误拉回 0）。
+		if (view > 0 && content > 0 && rawPos > max + 1) {
 			offset.set(max);
 			props.onOffsetChange?.(max);
 			scrollNode?.scrollTo?.(vertical ? { y: max, animated: false } : { x: max, animated: false });
@@ -1185,8 +1199,8 @@ function ScrollShadow(props: {
 			style={[
 				{
 					position: "relative",
-					height: props.height,
-					flex: props.height === undefined ? 1 : undefined,
+					height: resolvedHeight(),
+					flex: props.height === undefined && maxCap() === undefined ? 1 : undefined,
 					minHeight: 0,
 					minWidth: 0,
 				},
@@ -1200,9 +1214,13 @@ function ScrollShadow(props: {
 				}}
 				horizontal={!vertical}
 				scrollbar={props.scrollbar === false ? false : canScroll()}
-				scrollable={props.scrollable ?? canScroll()}
+				scrollable={props.scrollable ?? (viewLen() === 0 || contentLen() === 0 ? true : canScroll())}
 				bounces={canScroll() ? (props.bounces ?? false) : false}
 				onScroll={(e) => {
+					const nextView = vertical ? e.size.height : e.size.width;
+					const nextContent = vertical ? e.contentSize.height : e.contentSize.width;
+					if (nextView > 0 && Math.abs(nextView - viewLen()) >= 1) viewLen.set(nextView);
+					if (nextContent > 0 && Math.abs(nextContent - contentLen()) >= 1) contentLen.set(nextContent);
 					const next = Math.max(0, vertical ? e.offset.y : e.offset.x);
 					if (Math.abs(next - offset()) >= 1) {
 						offset.set(next);

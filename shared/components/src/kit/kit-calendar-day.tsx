@@ -602,7 +602,7 @@ export function CalendarDayCard(props: CalendarDayCardProps) {
 					...(still() || !pillReady()
 						? {}
 						: {
-								transitionProperty: "transform, width",
+								transitionProperty: "transform",
 								transitionDuration: CD_MOTION.tabsDur,
 								transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
 							}),

@@ -421,7 +421,7 @@ export function LuggageCard(props: { size?: WidgetSizeInput; width?: number; sty
 					pointerEvents: "none",
 					...(ready() && !reduceMotion()
 						? {
-								transitionProperty: "transform, width",
+								transitionProperty: "transform",
 								transitionDuration: 350,
 								transitionTimingFunction: EASE_OUT,
 							}

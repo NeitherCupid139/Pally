@@ -38,12 +38,21 @@ function OverlayCard(props: {
 	cover?: boolean;
 }) {
 	const enter = modalEnterMotion();
+	const cardWidth = () =>
+		props.cover
+			? "100%"
+			: props.width !== undefined
+				? Math.min(props.width, Math.max(280, windowSize().width - 32))
+				: undefined;
 	return (
 		<View
 			style={[
 				{
 					gap: space.x2,
-					width: props.cover ? "100%" : props.width,
+					width: cardWidth(),
+					maxWidth: "100%",
+					maxHeight: "100%",
+					minHeight: 0,
 					height: props.cover ? "100%" : undefined,
 					padding: props.padding ?? space.x6,
 					borderRadius: 24,
@@ -65,6 +74,7 @@ function ModalBackdrop(props: {
 	children: JSX.Element | JSX.Element[];
 }) {
 	const fade = backdropEnterMotion();
+	const compact = () => windowSize().width < 640 || windowSize().height < 640;
 	return (
 		<View
 			style={[
@@ -74,7 +84,7 @@ function ModalBackdrop(props: {
 					flexDirection: "column",
 					alignItems: "center",
 					justifyContent: props.justifyContent ?? "center",
-					padding: space.x10,
+					padding: compact() ? space.x4 : space.x6,
 					backgroundColor: props.dimmed === false ? "transparent" : T.backdrop,
 				},
 				{ opacity: fade.opacity },

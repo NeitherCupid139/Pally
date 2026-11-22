@@ -1,29 +1,20 @@
-// 套件 · 二维码抵达 —— QrArrivalCanvas（Dust 粒子云抵达）。
+// 套件 · 二维码抵达 —— QrArrivalCanvas（静态 Canvas + 原生 UI 线程动效）。
 //
-// 从 web Canvas 组件迁移到 NSH（不是 `<canvas>` 包壳）：`<canvas>` → `<Canvas draw>`，
-// requestAnimationFrame + open flag → `signal` / `effect` 驱动的时钟，CSS
-// `prefers-reduced-motion` → `reduceMotion()`，DOM / SVG filter → 无；dpr backing store
-// 由 NSH 按点坐标原生栅格化。
-//
-// 一个 QR 不是「出现」，而是**抵达**：深色模块拆成 8×8 粒子云，从舞台底部（触发点）
-// 起飞，每颗粒子共享模块的位移再叠自己的散布，落地时散布归零拼回实心模块；
-// 同一份时钟正着跑是入场，倒着跑就是退场：
-//   - 退场路径严格是入场的倒放，最后落地的模块最先离开；
-//   - 跑动中再按一次只是换方向，从当前时刻反推，不重启动画；
-//   - 入场 1× 速度，退场 1.7×（离开不值得细看）。
-//
-// prefers-reduced-motion：去掉飞行和粒子，只留 200ms 的不透明度淡入淡出。
+// 静态 `<Canvas>` 仅在二维码内容或尺寸变化时绘制一次，并按行合并连续深色模块以
+// 减少原生 `fillRect` 指令数；展开 / 收起由 `createMotion` 在 UI 线程驱动
+// （opacity + scale + translateY），零 JS 逐帧重绘，并自动遵循系统「减少动态效果」。
 
 import {
 	Canvas,
 	View,
 	computed,
+	createMotion,
 	effect,
-	reduceMotion,
 	signal,
 	type CanvasRenderingContext2D,
 } from "nsh"
 import { DemoBlock, StyledButton } from "./kit"
+import { TDistance, TDuration, TEase, TScale } from "./motion"
 import { space } from "./tokens"
 import { encodeQr, type QrMatrix } from "./qr-encode"
 
@@ -32,13 +23,7 @@ const PAPER = "#FCFCFC"
 /** 演示尺寸：16 点/模块（21 模块 → 336）+ 两侧各 62 的舞台余量 = 460。 */
 const DEMO_CELL = 16
 const MARGIN = 62
-const FLIGHT = 620
-const STAGGER = 700
-const TOTAL = FLIGHT + STAGGER
-const REDUCED_TOTAL = 200
-const EXIT_SPEED = 1.7
-const DUST_SUB = 8
-/** 演示码：17 字节，正好 v1（21×21），深色模块 210 个 → Dust 恰好 13,440 粒。 */
+/** 演示码：17 字节，正好 v1（21×21）。 */
 const DEMO_VALUE = "pally://pair/afyw"
 
 function read<T>(value: T | (() => T)): T {
@@ -50,148 +35,51 @@ function marginFor(cell: number): number {
 	return Math.max(8, Math.round((MARGIN * cell) / DEMO_CELL))
 }
 
-/** 1 − (1 − t)^5：与 cubic-bezier(0.23, 1, 0.32, 1) 同族的落点感。 */
-function ease(t: number): number {
-	const inv = 1 - t
-	return 1 - inv * inv * inv * inv * inv
-}
-
-/** 稳定伪随机（按模块 / 粒子下标取散布，不随帧变化）。 */
-function noise(seed: number): number {
-	let t = seed + 0x6d2b79f5
-	t = Math.imul(t ^ (t >>> 15), t | 1)
-	t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-	return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-}
-
-interface Grain {
-	/** 目标粒子中心（点）。 */
+interface DarkRun {
 	x: number
 	y: number
-	/** 相对触发点的散布（点），落地时归零。 */
-	sx: number
-	sy: number
-	delay: number
+	w: number
 }
 
 interface Model {
-	qr: QrMatrix
 	cell: number
 	stage: number
-	origin: number
-	launchX: number
-	launchY: number
-	dark: { x: number; y: number }[]
-	grains: Grain[]
+	runs: DarkRun[]
 }
 
+/** 按行合并相邻深色模块，把几百至上千次 `fillRect` 压缩到最小指令数。 */
 function buildModel(qr: QrMatrix, cell: number): Model {
 	const stage = qr.size * cell + marginFor(cell) * 2
 	const origin = (stage - qr.size * cell) / 2
-	const launchX = stage / 2
-	const launchY = stage - 10
-	const dark: { x: number; y: number }[] = []
-	let maxDistance = 1
+	const runs: DarkRun[] = []
 	for (let row = 0; row < qr.size; row++) {
-		for (let col = 0; col < qr.size; col++) {
-			if (!qr.modules[row][col]) continue
-			const x = origin + col * cell
-			const y = origin + row * cell
-			dark.push({ x, y })
-			const distance = Math.hypot(x + cell / 2 - launchX, y + cell / 2 - launchY)
-			if (distance > maxDistance) maxDistance = distance
-		}
-	}
-
-	const grains: Grain[] = []
-	const tile = cell / DUST_SUB
-	let index = 0
-	for (const module of dark) {
-		const cx = module.x + cell / 2
-		const cy = module.y + cell / 2
-		const distance = Math.hypot(cx - launchX, cy - launchY)
-		const delay = (distance / maxDistance) * STAGGER
-
-		for (let gy = 0; gy < DUST_SUB; gy++) {
-			for (let gx = 0; gx < DUST_SUB; gx++) {
-				const seed = index * 4096 + gy * DUST_SUB + gx
-				const angle = noise(seed * 2) * Math.PI * 2
-				const radius = cell * (0.35 + noise(seed * 2 + 1) * 1.5)
-				grains.push({
-					x: module.x + (gx + 0.5) * tile,
-					y: module.y + (gy + 0.5) * tile,
-					sx: Math.cos(angle) * radius,
-					sy: Math.sin(angle) * radius,
-					delay,
-				})
+		const line = qr.modules[row]
+		const y = origin + row * cell
+		let col = 0
+		while (col < qr.size) {
+			if (!line[col]) {
+				col++
+				continue
 			}
+			const start = col
+			while (col < qr.size && line[col]) col++
+			runs.push({
+				x: origin + start * cell,
+				y,
+				w: (col - start) * cell,
+			})
 		}
-		index++
 	}
-	return { qr, cell, stage, origin, launchX, launchY, dark, grains }
+	return { cell, stage, runs }
 }
 
-/** 入场 / 退场共用的单一符号时钟。只在方向变化时重开 rAF，不写端点。
- *  `speed` 只乘入场（退场保持 1.7× 基准——离开不值得细看）。 */
-function arrivalClock(open: () => boolean, speed: number) {
-	const clock = signal(0)
-	effect(() => {
-		const expand = open()
-		const end = reduceMotion() ? REDUCED_TOTAL : TOTAL
-		let raf = 0
-		let last = 0
-		const tick = (now: number) => {
-			const dt = last === 0 ? 16 : Math.min(48, now - last)
-			last = now
-			const current = clock()
-			const next = expand
-				? Math.min(end, current + dt * speed)
-				: Math.max(0, current - dt * EXIT_SPEED)
-			if (next !== current) clock.set(next)
-			const moving = expand ? next < end : next > 0
-			raf = moving ? requestAnimationFrame(tick) : 0
-		}
-		const current = clock()
-		if (expand ? current < end : current > 0) {
-			last = 0
-			raf = requestAnimationFrame(tick)
-		}
-		return () => {
-			if (raf) cancelAnimationFrame(raf)
-			raf = 0
-		}
-	})
-	return clock
-}
-
-function drawArrival(
-	ctx: CanvasRenderingContext2D,
-	model: Model,
-	clockMs: number,
-	reduced: boolean,
-) {
+function drawStaticQr(ctx: CanvasRenderingContext2D, model: Model) {
 	ctx.save()
 	ctx.fillStyle = PAPER
 	ctx.fillRect(0, 0, model.stage, model.stage)
 	ctx.fillStyle = INK
-
-	if (reduced) {
-		ctx.globalAlpha = Math.min(1, Math.max(0, clockMs / REDUCED_TOTAL))
-		for (const module of model.dark) ctx.fillRect(module.x, module.y, model.cell, model.cell)
-		ctx.restore()
-		return
-	}
-
-	const tile = model.cell / DUST_SUB
-	for (const grain of model.grains) {
-		const raw = (clockMs - grain.delay) / FLIGHT
-		if (raw <= 0) continue
-		const t = raw >= 1 ? 1 : ease(raw)
-		const leave = 1 - t
-		const x = model.launchX + (grain.x - model.launchX) * t + grain.sx * leave
-		const y = model.launchY + (grain.y - model.launchY) * t + grain.sy * leave
-		const size = tile * (0.45 + 0.55 * t)
-		ctx.fillRect(x - size / 2, y - size / 2, size, size)
+	for (const run of model.runs) {
+		ctx.fillRect(run.x, run.y, run.w, model.cell)
 	}
 	ctx.restore()
 }
@@ -201,15 +89,15 @@ export interface QrArrivalProps {
 	value: string | (() => string)
 	/** 展开 / 收起。必须是访问器：组件体只跑一次。 */
 	open: () => boolean
-	/** 动效形态（仅保留 dust 粒子云）。 */
+	/** 兼容保留字段。 */
 	variant?: "dust"
 	/** 每模块点数；默认 16（与演示同）。 */
 	cell?: number
-	/** 入场速率，1 = 默认（FLIGHT 620 + STAGGER 700）；<1 放慢，>1 加快。 */
+	/** 入场速率，1 = 默认；<1 放慢，>1 加快。 */
 	speed?: number
 }
 
-/** 抵达二维码（Dust 粒子云）。 */
+/** 抵达二维码：静态 Canvas 自绘 + 原生 UI 线程入场/退场动效。 */
 export function QrArrivalCanvas(props: QrArrivalProps) {
 	const cellValue = () => Math.max(4, Math.round(props.cell ?? DEMO_CELL))
 	const qr = computed(() => {
@@ -224,33 +112,79 @@ export function QrArrivalCanvas(props: QrArrivalProps) {
 		return matrix ? buildModel(matrix, cellValue()) : null
 	})
 	const stage = computed(() => model()?.stage ?? 0)
-	const clock = arrivalClock(props.open, props.speed ?? 1)
+
+	const speed = Math.max(0.25, Math.min(4, props.speed ?? 1))
+	const enterDuration = Math.round(TDuration.fast / speed)
+	const motion = createMotion({
+		initial: { opacity: 0, scale: TScale.large, translateY: TDistance.base },
+	})
+
+	let initialized = false
+	effect(() => {
+		const expand = props.open()
+		if (!initialized) {
+			initialized = true
+			if (!expand) return
+		}
+		if (expand) {
+			void motion.play({
+				keyframes: {
+					opacity: [0, 1],
+					scale: [TScale.large, 1],
+					translateY: [TDistance.base, 0],
+				},
+				duration: enterDuration,
+				easing: TEase.smoothOut,
+			})
+		} else {
+			void motion.play({
+				keyframes: {
+					opacity: [1, 0],
+					scale: [1, TScale.large],
+					translateY: [0, TDistance.micro],
+				},
+				duration: TDuration.quick,
+				easing: TEase.close,
+			})
+		}
+	})
 
 	const draw = (ctx: CanvasRenderingContext2D) => {
 		const m = model()
 		if (!m) return
-		drawArrival(ctx, m, clock(), reduceMotion())
+		drawStaticQr(ctx, m)
 	}
 
 	return (
-		<Canvas
-			style={{
-				width: stage(),
-				height: stage(),
-				flexShrink: 0,
-				borderRadius: 18,
-				backgroundColor: PAPER,
-			}}
-			draw={draw}
-		/>
+		<View
+			style={[
+				{
+					width: stage(),
+					height: stage(),
+					flexShrink: 0,
+					borderRadius: 18,
+					overflow: "hidden",
+					backgroundColor: PAPER,
+				},
+				motion.style,
+			]}
+		>
+			<Canvas
+				style={{
+					width: stage(),
+					height: stage(),
+				}}
+				draw={draw}
+			/>
+		</View>
 	)
 }
 
-/** 画廊示例：Dust 粒子云二维码抵达。 */
+/** 画廊示例：二维码抵达。 */
 export function QrArrivalDemo() {
 	const open = signal(true)
 	return (
-		<DemoBlock title="Dust">
+		<DemoBlock title="QR Arrival">
 			<View style={{ gap: space.x3, alignItems: "flex-start" }}>
 				<QrArrivalCanvas value={DEMO_VALUE} open={open} />
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
