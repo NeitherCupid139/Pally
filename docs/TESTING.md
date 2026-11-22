@@ -167,7 +167,7 @@
 Triggers 选「PR opened or pushed to, default branch and tag pushes」），
 config 里再用 workflow 级表达式挡一道：非 `main` 的 push 与 tag 都不跑。
 
-**CI 执行环境**：macOS（`xcode: 16.4.0`，`m2pro.medium`），单 job 顺序执行。
+**CI 执行环境**：macOS（`xcode: 16.4.0`，`m4pro.medium`——Free 计划只开放这一档 macOS 资源类），单 job 顺序执行。
 不用 Linux 容器：本仓库只交付 macOS 桌面端，`apps/desktop` 依赖 `nsh-platform-macos`（AppKit），
 `nsh` 的 Linux 运行时还要 GTK4 + webkitgtk-6.0——容器里都装不齐。
 
