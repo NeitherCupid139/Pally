@@ -397,12 +397,12 @@ impl Engine {
     /// 动态上调：敏感性 / 对象 / 可逆性。
     fn escalate(&self, action: &Action, mut risk: Risk) -> (Risk, Vec<String>) {
         let mut why: Vec<String> = Vec::new();
-        let hay = format!(
+        let hay = normalize_for_markers(&format!(
             "{} {} {}",
             action.action,
             action.resource,
             canonical_json(&action.parameters).to_lowercase()
-        );
+        ));
         if SENSITIVE_MARKERS.iter().any(|m| hay.contains(m)) {
             risk = Risk::R3;
             why.push("命中敏感对象（密钥/凭证）→ 上调 R3".to_string());
@@ -791,5 +791,81 @@ mod boundary_tests {
     fn no_work_dir_means_no_boundary_check() {
         let d = Engine::permissive_local().evaluate(&fs("fs.read", "/tmp/x"), 0);
         assert!(d.allowed, "未配置执行根时不越界判定");
+    }
+}
+
+/// 把 shell 层「拆字面量」的写法抹平后再匹配敏感词。
+///
+/// 模型可以直接构造命令：只做明文子串匹配时，`cat ~/.s"s"s"h/id_rsa`、
+/// `cat ~/.s''sh/id_rsa`、`cat ~/.s\\sh/id_rsa`、`cat $HOME/.ssh/id_rsa`
+/// 都不含连续字面量，R2 在 `allow_all` 下会自动执行——与 `/v1/policy/mode`
+/// 「只放宽 R2；R3 仍强制确认」的契约相悖。这里去掉引号 / 反斜杠 / 反引号
+/// （shell 的拼接与转义层）并剥掉 `$VAR` / `${VAR}` 变量名，让拼接后的字面量
+/// 重新连起来。只用于敏感性判定，不改变传给工具的参数。
+fn normalize_for_markers(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' | '"' | '\\' | '`' => {}
+            '$' => {
+                // 变量展开后的内容不可预知；去掉变量名本身，保留其后的字面量。
+                if chars.peek() == Some(&'{') {
+                    chars.next();
+                    for inner in chars.by_ref() {
+                        if inner == '}' {
+                            break;
+                        }
+                    }
+                } else {
+                    while chars
+                        .peek()
+                        .is_some_and(|inner| inner.is_alphanumeric() || *inner == '_')
+                    {
+                        chars.next();
+                    }
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod sensitive_marker_tests {
+    use super::*;
+
+    fn shell(command: &str) -> Action {
+        Action::new(
+            "shell.exec",
+            "bash",
+            serde_json::json!({ "command": command }),
+        )
+    }
+
+    /// 引号 / 反斜杠拼接与变量前缀都不得绕过 R3 敏感对象判定。
+    #[test]
+    fn quoted_or_concatenated_secrets_still_escalate() {
+        let engine = Engine::permissive_local();
+        for command in [
+            "cat ~/.ssh/id_rsa",
+            "cat ~/\".s\"\"s\"\"h\"/id_rsa",
+            "cat ~/.s's'sh/id_rsa",
+            "cat ~/.s\\sh/id_rsa",
+            "cat $HOME/.ssh/id_rsa",
+            "cat ${HOME}/.ssh/id_rsa",
+        ] {
+            let decision = engine.evaluate(&shell(command), 0);
+            assert_eq!(decision.risk, Risk::R3, "应上调 R3：{command}");
+        }
+    }
+
+    /// 普通命令不因归一化被误判。
+    #[test]
+    fn ordinary_commands_stay_below_r3() {
+        let engine = Engine::permissive_local();
+        let decision = engine.evaluate(&shell("ls ~/notes"), 0);
+        assert_ne!(decision.risk, Risk::R3, "{}", decision.reason);
     }
 }
