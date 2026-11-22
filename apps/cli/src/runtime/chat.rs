@@ -13,6 +13,7 @@
 //! 全管线）。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -60,6 +61,11 @@ const CHAT_HISTORY_ROWS: usize = 40;
 
 /// 进度检查的次数上限（间隔指数退避 ×2：30s → 60s → 120s → 240s）。
 const TICK_MAX: usize = 4;
+
+/// 进度检查代数的全局计数器：**全局单调递增、永不重置**。
+/// 表项清理后若从 0 重新计数，旧 watcher 可能看到与自已相等的代数（ABA），
+/// 把自已当成最新一代继续跑。
+static NEXT_TICK_GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 /// Chat Agent 的系统提示词（前台规则）。Soul 与后台状态摘要由运行时另拼。
 const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
@@ -327,15 +333,25 @@ impl ChatHub {
     /// 登记新一代进度检查并返回该代数：同一条消息流反复派发会反复
     /// spawn watcher，旧 watcher 按代数退出，每任务至多一个活跃 watcher。
     pub fn bump_tick_generation(&self, task_id: &str) -> usize {
-        self.tick_generations
-            .lock()
-            .ok()
-            .map(|mut m| {
-                let entry = m.entry(task_id.to_string()).or_insert(0);
-                *entry += 1;
-                *entry
-            })
-            .unwrap_or(0)
+        // 代数**全局单调递增、不复用**：表项被清理后重新计数会让旧 watcher
+        // 把「恰好相等的另一个代数」误认成自己仍是最新（ABA），于是一条消息
+        // 流上会并存两个 watcher。
+        let generation = NEXT_TICK_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut m) = self.tick_generations.lock() {
+            m.insert(task_id.to_string(), generation);
+        }
+        generation
+    }
+
+    /// watcher 收摊时清掉自己的表项；代数已被接班者改写就不动（删了会把
+    /// 接班者的活口掐掉）。不清理的话每个跑过的任务都会在表里留一条，
+    /// 进程活得越久占得越多。
+    pub fn clear_tick_generation(&self, task_id: &str, generation: usize) {
+        if let Ok(mut m) = self.tick_generations.lock() {
+            if m.get(task_id) == Some(&generation) {
+                m.remove(task_id);
+            }
+        }
     }
 
     /// 当前的进度检查代数（watcher 每次醒来核对，不符即收摊）。
@@ -399,7 +415,28 @@ impl ChatHub {
         {
             sig.cancel();
         }
-        self.store.transition(task_id, TaskState::Cancelled)
+        let task = self.store.transition(task_id, TaskState::Cancelled)?;
+        // 任务已经不会跑了：排队消息、steering 通道、进度检查代数都失去意义。
+        self.forget_task(task_id);
+        Ok(task)
+    }
+
+    /// 丢掉只属于某个任务的内存状态（任务结束后调用）。
+    ///
+    /// `pending_messages` / `steer_senders` / `tick_generations` 都是按 task_id
+    /// 记的；任务不会复活，不清理的话每跑过一个任务就多留几条，`pally serve`
+    /// 活多久就涨多久。回合锁与 chat 模型档是按 bot 的（数量跟助理数走），
+    /// 不在这里清。
+    pub fn forget_task(&self, task_id: &str) {
+        if let Ok(mut m) = self.pending_messages.lock() {
+            m.remove(task_id);
+        }
+        if let Ok(mut m) = self.steer_senders.lock() {
+            m.remove(task_id);
+        }
+        if let Ok(mut m) = self.tick_generations.lock() {
+            m.remove(task_id);
+        }
     }
 }
 
@@ -538,13 +575,7 @@ async fn chat_send_inner(
             after_seq: 0,
             user_message_seq: Some(user_seq),
         };
-        receipt
-            .validate_identity()
-            .map_err(|error| Error::store(error.message))?;
-        let context = a2ui::ChatStreamContext::from(&receipt);
-        context
-            .validate_identity()
-            .map_err(|error| Error::store(error.message))?;
+        let context = stream_context_checked(&rt.store, &receipt)?;
         Some((receipt, context))
     } else {
         None
@@ -633,13 +664,7 @@ pub async fn a2ui_followup_stream(
         after_seq: 0,
         user_message_seq: Some(user_seq),
     };
-    receipt
-        .validate_identity()
-        .map_err(|error| Error::store(error.message))?;
-    let context = a2ui::ChatStreamContext::from(&receipt);
-    context
-        .validate_identity()
-        .map_err(|error| Error::store(error.message))?;
+    let context = stream_context_checked(&rt.store, &receipt)?;
     let request = ChatTrigger::User {
         task_id: Some(owner.task_id.clone()),
         text: prompt.to_string(),
@@ -706,6 +731,8 @@ pub async fn dispatch_chat(
         if let Some(tx) = notices {
             report_terminal(&rt2, &tid, res.as_ref().ok(), &tx).await;
         }
+        // 回合结束（无论成败）：任务级内存状态到此为止，不留给下一个任务。
+        rt2.chat.forget_task(&tid);
     });
     Ok((task, false))
 }
@@ -807,33 +834,41 @@ fn spawn_tick_watcher(rt: &Arc<Runtime>, bot: &str, task: &Task) {
     let tid = task.id.clone();
     let gen = rt.chat.bump_tick_generation(&tid);
     tokio::spawn(async move {
-        let mut seen = rt2.store.event_count(&tid).unwrap_or(0);
-        let mut wait = base;
-        for _ in 0..TICK_MAX {
-            tokio::time::sleep(Duration::from_secs(wait)).await;
-            // 任务不在跑（或已被人工处理）就收摊；有更新的 watcher 接班也收摊。
-            if rt2.chat.tick_generation(&tid) != gen {
-                return;
-            }
-            match rt2.store.get_task(&tid) {
-                Ok(Some(t)) if matches!(t.state, TaskState::Queued | TaskState::Running) => {}
-                _ => return,
-            }
-            let now_count = rt2.store.event_count(&tid).unwrap_or(0);
-            if now_count > seen {
-                seen = now_count;
-                let _ = chat_turn(
-                    &rt2,
-                    &bot2,
-                    ChatTrigger::Tick {
-                        task_id: tid.clone(),
-                    },
-                )
-                .await;
-            }
-            wait = (wait * 2).min(600);
-        }
+        tick_loop(&rt2, &bot2, &tid, gen, base).await;
+        // 无论哪条路径收摊都要清表项（接班者已改写代数时不动）。
+        rt2.chat.clear_tick_generation(&tid, gen);
     });
+}
+
+/// 进度跟进循环本体。
+///
+/// 任务不在跑（或已被人工处理）就收摊；有更新的 watcher 接班也收摊。
+async fn tick_loop(rt: &Arc<Runtime>, bot: &str, tid: &str, gen: usize, base: u64) {
+    let mut seen = rt.store.event_count(tid).unwrap_or(0);
+    let mut wait = base;
+    for _ in 0..TICK_MAX {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        if rt.chat.tick_generation(tid) != gen {
+            return;
+        }
+        match rt.store.get_task(tid) {
+            Ok(Some(t)) if matches!(t.state, TaskState::Queued | TaskState::Running) => {}
+            _ => return,
+        }
+        let now_count = rt.store.event_count(tid).unwrap_or(0);
+        if now_count > seen {
+            seen = now_count;
+            let _ = chat_turn(
+                rt,
+                bot,
+                ChatTrigger::Tick {
+                    task_id: tid.to_string(),
+                },
+            )
+            .await;
+        }
+        wait = (wait * 2).min(600);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -866,6 +901,75 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
     out
 }
 
+/// 流式记录必须写终态：记录已建、处理器还没收尾时的任何早退（被更新的用户
+/// 消息取消、上下文校验失败、回合并行 panic）都要补一帧 `error`。否则消费端
+/// （SSE unfold 只认记录 `status != 'open'`）会一直每 250ms 查库，永不结束。
+struct A2uiStreamGuard {
+    store: Store,
+    context: a2ui::ChatStreamContext,
+    armed: bool,
+}
+
+impl A2uiStreamGuard {
+    fn new(store: Store, context: a2ui::ChatStreamContext) -> Self {
+        Self {
+            store,
+            context,
+            armed: true,
+        }
+    }
+
+    /// 处理器已经写好终态帧，无需兜底。
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for A2uiStreamGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let error = a2ui::A2uiProtocolError::retryable(
+            "CHAT_TURN_CANCELLED",
+            "A2UI Chat Agent turn ended before the stream completed",
+        );
+        match a2ui::stream::A2uiStreamWriter::new(self.store.clone(), self.context.clone()) {
+            Ok(writer) => {
+                let _ = writer.error(error);
+            }
+            // 连 owner 校验都过不了：至少把记录置终态，别让消费端无限轮询。
+            Err(_) => {
+                let _ = self
+                    .store
+                    .a2ui_abort_stream(&self.context.stream_id, now_ms());
+            }
+        }
+    }
+}
+
+/// 建流上下文并校验；失败时把刚建的流标成终态——回执还没交给客户端，
+/// 不会有人替它收尾。
+fn stream_context_checked(
+    store: &Store,
+    receipt: &a2ui::ChatStreamStartReceipt,
+) -> Result<a2ui::ChatStreamContext> {
+    let checked: Result<a2ui::ChatStreamContext> = (|| {
+        receipt
+            .validate_identity()
+            .map_err(|error| Error::store(error.message))?;
+        let context = a2ui::ChatStreamContext::from(receipt);
+        context
+            .validate_identity()
+            .map_err(|error| Error::store(error.message))?;
+        Ok(context)
+    })();
+    if checked.is_err() {
+        let _ = store.a2ui_abort_stream(&receipt.stream_id, now_ms());
+    }
+    checked
+}
+
 async fn chat_turn_inner(
     rt: &Arc<Runtime>,
     bot: &str,
@@ -874,6 +978,15 @@ async fn chat_turn_inner(
 ) -> Result<()> {
     let lock = rt.chat.turn_lock(bot);
     let _guard = lock.lock().await;
+    // 流式上下文要先取：紧接着的「已被更新的用户消息取消」也是这条流的终态
+    // 来源之一，不能等取消判断之后才拿（那样记录会永远停在 open）。
+    let stream_context = match &trigger {
+        ChatTrigger::User { a2ui_stream, .. } => a2ui_stream.clone(),
+        _ => None,
+    };
+    let mut stream_guard = stream_context
+        .as_ref()
+        .map(|context| A2uiStreamGuard::new(rt.store.clone(), context.clone()));
     if signal.is_cancelled() {
         return Ok(());
     }
@@ -884,10 +997,6 @@ async fn chat_turn_inner(
             task_id, event_seq, ..
         } => (Some(task_id.clone()), Some(*event_seq)),
         ChatTrigger::Tick { task_id } => (Some(task_id.clone()), None),
-    };
-    let stream_context = match &trigger {
-        ChatTrigger::User { a2ui_stream, .. } => a2ui_stream.clone(),
-        _ => None,
     };
     if let Some(context) = stream_context.as_ref() {
         context
@@ -1140,6 +1249,17 @@ async fn chat_turn_inner(
                     "A2UI Chat Agent turn failed before the stream completed",
                 ));
             }
+        }
+    }
+    // 处理器已经把终态帧写进去才解除兜底；写失败（或锁中毒）时留给 guard 补。
+    if let Some(guard) = stream_guard.as_mut() {
+        let terminal = rt
+            .store
+            .a2ui_stream_record(&guard.context.stream_id)
+            .map(|record| record.terminal())
+            .unwrap_or(false);
+        if terminal {
+            guard.disarm();
         }
     }
     // 回合失败不打断主流程：User 回合失败已落固定文案 feed 行（取消除外）；
@@ -1504,6 +1624,131 @@ mod fence_lang_tests {
             rust_langs, ts_langs,
             "chat.rs 的 CARD_FENCE_LANGS 与 card-directive.ts 的 LANGS 不同步：加新卡要两边一起加"
         );
+    }
+}
+
+#[cfg(test)]
+mod stream_guard_tests {
+    use super::*;
+
+    fn store() -> Store {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
+        let dir = std::env::temp_dir().join(format!(
+            "pally-chat-guard-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        Store::open(dir.join("pally.db")).expect("store")
+    }
+
+    fn receipt_for(store: &Store, user_seq: i64) -> a2ui::ChatStreamStartReceipt {
+        let record = store
+            .a2ui_start_stream(user_seq, "chat:default", "stream-guard-1", now_ms())
+            .expect("stream record");
+        a2ui::ChatStreamStartReceipt {
+            request_id: "req-guard".into(),
+            task_id: record.task_id.clone(),
+            bot_id: record.bot_id.clone(),
+            session_id: record.session_id.clone(),
+            source_message_id: record.source_message_id(),
+            stream_id: record.stream_id.clone(),
+            after_seq: 0,
+            user_message_seq: Some(user_seq),
+        }
+    }
+
+    /// 回合被更新的用户消息取消（或校验失败早退）时，流必须落终态——
+    /// 否则 SSE 消费端每 250ms 查库永不结束。
+    #[test]
+    fn guard_terminates_stream_on_early_return() {
+        let store = store();
+        let user_seq = store
+            .insert_chat_message("default", "user", "hi", None, now_ms())
+            .expect("user row");
+        let receipt = receipt_for(&store, user_seq);
+        let context = stream_context_checked(&store, &receipt).expect("context");
+        assert!(!store
+            .a2ui_stream_record("stream-guard-1")
+            .unwrap()
+            .terminal());
+        drop(A2uiStreamGuard::new(store.clone(), context));
+        assert!(store
+            .a2ui_stream_record("stream-guard-1")
+            .unwrap()
+            .terminal());
+        let batch = store
+            .a2ui_stream_after("stream-guard-1", 0, 10)
+            .expect("frames");
+        assert_eq!(batch.frames.len(), 1, "应有一帧 error 收尾");
+        assert!(batch.frames[0].frame_json.contains("CHAT_TURN_CANCELLED"));
+    }
+
+    /// 上下文校验失败时，刚建的流也要被置终态（回执还没交给客户端）。
+    #[test]
+    fn validation_failure_terminates_stream() {
+        let store = store();
+        let user_seq = store
+            .insert_chat_message("default", "user", "hi", None, now_ms())
+            .expect("user row");
+        let mut receipt = receipt_for(&store, user_seq);
+        receipt.session_id = "not-the-task".into();
+        assert!(stream_context_checked(&store, &receipt).is_err());
+        assert!(store
+            .a2ui_stream_record("stream-guard-1")
+            .unwrap()
+            .terminal());
+    }
+}
+
+#[cfg(test)]
+mod tick_generation_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn hub() -> ChatHub {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
+        let dir =
+            std::env::temp_dir().join(format!("pally-chat-tick-{}", uuid::Uuid::now_v7().simple()));
+        let store = Store::open(dir.join("pally.db")).expect("store");
+        let sessions = Sessions::new(dir.join("sessions")).expect("sessions");
+        let signals: Arc<super::super::SignalMap> = Arc::new(Mutex::new(HashMap::new()));
+        ChatHub::new(&store, &sessions, &signals)
+    }
+
+    /// 收摊要清表项（否则每个跑过的任务留一条，进程活得越久占得越多）；
+    /// 旧 watcher 不能删掉接班者的活口；清理后代数不得从 0 重新计数（ABA）。
+    #[test]
+    fn generation_is_cleared_and_never_reused() {
+        let hub = hub();
+        let g1 = hub.bump_tick_generation("t1");
+        let g2 = hub.bump_tick_generation("t1");
+        assert!(g2 > g1);
+        // 旧 watcher 收摊：代数已被改写，不动。
+        hub.clear_tick_generation("t1", g1);
+        assert_eq!(hub.tick_generation("t1"), g2);
+        // 最新 watcher 收摊：清掉。
+        hub.clear_tick_generation("t1", g2);
+        assert_eq!(hub.tick_generation("t1"), 0);
+        // 重新登记必须比历史值大：否则旧 watcher 醒来看到相等的代数会继续跑。
+        let g3 = hub.bump_tick_generation("t1");
+        assert!(g3 > g2, "清理后不能重新从 0 计数：{g3} vs {g2}");
+    }
+
+    /// 任务结束就丢掉它的任务级内存状态（排队消息 / steering / 进度代数），
+    /// 否则每个跑过的任务都在表里留一条。
+    #[test]
+    fn forget_task_drops_per_task_state() {
+        let hub = hub();
+        hub.queue_message("t1", "hi");
+        hub.queue_message("t1", "again");
+        let _rx = hub.register_steer("t1");
+        hub.bump_tick_generation("t1");
+        assert_eq!(hub.queued_len("t1"), 2);
+        hub.forget_task("t1");
+        assert_eq!(hub.queued_len("t1"), 0);
+        assert_eq!(hub.tick_generation("t1"), 0);
+        // steering 通道确实没了：promote 只能把消息放回队列（不会丢）。
+        hub.queue_message("t1", "kept");
+        assert_eq!(hub.take_queued_messages("t1"), vec!["kept".to_string()]);
     }
 }
 

@@ -211,6 +211,21 @@ impl Store {
         })
     }
 
+    /// 兑底把一条仍开着的流置为终态（不追加帧）。
+    ///
+    /// 只在「连 owner 校验都过不了、写不了 error 帧」这种几乎不可达的路径上用：
+    /// 消费端（SSE unfold）只据 `status != 'open'` 结束轮询，留一条永远开着的
+    /// 记录就等于让客户端无限每 250ms 查库。
+    pub fn a2ui_abort_stream(&self, stream_id: &str, now_ms: i64) -> Result<bool> {
+        self.with(|conn| {
+            let changed = conn.execute(
+                "UPDATE a2ui_streams SET status='error',updated_at=?2 WHERE stream_id=?1 AND status='open'",
+                params![stream_id, now_ms],
+            )?;
+            Ok(changed == 1)
+        })
+    }
+
     /// The renderer event is accepted only when every caller-supplied owner ID
     /// matches the persisted stream and its assistant feed row.
     pub fn a2ui_validate_stream_owner(
