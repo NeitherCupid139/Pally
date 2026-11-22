@@ -169,7 +169,16 @@ export class TunnelDO extends DurableObject<RelayEnv> {
     this.ctx.acceptWebSocket(server, ["client", `c:${id}`])
     server.serializeAttachment({ role: "client", id } satisfies ClientAttachment)
     this.preOpenQueues.set(id, [])
-    this.sendToAgent({ t: "wopen", id, path: url.pathname + url.search })
+    // 鉴权头随 wopen 一并转给 agent：agent 侧与 HTTP 隧道同口径，只透传客户端
+    // 自带的凭据，不代为注入自己的 owner token。
+    const headers: Record<string, string> = {}
+    for (const [key, value] of request.headers) {
+      const k = key.toLowerCase()
+      if (k === "x-pally-token" || k === "x-pally-token-enc" || k === "x-pally-device" || k === "x-pally-native") {
+        headers[k] = value
+      }
+    }
+    this.sendToAgent({ t: "wopen", id, path: url.pathname + url.search, headers })
     return new Response(null, { status: 101, webSocket: client })
   }
 

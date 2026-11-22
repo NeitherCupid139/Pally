@@ -286,13 +286,24 @@ async fn session(
                 if bridge_id.is_empty() {
                     continue;
                 }
+                // 客户端的凭据头随 wopen 一起带过来（Relay 侧只转发业务鉴权头）。
+                let headers = frame["headers"].clone();
                 let tx = tx.clone();
                 let rt = rt.clone();
                 let aborts = aborts.clone();
                 let ws_txs = ws_txs.clone();
                 let ws_tokens = ws_tokens.clone();
                 tokio::spawn(async move {
-                    bridge_ws(rt, bridge_id, path, tx, aborts, ws_txs, ws_tokens).await;
+                    bridge_ws(
+                        rt,
+                        bridge_id,
+                        WsUpgrade { path, headers },
+                        tx,
+                        aborts,
+                        ws_txs,
+                        ws_tokens,
+                    )
+                    .await;
                 });
             }
             Some("wmsg") => {
@@ -571,10 +582,17 @@ async fn handle_hreq(
 /// - 本地 → Relay：读本地 WS，按文本/二进制包成 `wmsg {s|b}`；
 /// - Relay → 本地：`wmsg` 帧经注册表（`ws_txs`）投给本地；
 /// - 任一侧断开 / `wclose` 取消：关本地 WS、清注册表。
+///
+/// WS 升级请求的业务面：客户端指定的 path 与它自带的鉴权头。
+struct WsUpgrade {
+    path: String,
+    headers: Value,
+}
+
 async fn bridge_ws(
     rt: Arc<Runtime>,
     bridge_id: String,
-    path: String,
+    upgrade: WsUpgrade,
     tx: tokio::sync::mpsc::UnboundedSender<Message>,
     aborts: Arc<AbortMap>,
     ws_txs: Arc<WsTxs>,
@@ -583,7 +601,11 @@ async fn bridge_ws(
     let send = |v: Value| {
         let _ = tx.send(Message::Text(v.to_string().into()));
     };
-    // 本地端点全部要鉴权（Authed 提取器）：agent 即本机，带 owner token 头。
+    let WsUpgrade { path, headers } = upgrade;
+    // 本地端点全部要鉴权（Authed 提取器）：凭据由**客户端**自带，agent 只透传。
+    // 这里曾无条件注入本机 owner token——Relay 的 `/c/<device>/…` 升级路由与
+    // `acceptClientSocket` 都不校验任何凭据、`wopen.path` 又完全由客户端指定，
+    // 等于「零凭据 = owner」。
     let url = format!("ws://{}/{}", rt.config.bind, path.trim_start_matches('/'));
     let mut req = match url.into_client_request() {
         Ok(r) => r,
@@ -594,16 +616,38 @@ async fn bridge_ws(
             return;
         }
     };
-    match HeaderValue::from_str(&rt.instance_token) {
-        Ok(v) => {
-            req.headers_mut().insert("x-pally-token", v);
+    for key in [
+        "x-pally-token",
+        "x-pally-token-enc",
+        "x-pally-device",
+        "x-pally-native",
+    ] {
+        let Some(value) = headers.get(key).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        match HeaderValue::from_str(value) {
+            Ok(v) => {
+                req.headers_mut().insert(key, v);
+            }
+            Err(e) => {
+                send(json!({
+                    "t": "werr",
+                    "id": bridge_id,
+                    "message": format!("{key} 头非法：{e}"),
+                }));
+                return;
+            }
         }
-        Err(e) => {
-            send(
-                json!({ "t": "werr", "id": bridge_id, "message": format!("token 头构造失败：{e}") }),
-            );
-            return;
-        }
+    }
+    if !req.headers().contains_key("x-pally-token")
+        && !req.headers().contains_key("x-pally-token-enc")
+    {
+        send(json!({
+            "t": "werr",
+            "id": bridge_id,
+            "message": "本地 WS 需要客户端自带凭据（x-pally-token / x-pally-token-enc）",
+        }));
+        return;
     }
     let local = match tokio_tungstenite::connect_async(req).await {
         Ok((ws, _)) => ws,
