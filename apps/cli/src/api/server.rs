@@ -216,7 +216,7 @@ impl Server {
             discovery["uds"] = serde_json::json!(path);
         }
         let discovery_path = data_dir.join("ipc.json");
-        std::fs::write(&discovery_path, serde_json::to_vec(&discovery)?)?;
+        crate::util::write_atomic(&discovery_path, &serde_json::to_vec(&discovery)?)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1411,7 +1411,7 @@ async fn account_session(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiR
                 .account_base()
                 .is_some_and(|base| base != s.base.trim_end_matches('/'))
             {
-                let _ = db(crate::account::clear).await?;
+                db(crate::account::clear).await?;
                 return api_ok(serde_json::json!({ "authenticated": false }));
             }
             api_ok(s.summary())
