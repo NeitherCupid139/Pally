@@ -44,8 +44,11 @@ fn truncate_bytes(text: &str, max: usize) -> String {
     format!("{}\n…（已截断，共 {} 字节）", &text[..end], text.len())
 }
 
-/// 把用户给的路径解析到工作区（相对路径以工作区为基准，不做越界判定——
-/// 越界由 `Executor` 的 Policy Engine 拒绝）。
+/// 把用户给的路径解析到工作区（相对路径以工作区为基准）。
+///
+/// 这里只做词法归一；越界判定由 `Executor` 的 Policy Engine 负责，但那是纯词法
+/// 的（不访问文件系统），拦不住外指 symlink——因此工具在用路径前必须再走一次
+/// [`resolve_checked`]。
 fn resolve(root: &Path, raw: &str) -> PathBuf {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -72,6 +75,48 @@ fn normalize(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// 词法解析 + 真实路径复核：`canonicalize` 后的目标必须在工作区内。
+///
+/// 策略层只做词法归一，而 `std::fs` 的操作、`is_dir()` 递归都跟随 symlink：
+/// work_dir 内任何外指 symlink 都让策略放行的 `link/x` 实际读写工作区外。
+fn resolve_checked(root: &Path, raw: &str) -> std::result::Result<PathBuf, String> {
+    let path = resolve(root, raw);
+    let root_real = root.canonicalize().unwrap_or_else(|_| normalize(root));
+    let target_real = canonicalize_existing(&path);
+    if target_real.starts_with(&root_real) {
+        Ok(path)
+    } else {
+        Err(format!(
+            "路径越界（{raw} 解析到工作区 {} 之外），已拒绝",
+            root_real.display()
+        ))
+    }
+}
+
+/// 目标的真实路径：目标不存在（write 新文件）时取最近的已存在祖先做
+/// `canonicalize`，再拼上剩余分量——父目录是外指 symlink 同样能拦。
+fn canonicalize_existing(path: &Path) -> PathBuf {
+    if let Ok(real) = path.canonicalize() {
+        return real;
+    }
+    let mut cur = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    while let Some(parent) = cur.parent() {
+        if let Some(name) = cur.file_name() {
+            rest.push(name.to_os_string());
+        }
+        if let Ok(real) = parent.canonicalize() {
+            let mut out = real;
+            for name in rest.iter().rev() {
+                out.push(name);
+            }
+            return out;
+        }
+        cur = parent.to_path_buf();
+    }
+    path.to_path_buf()
 }
 
 fn s(v: &Value, key: &str) -> Option<String> {
@@ -116,7 +161,10 @@ impl ToolRunner for ReadTool {
         let Some(raw) = s(&params, "path") else {
             return Ok(err_out("read 缺少 path 参数"));
         };
-        let path = resolve(&self.root, &raw);
+        let path = match resolve_checked(&self.root, &raw) {
+            Ok(p) => p,
+            Err(e) => return Ok(err_out(e)),
+        };
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) => return Ok(err_out(format!("读取失败：{raw}：{e}"))),
@@ -176,7 +224,10 @@ impl ToolRunner for WriteTool {
             return Ok(err_out("write 缺少 path 参数"));
         };
         let content = s(&params, "content").unwrap_or_default();
-        let path = resolve(&self.root, &raw);
+        let path = match resolve_checked(&self.root, &raw) {
+            Ok(p) => p,
+            Err(e) => return Ok(err_out(e)),
+        };
         if let Some(parent) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(parent) {
                 return Ok(err_out(format!("创建目录失败：{e}")));
@@ -235,7 +286,10 @@ impl ToolRunner for EditTool {
         if old.is_empty() {
             return Ok(err_out("edit 缺少 oldText（不允许空匹配）"));
         }
-        let path = resolve(&self.root, &raw);
+        let path = match resolve_checked(&self.root, &raw) {
+            Ok(p) => p,
+            Err(e) => return Ok(err_out(e)),
+        };
         let content = match std::fs::read_to_string(&path) {
             Ok(c) => c,
             Err(e) => return Ok(err_out(format!("读取失败：{raw}：{e}"))),
@@ -331,6 +385,14 @@ fn walk(dir: &Path, visit: &mut dyn FnMut(&Path) -> bool, depth: usize) {
     let mut items: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     items.sort();
     for path in items {
+        // 递归不跟随 symlink：词法上在工作区内、真实路径在外的软链不该被 grep /
+        // find 读进来（`is_dir()` / `read` 都会跟随）。元数据取不到也跳过。
+        if std::fs::symlink_metadata(&path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(true)
+        {
+            continue;
+        }
         if !visit(&path) {
             return;
         }
@@ -388,7 +450,10 @@ impl ToolRunner for GrepTool {
             Ok(re) => re,
             Err(e) => return Ok(err_out(format!("非法正则：{e}"))),
         };
-        let start = resolve(&self.root, &s(&params, "path").unwrap_or_default());
+        let start = match resolve_checked(&self.root, &s(&params, "path").unwrap_or_default()) {
+            Ok(p) => p,
+            Err(e) => return Ok(err_out(e)),
+        };
         let mut hits = Vec::new();
         let mut files: Vec<PathBuf> = Vec::new();
         if start.is_file() {
@@ -485,7 +550,10 @@ impl ToolRunner for FindTool {
         let Some(pattern) = s(&params, "pattern") else {
             return Ok(err_out("find 缺少 pattern 参数"));
         };
-        let start = resolve(&self.root, &s(&params, "path").unwrap_or_default());
+        let start = match resolve_checked(&self.root, &s(&params, "path").unwrap_or_default()) {
+            Ok(p) => p,
+            Err(e) => return Ok(err_out(e)),
+        };
         let mut hits = Vec::new();
         walk(
             &start,
@@ -538,7 +606,10 @@ impl ToolRunner for LsTool {
         _signal: CancellationToken,
         _on_update: Arc<dyn Fn(String) + Send + Sync>,
     ) -> Result<ToolOutcome> {
-        let path = resolve(&self.root, &s(&params, "path").unwrap_or_default());
+        let path = match resolve_checked(&self.root, &s(&params, "path").unwrap_or_default()) {
+            Ok(p) => p,
+            Err(e) => return Ok(err_out(e)),
+        };
         let entries = match std::fs::read_dir(&path) {
             Ok(e) => e,
             Err(e) => return Ok(err_out(format!("读取目录失败：{e}"))),
@@ -619,6 +690,40 @@ mod tests {
         let out = run_tool(read.as_ref(), serde_json::json!({"path": "a/b.txt"})).await;
         assert!(out.text.contains("2| pally"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 外指 symlink 不得绕过边界：读、写都要在词法路径之外再拦一次。
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlink_escape_is_rejected() {
+        use std::os::unix::fs::symlink;
+        let dir = tmpdir();
+        let outside = tmpdir();
+        std::fs::write(outside.join("secret.txt"), "top secret").expect("write");
+        symlink(&outside, dir.join("link")).expect("symlink");
+        let tools = toolset(&dir);
+        let out = run_tool(
+            tools[0].as_ref(),
+            serde_json::json!({"path": "link/secret.txt"}),
+        )
+        .await;
+        assert!(out.is_error, "{}", out.text);
+        assert!(out.text.contains("越界"), "{}", out.text);
+        // 目录列举与递归搜索也不得穿过软链。
+        let out = run_tool(tools[6].as_ref(), serde_json::json!({"path": "link"})).await;
+        assert!(out.is_error, "{}", out.text);
+        let out = run_tool(tools[4].as_ref(), serde_json::json!({"pattern": "secret"})).await;
+        assert!(!out.text.contains("top secret"), "{}", out.text);
+        // 写入：审批卡显示 link/new.txt，实际不得落到工作区外。
+        let out = run_tool(
+            tools[1].as_ref(),
+            serde_json::json!({"path": "link/new.txt", "content": "x"}),
+        )
+        .await;
+        assert!(out.is_error, "{}", out.text);
+        assert!(!outside.join("new.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[tokio::test]
