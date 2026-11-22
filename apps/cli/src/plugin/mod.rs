@@ -742,8 +742,8 @@ pub mod entitlement {
     /// 取 Dodo 托管收银台的跳转地址：只读 302 Location，不跟随、不代收、不落正文。
     /// `plan` 为 plus / pro / ultra 时由 Worker 选对应收款链接并写入用户身份 metadata。
     pub fn checkout_url(cfg: &Config, plan: &str) -> Result<String> {
-        let session = crate::account::stored()?
-            .ok_or_else(|| Error::config("请先登录账户后再订阅"))?;
+        let session =
+            crate::account::stored()?.ok_or_else(|| Error::config("请先登录账户后再订阅"))?;
         // 显式配置（dev / prod 路由器注入的 PALLY_ACCOUNT_URL）优先于旧会话里缓存的
         // base：否则从本地开发切回线上后，结账请求仍会打到 localhost。
         let base = cfg

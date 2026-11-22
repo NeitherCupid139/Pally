@@ -1309,10 +1309,7 @@ async fn craft_bundle_view(
 
 /// `GET /v1/account/session` —— 本机缓存的登录态（读 Keychain，不联网）。
 /// 壳每 2s 的轮询会读它；token 本身永不下发给 TSX 模块。
-async fn account_session(
-    _auth: Authed,
-    State(st): State<Arc<ApiState>>,
-) -> ApiResult {
+async fn account_session(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     let stored = db(crate::account::stored).await?;
     match stored {
         Some(s) => {
@@ -1405,10 +1402,7 @@ async fn account_login_cancel(_native: NativeOnly, State(st): State<Arc<ApiState
 }
 
 /// `POST /v1/account/logout` —— 撤销服务端会话并删除本机 token（原生专用）。
-async fn account_logout(
-    _native: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-) -> ApiResult {
+async fn account_logout(_native: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
     crate::account::logout(Some(&st.runtime.config))
         .await
         .map_err(internal)?;

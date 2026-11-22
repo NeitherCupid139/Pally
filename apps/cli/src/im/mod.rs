@@ -87,7 +87,10 @@ impl Provider {
     /// 该 provider 是否支持「扫码一键创建」。Telegram / Slack 都是手填 token，
     /// 没有设备码流程。
     pub fn supports_scan(self) -> bool {
-        matches!(self, Self::Feishu | Self::Lark | Self::DingTalk | Self::WeChat)
+        matches!(
+            self,
+            Self::Feishu | Self::Lark | Self::DingTalk | Self::WeChat
+        )
     }
 }
 

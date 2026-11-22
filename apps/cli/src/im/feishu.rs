@@ -139,7 +139,10 @@ const CACHE_MESSAGES: usize = 50;
 /// 为基线，不重放历史。
 pub(crate) fn ensure_listener(manager: Arc<ImManager>, provider: Provider) -> Result<()> {
     let account = manager.account(provider).ok_or_else(|| {
-        Error::config(format!("{}未连接：先在通讯页填写 App ID / Secret", provider.label()))
+        Error::config(format!(
+            "{}未连接：先在通讯页填写 App ID / Secret",
+            provider.label()
+        ))
     })?;
     let existing = manager.stream_slot(provider)?;
     let (conversations, messages) = match existing {
