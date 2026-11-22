@@ -44,7 +44,7 @@ JSON text frames；二进制走 base64（`b`），文本走 `s`。`id` 由 Relay
 | agent → relay | `{t:'hchunk', id, b}` | 响应体块（SSE 可用，流式转发）。 |
 | agent → relay | `{t:'hend', id}` / `{t:'herr', id, message}` | 完成 / 失败。 |
 | relay → agent | `{t:'hcancel', id}` | 客户端走了 / 超时 / 未知 id；agent 停止处理该 id。 |
-| relay → agent | `{t:'wopen', id, path}` | 客户端开了 WebSocket。 |
+| relay → agent | `{t:'wopen', id, path, headers?}` | 客户端开了 WebSocket；`headers` 只含客户端自带的鉴权头（agent 只透传）。 |
 | agent → relay | `{t:'wopened', id}` / `{t:'werr', id, message}` | 就绪 / 失败；`wopened` 前 relay 排队客户端消息。`werr` 后 relay 以 `1011` 关客户端 socket。 |
 | both | `{t:'wmsg', id, s\|b}` | 桥接 socket 消息。 |
 | both | `{t:'wclose', id, code?, reason?}` | 关一条桥接 socket（`code` 限定 `1000..=4999`，缺省 `1000`；`reason` 截到 120 字符）。 |
@@ -53,7 +53,8 @@ JSON text frames；二进制走 base64（`b`），文本走 `s`。`id` 由 Relay
 - `hres` 的 `id` 若已不在在途表，relay 回 `hcancel` 让 agent 收手。
 - `hchunk` / `hend` / `herr` 的 `id` 不在在途表时静默丢弃（客户端已走或已被取消）。
 - agent 侧只处理上表帧；未知 `t`、非 JSON 文本帧、二进制帧一律忽略。
-- E2E 加密时 agent 解密后把内层 `content-type` 恢复为 `application/json`，并在响应头回填 `x-pally-enc: a256gcm`。
+- E2E 加密时 agent 解密后把内层 `content-type` 恢复为 `application/json`，并在响应头回填请求里用的 `x-pally-enc` 模式（`a256gcm` / `a256gcm-frames`）。
+- WS 桥接（`wopen`）不带凭据就不能连本地 WS：agent 只透传客户端自带的 `x-pally-token` / `x-pally-token-enc` / `x-pally-device` / `x-pally-native`，**不代为注入** agent 自己的 owner token。
 
 ## close 语义
 
