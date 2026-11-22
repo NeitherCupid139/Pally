@@ -1305,6 +1305,8 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "macros",
     "subnet",
     "roi",
+    "doc",
+    "notion",
     "mermaid",
 ];
 
