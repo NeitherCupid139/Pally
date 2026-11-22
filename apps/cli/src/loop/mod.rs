@@ -285,10 +285,11 @@ impl ToolCallHook for PolicyHook {
             arguments.clone(),
         );
         // 工具声明的风险是下限：策略只能上调，不能下调。
-        let decision = self.executor.policy.evaluate_with_floor(
+        let decision = self.executor.policy.evaluate_with_floor_in(
             &action,
             self.executor.registry.declared_risk(name),
             now,
+            task.work_dir.as_deref().map(std::path::Path::new),
         );
         let policy_event = crate::runtime::task::EventKind::PolicyEvaluated {
             risk: decision.risk.as_str().to_string(),
@@ -631,8 +632,77 @@ fn history_preamble(history: &[(String, String)]) -> String {
     format!("（此前对话，供上下文）\n{body}\n\n（本轮）\n")
 }
 
+/// 剥离模型混进正文通道的思考标签（`<think>…</think>`、`<think:id>…</think:id>`、
+/// `<thinking>…</thinking>`、`<thought>…</thought>`，以及网关截断开头后残留的
+/// 孤立闭合标签 `…</think:id>` 或未闭合的 `<think…`），防止推理正文与 `[静默]`
+/// 哨兵一起漏给用户。
+pub fn strip_thinking(text: &str) -> String {
+    fn parse_think_tag(s: &str) -> Option<(bool, &'static str, usize)> {
+        let bytes = s.as_bytes();
+        if *bytes.first()? != b'<' {
+            return None;
+        }
+        let (closing, rest_start) = if bytes.get(1) == Some(&b'/') {
+            (true, 2)
+        } else {
+            (false, 1)
+        };
+        let rest = &s[rest_start..];
+        let tag_name = ["thinking", "thought", "think"].into_iter().find(|name| {
+            rest.len() >= name.len()
+                && rest.is_char_boundary(name.len())
+                && rest[..name.len()].eq_ignore_ascii_case(name)
+        })?;
+        let after_name = &rest[tag_name.len()..];
+        let next = *after_name.as_bytes().first()?;
+        if next != b'>' && next != b':' && !next.is_ascii_whitespace() {
+            return None;
+        }
+        let close_rel = after_name.find('>')?;
+        let total_len = rest_start + tag_name.len() + close_rel + 1;
+        Some((closing, tag_name, total_len))
+    }
+
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut open_tag: Option<&'static str> = None;
+    while i < text.len() {
+        if let Some(rel) = text[i..].find('<') {
+            if open_tag.is_none() {
+                out.push_str(&text[i..i + rel]);
+            }
+            let pos = i + rel;
+            if let Some((closing, name, len)) = parse_think_tag(&text[pos..]) {
+                if closing {
+                    if open_tag.is_none() {
+                        // 孤立闭合标签（如 `推理内容</think:6124c78e>[静默]`）：
+                        // 前面累积的全是泄漏的思考内容，整段丢弃。
+                        out.clear();
+                    } else if open_tag == Some(name) {
+                        open_tag = None;
+                    }
+                } else if open_tag.is_none() {
+                    open_tag = Some(name);
+                }
+                i = pos + len;
+            } else {
+                if open_tag.is_none() {
+                    out.push('<');
+                }
+                i = pos + 1;
+            }
+        } else {
+            if open_tag.is_none() {
+                out.push_str(&text[i..]);
+            }
+            break;
+        }
+    }
+    out.trim().to_string()
+}
+
 fn text_of(message: &octet_ai::AssistantMessage) -> String {
-    message
+    let raw = message
         .content
         .iter()
         .filter_map(|part| match part {
@@ -640,7 +710,8 @@ fn text_of(message: &octet_ai::AssistantMessage) -> String {
             _ => None,
         })
         .collect::<Vec<_>>()
-        .join("")
+        .join("");
+    strip_thinking(&raw)
 }
 
 fn preview_of(output: &ToolOutput) -> String {
@@ -993,8 +1064,8 @@ pub async fn complete_once(
         .await
         .map_err(|e| Error::agent(format!("补全失败：{e}")));
     let _ = std::fs::remove_file(&path);
-    let text = out?.text;
-    if text.trim().is_empty() {
+    let text = strip_thinking(&out?.text);
+    if text.is_empty() {
         return Err(Error::agent("模型未返回任何文本"));
     }
     Ok(text)
@@ -1277,5 +1348,22 @@ mod compaction_tests {
         assert!(transcript
             .iter()
             .any(|(role, text)| role == "assistant" && text.contains("已收到上下文")));
+    }
+
+    #[test]
+    fn strip_thinking_handles_paired_unclosed_and_orphan_closing_tags() {
+        // 孤立带 id 闭合标签（网关截断开头）：整段推理丢弃，只留后面的 `[静默]`
+        let leaked = "这个后台没有新汇报。按规则只回复：[静默]</think:6124c78e>[静默]";
+        assert_eq!(strip_thinking(leaked), "[静默]");
+        // 成对标签（含 id）
+        assert_eq!(
+            strip_thinking("<think:6124c78e>想一下</think:6124c78e>好的，这就办"),
+            "好的，这就办"
+        );
+        assert_eq!(strip_thinking("<think>内部推理</think>\n正式回答"), "正式回答");
+        // 未闭合标签
+        assert_eq!(strip_thinking("前面<thinking>未闭合的推理"), "前面");
+        // 普通尖括号不受影响
+        assert_eq!(strip_thinking("1 < 2 && 3 > 2"), "1 < 2 && 3 > 2");
     }
 }

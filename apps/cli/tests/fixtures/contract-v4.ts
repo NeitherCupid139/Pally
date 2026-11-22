@@ -5,7 +5,7 @@
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
-//   POST /v1/chat/send | GET /v1/chat/messages   （聊天入口，ADR-0040）
+//   POST /v1/chat/send | GET /v1/chat/messages | POST /v1/chat/messages/delete   （聊天入口，ADR-0040）
 //   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
 //        （A2UI 流式聊天：start 回执 + 可续读增量帧）
 //   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
@@ -43,6 +43,7 @@
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
+//   GET  /v1/agent/workspace?bot=<id>   POST /v1/agent/workspace { bot, work_dir }   （助理工作区，POST 原生专用）
 //   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆只读视图与显式迁移，右侧面板「记忆」页）
 //   POST /v1/memory/update | /v1/memory/delete
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
@@ -349,6 +350,17 @@ export interface ChatSendResult {
 }
 export interface ChatMessagesResult {
   messages: ChatMessageView[]
+}
+export interface ChatMessagesDelete {
+  schema_version: 4
+  idempotency_key?: string
+  client?: string
+  bot_id: string
+  seqs: number[]
+}
+export interface ChatMessagesDeleted {
+  bot_id: string
+  deleted: number
 }
 
 /** project.* —— 项目（个人工作区，ADR-0034）：任务作用域 + 共享上下文 + 看板 */

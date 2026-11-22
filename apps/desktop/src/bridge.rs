@@ -309,11 +309,30 @@ impl NativeComponent for PallyBridge {
                     return;
                 };
                 let idempotency_key = chat_args.idempotency_key("");
+                let bot_id = chat_args
+                    .bot_id
+                    .clone()
+                    .unwrap_or_else(|| "default".to_string());
+                let prompt_for_err = chat_args.prompt.clone();
                 let ctx = self.ctx.clone();
                 std::thread::spawn(move || {
-                    let Ok(ep) = ipc::Endpoint::discover() else {
-                        eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
-                        return;
+                    let ep = match ipc::Endpoint::discover() {
+                        Ok(ep) => ep,
+                        Err(e) => {
+                            eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送：{e}");
+                            ctx.emit(
+                                "chatSendError",
+                                serde_json::Value::String(
+                                    json!({
+                                        "botId": bot_id,
+                                        "prompt": prompt_for_err,
+                                        "error": format!("CLI 未运行：{e}"),
+                                    })
+                                    .to_string(),
+                                ),
+                            );
+                            return;
+                        }
                     };
                     let body = chat_args.chat_body(chat_args.title().as_ref(), &idempotency_key);
                     match ipc::request_with_timeout(
@@ -327,17 +346,35 @@ impl NativeComponent for PallyBridge {
                         Ok(resp) => {
                             let messages = resp["data"]["reply"].clone();
                             // user_seq（v4 加法）随事件回模块：壳据此回填刚发出的
-                            // 用户消息的 feedSeq（编辑重发的 CLI 锚点）。
+                            // 用户消息的 feedSeq（编辑重发的 CLI 锚点）；附带 botId 确保
+                            // 超时返回空 reply 时前端仍能准确回填锚点。
                             let user_seq = resp["data"]["user_seq"].clone();
                             ctx.emit(
                                 "chatMessages",
                                 serde_json::Value::String(
-                                    json!({ "messages": messages, "userSeq": user_seq })
-                                        .to_string(),
+                                    json!({
+                                        "botId": bot_id,
+                                        "messages": messages,
+                                        "userSeq": user_seq,
+                                    })
+                                    .to_string(),
                                 ),
                             );
                         }
-                        Err(e) => eprintln!("pally: 发消息失败：{e}"),
+                        Err(e) => {
+                            eprintln!("pally: 发消息失败：{e}");
+                            ctx.emit(
+                                "chatSendError",
+                                serde_json::Value::String(
+                                    json!({
+                                        "botId": bot_id,
+                                        "prompt": prompt_for_err,
+                                        "error": e,
+                                    })
+                                    .to_string(),
+                                ),
+                            );
+                        }
                     }
                 });
             }
@@ -1136,6 +1173,7 @@ impl NativeComponent for PallyBridge {
                     "memory.update" => ("POST", "/v1/memory/update".into()),
                     "memory.delete" => ("POST", "/v1/memory/delete".into()),
                     "memory.migrate" => ("POST", "/v1/memory/migrate".into()),
+                    "chat.messages.delete" => ("POST", "/v1/chat/messages/delete".into()),
                     "permissions.devices" => ("GET", "/v1/device/list".into()),
                     "permissions.device.revoke" => ("POST", "/v1/device/revoke".into()),
                     // 配对弹窗：模块只发意图，IPC 与 `x-pally-native` 头仍由壳发起；
@@ -1782,6 +1820,18 @@ fn should_refetch(prev: &Option<Option<String>>, newest: &Option<String>) -> boo
     }
 }
 
+/// 组合 `/v1/sync/latest` 探测游标：即使 `event_id` 为 `null`（事件表为空或已被清理），
+/// 只要 `chat_seq > 0` 仍保留复合游标，避免对话 feed 更新被漏判。
+fn probe_cursor(probe: &serde_json::Value) -> Option<String> {
+    let event_id = probe["data"]["event_id"].as_str();
+    let chat_seq = probe["data"]["chat_seq"].as_i64().unwrap_or(0);
+    match event_id {
+        Some(e) => Some(format!("{e}|{chat_seq}")),
+        None if chat_seq > 0 => Some(format!("|{chat_seq}")),
+        None => None,
+    }
+}
+
 /// P1.3 连接恢复：先发一个轻量 sync 探测（`sync/events?limit=1`，只取最新
 /// 一条的 `event_id`）——没有新事件就 [`PollOutcome::Unchanged`]，四份列表
 /// （task/approval/mail/reminders/calendar）不重拉、不重序列化。
@@ -1817,9 +1867,7 @@ fn poll_once(
         Ok(v) => v,
         Err(_) => return PollOutcome::Failed,
     };
-    let newest = probe["data"]["event_id"]
-        .as_str()
-        .map(|e| format!("{}|{}", e, probe["data"]["chat_seq"].as_i64().unwrap_or(0)));
+    let newest = probe_cursor(&probe);
     if !should_refetch(last_event_id, &newest) {
         return PollOutcome::Unchanged;
     }
@@ -2068,6 +2116,8 @@ struct ChatSendArgs {
     model_profile: Option<String>,
     /// 编辑重发：非空 = 原地更新该 feed 行并以它为锚重跑回合（`edit_seq`）。
     edit_seq: Option<i64>,
+    /// 每次发送的唯一请求标识：重试同一消息时复用同一幂等键，连续发相同文案时互不冲突。
+    request_id: Option<String>,
 }
 
 impl ChatSendArgs {
@@ -2077,11 +2127,18 @@ impl ChatSendArgs {
         if prompt.trim().is_empty() {
             return None;
         }
+        let request_id = args["requestId"]
+            .as_str()
+            .or_else(|| args["idempotencyKey"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         Some(Self {
             prompt,
             bot_id: args["botId"].as_str().map(str::to_string),
             model_profile: args["modelProfile"].as_str().map(str::to_string),
             edit_seq: args["editSeq"].as_i64(),
+            request_id,
         })
     }
 
@@ -2093,16 +2150,21 @@ impl ChatSendArgs {
             .map(|bid| format!("bot:{bid}:{}", self.prompt))
     }
 
-    /// 幂等键：同一 (bot, prompt[, mode]) 的重试必须复用（AGENTS.md §3）。
+    /// 幂等键：携带 `requestId` 时直接复用（同一次发送重试幂等）；缺省时附带毫秒时间戳，
+    /// 避免连续发送相同短语（「好的」「继续」）被误判为重复请求。
     fn idempotency_key(&self, mode: &str) -> String {
+        if let Some(req_id) = &self.request_id {
+            return format!("bridge-chat:{req_id}");
+        }
         format!(
-            "bridge-chat:{:x}",
+            "bridge-chat:{:x}:{}",
             stable_hash(&format!(
                 "{}:{}:{}",
                 self.bot_id.as_deref().unwrap_or(""),
                 self.prompt,
                 mode
-            ))
+            )),
+            now_ms()
         )
     }
 
@@ -2390,6 +2452,19 @@ mod bridge_tests {
         ));
         // 事件被清理（从有到无）视为变化。
         assert!(should_refetch(&Some(Some("e1".into())), &None));
+    }
+
+    #[test]
+    fn probe_cursor_tracks_chat_seq_when_event_id_is_null() {
+        let c0 = super::probe_cursor(&json!({ "data": { "event_id": null, "chat_seq": 0 } }));
+        let c1 = super::probe_cursor(&json!({ "data": { "event_id": null, "chat_seq": 1 } }));
+        let c2 = super::probe_cursor(&json!({ "data": { "event_id": null, "chat_seq": 2 } }));
+        assert_eq!(c0, None);
+        assert_eq!(c1, Some("|1".into()));
+        assert_eq!(c2, Some("|2".into()));
+        assert!(super::should_refetch(&Some(c0), &c1));
+        assert!(super::should_refetch(&Some(c1.clone()), &c2));
+        assert!(!super::should_refetch(&Some(c2.clone()), &c2));
     }
 
     #[test]

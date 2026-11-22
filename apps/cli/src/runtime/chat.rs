@@ -48,9 +48,10 @@ const TURN_FAILURE_FEED: &str = "[回复失败] 本轮回复没能完成，请�
 
 /// dual 任务的系统提示词追加段（`run_task` / `continue_task` 挂）。
 pub const REPORT_ADDENDUM: &str = "\n\n## 双 Agent 模式（后台执行）\n\n\
-你在这条任务里是**后台执行 Agent**：你的回复不会直接给用户，而是作为「汇报」交给\
-前台对话助理转达。汇报写清结论、交付物与关键数字；寒暄与过程流水不要写。\
-若这一轮没有任何需要转达给用户的内容，只回复：[无需汇报]";
+你在这条任务里是**后台执行 Agent**：前台对话助理已经立刻接话回应了用户，你的回复不会直接给用户，\
+而是作为「汇报」交给前台转达。汇报只写实质结论、工具结果、卡片围栏或交付物；寒暄与过程流水不要写。\
+若用户只是打招呼、闲聊、情绪寒暄或无需工具/卡片/深度处理就能直接回答的简单问题，不要重复作答，只回复：[无需汇报]\n\
+若这一轮没有任何需要转达给用户的新内容，也只回复：[无需汇报]";
 
 /// 用户回合等待首条回复的上限（秒）。超过就先返回，回复稍后经 feed 到达。
 /// 桌面壳 IPC 读超时 10s（`desktop/src/ipc.rs`），这里必须留出余量。
@@ -75,7 +76,10 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 1. 用户消息到达：先立刻回应——像真人接话：确认要点、说出你打算怎么办。\
 不要长篇大论，不要替后台编造结果；后台还没汇报就说「我先看看进展」。\
 执行是后台的事，不要抢。\n\
-2. 后台汇报到达：若汇报就是给用户的最终答复，在你的回复里写 {{report}}\
+2. 后台汇报到达：先对照你上一条已经发给用户的回复——若你刚刚已经把问题回答清楚，\
+且这份汇报只是换个说法重复相同意思、没有新增工具结果 / 卡片围栏 / 关键数据，\
+必须只回复：[静默]，绝不要重复回复第二次。\
+若汇报带来了新结论或最终答复，在你的回复里写 {{report}}\
 （运行时会原样展开为汇报全文，包括卡片围栏），可以在前面加一句你自己的话；\
 若只是中间进展，用你自己的话一两句转述。没有值得转达的内容，只回复：[静默]\n\
 3. 进度检查触发：后台还在办。有值得说的新进展就简短说一句；没有就只回复：[静默]\n\n\
@@ -148,7 +152,9 @@ pub fn notice_channel(rt: &Arc<Runtime>, bot: &str) -> Arc<ChatTx> {
     let bot2 = bot.to_string();
     tokio::spawn(async move {
         while let Some(notice) = rx.recv().await {
-            let _ = handle_notice(&rt2, &bot2, notice).await;
+            if let Err(e) = handle_notice(&rt2, &bot2, notice).await {
+                tracing::warn!(target: "pally::runtime", bot = %bot2, "后台通知处理失败：{e}");
+            }
         }
     });
     Arc::new(tx)
@@ -524,14 +530,24 @@ async fn chat_send_inner(
     rt.chat.set_chat_model(&bot, intent.model_profile, offline);
 
     // ① 用户消息双写（Chat Agent 的上下文；壳按 seq 增量拉 assistant 行）。
-    //    编辑重发 = 原地更新既有 user 行（不新增行）：turn 以该 seq 为锚
-    //    （`context_upto` 语义天然排除其后旧回复），实现「从这里重来」。
+    //    编辑重发 = 原地更新既有 user 行，取消该助理仍在跑的旧后台任务并
+    //    清理该 seq 之后的旧回复/事件行，防止旧回复回流、重启复活或与新回合竞态。
     let user_seq = match intent.edit_seq {
         Some(seq) => {
             let hit = rt.store.update_chat_message_text(&bot, seq, prompt)?;
             if !hit {
                 return Err(Error::store("要编辑的消息不存在或不属于该助理"));
             }
+            if let Ok(tasks) = rt.store.list_tasks(Some(20)) {
+                for t in tasks {
+                    if matches!(t.state, TaskState::Queued | TaskState::Running)
+                        && same_bot(&t.title, &bot)
+                    {
+                        let _ = rt.cancel_task(&t.id);
+                    }
+                }
+            }
+            rt.store.delete_chat_messages_after(&bot, seq)?;
             seq
         }
         None => rt
@@ -586,12 +602,15 @@ async fn chat_send_inner(
     let bot2 = bot.clone();
     tokio::spawn(async move {
         while let Some(notice) = rx.recv().await {
-            let _ = handle_notice(&rt2, &bot2, notice).await;
+            if let Err(e) = handle_notice(&rt2, &bot2, notice).await {
+                tracing::warn!(target: "pally::runtime", bot = %bot2, "后台通知处理失败：{e}");
+            }
         }
     });
 
     // ③ 立刻先回复：Chat 回合（对前台永远 Steering：期间再来的用户消息会
     //    取消本回合重跑）。至多等 REPLY_WAIT_SECS，超时回复走 feed。
+    let reply_after_seq = rt.store.latest_chat_seq().unwrap_or(user_seq);
     let trigger = ChatTrigger::User {
         task_id: Some(task.id.clone()),
         text: prompt.to_string(),
@@ -609,7 +628,7 @@ async fn chat_send_inner(
 
     let reply = if wait_for_reply {
         rt.store
-            .chat_assistant_since(Some(&bot), user_seq, 10)
+            .chat_assistant_since(Some(&bot), reply_after_seq, 10)
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -709,6 +728,18 @@ pub async fn dispatch_chat(
             if let Some(tx) = notices {
                 report_terminal(&rt2, &tid, res.as_ref().ok(), &tx).await;
             }
+            // 仅当任务无活跃轮次且已到终态时清理内存状态（排队返回时仍在跑，不可误清）。
+            if !rt2.has_active_run(&tid)
+                && rt2
+                    .store
+                    .get_task(&tid)
+                    .ok()
+                    .flatten()
+                    .map_or(true, |t| t.state.is_terminal())
+            {
+                rt2.chat.forget_task(&tid);
+                rt2.unmark_dual(&tid);
+            }
         });
         let task = rt
             .store
@@ -731,8 +762,17 @@ pub async fn dispatch_chat(
         if let Some(tx) = notices {
             report_terminal(&rt2, &tid, res.as_ref().ok(), &tx).await;
         }
-        // 回合结束（无论成败）：任务级内存状态到此为止，不留给下一个任务。
-        rt2.chat.forget_task(&tid);
+        // 终态后清理任务级内存状态（停在 WaitingApproval 时保留 dual 标记供审批后续跑）。
+        if rt2
+            .store
+            .get_task(&tid)
+            .ok()
+            .flatten()
+            .map_or(true, |t| t.state.is_terminal())
+        {
+            rt2.chat.forget_task(&tid);
+            rt2.unmark_dual(&tid);
+        }
     });
     Ok((task, false))
 }
@@ -773,7 +813,7 @@ async fn report_terminal(rt: &Arc<Runtime>, task_id: &str, final_task: Option<&T
 async fn handle_notice(rt: &Arc<Runtime>, bot: &str, notice: ChatNotice) -> Result<()> {
     match notice {
         ChatNotice::Round { task_id, body } => {
-            let body = body.trim().to_string();
+            let body = crate::engine::strip_thinking(&body);
             if body.is_empty() || body == NO_REPORT {
                 return Ok(());
             }
@@ -805,6 +845,11 @@ async fn handle_notice(rt: &Arc<Runtime>, bot: &str, notice: ChatNotice) -> Resu
             let seq =
                 rt.store
                     .insert_chat_message(bot, "event", &text, Some(&task_id), now_ms())?;
+            // 主动取消（停止按钮 / 编辑重发 / agent_cancel）只记 event 上下文，
+            // 不再触发冗余的汇报回合，避免用户刚停止又弹一条「已取消」气泡。
+            if state == "cancelled" {
+                return Ok(());
+            }
             report_with_fallback(
                 rt,
                 bot,
@@ -885,10 +930,21 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
         ChatTrigger::User { .. } => rt.chat.replace_turn_token(bot),
         _ => rt.chat.current_turn_token(bot),
     };
-    let out = chat_turn_inner(rt, bot, trigger, signal.clone()).await;
+    let emitted_assistant = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let out = chat_turn_inner(
+        rt,
+        bot,
+        trigger,
+        signal.clone(),
+        Arc::clone(&emitted_assistant),
+    )
+    .await;
     if let Err(error) = &out {
-        // 取消（更新的用户消息接管）不是失败：不写错误行，保持原有静默行为。
-        if user_turn && !signal.is_cancelled() {
+        // 取消（更新的用户消息接管）或本轮已正常落过 assistant 回复时，不再补错误行。
+        if user_turn
+            && !signal.is_cancelled()
+            && !emitted_assistant.load(std::sync::atomic::Ordering::Relaxed)
+        {
             // 固定文案直接落 assistant 行：`chat.send` 的 8s 等待窗与
             // `chat.messages` 增量拉取走同一条路径，失败当场可见。细节只进
             // 脱敏日志，不把正文 / 密钥 / 工具原始错误写进对话。
@@ -975,6 +1031,7 @@ async fn chat_turn_inner(
     bot: &str,
     trigger: ChatTrigger,
     signal: CancellationToken,
+    emitted_assistant: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<()> {
     let lock = rt.chat.turn_lock(bot);
     let _guard = lock.lock().await;
@@ -991,12 +1048,20 @@ async fn chat_turn_inner(
         return Ok(());
     }
 
-    let (focus_task, context_upto) = match &trigger {
-        ChatTrigger::User { task_id, seq, .. } => (task_id.clone(), Some(*seq)),
+    // 汇报回合的确定性去重：若后台回报正文与本轮前台刚发给用户的回复完全一致
+    // （如简单短答或离线模式），直接跳过，避免重复回复两次。
+    if let ChatTrigger::Report { body, .. } = &trigger {
+        if is_duplicate_recent_assistant(&rt.store, bot, body) {
+            return Ok(());
+        }
+    }
+
+    let (focus_task, history_filter) = match &trigger {
+        ChatTrigger::User { task_id, seq, .. } => (task_id.clone(), HistoryFilter::UpTo(*seq)),
         ChatTrigger::Report {
             task_id, event_seq, ..
-        } => (Some(task_id.clone()), Some(*event_seq)),
-        ChatTrigger::Tick { task_id } => (Some(task_id.clone()), None),
+        } => (Some(task_id.clone()), HistoryFilter::ExcludeSeq(*event_seq)),
+        ChatTrigger::Tick { task_id } => (Some(task_id.clone()), HistoryFilter::All),
     };
     if let Some(context) = stream_context.as_ref() {
         context
@@ -1024,7 +1089,7 @@ async fn chat_turn_inner(
         ),
     };
 
-    let history = build_history(rt, bot, context_upto)?;
+    let history = build_history(rt, bot, history_filter)?;
     let mut system = build_system(rt, bot, &focus_task, &message);
     if stream_context.is_some() {
         system.push_str(A2UI_STREAM_RULES);
@@ -1111,6 +1176,7 @@ async fn chat_turn_inner(
     let messages_observer = Arc::clone(&final_messages);
     let tool_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tool_started_observer = Arc::clone(&tool_started);
+    let emitted_observer = Arc::clone(&emitted_assistant);
     let report_body_observer = report_body.clone();
     let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| match ev {
         LoopEvent::Delta { text } => {
@@ -1129,20 +1195,34 @@ async fn chat_turn_inner(
             if cancel_flag.is_cancelled() {
                 return;
             }
+            let cleaned = crate::engine::strip_thinking(&text);
+            if is_silent_reply(&cleaned) {
+                return;
+            }
             if processor_observer.is_some() {
-                if !text.trim().is_empty() && text.trim() != SILENT {
-                    if let Ok(mut messages) = messages_observer.lock() {
-                        messages.push(text);
-                    }
+                if let Ok(mut messages) = messages_observer.lock() {
+                    messages.push(cleaned);
                 }
                 return;
             }
-            let text = text.trim();
-            if text.is_empty() || text == SILENT {
+            // 「先回复用户，再动工具」：非流式回合若已发过回复又调用了控制工具，
+            // 工具结束后模型产生的收尾复述不再重复落第二条气泡。
+            if emitted_observer.load(std::sync::atomic::Ordering::Relaxed)
+                && tool_started_observer.load(std::sync::atomic::Ordering::Relaxed)
+            {
                 return;
             }
-            let text = expand_report(&store, &bot2, text, report_body_observer.as_deref());
-            let _ = store.insert_chat_message(&bot2, "assistant", &text, None, now_ms());
+            let text = expand_report(&store, &bot2, &cleaned, report_body_observer.as_deref());
+            if report_body_observer.is_some() && is_duplicate_recent_assistant(&store, &bot2, &text)
+            {
+                return;
+            }
+            if store
+                .insert_chat_message(&bot2, "assistant", &text, None, now_ms())
+                .is_ok()
+            {
+                emitted_observer.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         LoopEvent::Usage {
             provider,
@@ -1171,6 +1251,7 @@ async fn chat_turn_inner(
         _ => {}
     });
 
+    let signal_check = signal.clone();
     let config = ContinueConfig {
         model: spec,
         model_id: resolved.model,
@@ -1194,7 +1275,11 @@ async fn chat_turn_inner(
             .enabled
             .then(|| rt.config.data_dir.join("delegation")),
         ask_hub: Some(Arc::clone(&rt.ask_hub)),
-        work_dir: rt.config.work_dir.clone(),
+        work_dir: focus_task
+            .as_deref()
+            .and_then(|tid| rt.store.get_task(tid).ok().flatten())
+            .map(|t| rt.effective_work_dir(&t))
+            .unwrap_or_else(|| rt.effective_work_dir_for_bot(bot)),
         session_path: None,
     };
     let out = crate::engine::run_continue(config).await;
@@ -1205,10 +1290,11 @@ async fn chat_turn_inner(
                     .lock()
                     .map(|messages| messages.join("\n"))
                     .unwrap_or_default();
-                let final_message = if final_message.trim() == SILENT {
+                let cleaned = crate::engine::strip_thinking(&final_message);
+                let final_message = if is_silent_reply(&cleaned) {
                     String::new()
                 } else {
-                    final_message
+                    cleaned
                 };
                 // {{report}} 展开要在 relay 判定**之前**：汇报原文里的卡片围栏
                 // 算「已有围栏」，否则纯转述回合会补出重复卡片。
@@ -1262,6 +1348,11 @@ async fn chat_turn_inner(
             guard.disarm();
         }
     }
+    // 被新用户消息主动取消时视为静默退出（Ok），避免 Report 回合误触发
+    // `fallback_report` 把原始后台输出直接灌进对话。
+    if out.is_err() && signal_check.is_cancelled() {
+        return Ok(());
+    }
     // 回合失败不打断主流程：User 回合失败已落固定文案 feed 行（取消除外）；
     // Report 回合失败由 `report_with_fallback` 原文直达兜底。
     out.map(|_| ())
@@ -1269,14 +1360,44 @@ async fn chat_turn_inner(
 
 /// Chat 回合失败的确定性回落：把汇报原文直接写给用户（不经模型）。
 /// 只在 Report 回合失败时调用——前台对话失败不产生替身文本。
+/// 判定前台回复是否为静默哨兵（空串或 `[静默]`，剥离思考标签后再判）。
+fn is_silent_reply(text: &str) -> bool {
+    let t = text.trim();
+    t.is_empty() || t == SILENT
+}
+
 fn fallback_report(rt: &Arc<Runtime>, bot: &str, body: &str, task_id: &str) {
-    let body = body.trim();
+    let body = crate::engine::strip_thinking(body);
     if body.is_empty() || body == NO_REPORT {
+        return;
+    }
+    if is_duplicate_recent_assistant(&rt.store, bot, &body) {
         return;
     }
     let _ = rt
         .store
-        .insert_chat_message(bot, "assistant", body, Some(task_id), now_ms());
+        .insert_chat_message(bot, "assistant", &body, Some(task_id), now_ms());
+}
+
+/// 检查待落库的回复是否与本轮用户消息之后已发出的某条 assistant 回复完全一致，
+/// 防止双 Agent 汇报回合或回落路径对同一轮输出重复回复。
+fn is_duplicate_recent_assistant(store: &Store, bot: &str, candidate: &str) -> bool {
+    let trimmed = candidate.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Ok(rows) = store.recent_chat_messages(bot, 10) else {
+        return false;
+    };
+    for row in rows.into_iter().rev() {
+        if row.role == "user" {
+            break;
+        }
+        if row.role == "assistant" && row.text.trim() == trimmed {
+            return true;
+        }
+    }
+    false
 }
 
 /// `{{report}}` 展开：Report 回合优先用**触发本回合的那条汇报原文**
@@ -1486,17 +1607,37 @@ fn relay_card_fences(rt: &Arc<Runtime>, bot: &str, before_seq: i64) -> Vec<Strin
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum HistoryFilter {
+    /// 排除 `seq >= u`（User 回合：编辑重发时排除其后旧回复，且本轮 user 行作为 `message` 单独喂）。
+    UpTo(i64),
+    /// 仅排除 `seq == target`（Report 回合：只排除触发本轮的 event 行本身，保留等锁期间前台刚落库的 assistant 回复）。
+    ExcludeSeq(i64),
+    /// 全部保留（Tick 回合）。
+    All,
+}
+
 /// Chat Agent 的上下文历史：最近 [`CHAT_HISTORY_ROWS`] 行（升序）。
-/// event 行以 user 形态回喂（带 `[后台…]` 头，模型能分清谁在说话）；
-/// `upto` 之后的行排除（本回合触发内容作为 `message` 单独喂，不重复）。
-fn build_history(rt: &Arc<Runtime>, bot: &str, upto: Option<i64>) -> Result<Vec<(String, String)>> {
+/// event 行以 user 形态回喂（带 `[后台…]` 头，模型能分清谁在说话）。
+fn build_history(
+    rt: &Arc<Runtime>,
+    bot: &str,
+    filter: HistoryFilter,
+) -> Result<Vec<(String, String)>> {
     let rows = rt.store.recent_chat_messages(bot, CHAT_HISTORY_ROWS)?;
+    Ok(build_history_from_rows(rows, filter))
+}
+
+fn build_history_from_rows(
+    rows: Vec<ChatMessage>,
+    filter: HistoryFilter,
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for m in rows {
-        if let Some(u) = upto {
-            if m.seq >= u {
-                continue;
-            }
+        match filter {
+            HistoryFilter::UpTo(u) if m.seq >= u => continue,
+            HistoryFilter::ExcludeSeq(seq) if m.seq == seq => continue,
+            _ => {}
         }
         let role = if m.role == "assistant" {
             "assistant"
@@ -1505,7 +1646,7 @@ fn build_history(rt: &Arc<Runtime>, bot: &str, upto: Option<i64>) -> Result<Vec<
         };
         out.push((role.to_string(), m.text));
     }
-    Ok(out)
+    out
 }
 
 /// 系统提示词：前台规则 + Soul（按 bot 归属，与后台任务同口径）+ 后台状态摘要。
@@ -1854,5 +1995,52 @@ mod report_tests {
             )
             .unwrap();
         assert_eq!(expand_report(&store, "b2", "{{report}}", None), "b2 的汇报");
+    }
+
+    /// 汇报回合等待 turn_lock 期间，前台 User 回合可能已落库一条 seq > event_seq
+    /// 的 assistant 回复；`HistoryFilter::ExcludeSeq(event_seq)` 只排除触发本轮的
+    /// event 行本身，必须保留该条前台回复，避免汇报回合误以为尚未回复而再答一次。
+    #[test]
+    fn report_history_keeps_concurrent_foreground_reply() {
+        let store = store();
+        let _u = store
+            .insert_chat_message("b1", "user", "你好", None, now_ms())
+            .unwrap();
+        let ev_seq = store
+            .insert_chat_message("b1", "event", "[后台汇报 task=t1]\n你好呀", Some("t1"), now_ms())
+            .unwrap();
+        let _fg = store
+            .insert_chat_message("b1", "assistant", "你好！有什么我可以帮你的？", None, now_ms())
+            .unwrap();
+
+        let rows = store.recent_chat_messages("b1", 20).unwrap();
+        let history = build_history_from_rows(rows, HistoryFilter::ExcludeSeq(ev_seq));
+        assert_eq!(
+            history,
+            vec![
+                ("user".to_string(), "你好".to_string()),
+                ("assistant".to_string(), "你好！有什么我可以帮你的？".to_string()),
+            ]
+        );
+    }
+
+    /// 同一轮用户消息后已落库相同正文的 assistant 回复时，去重守卫应命中；
+    /// 新一轮用户消息到达后重新计数。
+    #[test]
+    fn duplicate_recent_assistant_suppresses_same_turn_repeat() {
+        let store = store();
+        store
+            .insert_chat_message("b1", "user", "1+1", None, now_ms())
+            .unwrap();
+        store
+            .insert_chat_message("b1", "assistant", "2", None, now_ms())
+            .unwrap();
+        assert!(is_duplicate_recent_assistant(&store, "b1", " 2 "));
+        assert!(!is_duplicate_recent_assistant(&store, "b1", "结果是 2"));
+
+        store
+            .insert_chat_message("b1", "user", "再说一次", None, now_ms())
+            .unwrap();
+        assert!(!is_duplicate_recent_assistant(&store, "b1", "2"));
     }
 }

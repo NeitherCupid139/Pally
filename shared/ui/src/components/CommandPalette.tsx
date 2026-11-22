@@ -6,7 +6,7 @@
 // - 支持搜索 Bot 会话（直接切入）与快捷命令（新建 Bot、设置、外观切换、主页等）。
 // - 键盘上下箭头选择、回车确认执行、esc 退出。
 
-import { Scroll, Text, View, computed, effect, keymap, signal, type JSX } from "nsh"
+import { Scroll, Text, View, computed, effect, keymap, signal, windowSize, type JSX } from "nsh"
 import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
@@ -329,7 +329,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       style={{
         width: 600,
         maxWidth: "92%",
-        marginTop: 80,
+        marginTop: Math.min(72, Math.max(16, Math.round(windowSize().height * 0.08))),
         alignSelf: "center",
         backgroundColor: "#FFFFFF",
         borderRadius: 20,
@@ -385,7 +385,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       </If>
 
       {/* 结果清单 */}
-      <ScrollShadow height={380} contentStyle={{ padding: 8, gap: 6 }}>
+      <ScrollShadow height={Math.min(360, Math.max(180, windowSize().height - 220))} contentStyle={{ padding: 8, gap: 6 }}>
         <If when={filtered().length === 0}>
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
             <Icons name="search" size={24} color="rgba(0,0,0,0.2)" />

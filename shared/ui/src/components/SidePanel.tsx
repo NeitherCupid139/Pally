@@ -161,6 +161,7 @@ export default function SidePanel(props: {
           position: "relative",
           flexGrow: isDesk() ? 0 : 1,
           flexShrink: 0,
+          minHeight: 0,
           width: isDesk() ? clampWidth(width()) : "100%",
           minWidth: isDesk() ? MIN_PANEL_WIDTH : undefined,
           flexDirection: "column",
