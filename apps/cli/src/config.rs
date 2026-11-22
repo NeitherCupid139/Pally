@@ -483,15 +483,28 @@ impl Config {
         ];
         let mut seen = [false; 3];
         let mut out = String::with_capacity(existing.len() + 128);
+        // 只认**顶层**键：`model_provider` 等不属于任何 section。之前缺键时直接
+        // 追加到文件末尾，config.toml 一旦含 `[account]` / `[chat]` 等段，三键就落进
+        // 最后一个段，`FileConfig` 只读顶层键、子结构也无 `deny_unknown_fields` →
+        // serde 静默忽略 → 重启后模型选择回落默认。缺键改为插到文件开头（同
+        // `save_approval_mode`）。
+        let mut top_level = true;
         for line in existing.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                top_level = false;
+            }
             // 按「键」而不是按字面前缀匹配：此前要求 `model_provider=` 紧贴等号，
             // 而下面的写入格式是 `model_provider = "…"`（等号前有空格），于是第二次
             // 保存认不出自己写的行，直接再追加三行 → 重复键，整个 config.toml 解析失败。
             // 同一个键出现多次时只保留第一次的替换结果，其余重复行丢弃（自愈旧文件）。
-            let key = line
-                .split_once('=')
-                .map(|(k, _)| k.trim())
-                .filter(|k| !k.starts_with('#'));
+            let key = if top_level {
+                line.split_once('=')
+                    .map(|(k, _)| k.trim())
+                    .filter(|k| !k.starts_with('#'))
+            } else {
+                None
+            };
             match key.and_then(|k| keys.iter().position(|want| *want == k)) {
                 Some(i) if !seen[i] => {
                     out.push_str(&format!("{} = \"{}\"\n", keys[i], values[i]));
@@ -504,12 +517,16 @@ impl Config {
                 }
             }
         }
-        for (i, k) in keys.iter().enumerate() {
-            if !seen[i] {
-                out.push_str(&format!("{k} = \"{}\"\n", values[i]));
-            }
+        let missing: String = keys
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !seen[*i])
+            .map(|(i, k)| format!("{k} = \"{}\"\n", values[i]))
+            .collect();
+        if !missing.is_empty() {
+            out.insert_str(0, &missing);
         }
-        std::fs::write(&path, out)?;
+        crate::util::write_atomic(&path, out.as_bytes())?;
         Ok(())
     }
 
@@ -754,6 +771,20 @@ mod tests {
         assert_eq!(text.matches("model_base_url").count(), 1, "{text}");
         assert!(text.contains("# 保留这行注释"), "{text}");
         assert!(text.contains("base_url = \"http://a:1\""), "{text}");
+        // 三键必须在**顶层**：落进 `[account]` 的话 `FileConfig` 读不到，
+        // 重启后模型选择就静默回落默认。
+        let parsed: toml::Value = toml::from_str(&text).expect("toml");
+        assert_eq!(
+            parsed["model_provider"].as_str(),
+            Some("openai-compatible"),
+            "{text}"
+        );
+        assert_eq!(parsed["model_id"].as_str(), Some("m-1"), "{text}");
+        assert_eq!(
+            parsed["model_base_url"].as_str(),
+            Some("http://x/v1"),
+            "{text}"
+        );
 
         // 已经是重复键的旧文件：保存一次就该收敛成单份。
         std::fs::write(
