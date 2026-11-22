@@ -32,15 +32,8 @@
 在**仓库根目录**逐段执行（每段用子 shell 切目录，互不影响 cwd）：
 
 ```bash
-# 0.1 全量静态与单元/集成/契约测试（提交前本地门禁）
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace            # CLI 单测 + 集成 + 契约 + 快照 + desktop
-
-# 0.2 模块类型与界面逻辑（提交前本地门禁）
-(cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx)
-
-# 0.3 server 类型检查与本机端到端冒烟（提交前本地门禁，无需云账号）
-(cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh)
+# 0.1–0.3、0.5 已由 CircleCI 全量门禁代劳（.circleci/config.yml，main / PR 自动触发）；
+# 本地只需 `cargo test --workspace`，无需重复。
 
 # 0.4 iOS 模拟器（渲染 + 原生入口 + 面板内容 + 任务页 + 设置 + 画廊 + 新建 bot）
 (cd apps/mobile && ./scripts/sync.sh && xcodegen generate && \
@@ -48,7 +41,7 @@ cargo test --workspace            # CLI 单测 + 集成 + 契约 + 快照 + desk
     -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' \
     -derivedDataPath build/DD test)
 
-# 0.5 桌面壳「是否真的在驱动桥」（无可见窗口也能跑；提交前本地门禁）
+# 0.5 桌面壳「是否真的在驱动桥」（无可见窗口也能跑；实机验证项，CI 不覆盖）
 cargo build --workspace
 apps/desktop/scripts/observe-bridge.sh --assert 16
 

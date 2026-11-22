@@ -164,7 +164,7 @@ bun run dev                 # wrangler dev，http://localhost:8787
 | iOS 壳 | 13（XCUITest；3 项实时用例需运行中的 `pally serve`，缺失即跳过） | `cd apps/mobile && xcodebuild -project Pally.xcodeproj -scheme Pally -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' test` |
 | server | 本机端到端冒烟 | `cd apps/server && ./scripts/smoke-local.sh` |
 
-静态门禁命令见 [`docs/TESTING.md`](docs/TESTING.md) §4；本仓库**不再运行 GitHub Actions CI**。
+静态门禁命令见 [`docs/TESTING.md`](docs/TESTING.md) §4；全量门禁由 **CircleCI** 自动执行（macOS 执行环境，仅 `main` 与 PR 触发），本地只需 `cargo test --workspace`。
 视觉验收与真机 / 真云项也不在自动化能力内，执行手册见 [`docs/ACCEPTANCE-RUNBOOK.md`](docs/ACCEPTANCE-RUNBOOK.md)。
 
 ---

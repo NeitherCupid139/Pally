@@ -64,15 +64,12 @@ chore: nsh 版本升级
 
 ### 3.3 提交前自检（PR checklist）
 
-- [ ] `cargo fmt --all --check && cargo clippy --workspace --all-targets && cargo test --workspace`（仓库根）
-- [ ] `cd apps/desktop && cargo check`（需 PATH 上有版本匹配的 `nsh`）
-- [ ] `cd shared/ui && nsh check && nsh test tests/ui.test.tsx`（改了 TSX 时）
-- [ ] `cd apps/gallery && nsh check && nsh test`（改了画廊时）
-- [ ] `cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh`（改了 server 时）
+- [ ] `cargo test --workspace`（仓库根；本地只跑这一条，快速反馈）
 - [ ] 相关文档已同步（见 §6）
 - [ ] 未提交密钥、`.env`、证书、签名产物
 
-> 本仓库**不运行 GitHub Actions CI**。提交前必须在本地跑上面的清单（按机器能力执行）；
+> 全量门禁（fmt / clippy / 全部测试 / NSH TSX 检查 / server 冒烟）由 **CircleCI** 在 push 到
+> `main` 与 PR 时自动执行（`.circleci/config.yml`，macOS 执行环境）；红绿以 CI 为准。
 > 视觉验收与真机 / 真云项不在自动化能力内，见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ---

@@ -66,25 +66,17 @@
 
 ---
 
-## 5. 校验（提交前请跑）
+## 5. 校验
+
+本地提交前只跑一条（快速反馈）：
 
 ```bash
-# Rust（CLI / 桌面壳）—— 提交前本地门禁
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cd apps/desktop && cargo check            # 需 PATH 上有 nsh（build.rs 嵌模块产物）
-
-# NSH TSX 模块（类型与类名校验，不是浏览器检查）—— 提交前本地门禁
-cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
-
-# 中转骨架（TypeScript）—— 提交前本地门禁
-cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh
-
-# macOS 专属（本地门禁，需 Xcode / 模拟器）
-cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj -scheme Pally \
-  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' && ./scripts/drill-signing.sh
-./apps/desktop/scripts/observe-bridge.sh --assert 16
 ```
+
+全量门禁由 **CircleCI** 自动执行（`.circleci/config.yml`，macOS 执行环境，仅 `main` 与 PR 触发）：
+fmt / clippy / `cargo test --workspace` / `nsh check` + `nsh test`（TSX）/ `bun run check` + 冒烟（server）。
+红绿以 CI 为准，不要在本地重复跑这一整串。
 
 **测试计数**（2026-11-19 实测）：
 `apps/cli` **260** 项 = 228 项 `#[cfg(test)]` 单测（含 `tools::builtin` 工具语义与 `session` 侧车读写、`engine::kit` 五工具与 AskHub）（含卡片围栏白名单与 TS LANGS 的防漂移比对、对话 feed 快照/增量口径、{{report}} 展开与汇报静默、Report 回合汇报原文优先于查库）+ 32 项集成与契约测试（`collaboration_cancel_e2e` 1 / `e2e_task` 7（含 loop 路径 in-flight 审批批准与拒绝）/ `contract_api` 20（含 ask 端点往返）/ `contract_snapshot` 2 / `device_credentials` 2）。
@@ -92,7 +84,7 @@ cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj 
 `shared/ui` **50** 项 headless（`nsh test tests/ui.test.tsx`）——引导与助理创建、首页/工作台、连接器、当前 bot 的任务状态、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏解析与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接入口、消息字号档乘数。OpenUI 场景已随 ADR-0018 删除。
 iOS **13** 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）——本轮**未新增**（产物预览的宿主行为暂留人工验收）。
 
-自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线仍是上面的静态检查 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
+自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线是本地 `cargo test` + CI 全量门禁 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 > 离线可测：用 `--offline`（`faux` provider）不联网跑任务，便于确定性验证。
 

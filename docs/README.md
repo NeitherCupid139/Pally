@@ -103,16 +103,12 @@
 
 ## 5. 校验
 
-提交前跑（本地门禁）：
+提交前本地只跑：
 
 ```bash
-# Rust（CLI / 桌面壳）
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-cd apps/desktop && cargo check
-# NSH TSX 模块
-cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
-# 中转骨架（TypeScript）
-cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh
+cargo test --workspace
 ```
+
+其余门禁（fmt / clippy / NSH TSX / server 冒烟）由 CircleCI 自动执行，红绿以 CI 为准。
 
 文档本身无自动校验；链接与代码事实靠提交前人工核对。

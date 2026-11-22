@@ -131,7 +131,7 @@
 | 回滚保护 | signed package rollback protection | 版本单调递增，不允许降级 |
 | 能力白名单 | `grantCapabilities`，模块只看到宿主授予的能力 | 默认最小集，按屏授予，可随时回收 |
 | 沙箱隔离 | 每 view 一个 QuickJS VM + `NshLimits`（内存/调用时长/节点数） | 限额按屏类型分级，超限优雅降级而非崩溃 |
-| 发布前校验 | `nsh check` / `nsh test` 无头运行 / `--trace` 看原生操作 | 本地门禁强制：未通过不签名 |
+| 发布前校验 | `nsh check` / `nsh test` 无头运行 / `--trace` 看原生操作 | CI 门禁强制：未通过不签名 |
 
 **额外硬约束**：可下发模块**一律不得**直接获得 `pally` CLI 高危写接口（`grant.*`、`device.*`、`secret.*`）；
 这些只能由宿主原生界面发起。审批的确认交互是例外（ADR-0035）：由应用内 Kit 弹窗采集决定，

@@ -265,7 +265,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 - 格式：`.nshpkg`，Ed25519 签名，release key 由 offline root 签证。
 - 校验：设备端验签 + 吊销检查 + 回滚保护（版本单调）。
 - 沙箱：`NshLimits`（内存 / 调用时长 / 节点数）按屏类型分级配置。
-- 上线前：本地门禁用 `nsh check`（类型）与 `nsh test`（无头交互），未过不签名；`--trace` 采集原生操作序列做回归。
+- 上线前：CI 门禁用 `nsh check`（类型）与 `nsh test`（无头交互），未过不签名；`--trace` 采集原生操作序列做回归。
 
 **硬约束**：`approval.*` / `grant.*` / `device.*` 这三个高危接口**不可授予**任何可下发模块。
 

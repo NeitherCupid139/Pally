@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档编号 | PALLY-TESTING |
 | 状态 | 生效 |
-| 负责 | 测试分层与每层的职责/投放位置/运行方式；离线可测与确定性要求；必须覆盖的关键用例；静态检查与本地门禁；跨端验收矩阵的填写口径；人工验收项；测试数据与密钥规则 |
+| 负责 | 测试分层与每层的职责/投放位置/运行方式；离线可测与确定性要求；必须覆盖的关键用例；静态检查与门禁分工（本地一条命令 + CI 全量）；跨端验收矩阵的填写口径；人工验收项；测试数据与密钥规则 |
 | 上游 | `PRD.md` §8、`ROADMAP.md` §1.2 / §2.2 / §3.2、`ARCHITECTURE.md` §3.4 / §7、`TECH_STACK.md` §7、`shared/ui/COMPAT.md` |
 | 下游 | `MATRIX.md`（六端验收矩阵）、`ACCEPTANCE-RUNBOOK.md`（剩余人工验收执行手册） |
 
@@ -20,7 +20,7 @@
 - 定义**测试分层**与每层的职责边界、投放位置与运行方式（§2）。
 - 固化**离线可测**的机制与确定性要求（`faux` provider、固定 fixture）（§3）。
 - 列出**必须覆盖的关键用例**（状态机、审批完整性、幂等、崩溃恢复、权限隔离、原生专用接口、loopback 监听）（§5）。
-- 给出**静态检查与本地门禁**清单（§4）。
+- 给出**静态检查与门禁分工**清单（§4：本地一条 `cargo test`，全量在 CircleCI）。
 - 给出**跨端验收矩阵**的填写口径，跨端结论与依据一律指向 `MATRIX.md`（§6）。
 - 列出**仍未人工验收**的项（§7）。
 - 规定**测试数据与密钥**的使用与脱敏校验（§8）。
@@ -48,10 +48,10 @@
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
 | 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**11 项**，`nsh test apps/gallery`，headless；画廊是 Figma 式三标签工作台：组件=画布+底部浮动工具条+收敛后的检查器（选中/抓手、框选多选、单组件页聚焦；卡片三端档住右栏顶部，属性编辑/大小/外观已按人工指示撤出检查器，形态快选走图层行悬浮的变体浮层——headless 模拟不了 hover，不在此覆盖），页面=shared/ui 真组件活预览的三栏壳（可独立挂载的 3 页已接真组件，资源经 asset-registry 接缝注入 data: URL；任务页是手机档页面、其余待接页给如实待接说明），架构=同款三栏壳（Mermaid 总览+子系统详情）；左栏为一棵可折叠的完整组件树（无页面下拉、搜索全库，分类→组件两级到顶）；覆盖图层跨组直达、检查器分区（组件名/主题颜色/背景五色板/布局对齐组/复制，介绍与其余分区断言不出现）、卡片页三端档（右栏 Tabs：移动端/平板/电脑）、聚焦进出、缩放控件、标签切换、工具切换、页面标签真组件挂载（卡片一览 / 引导 / 设置）、顶栏搜索面板按标签各自搜索（组件进单组件页 / 页面切页 / 架构出详情）） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
-| CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
+| CI 配置 | **已就绪**：`.circleci/config.yml`，macOS 执行环境单 job 全量门禁，仅 `main` 与 PR 触发（§4.3） | 目录实况 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销）；
-> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（29 项）。
+> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；全量门禁由 CircleCI 执行、本地只留 `cargo test`（§4.3）；集成层与契约层落在 `apps/cli/tests/`（29 项）。
 > 离线能力（`faux` provider + `PALLY_FAUX_TOOL`）支撑本地跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
@@ -62,8 +62,8 @@
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
 | 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（19 项：信封、错误码、TaskView、契约清单、resources、deliverables、connector、R3、sync、离线 provider、schedule、通知 feed 与设备权限） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v4.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；契约加法时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx` 与 `tests/a2ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁；a2ui 流回合行口径另见 `nsh test tests/a2ui.test.tsx`，9 项） | **已实现**（50 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接、消息字号档乘数；消息流与目录改原生 `<List>` 虚拟化后仍按同一批用例断言可达性） |
-| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例 + 3 项实时用例；实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`。本轮 iPhone 17 / iOS 27 Simulator 运行结果为 10 项启动崩溃、3 项跳过：崩溃报告为 SIGBUS，栈落在 NativeShell 的 `NshAppView.onError` / `nsh_app_set_error_handlers` 路径，根因尚未确认；因此配对交互尚未验收。**仍是补充而非替代**——配色/间距/质感需人眼 |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx` 与 `tests/a2ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（CI 门禁；a2ui 流回合行口径另见 `nsh test tests/a2ui.test.tsx`，9 项） | **已实现**（50 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接、消息字号档乘数；消息流与目录改原生 `<List>` 虚拟化后仍按同一批用例断言可达性） |
+| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本机人工按需，不进 CI） | **已实现（iOS）**：13 项——10 项结构性用例 + 3 项实时用例；实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`。本轮 iPhone 17 / iOS 27 Simulator 运行结果为 10 项启动崩溃、3 项跳过：崩溃报告为 SIGBUS，栈落在 NativeShell 的 `NshAppView.onError` / `nsh_app_set_error_handlers` 路径，根因尚未确认；因此配对交互尚未验收。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
 ### 2.3 各层要点
@@ -141,7 +141,7 @@
 
 - `rust-toolchain.toml`：`channel = "stable"`，`components = ["rustfmt", "clippy"]`。
 - `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.6.0`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 与 `apps/cli/Cargo.toml` 的 `nsh-bundler` / `nsh-core` / `nsh-base` 以 `=0.6.0` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/`TECH_STACK.md` §7-nsh-version-locking.md`）。
-- Node / 包管理：Bun 1.4（`apps/server`）；`apps/server/bun.lock` 提交入库，本地门禁用 `bun install`（`--frozen-lockfile` 可用）；根 `Cargo.lock` 提交入库。
+- Node / 包管理：Bun 1.4（`apps/server`）；`apps/server/bun.lock` 提交入库，依赖安装用 `bun install`（`--frozen-lockfile` 可用）；根 `Cargo.lock` 提交入库。
 
 ### 4.2 静态检查清单
 
@@ -158,21 +158,34 @@
 
 > `TECH_STACK.md` §7 明确：`nsh check` / `cargo clippy` / `cargo check` / `tsc --noEmit` 是**编译期/静态检查，不进运行时**。
 
-### 4.3 本地门禁（仓库不运行 GitHub Actions）
+### 4.3 门禁分工：本地一条命令，全量在 CI
 
-仓库已删除 `.github/workflows/ci.yml`；提交前按机器能力在本地执行下列命令（任一失败即视为门禁红）。
+本地提交前只跑 `cargo test --workspace`（快速反馈）；全量门禁由 **CircleCI** 自动执行
+（`.circleci/config.yml`）。CI 红绿是唯一权威；不要在本地重复跑这一整串。
 
-| 环境 | 命令 |
-| --- | --- |
-| 任意 | `cargo fmt --all --check` → `cargo clippy --workspace --all-targets -- -D warnings` → `cargo test --workspace`（单元 + 集成 + 契约 + 快照） |
-| 需 `nsh` | `cd shared/ui && nsh check App.tsx && nsh check DevApp.tsx && nsh test tests/ui.test.tsx`；改了画廊时 `cd apps/gallery && nsh check && nsh test` |
-| 需 Bun | `cd apps/server && bun install && bun run check` → `./scripts/smoke-local.sh`（真实执行路径：D1 + DO + 路由） |
-| macOS + Xcode | `apps/mobile` 的 `xcodegen generate` → `xcodebuild test`（XCUITest）→ `./scripts/drill-signing.sh`（签名下发 → 验签加载 → 吊销拒绝） |
-| macOS + nsh | `cargo build --workspace` → `./apps/desktop/scripts/observe-bridge.sh --assert 16` |
+**触发**：仅 `main` 与 PR。推 `main` 与 PR 事件由 GitHub App 触发器决定（Project Settings →
+Triggers 选「PR opened or pushed to, default branch and tag pushes」），
+config 里再用 workflow 级表达式挡一道：非 `main` 的 push 与 tag 都不跑。
+
+**CI 执行环境**：macOS（`xcode: 16.4.0`，`m2pro.medium`），单 job 顺序执行。
+不用 Linux 容器：本仓库只交付 macOS 桌面端，`apps/desktop` 依赖 `nsh-platform-macos`（AppKit），
+`nsh` 的 Linux 运行时还要 GTK4 + webkitgtk-6.0——容器里都装不齐。
+
+| 门禁 | 在哪跑 | 命令 |
+| --- | --- | --- |
+| Rust 格式 | CI | `cargo fmt --all --check` |
+| Rust lint（警告即失败） | CI | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust 全部测试（单元 + 集成 + 契约 + 快照 + 桌面壳） | 本地 + CI | `cargo test --workspace` |
+| TSX 类型与类名 | CI | `cd shared/ui && nsh check App.tsx && nsh check DevApp.tsx` |
+| 界面逻辑（headless） | CI | `cd shared/ui && nsh test tests/ui.test.tsx` |
+| server 类型 | CI | `cd apps/server && bun install --frozen-lockfile && bun run check` |
+| server 本机冒烟（D1 + DO + 路由） | CI | `./scripts/smoke-local.sh` |
+| iOS XCUITest / 签名演练 | 本机（人工按需） | `xcodegen generate` → `xcodebuild test` → `./scripts/drill-signing.sh` |
+| 桥观察断言 | 本机（人工按需） | `cargo build --workspace` → `./apps/desktop/scripts/observe-bridge.sh --assert 16` |
 
 平台说明：
 
-- 桌面壳（`apps/desktop`）与 iOS 壳（`apps/mobile`）**各自在本机构建**（`TECH_STACK.md` §2），无交叉编译路径；`cargo check` 在非 macOS 上对 `nsh-platform-macos` 为空实现，**不能**替代实机构建。
+- 桌面壳（`apps/desktop`）与 iOS 壳（`apps/mobile`）的**实机构建 / 真机验证**仍在本机（`TECH_STACK.md` §2），无交叉编译路径。
 - 涉及真机 Keychain / Face ID / 系统玻璃的用例**不自动化**，一律留人工（§7）。
 - 不自动化：桌面窗口视觉验收、五端真机矩阵、真云部署与成本账单、签名包**真机**装包演练。
 - 构建速度：仓库根的 `.cargo/config.toml` 显式打开 `build.incremental`。cargo 在有 `CI=true` 的环境里会静默关掉增量编译（本机 shell 常被各种工具全局导出 `CI`），届时每改一个文件都是整 crate 重编：实测 `apps/cli` 同一处改动 `CI=true` 18.7s、未设 2.9s。改的是构建环境，不是产物语义。
