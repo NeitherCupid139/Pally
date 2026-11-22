@@ -425,7 +425,7 @@ Worker 侧（全部在 `apps/server` 下执行，密钥只走 wrangler secret）
 
 ```bash
 pally port export --out backup.json     # 默认 <data_dir>/export-<时间戳>.json，权限 0600
-pally port import --in backup.json --replace   # 整体恢复；省略 --replace 为合并（同主键保留本地）
+pally port import --in backup.json --replace   # 替换快照覆盖的表；省略 --replace 为合并（同主键保留本地）
 ```
 
 - **导出内容 = 17 张表**：清单与逐表口径见 [`DATA_MODEL.md`](DATA_MODEL.md) §7.3

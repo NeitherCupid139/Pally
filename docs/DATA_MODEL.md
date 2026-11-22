@@ -703,7 +703,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
   快照顶层另含 `schema_version`（`PRAGMA user_version`）与 `pally_version`。
   文件写盘权限 **0600**（含设备凭据哈希与联邦公钥，按敏感文件对待）。
-- **导入**：`--replace` 先按依赖反序清空上述表再整体恢复；默认合并（`INSERT OR IGNORE`，
+- **导入**：`--replace` 只清空**快照里出现的表**（外加不导出的 `idempotency` / `pending_exec`）再恢复：旧版本快照不认识后加的表（如 `projects` / `project_docs`），不能因此被删掉；默认合并（`INSERT OR IGNORE`，
   同主键保留本地，重复导入幂等）。版本护栏：快照 `schema_version` **高于**本机 `user_version` 时直接拒绝
   并提示「请先升级 pally」，不做部分导入。
 - **不随快照导出**（迁移时需单独处理）：`ipc.key`（实例密钥）、Keychain 里的模型 Key、

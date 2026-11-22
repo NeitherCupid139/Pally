@@ -1660,8 +1660,13 @@ impl Store {
         })
     }
 
-    /// 导入导出快照。`replace = true` 清空业务表后整体恢复；否则
+    /// 导入导出快照。`replace = true` 替换**快照覆盖的表**；否则
     /// `INSERT OR IGNORE` 合并（同主键保留本地）。返回导入行数。
+    ///
+    /// 旧版本导出的快照不认识后来新增的表（`projects` / `project_docs` 是 v26
+    /// 才加的）：按旧的硬编码清单全量清空会让它们被删掉且快照里没有可回填的
+    /// 行。因此 replace 只清快照里出现的表（外加两张技术表），其余本机数据
+    /// 原样保留。
     pub fn import_data(&self, data: &serde_json::Value, replace: bool) -> Result<usize> {
         let tables = data["tables"]
             .as_object()
@@ -1675,32 +1680,42 @@ impl Store {
                 "快照版本 {file_version} 高于本机 {current}：请先升级 pally 再导入"
             )));
         }
+        if file_version < current {
+            tracing::warn!(
+                target: "pally::port",
+                file_version,
+                current,
+                "旧版本快照：replace 只替换快照覆盖的表，新增表的本机数据保持不动"
+            );
+        }
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             if replace {
-                // 先按依赖反向清（无外键约束但保持确定性顺序）。
-                for t in [
-                    "pending_exec",
-                    "idempotency",
-                    "approvals",
-                    "task_events",
-                    "sync_cursors",
-                    "seen_sources",
-                    "suggestions",
-                    "usage_records",
-                    "federation_seen",
-                    "federation_outbox",
-                    "federation_receipts",
-                    "federation_inbox",
-                    "federation_permits",
-                    "federation_rules",
-                    "federation_peers",
-                    "devices",
-                    "tasks",
-                    "project_docs",
-                    "projects",
-                ] {
-                    tx.execute(&format!("DELETE FROM {t}"), [])?;
+                // 快照覆盖的表 + 两张编辑中的技术表（`idempotency` / `pending_exec`
+                // 不导出，但恢复后残留会指向已不存在的任务）：只清这些。
+                let mut targets: Vec<String> = tables.keys().cloned().collect();
+                for table in ["idempotency", "pending_exec"] {
+                    if !targets.iter().any(|t| t == table) {
+                        targets.push(table.to_string());
+                    }
+                }
+                targets.sort();
+                for table in &targets {
+                    // 表名来自快照文件（直接拼进 SQL）：先在本机 schema 里验一遍。
+                    let exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                        params![table],
+                        |row| row.get(0),
+                    )?;
+                    if !exists {
+                        // 技术表可能来自更早的 schema；缺失就跳过，其余键必领是
+                        // 本机真表（否则不再往下执行，也就不会拼出未知 SQL）。
+                        if table == "idempotency" || table == "pending_exec" {
+                            continue;
+                        }
+                        return Err(Error::store(format!("快照含本机不存在的表：{table}")));
+                    }
+                    tx.execute(&format!("DELETE FROM {table}"), [])?;
                 }
             }
             let mut inserted = 0usize;
@@ -5885,6 +5900,63 @@ mod port_tests {
         snap["schema_version"] = serde_json::json!(v + 1);
         let err = store.import_data(&snap, false).expect_err("应拒绝更新版本");
         assert!(err.to_string().contains("请先升级 pally"), "{err}");
+    }
+
+    /// 旧版本快照 + replace：只能替换快照覆盖的表。`projects` / `project_docs`
+    /// 是后加的表，旧快照里没有它们，不能被清空（否则重建后「项目归属与共享
+    /// 上下文全丢」且无法从快照回填）。
+    #[test]
+    fn old_snapshot_replace_keeps_newer_tables() {
+        let dir = tempfile::tempdir().expect("dir");
+        let store = Store::open(dir.path().join("pally.db")).expect("store");
+        let project = store.project_create("demo", "/tmp/demo").expect("project");
+        store
+            .project_doc_set(&project.id, "README", "共享上下文")
+            .expect("doc");
+        let task = crate::runtime::task::Task::new("t", "p");
+        store.insert_task(&task).expect("task");
+
+        // 模拟旧版本快照：版本号更低，且只覆盖 tasks 表。
+        let version = store.schema_version().expect("version") - 1;
+        let snap = serde_json::json!({
+            "schema_version": version,
+            "tables": { "tasks": [] },
+        });
+        store.import_data(&snap, true).expect("import");
+
+        assert_eq!(
+            store.count_tasks().expect("count"),
+            0,
+            "快照覆盖的表仍要被替换"
+        );
+        assert_eq!(
+            store.project_list(true).expect("projects").len(),
+            1,
+            "旧快照不得清空它不认识的表"
+        );
+        assert!(
+            store
+                .project_doc_get(&project.id, "README")
+                .expect("doc get")
+                .is_some(),
+            "项目共享上下文也不能被旧快照清掉"
+        );
+    }
+
+    /// 快照里的表名直接拼进 SQL：必须存在于本机 schema，否则拒绝（也顺便
+    /// 堵住从快照文件注入任意 SQL 的路径）。
+    #[test]
+    fn import_rejects_unknown_table() {
+        let dir = tempfile::tempdir().expect("dir");
+        let store = Store::open(dir.path().join("pally.db")).expect("store");
+        let snap = serde_json::json!({
+            "schema_version": store.schema_version().expect("version"),
+            "tables": { "tasks; DROP TABLE tasks": [] },
+        });
+        let err = store
+            .import_data(&snap, true)
+            .expect_err("必须拒绝未知表名");
+        assert!(err.to_string().contains("不存在"), "{err}");
     }
 
     /// 导出/导入必须覆盖**联邦与用量**表：漏掉它们，换机后对端/授权/收件箱全丢
