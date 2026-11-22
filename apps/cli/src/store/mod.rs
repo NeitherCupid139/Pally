@@ -4624,12 +4624,16 @@ impl Store {
         }
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
+            // 块尾表达式的临时值（MappedRows）会在 stmt 之后才析构，租借冲突
+            // （E0597）：先落到局部变量，让临时值随语句结束立刻释放。
             let seqs: Vec<i64> = {
                 let mut stmt = tx.prepare(
                     "SELECT seq FROM chat_messages WHERE bot_id = ?1 AND seq > ?2 ORDER BY seq ASC",
                 )?;
-                stmt.query_map(rusqlite::params![bot_id, after_seq], |r| r.get(0))?
-                    .collect::<std::result::Result<Vec<_>, _>>()?
+                let rows = stmt
+                    .query_map(rusqlite::params![bot_id, after_seq], |r| r.get(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                rows
             };
             if seqs.is_empty() {
                 return Ok(0);
