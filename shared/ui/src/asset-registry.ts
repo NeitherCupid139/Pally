@@ -26,6 +26,7 @@ type AssetSource = ImageAsset | string
 let faces: Record<FaceId, AssetSource> | null = null
 let icons: Partial<Record<AppId | string, AssetSource>> | null = null
 let brands: Partial<Record<string, AssetSource>> | null = null
+let uiIcons: Partial<Record<string, AssetSource>> | null = null
 
 /** 注册助理头像底图（FaceId → 资源），宿主入口调一次。 */
 export function setFaceImages(map: Record<FaceId, AssetSource>): void {
@@ -42,6 +43,11 @@ export function setBrandSvgs(map: Partial<Record<string, AssetSource>>): void {
   brands = map
 }
 
+/** 注册界面贴纸图标（任务 tab 等），宿主入口调一次。 */
+export function setUiIcons(map: Partial<Record<string, AssetSource>>): void {
+  uiIcons = map
+}
+
 /** 助理头像底图（脸框标定随 spec 走，图未注册时给透明兜底）。 */
 export function facePortrait(id: FaceId): AgentFacePortrait {
   const spec = FACE_BY_ID[id] ?? FACE_SPECS[0]!
@@ -56,4 +62,9 @@ export function appIcon(id: AppId | string): AssetSource | undefined {
 /** 品牌徽标资源（github 等无 svg 的由组件回落矢量标）。 */
 export function brandSvg(id: string): AssetSource | undefined {
   return brands?.[id]
+}
+
+/** 界面贴纸图标资源（未注册返回 undefined，调用方回落 Icons 字标）。 */
+export function uiIcon(name: string): AssetSource | undefined {
+  return uiIcons?.[name]
 }

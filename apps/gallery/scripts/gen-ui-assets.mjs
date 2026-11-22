@@ -16,8 +16,10 @@ import path from "node:path";
 const REPO = path.resolve(fileURLToPath(import.meta.url), "../../../..");
 const SRC_APPS = path.join(REPO, "shared/ui/src/assets/apps");
 const SRC_BRANDS = path.join(REPO, "shared/ui/src/assets/brands");
+const SRC_UI = path.join(REPO, "shared/ui/src/assets/ui");
 const DST_APPS = path.join(REPO, "apps/gallery/src/assets/apps");
 const DST_BRANDS = path.join(REPO, "apps/gallery/src/assets/brands");
+const DST_UI = path.join(REPO, "apps/gallery/src/assets/ui");
 const OUT = path.join(REPO, "apps/gallery/src/ui-assets.gen.ts");
 
 const APP_ASSETS = [
@@ -43,14 +45,22 @@ const BRAND_ASSETS = [
 	["outlookBrandSvg", "outlook.svg", "outlook"],
 ];
 
+const UI_ASSETS = [
+	["taskClipboardPng", "task-clipboard.png", "task-clipboard"],
+];
+
 mkdirSync(DST_APPS, { recursive: true });
 mkdirSync(DST_BRANDS, { recursive: true });
+mkdirSync(DST_UI, { recursive: true });
 
 for (const [, file] of APP_ASSETS) {
 	copyFileSync(path.join(SRC_APPS, file), path.join(DST_APPS, file));
 }
 for (const [, file] of BRAND_ASSETS) {
 	copyFileSync(path.join(SRC_BRANDS, file), path.join(DST_BRANDS, file));
+}
+for (const [, file] of UI_ASSETS) {
+	copyFileSync(path.join(SRC_UI, file), path.join(DST_UI, file));
 }
 
 const lines = [];
@@ -66,6 +76,10 @@ for (const [ident, file] of APP_ASSETS) {
 lines.push("");
 for (const [ident, file] of BRAND_ASSETS) {
 	lines.push(`import ${ident} from "./assets/brands/${file}";`);
+}
+lines.push("");
+for (const [ident, file] of UI_ASSETS) {
+	lines.push(`import ${ident} from "./assets/ui/${file}";`);
 }
 lines.push("");
 lines.push("/** 应用角标（AppId 及别名 → 原生资源）。 */");
@@ -84,6 +98,13 @@ for (const [ident, , key] of BRAND_ASSETS) {
 }
 lines.push("};");
 lines.push("");
+lines.push("/** 界面贴纸图标（→ 原生资源）。 */");
+lines.push("export const UI_ICONS: Partial<Record<string, ImageAsset>> = {");
+for (const [ident, , key] of UI_ASSETS) {
+	lines.push(`\t${JSON.stringify(key)}: ${ident},`);
+}
+lines.push("};");
+lines.push("");
 
 writeFileSync(OUT, lines.join("\n"));
-console.log(`ui-assets.gen.ts：复用 12 头像 + 同步 ${APP_ASSETS.length} 角标 + ${BRAND_ASSETS.length} 徽标`);
+console.log(`ui-assets.gen.ts：复用 12 头像 + 同步 ${APP_ASSETS.length} 角标 + ${BRAND_ASSETS.length} 徽标 + ${UI_ASSETS.length} 贴纸图标`);

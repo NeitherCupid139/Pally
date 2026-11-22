@@ -8,6 +8,7 @@ import { StyledButton } from "../../../components/src/kit/kit"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { pageSlideMotion } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"
+import { uiIcon } from "../asset-registry"
 import type { AppId, Bot } from "../data"
 import type { LiveTask, TaskResumeResult } from "../bridge"
 import { getItem, setItem } from "../store"
@@ -152,6 +153,10 @@ export default function SidePanel(props: {
   const pageMeta = () => PAGES.find((p) => p.id === page())
   const title = () => (page() === null ? "工作台" : pageMeta()?.label ?? "工作台")
 
+  /** 位图 tab 图标（贴纸风格）：任务入口用真图，其余走图标字体。
+   *  资源注册在宿主入口（`ui-icons`），渲染期读才拿得到；未注册则回落图标字体。 */
+  const tabImageIcons = () => [null, uiIcon("task-clipboard") ?? null, null, null, null]
+
   return (
     <If when={props.visible()}>
       <View
@@ -251,6 +256,7 @@ export default function SidePanel(props: {
           <Tabs
             tabs={TABS.map((item) => item.label)}
             icons={TABS.map((item) => item.icon)}
+            imageIcons={tabImageIcons()}
             badges={[false, () => (props.taskBadge?.() ?? 0) > 0, false, false, false]}
             active={() => {
               const index = TABS.findIndex((item) =>

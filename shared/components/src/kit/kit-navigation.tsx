@@ -14,11 +14,13 @@
 // 2026-11-14：`Tabs` 增加 `icons` / `badges`。给了 `icons`
 // 就是纯图标档：`tabs` 只作无障碍名，选中段仍是白色滑动胶囊，图标选中
 // 用 accent 色；`badges` 支持访问器，用于任务红点。
+// 2026-11-22：`Tabs` 增加 `imageIcons`（位图 tab 图标，优先于 `icons`），
+// 贴纸风格的任务入口用真图，不用图标字体。
 //
 // `MenuBody` / `MenuEntry` 已导出（2026-10-27）：app 的菜单不再自绘——`shared/ui`
 // 的侧边栏 bot 菜单与 Composer「添加」菜单都直接复用它。
 
-import { LayoutAnimation, Text, View, effect, reduceMotion, signal, type DimensionValue, type JSX, type ViewStyle, type ViewRef } from "nsh";
+import { Image, LayoutAnimation, Text, View, effect, reduceMotion, signal, type DimensionValue, type ImageAsset, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
@@ -368,6 +370,8 @@ function Tabs(props: {
 	tabs: string[];
 	/** 与 `tabs` 同序的图标；给了就只画图标，`tabs` 只作无障碍名。 */
 	icons?: (IconsName | null | undefined)[];
+	/** 与 `tabs` 同序的位图图标（贴纸风格 tab）；优先于 `icons`。 */
+	imageIcons?: (ImageAsset | string | null | undefined)[];
 	/** 与 `tabs` 同序的红点（true 或返回 true 的访问器 = 显示）。 */
 	badges?: (boolean | (() => boolean))[];
 	panels?: string[];
@@ -384,7 +388,7 @@ function Tabs(props: {
 }) {
 	const secondary = props.secondary === true;
 	const isSm = props.size === "sm";
-	const iconOnly = !!props.icons?.some(Boolean);
+	const iconOnly = !!props.icons?.some(Boolean) || !!props.imageIcons?.some(Boolean);
 	const palette = () => props.tone === "dark"
 		? {
 				bar: "rgba(252,252,252,0.07)",
@@ -527,7 +531,17 @@ function Tabs(props: {
 				}}
 				hoverStyle={{}}
 			>
-				{props.icons?.[index] ? (
+				{props.imageIcons?.[index] ? (
+					<View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
+						<Image
+							src={props.imageIcons[index]!}
+							style={{ width: isSm ? 18 : 20, height: isSm ? 18 : 20, objectFit: "contain" }}
+						/>
+						<If when={typeof props.badges?.[index] === "function" ? (props.badges[index] as () => boolean)() : !!props.badges?.[index]}>
+							<TabBadgeDot borderColor={palette().pill} />
+						</If>
+					</View>
+				) : props.icons?.[index] ? (
 					<View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
 						<Icons
 							name={props.icons[index]!}

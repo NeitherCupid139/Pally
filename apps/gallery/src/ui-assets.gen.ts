@@ -23,6 +23,8 @@ import googleBrandSvg from "./assets/brands/google.svg";
 import microsoftBrandSvg from "./assets/brands/microsoft.svg";
 import outlookBrandSvg from "./assets/brands/outlook.svg";
 
+import taskClipboardPng from "./assets/ui/task-clipboard.png";
+
 /** 应用角标（AppId 及别名 → 原生资源）。 */
 export const APP_ICONS: Partial<Record<string, ImageAsset>> = {
 	"calendar": appleCalendarPng,
@@ -56,4 +58,9 @@ export const BRAND_SVGS: Partial<Record<string, ImageAsset>> = {
 	"google": googleBrandSvg,
 	"microsoft": microsoftBrandSvg,
 	"outlook": outlookBrandSvg,
+};
+
+/** 界面贴纸图标（→ 原生资源）。 */
+export const UI_ICONS: Partial<Record<string, ImageAsset>> = {
+	"task-clipboard": taskClipboardPng,
 };

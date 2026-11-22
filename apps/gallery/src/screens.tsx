@@ -15,9 +15,9 @@ import { StyledButton } from "../../../shared/components/src/kit/kit"
 import { Badge } from "../../../shared/components/src/kit/kit-display"
 import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls"
 import { Tabs } from "../../../shared/components/src/kit/kit-navigation"
-import { setAppIcons, setBrandSvgs, setFaceImages } from "../../../shared/ui/src/asset-registry"
+import { setAppIcons, setBrandSvgs, setFaceImages, setUiIcons } from "../../../shared/ui/src/asset-registry"
 import { setDesktopOverride } from "../../../shared/ui/src/lib"
-import { APP_ICONS, BRAND_SVGS, FACE_IMAGES } from "./ui-assets.gen"
+import { APP_ICONS, BRAND_SVGS, FACE_IMAGES, UI_ICONS } from "./ui-assets.gen"
 import Onboarding from "../../../shared/ui/src/components/Onboarding"
 import { SettingsDialog, SettingsPage } from "../../../shared/ui/src/components/Settings"
 import {
@@ -34,6 +34,7 @@ import { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./canvas-constants"
 setFaceImages(FACE_IMAGES)
 setAppIcons(APP_ICONS)
 setBrandSvgs(BRAND_SVGS)
+setUiIcons(UI_ICONS)
 
 /** 页面预览端档：移动端（390pt 手机视口） / 桌面端（撑满预览区）。 */
 export type PageViewport = "mobile" | "desktop"

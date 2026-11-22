@@ -97,6 +97,7 @@ import { getItem, setItem, removeItem } from "./store"
 // 见 asset-registry.ts 头注——跨目录宿主如组件画廊用 data: URL 注册）。
 import "./face-assets"
 import "./app-icons"
+import "./ui-icons"
 const OB_KEY = "bots.onboarded"
 const writeOnboarded = () => {
   void setItem(OB_KEY, "1").catch(() => {
