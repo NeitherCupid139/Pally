@@ -222,10 +222,11 @@ struct Client {
 }
 
 enum Transport {
-    /// 持有子进程：drop 时关闭，server 自行退出。
+    /// 持有子进程：drop 时关 stdin 并回收（见 `impl Drop for Transport`）。
     Stdio {
-        _child: Child,
-        stdin: ChildStdin,
+        child: Child,
+        /// `Option` 只为 Drop 时能 `take()` 关管道（不能从 `&mut self` 里移出字段）。
+        stdin: Option<ChildStdin>,
         /// 读线程送来的每一行（server 可能先推 notification）。
         lines: Receiver<String>,
     },
@@ -256,14 +257,16 @@ impl Client {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| Error::tool(name, format!("启动 MCP server `{command}` 失败：{e}")))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::tool(name, "MCP server 没有 stdin"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::tool(name, "MCP server 没有 stdout"))?;
+        let Some(stdin) = child.stdin.take() else {
+            reap_child(&mut child);
+            return Err(Error::tool(name, "MCP server 没有 stdin"));
+        };
+        let Some(stdout) = child.stdout.take() else {
+            // stdin 在作用域结束时关掉；进程仍要显式回收。
+            drop(stdin);
+            reap_child(&mut child);
+            return Err(Error::tool(name, "MCP server 没有 stdout"));
+        };
         let (tx, lines) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -279,8 +282,8 @@ impl Client {
         });
         Ok(Self {
             transport: Transport::Stdio {
-                _child: child,
-                stdin,
+                child,
+                stdin: Some(stdin),
                 lines,
             },
             next_id: 0,
@@ -315,6 +318,9 @@ impl Client {
     fn write(&mut self, msg: &Value, what: &str) -> Result<()> {
         let Transport::Stdio { stdin, .. } = &mut self.transport else {
             return Err(Error::tool(what, "stdio 写入只适用于 stdio 传输"));
+        };
+        let Some(stdin) = stdin.as_mut() else {
+            return Err(Error::tool(what, "MCP server stdin 已关闭"));
         };
         writeln!(stdin, "{msg}")
             .and_then(|_| stdin.flush())
@@ -381,7 +387,9 @@ impl Client {
                                     "message": "pally MCP 客户端不支持 sampling 等 server→client 请求"
                                 }
                             });
-                            let _ = writeln!(stdin, "{reply}").and_then(|_| stdin.flush());
+                            if let Some(stdin) = stdin.as_mut() {
+                                let _ = writeln!(stdin, "{reply}").and_then(|_| stdin.flush());
+                            }
                         }
                         continue;
                     }
@@ -523,7 +531,78 @@ fn connect(name: &str, cfg: &ServerCfg) -> Result<Client> {
     Ok(client)
 }
 
+/// 回收一个还没交给 `Transport` 的子进程（`stdin` / `stdout` 拿不到时的早退）：
+/// 只 drop 不 wait 会留僵尸表项，也可能漏掉常驻孤儿。
+fn reap_child(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+impl Drop for Transport {
+    fn drop(&mut self) {
+        let Transport::Stdio { child, stdin, .. } = self else {
+            return;
+        };
+        // 先关 stdin：守规矩的 server 读到 EOF 会自己退出；不监控 stdin 的
+        // （或卡死的）给 500ms 宽限后 kill，并 wait 回收—此前只丢 `Child`，
+        // 既不 kill 也不 reap：serve 存活期间留僵尸表项，不监控 stdin 的
+        // server 则成为常驻孤儿。
+        let _ = stdin.take();
+        let deadline = Instant::now() + std::time::Duration::from_millis(500);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                _ => break,
+            }
+        }
+        reap_child(child);
+    }
+}
+
 // ---------- 工具 ----------
+
+#[cfg(test)]
+mod child_lifecycle_tests {
+    use super::*;
+
+    fn cfg(command: &str, args: &[&str]) -> ServerCfg {
+        ServerCfg {
+            command: Some(command.into()),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            env: BTreeMap::new(),
+            url: None,
+            headers: BTreeMap::new(),
+        }
+    }
+
+    fn reachable(pid: u32) -> bool {
+        // kill(pid, 0) == 0 → 进程仍存在（已 wait 回收的不算）。
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    /// Drop 必须回收 stdio 子进程：只关 stdin 的话，不监控 stdin 的 server
+    /// 会以孤儿进程常驻（2026-11-22 审计）。
+    #[test]
+    fn dropping_client_reaps_stdio_child() {
+        let client = Client::spawn("test-server", &cfg("/bin/sleep", &["30"])).expect("spawn");
+        let pid = match &client.transport {
+            Transport::Stdio { child, .. } => child.id(),
+            Transport::Http { .. } => panic!("应为 stdio 传输"),
+        };
+        assert!(reachable(pid), "子进程应还活着");
+        drop(client);
+        for _ in 0..100 {
+            if !reachable(pid) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("子进程 {pid} 未被回收");
+    }
+}
 
 /// 一个远端工具，包成我方的 `ToolRunner`：仍然穿过 Executor 的策略 / 幂等 / 审计。
 pub struct McpTool {
