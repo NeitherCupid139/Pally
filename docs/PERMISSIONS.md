@@ -211,7 +211,7 @@ format!("{} {} {}", action.action, action.resource, canonical_json(&parameters).
 
 | 规则 | 精确触发条件 | 结果 | 依据 |
 | --- | --- | --- | --- |
-| 敏感对象 | 上述字符串**子串**命中任一：`secret`、`credential`、`password`、`.env`、`id_rsa`、`.ssh`、`keychain`、`token` | R3 | `SENSITIVE_MARKERS` |
+| 敏感对象 | 上述字符串**子串**命中任一：`secret`、`credential`、`password`、`.env`、`id_rsa`、`.ssh`、`keychain`、`token` | R3 | `SENSITIVE_MARKERS`；匹配前先抹平 shell 拼接层（引号 / 反斜杠 / 反引号与 `$VAR` / `${VAR}` 变量名），`cat ~/.s"s""h/id_rsa`、`cat $HOME/.ssh/id_rsa` 同样命中 |
 | 不可逆操作 | 子串命中任一：`rm -rf`、`mkfs`、`shutdown`、`reboot`、`drop table`、`> /dev/` | R3 | `IRREVERSIBLE_MARKERS` |
 | 系统目录 | `resource` 以 `/` 开头，且（包含 `/etc/` 或包含 `/System/` 或以 `/usr/` 开头） | 至少 R2（`risk.max(R2)`） | `escalate` |
 
@@ -228,6 +228,11 @@ format!("{} {} {}", action.action, action.resource, canonical_json(&parameters).
 `Decision.reason` 按序拼接命中原因：基础分级在第一段，中间是上调原因，R1 / R2 / R3 再追加放行或
 拦截原因（R0 只有基础分级一段）。可用 `pally policy test <action> --resource <r> --params <json>`
 或 `POST /v1/policy/evaluate` 预览。
+
+`pally tool --resource <r>` 是**申报**而不是定义：边界判定、审批卡与审计都按它走，所以执行入口与
+`POST /v1/policy/evaluate` 预览都要求它与工具参数推导出的资源（`read`/`write` 的 `path`、`bash` 的
+`command` …）一致，不一致直接拒绝、不进审批（预览按 `action` 反查工具后套同一判定）；只有参数里
+没有可推导资源的工具（MCP 等）才仅按申报值判定。
 
 ### 4.4 风险不由模型决定
 

@@ -14,7 +14,7 @@ use crate::config::Config;
 use crate::engine::{LoopEvent, RunConfig};
 use crate::error::{Error, Result};
 use crate::model::{self, ModelSpec};
-use crate::policy::{ApprovalMode, Decision, Engine};
+use crate::policy::{Action, ApprovalMode, Decision, Engine};
 use crate::runtime::task::{EventKind, Task, TaskState};
 use crate::secret::{SecretKind, Store as SecretStore};
 use crate::session::Sessions;
@@ -1379,6 +1379,12 @@ impl Runtime {
     /// 判定一个动作用户会看到什么（UI 预览用，不执行）。
     pub fn evaluate(&self, req: &ExecRequest) -> Decision {
         self.executor.evaluate(req)
+    }
+
+    /// 按 `Action` 预览（`POST /v1/policy/evaluate`）：与执行入口同一套
+    /// 「申报资源 vs 参数资源」校验。
+    pub fn evaluate_action(&self, action: &Action) -> Decision {
+        self.executor.evaluate_action(action)
     }
 
     /// 执行一次工具调用（供 `pally tool` 与运行时直接调用）。
