@@ -10,12 +10,12 @@
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
 import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
-import { Button } from "nsh/base"
+import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
-import { T } from "../../../components/src/kit/kit"
+import { T, TShadow } from "../../../components/src/kit/kit"
 import { Markdown } from "../../../components/src/kit/kit-markdown"
 import {
   ChoiceCard,
@@ -125,7 +125,7 @@ import { SubnetCard } from "../../../components/src/kit/kit-subnet"
 import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { DocCard } from "../../../components/src/kit/kit-doc"
 import { cardToText, weatherToText } from "../card-text"
-import { Icons } from "../../../components/src/Icons"
+import { Icons, type IconsName } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, TCssEase, TDuration, bubbleEnterMotion, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
@@ -149,6 +149,84 @@ export interface Actions {
   quote?: (msgId: string) => void
   /** 重新生成：按这条回复之前最近一条用户原话重跑该回合（缺省不给入口）。 */
   regenerate?: (msgId: string) => void
+  /** 删除单条消息（缺省不给入口）。 */
+  remove?: (msgId: string) => void
+  /** 进入多选模式并预选该条消息（缺省不给入口）。 */
+  startSelect?: (msgId: string) => void
+}
+
+/** 菜单「复制」的口径与悬停复制一致：文字用正文，卡片 / ready 天气用确定性转写。 */
+function messageCopyText(m: Message): string | null {
+  if (m.kind === "user" || m.kind === "bot" || m.kind === "system") return m.text
+  if (m.kind === "card") return cardToText(m.card)
+  if (m.kind === "weather") return m.data ? weatherToText(m.data) : null
+  return null
+}
+
+/** 消息菜单项：整条消息右键（触屏长按）与助理气泡「更多」扇钮共用同一份动作表。 */
+export interface MessageMenuAction {
+  id: string
+  label: string
+  icon: IconsName
+  danger?: boolean
+  onSelect: () => void
+  /** 这一项前画一条分隔线（删除等危险动作与其余动作分开）。 */
+  separated?: boolean
+}
+
+/** 消息菜单。ContextMenu 的 `open` 受控：右键 / 长按由它自己处理，扇钮按下时
+ *  由外层置 true；两种入口渲染同一组 MenuItem，不会长出第二套菜单。 */
+export function MessageActionMenu(props: {
+  open: () => boolean
+  onOpenChange: (open: boolean) => void
+  trigger: JSX.Element
+  actions: () => MessageMenuAction[]
+  /** 抬层由外层行决定；ContextMenu 自己的宿主节点也要跟着抬，否则仍被相邻行盖住。 */
+  style?: ViewStyle
+}): JSX.Element {
+  // 没有可用动作时（任务详情里的审批 / 提问卡）不挂空菜单，右键不抢系统菜单。
+  const actions = props.actions()
+  if (actions.length === 0) return props.trigger
+  return (
+    <ContextMenu
+      open={props.open()}
+      onOpenChange={(e) => props.onOpenChange(e.open)}
+      trigger={props.trigger}
+      style={props.style}
+      popupStyle={{
+        minWidth: 168,
+        padding: 4,
+        borderRadius: 16,
+        backgroundColor: T.surface,
+        boxShadow: TShadow.overlay,
+      }}
+    >
+      {actions.flatMap((a) => [
+        ...(a.separated
+          ? [
+              <MenuSeparator
+                style={{ height: 1, marginHorizontal: 8, marginVertical: 4, backgroundColor: T.surfaceSeparator }}
+              />,
+            ]
+          : []),
+        <MenuItem
+          onSelect={a.onSelect}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            minHeight: 34,
+            paddingHorizontal: 10,
+            borderRadius: 12,
+          }}
+          hoverStyle={{ backgroundColor: T.defaultBg }}
+        >
+          <Icons name={a.icon} size={15} color={a.danger ? T.danger : T.muted} />
+          <Text style={{ fontSize: 13, color: a.danger ? T.danger : T.foreground }}>{a.label}</Text>
+        </MenuItem>,
+      ])}
+    </ContextMenu>
+  )
 }
 
 // ---------- 消息行内的操作工具区与气泡下方时间 ----------
@@ -1771,11 +1849,20 @@ export function CardMessageView(props: {
   compose?: (text: string) => void
   /** 引用（会话页传入）：把卡片 / ready 天气的确定性转写挂成引用条。 */
   quote?: (msgId: string) => void
+  /** 删除该卡片消息（会话页传入）。 */
+  onDelete?: (msgId: string) => void
+  /** 进入多选模式并预选该条消息（会话页传入）。 */
+  onStartSelect?: (msgId: string) => void
   /** 聚光灯聚焦态（历史跳回 / 引用跳回落点）。 */
   spotlight?: () => boolean
+  /** 扇面展开态回传，外层行据此抬 zIndex。 */
+  onFanOpenChange?: (open: boolean) => void
 }): JSX.Element {
   const m = props.m
   const reveal = createMetaReveal()
+  // 扇展开时整行抬层：扇钮沿右上角弧线会落到上一行的气泡上，不抬层就被它盖住 / 点不到
+  // （与 Onboarding 的 fanOpen 同款做法）。
+  const fanOpen = signal(false)
   const resizable = m().kind === "weather" ? true : isResizableCardMessage(m())
   const copyText = () =>
     m().kind === "weather"
@@ -1804,12 +1891,47 @@ export function CardMessageView(props: {
       />
     ),
   }
-  const extraActs = () => (props.quote ? [copyAct, quoteAct] : [copyAct])
+  const selectAct: ActionFanAct = {
+    id: "select",
+    label: "多选",
+    node: (close: () => void) => (
+      <ActionFanButton
+        label="多选"
+        icon="list-checks"
+        onPress={() => {
+          props.onStartSelect?.(m().id)
+          setTimeout(close, 120)
+        }}
+      />
+    ),
+  }
+  const deleteAct: ActionFanAct = {
+    id: "delete",
+    label: "删除",
+    node: (close: () => void) => (
+      <ActionFanButton
+        label="删除"
+        icon="trash"
+        color={() => "#D14343"}
+        onPress={() => {
+          props.onDelete?.(m().id)
+          setTimeout(close, 120)
+        }}
+      />
+    ),
+  }
+  const extraActs = () => {
+    const acts: ActionFanAct[] = [copyAct]
+    if (props.quote) acts.push(quoteAct)
+    if (props.onStartSelect) acts.push(selectAct)
+    if (props.onDelete) acts.push(deleteAct)
+    return acts
+  }
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
-      style={{ width: "100%", minWidth: 0 }}
+      style={{ width: "100%", minWidth: 0, zIndex: fanOpen() ? 20 : undefined }}
     >
       {m().kind === "weather" ? (
         <BotCardRow spotlight={props.spotlight}>
@@ -1817,6 +1939,10 @@ export function CardMessageView(props: {
             resizable={resizable}
             showFan={weatherReady}
             extraActs={extraActs}
+            onFanOpenChange={(open) => {
+              fanOpen.set(open)
+              props.onFanOpenChange?.(open)
+            }}
             render={(size) => (
               <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} size={size} />
             )}
@@ -1827,6 +1953,10 @@ export function CardMessageView(props: {
           <ResponsiveWidgetCard
             resizable={resizable}
             extraActs={extraActs}
+            onFanOpenChange={(open) => {
+              fanOpen.set(open)
+              props.onFanOpenChange?.(open)
+            }}
             render={(size) => (
               <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} size={size} />
             )}
@@ -1849,6 +1979,12 @@ export default function MessageView(props: {
   flash?: () => string | null
   /** 点引用 chip 跳回被引消息。 */
   onJumpQuote?: (id: string) => void
+  /** 多选删除模式：开启时整行可点选，左侧出现勾选圆圈。 */
+  selecting?: () => boolean
+  /** 当前消息是否已被勾选。 */
+  selected?: () => boolean
+  /** 切换当前消息的勾选态。 */
+  onToggleSelect?: (id: string) => void
 }): JSX.Element {
   // 消息的 kind 在生成后固定不变。按 kind 直接分发，避免为每条消息挂载多余的 If 响应节点。
   const m = props.m
@@ -1856,14 +1992,89 @@ export default function MessageView(props: {
   const activeFlash = () => props.flash?.() ?? null
   const focused = () => activeFlash() === m().id
   const dimmed = () => activeFlash() !== null && !focused()
+  const selecting = () => !!props.selecting?.()
+  const selected = () => !!props.selected?.()
+  const menuOpen = signal(false)
+  // 扇展开时抬整行 zIndex：行本身有显式 zIndex（形成层叠上下文），只抬气泡内层没用，
+  // 扇钮落到上一行气泡上还是会被盖住 / 点不到。
+  const fanOpen = signal(false)
+  /** 右键 / 长按与「更多」扇钮共用：只收扇上放不下的动作（编辑 / 重新生成 /
+   *  多选 / 删除），贴纸、复制、引用仍是气泡上的常驻扇钮。 */
+  const menuActions = (): MessageMenuAction[] => {
+    const acts: MessageMenuAction[] = []
+    const text = messageCopyText(m())
+    if (text !== null) {
+      acts.push({
+        id: "copy",
+        label: "复制",
+        icon: "copy",
+        onSelect: () => {
+          void Clipboard.writeText(text).then(() => announce("已复制"))
+        },
+      })
+    }
+    if (m().kind === "user" && props.a.edit) {
+      acts.push({
+        id: "edit",
+        label: "编辑",
+        icon: "pencil",
+        onSelect: () => props.a.edit(m().id, (m() as Extract<Message, { kind: "user" }>).text),
+      })
+    }
+    if (props.a.regenerate) {
+      acts.push({
+        id: "regenerate",
+        label: "重新生成",
+        icon: "rotate-ccw",
+        onSelect: () => props.a.regenerate?.(m().id),
+      })
+    }
+    if (props.a.startSelect) {
+      acts.push({
+        id: "select",
+        label: "多选",
+        icon: "list-checks",
+        onSelect: () => props.a.startSelect?.(m().id),
+      })
+    }
+    if (props.a.remove) {
+      acts.push({
+        id: "delete",
+        label: "删除",
+        icon: "trash",
+        danger: true,
+        separated: true,
+        onSelect: () => props.a.remove?.(m().id),
+      })
+    }
+    return acts
+  }
   const body = (() => {
     switch (kind) {
     case "user":
-      return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} onJumpQuote={props.onJumpQuote} spotlight={focused} />
+      return (
+        <UserView
+          m={() => m() as Extract<Message, { kind: "user" }>}
+          a={props.a}
+          onJumpQuote={props.onJumpQuote}
+          spotlight={focused}
+          onFanOpenChange={(open) => fanOpen.set(open)}
+        />
+      )
     case "system":
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} spotlight={focused} />
     case "bot":
-      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} a={props.a} spotlight={focused} />
+      return (
+        <BotView
+          m={() => m() as Extract<Message, { kind: "bot" }>}
+          bot={props.bot}
+          a={props.a}
+          spotlight={focused}
+          onFanOpenChange={(open) => fanOpen.set(open)}
+          openMenu={() => menuOpen.set(true)}
+          menuPinned={() => menuOpen()}
+        />
+      )
     case "approval":
       return (
         <BotCardRow spotlight={focused}>
@@ -1883,28 +2094,71 @@ export default function MessageView(props: {
           m={() => m() as Extract<Message, { kind: "card" | "weather" }>}
           compose={props.a.compose}
           quote={props.a.quote}
+          onDelete={props.a.remove}
+          onStartSelect={props.a.startSelect}
           spotlight={focused}
+          onFanOpenChange={(open) => fanOpen.set(open)}
         />
       )
     }
   })()
   // 聚光灯聚焦：不给整行涂底色，而是让其余行柔和压暗退隐，只照亮目标气泡 / 卡片本身。
+  // 整行包在 ContextMenu 里：桌面右键 / 触屏长按出的就是「更多」扇钮那份菜单。
   return (
-    <View
-      ref={(node) => props.registerRow?.(m().id, node)}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        position: "relative",
-        zIndex: focused() ? 2 : 0,
-        opacity: dimmed() ? SPOTLIGHT_DIM_OPACITY : 1,
-        transitionProperty: "opacity",
-        transitionDuration: TDuration.medium,
-        transitionTimingFunction: TCssEase.smoothOut,
-      }}
-    >
-      {body}
-    </View>
+    <MessageActionMenu
+      open={() => menuOpen()}
+      onOpenChange={(open) => menuOpen.set(open)}
+      actions={menuActions}
+      style={{ zIndex: fanOpen() ? 20 : undefined }}
+      trigger={
+        <View
+          ref={(node) => props.registerRow?.(m().id, node)}
+          role={selecting() ? "button" : undefined}
+          accessibilityLabel={selecting() ? (selected() ? "取消选择该消息" : "选择该消息") : undefined}
+          onPress={selecting() ? () => props.onToggleSelect?.(m().id) : undefined}
+          style={{
+            width: "100%",
+            minWidth: 0,
+            position: "relative",
+            zIndex: fanOpen() ? 20 : focused() ? 2 : 0,
+            opacity: dimmed() ? SPOTLIGHT_DIM_OPACITY : 1,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: selecting() ? 10 : 0,
+            borderRadius: selecting() ? 14 : 0,
+            paddingHorizontal: selecting() ? 6 : 0,
+            paddingVertical: selecting() ? 2 : 0,
+            backgroundColor: selecting() && selected() ? "rgba(4,133,247,0.08)" : "transparent",
+            transitionProperty: "opacity",
+            transitionDuration: TDuration.medium,
+            transitionTimingFunction: TCssEase.smoothOut,
+          }}
+        >
+          <If when={selecting()}>
+            <View
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                flexShrink: 0,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: selected() ? T.accent : "#FFFFFF",
+                borderWidth: selected() ? 0 : 1.5,
+                borderColor: "rgba(0,0,0,0.22)",
+              }}
+            >
+              <If when={selected()}>
+                <Icons name="check" size={13} strokeWidth={2.5} color={T.accentFg} />
+              </If>
+            </View>
+          </If>
+          <View style={{ flex: 1, minWidth: 0, pointerEvents: selecting() ? "none" : "auto" }}>
+            {body}
+          </View>
+        </View>
+      }
+    />
   )
 }
 
@@ -1915,8 +2169,11 @@ function UserView(props: {
   onJumpQuote?: (id: string) => void
   /** 聚光灯聚焦态（历史跳回 / 引用跳回落点）。 */
   spotlight?: () => boolean
+  /** 扇面展开态回传，外层行据此抬 zIndex。 */
+  onFanOpenChange?: (open: boolean) => void
 }) {
   const reveal = createMetaReveal()
+  const fanOpen = signal(false)
   const layout = () => messageRowLayout("user", windowSize().width)
   const sentAt = props.m().sentAt
   const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
@@ -1940,7 +2197,7 @@ function UserView(props: {
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
-      style={[{ width: "100%", gap: 2 }, enter?.style ?? {}]}
+      style={[{ width: "100%", gap: 2, zIndex: fanOpen() ? 20 : undefined }, enter?.style ?? {}]}
     >
       <View
         style={{
@@ -1957,6 +2214,10 @@ function UserView(props: {
           <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
             <ActionFan
               corner="tl"
+              onOpenChange={(open) => {
+                fanOpen.set(open)
+                props.onFanOpenChange?.(open)
+              }}
               acts={[
                 {
                   id: "copy",
@@ -1993,6 +2254,43 @@ function UserView(props: {
                     />
                   ),
                 },
+                ...(props.a.startSelect
+                  ? [
+                      {
+                        id: "select",
+                        label: "多选",
+                        node: (close: () => void) => (
+                          <ActionFanButton
+                            label="多选"
+                            icon="list-checks"
+                            onPress={() => {
+                              props.a.startSelect?.(props.m().id)
+                              setTimeout(close, 120)
+                            }}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
+                ...(props.a.remove
+                  ? [
+                      {
+                        id: "delete",
+                        label: "删除",
+                        node: (close: () => void) => (
+                          <ActionFanButton
+                            label="删除"
+                            icon="trash"
+                            color={() => "#D14343"}
+                            onPress={() => {
+                              props.a.remove?.(props.m().id)
+                              setTimeout(close, 120)
+                            }}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
               ]}
             >
             {props.m().text && (
@@ -2147,6 +2445,12 @@ function BotView(props: {
   bot: Bot
   a: Actions
   spotlight?: () => boolean
+  /** 打开整行共用的消息菜单（「更多」扇钮按下时）。 */
+  openMenu?: () => void
+  /** 菜单开着时扇面保持展开（ActionFan 的 pinned）。 */
+  menuPinned?: () => boolean
+  /** 扇面展开态回传，外层行据此抬 zIndex。 */
+  onFanOpenChange?: (open: boolean) => void
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("bot", windowSize().width)
@@ -2154,11 +2458,12 @@ function BotView(props: {
   const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
   const enter = isFresh ? bubbleEnterMotion("left") : null
   const spotlightScale = createSpotlightPulse(props.spotlight)
+  const fanOpen = signal(false)
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   const stickerPickerOpen = signal(false)
-  /** 扇上的操作：贴纸 / 复制 / 引用，会话页再加「重新生成」（任务详情没有重跑入口）。
-   *  弧上颗数在挂载时固定（ActionFan 按 acts.length 排弧），两页各自静态。 */
+  /** 扇上的操作：贴纸 / 复制 / 引用 / 更多；重新生成、多选、删除都收进「更多」
+   *  菜单（右键整行同一份）。弧上颗数在挂载时固定（ActionFan 按 acts.length 排弧）。 */
   const botFanActs = (): ActionFanAct[] => {
     const acts: ActionFanAct[] = [
       {
@@ -2209,27 +2514,24 @@ function BotView(props: {
         ),
       },
     ]
-    if (props.a.regenerate) {
-      acts.push({
-        id: "regenerate",
-        label: "重新生成",
-        node: (close) => (
-          <ActionFanButton
-            label="重新生成"
-            icon="rotate-ccw"
-            onPress={() => {
-              props.a.regenerate?.(props.m().id)
-              setTimeout(close, 200)
-            }}
-          />
-        ),
-      })
-    }
+    // 扇上不再直接放重新生成 / 多选 / 删除：一颗「更多」开出整行共用的菜单。
+    acts.push({
+      id: "more",
+      label: "更多",
+      pinned: props.menuPinned,
+      node: () => (
+        <ActionFanButton
+          label="更多"
+          icon="ellipsis"
+          onPress={() => props.openMenu?.()}
+        />
+      ),
+    })
     return acts
   }
 
   return (
-    <View style={[{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }, enter?.style ?? {}]}>
+    <View style={[{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6, zIndex: fanOpen() ? 20 : undefined }, enter?.style ?? {}]}>
     {/* 悬停挂在外层列（范围含行下时间）；操作列与气泡垂直居中——时间移到
         行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。 */}
     <View
@@ -2253,6 +2555,10 @@ function BotView(props: {
           <ActionFan
             corner="tr"
             acts={botFanActs()}
+            onOpenChange={(open) => {
+              fanOpen.set(open)
+              props.onFanOpenChange?.(open)
+            }}
           >
           <View
             style={{

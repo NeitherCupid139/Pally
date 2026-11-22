@@ -16,6 +16,7 @@ import {
   signal,
   windowSize,
   type JSX,
+  type ViewRef,
 } from "nsh"
 import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
 import { WIDGET_SIZE, type WidgetSize } from "../../../components/src/kit/kit-widget"
@@ -43,6 +44,8 @@ export function ResponsiveWidgetCard(props: {
   paddingBottom?: number
   onMouseEnter?: () => void
   onMouseLeave?: () => void
+  /** 扇面展开态回传（会话行据此临时抬高 zIndex，同 Onboarding 做法）。 */
+  onFanOpenChange?: (open: boolean) => void
 }): JSX.Element {
   const resizable = props.resizable !== false
   const padLeft = props.paddingLeft ?? 0
@@ -58,11 +61,12 @@ export function ResponsiveWidgetCard(props: {
   const effectiveSize = () =>
     resizable ? resolveWidgetCardSize(preferredSize(), availableWidth()) : "small"
 
-  // 宽度过渡：width 不能被 AnimatedValue 绑定，但能走样式的原生 transition。
-  // 一次提交新宽度 + transition（spring）让 UI 线程插值，不再逐帧写 JS。
+  // 宽度过渡：width 不在宿主 transitionProperty 白名单内（COMPAT C-2 / C-22），
+  // 改用视图级 animateLayout(spring) 在 UI 线程插值本卡片的外框变化。
   const targetWidth = () => WIDGET_SIZE[effectiveSize()].width
   const frameWidth = signal(targetWidth())
   const animating = signal(false)
+  let frameRef: ViewRef | undefined
 
   const contentOpacity = createAnimatedValue(1)
   const contentScale = createAnimatedValue(1)
@@ -73,6 +77,9 @@ export function ResponsiveWidgetCard(props: {
     const next = effectiveSize()
     if (next === lastSize) return
     lastSize = next
+    if (!reduceMotion()) {
+      frameRef?.animateLayout({ type: "spring", stiffness: 360, damping: 32 })
+    }
     frameWidth.set(WIDGET_SIZE[next].width)
     if (!reduceMotion()) {
       animating.set(true)
@@ -144,13 +151,14 @@ export function ResponsiveWidgetCard(props: {
   const renderBody = () =>
     resizable ? (
       <View
+        ref={(node) => {
+          frameRef = node
+        }}
         style={{
           width: frameWidth(),
           maxWidth: "100%",
           borderRadius: cornerRadius,
           overflow: animating() ? "hidden" : "visible",
-          transitionProperty: reduceMotion() ? "none" : "width",
-          transitionTimingFunction: "spring(360, 32)",
         }}
       >
         <View
@@ -191,7 +199,7 @@ export function ResponsiveWidgetCard(props: {
         else={<View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>{renderBody()}</View>}
       >
         <View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>
-          <ActionFan corner="tr" cornerRadius={cornerRadius} acts={acts()}>
+          <ActionFan corner="tr" cornerRadius={cornerRadius} acts={acts()} onOpenChange={props.onFanOpenChange}>
             {renderBody()}
           </ActionFan>
         </View>
