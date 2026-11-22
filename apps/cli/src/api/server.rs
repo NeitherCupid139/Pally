@@ -3731,7 +3731,19 @@ async fn mcp_test(
     State(st): State<Arc<ApiState>>,
     Json(b): Json<McpNameBody>,
 ) -> ApiResult {
-    let tools = crate::mcp::test_server(&st.runtime.config.data_dir, &b.name).map_err(internal)?;
+    // `test_server` 全程同步（stdio 路径 `recv_timeout` 最长 60s、HTTP 路径走
+    // `off_runtime` 阻塞线程）：放进 async handler 会钉住一个 tokio worker，
+    // 对无响应 server 点几次「测试」即拖慢全部 IPC。与启动预热同口径走阻塞线程池。
+    let data_dir = st.runtime.config.data_dir.clone();
+    let name = b.name.clone();
+    let tools = tokio::task::spawn_blocking(move || crate::mcp::test_server(&data_dir, &name))
+        .await
+        .map_err(|e| {
+            internal(crate::error::Error::config(format!(
+                "mcp 测试任务失败：{e}"
+            )))
+        })?
+        .map_err(internal)?;
     api_ok(serde_json::json!({ "tools": tools }))
 }
 
