@@ -13,6 +13,7 @@ import {
   List,
   Text,
   View,
+  announce,
   computed,
   createAnimatedValue,
   createMotion,
@@ -30,6 +31,7 @@ import { mergedCardFence, type Bot, type Message } from "../data"
 import { surfacesForMessage } from "../a2ui/store"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { Alert } from "../../../components/src/kit/kit-feedback"
+import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import {
@@ -474,13 +476,15 @@ function Composer(props: {
   // `when: "always"`，于是焦点在别处的输入框（提问卡的回答框、侧栏重命名、
   // 卡片一览的搜索框）按 ⌘+Enter 也会把聊天草稿发出去（2026-11-17 修）。
   const focused = signal(false)
-  keymap.bind(
-    "mod+enter",
-    () => {
-      if (!focused()) return
-      send()
-    },
-    { when: "always" },
+  effect(() =>
+    keymap.bind(
+      "mod+enter",
+      () => {
+        if (!focused()) return
+        send()
+      },
+      { when: "always" },
+    ),
   )
 
   /** 引用摘要（提示条用）：超 60 字截断。只在 JSX 表达式里调用。 */
@@ -1029,7 +1033,7 @@ function HistoryVeil(props: {
         >
           <ScrollShadow
             scrollbar={false}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minHeight: 0 }}
             contentStyle={{ paddingHorizontal: 8, paddingBottom: 32, gap: 2 }}
           >
             <Each of={props.entries()} key={(entry) => entry.key}>
@@ -1152,6 +1156,8 @@ export default function Chat(props: {
   noBots?: () => boolean
   /** 空态卡上的「创建第一个助理」。 */
   onCreateFirstBot?: () => void
+  /** 删除一条或多条消息（本地移除 + 持久化 + 通知 CLI）。 */
+  onDeleteMessages?: (ids: string[]) => void
 }) {
   const scroller = signal<ListRef | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
@@ -1170,7 +1176,7 @@ export default function Chat(props: {
     const s = scroller()
     if (!s) return
     // 原生 List 虚拟化后行节点可能未挂载；按数据索引滚动，落点比逐行测量更稳。
-    const index = feedRows().findIndex((r) => r.kind === "msg" && r.m.id === id)
+    const index = streamRows().findIndex((r) => r.kind === "msg" && r.m.id === id)
     if (index < 0) return
     s.scrollToIndex({ index, animated: true, viewPosition: 0.25 })
     if (flashTimer !== null) clearTimeout(flashTimer)
@@ -1204,9 +1210,69 @@ export default function Chat(props: {
   /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿。 */
   const historyOpen = signal(false)
   const historyPick = signal<{ text: string; nonce: number } | null>(null)
+  /** 多选删除模式状态与待确认删除的消息 id 列表。 */
+  const selectMode = signal(false)
+  const selectedIds = signal<Set<string>>(new Set())
+  const confirmDeleteIds = signal<string[] | null>(null)
+  const exitSelectMode = () => {
+    selectMode.set(false)
+    selectedIds.set(new Set())
+  }
+  const enterSelectMode = (initialId?: string) => {
+    historyOpen.set(false)
+    islandOpen.set(false)
+    clearFlash()
+    selectMode.set(true)
+    selectedIds.set(initialId ? new Set([initialId]) : new Set())
+  }
+  const toggleSelect = (id: string) => {
+    selectedIds.update((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  const selectedCount = () => selectedIds().size
+  const allVisibleSelected = () => {
+    const all = visibleMessages()
+    return all.length > 0 && all.every((m) => selectedIds().has(m.id))
+  }
+  const toggleSelectAllVisible = () => {
+    const all = visibleMessages().map((m) => m.id)
+    if (all.length === 0) return
+    if (allVisibleSelected()) selectedIds.set(new Set())
+    else selectedIds.set(new Set(all))
+  }
+  const requestDelete = (ids: string[]) => {
+    if (ids.length === 0) return
+    confirmDeleteIds.set(ids)
+  }
+  const confirmDelete = () => {
+    const ids = confirmDeleteIds()
+    confirmDeleteIds.set(null)
+    if (!ids || ids.length === 0) return
+    props.onDeleteMessages?.(ids)
+    if (selectMode()) exitSelectMode()
+    announce(ids.length === 1 ? "已删除消息" : `已删除 ${ids.length} 条消息`)
+  }
+  const chatActions: Actions = {
+    edit: (id, text) => props.actions.edit(id, text),
+    retry: props.actions.retry ? (botId, text) => props.actions.retry?.(botId, text) : undefined,
+    stick: (id, emoji, by) => props.actions.stick(id, emoji, by),
+    compose: props.actions.compose ? (text) => props.actions.compose?.(text) : undefined,
+    quote: props.actions.quote ? (id) => props.actions.quote?.(id) : undefined,
+    regenerate: props.actions.regenerate ? (id) => props.actions.regenerate?.(id) : undefined,
+    remove: props.onDeleteMessages ? (id) => requestDelete([id]) : undefined,
+    startSelect: props.onDeleteMessages ? (id) => enterSelectMode(id) : undefined,
+  }
   effect(() => {
     if (!historyOpen()) return
     return keymap.bind("escape", () => historyOpen.set(false), { when: "always" })
+  })
+  effect(() => {
+    if (!selectMode()) return
+    return keymap.bind("escape", () => exitSelectMode(), { when: "always" })
   })
   const historyEntries = computed<HistoryEntry[]>(() => {
     const out: HistoryEntry[] = []
@@ -1243,6 +1309,8 @@ export default function Chat(props: {
       lastBotId = currentId
       windowLimit.set(CHAT_WINDOW_SIZE)
       historyOpen.set(false)
+      exitSelectMode()
+      confirmDeleteIds.set(null)
       clearFlash()
     }
   })
@@ -1408,28 +1476,11 @@ export default function Chat(props: {
   const typingBubble = () => {
     if (bridgeStatus() !== "online") return false
     if (replyTextVisible() || replyHandoff() || replySeenForWork()) return false
-    const toolRunning = botActivity()?.step?.kind === "tool_started"
+    const activity = botActivity()
+    const toolRunning = activity?.state === "running" && activity?.step?.kind === "tool_started"
     if (hasReplyAfterLastUser() && !toolRunning) return false
     return !!props.replying?.() || !!props.typing() || !!workLabel()
   }
-  /** 消息流 + 顶部加载 / 引导 / 空态 + 底部打字 / 状态行统一交给原生 List 虚拟化。 */
-  type FeedRow =
-    | { kind: "loadMore"; key: string }
-    | { kind: "onboarding"; key: string }
-    | { kind: "empty"; key: string }
-    | StreamRow
-    | { kind: "typing"; key: string }
-    | { kind: "status"; key: string }
-  const feedRows = computed<FeedRow[]>(() => {
-    const rows: FeedRow[] = []
-    if (hasMore()) rows.push({ kind: "loadMore", key: "load-more" })
-    if (props.onboarding?.()) rows.push({ kind: "onboarding", key: "onboarding" })
-    if (!props.onboarding?.() && props.noBots?.()) rows.push({ kind: "empty", key: "empty" })
-    rows.push(...streamRows())
-    if (typingBubble()) rows.push({ kind: "typing", key: "typing" })
-    rows.push({ kind: "status", key: "status" })
-    return rows
-  })
 
   effect(() => {
     const currentBot = bot()
@@ -1629,7 +1680,12 @@ export default function Chat(props: {
         <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
       </View>
 
-      <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+      <ScrollShadow
+        style={{ flex: 1, minHeight: 0 }}
+        edge="#FFFFFF"
+        scrollbar={false}
+        contentStyle={{ gap: 10, paddingBottom: 4 }}
+      >
         <ModelPicker
           bot={() => bot()}
           active={() => islandOpen()}
@@ -1649,7 +1705,7 @@ export default function Chat(props: {
           </Text>
           <ContextMeter context={islandContext} />
         </View>
-      </View>
+      </ScrollShadow>
     </View>
   )
 
@@ -1661,6 +1717,7 @@ export default function Chat(props: {
       style={{
         position: "relative",
         minWidth: 0,
+        minHeight: 0,
         flex: 1,
         flexDirection: "column",
         overflow: "hidden",
@@ -1716,6 +1773,7 @@ export default function Chat(props: {
                   const next = !historyOpen()
                   if (next) {
                     islandOpen.set(false)
+                    exitSelectMode()
                     clearFlash()
                   }
                   historyOpen.set(next)
@@ -1809,7 +1867,7 @@ export default function Chat(props: {
           scrollerRef={(r) => scroller.set(r as unknown as ListRef)}
           onNearBottomChange={(near) => nearBottom.set(near)}
           scrollbar={false}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minHeight: 0 }}
           contentStyle={{
             maxWidth: 1200,
             width: "100%",
@@ -1867,13 +1925,14 @@ export default function Chat(props: {
       <If when={!props.onboarding?.()}>
       <List
         ref={(r) => scroller.set(r as ListRef | null)}
-        each={feedRows()}
-        keyExtractor={(r) => (r as { key?: string }).key ?? (r as { m: Message }).m.id}
+        each={streamRows()}
+        keyExtractor={(r) => (r.kind === "msg" ? r.m.id : r.key)}
         estimatedItemSize={88}
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 120 }}
         scrollbar={!props.onboarding?.()}
         style={{
           flex: 1,
+          minHeight: 0,
           // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留 8pt。
           maxWidth: 1200,
           width: "100%",
@@ -1886,79 +1945,86 @@ export default function Chat(props: {
           gap: 6,
         }}
         onScrollEnd={({ offset }) => {
-          const estimated = (feedRows()?.length ?? 0) * 88 + composerH() - windowSize().height
+          const estimated = (streamRows()?.length ?? 0) * 88 + composerH() - windowSize().height
           nearBottom.set(offset.y >= Math.max(0, estimated - 160))
         }}
-      >
-        {(r) => {
-          const row = r()
-          if (row.kind === "loadMore") {
-            return (
+        header={() => (
+          <If when={hasMore()}>
+            <View
+              role="button"
+              onPress={() => windowLimit.update((n) => n + CHAT_WINDOW_SIZE)}
+              style={{
+                alignSelf: "center",
+                paddingVertical: 6,
+                paddingHorizontal: 14,
+                borderRadius: 14,
+                backgroundColor: "rgba(0,0,0,0.04)",
+              }}
+            >
+              <Text style={{ fontSize: 12, color: T.muted }}>
+                {`加载更早的消息（还有 ${remainingCount()} 条）`}
+              </Text>
+            </View>
+          </If>
+        )}
+        empty={() => (
+          <If when={!!props.noBots?.()}>
+            <View style={{ paddingLeft: 8, paddingTop: 4 }}>
               <View
-                role="button"
-                onPress={() => windowLimit.update((n) => n + CHAT_WINDOW_SIZE)}
                 style={{
-                  alignSelf: "center",
-                  paddingVertical: 6,
-                  paddingHorizontal: 14,
-                  borderRadius: 14,
-                  backgroundColor: "rgba(0,0,0,0.04)",
+                  width: 340,
+                  gap: 10,
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  borderColor: "rgba(0,0,0,0.06)",
+                  backgroundColor: "#fff",
+                  padding: 22,
                 }}
               >
-                <Text style={{ fontSize: 12, color: T.muted }}>
-                  {`加载更早的消息（还有 ${remainingCount()} 条）`}
+                <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>还没有助理</Text>
+                <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
+                  先创建一个，然后开始。
                 </Text>
-              </View>
-            )
-          }
-          if (row.kind === "onboarding") return props.onboardingContent?.() ?? null
-          if (row.kind === "empty") {
-            return (
-              <View style={{ paddingLeft: 8, paddingTop: 4 }}>
-                <View
-                  style={{
-                    width: 340,
-                    gap: 10,
-                    borderRadius: 18,
-                    borderWidth: 1,
-                    borderColor: "rgba(0,0,0,0.06)",
-                    backgroundColor: "#fff",
-                    padding: 22,
-                  }}
-                >
-                  <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>还没有助理</Text>
-                  <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
-                    先创建一个，然后开始。
-                  </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
-                    <StyledButton
-                      label="创建第一个助理"
-                      variant={0}
-                      size="lg"
-                      onPress={() => props.onCreateFirstBot?.()}
-                    />
-                  </View>
+                <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
+                  <StyledButton
+                    label="创建第一个助理"
+                    variant={0}
+                    size="lg"
+                    onPress={() => props.onCreateFirstBot?.()}
+                  />
                 </View>
               </View>
-            )
-          }
-          if (row.kind === "day") {
-            return <DayDivider label={() => (r() as { kind: "day"; label: string }).label} dimmed={() => flashId() !== null} />
-          }
-          if (row.kind === "msg") {
-            return (
+            </View>
+          </If>
+        )}
+        footer={() => (
+          <View style={{ width: "100%", gap: 6 }}>
+            <If when={typingBubble()}>
+              <TypingBubble label={workLabel} />
+            </If>
+            <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+          </View>
+        )}
+      >
+        {(r) => (
+          <If
+            when={r().kind === "day"}
+            else={
               <MessageView
                 m={() => (r() as { kind: "msg"; m: Message }).m}
                 bot={bot()}
-                a={props.actions}
+                a={chatActions}
                 flash={() => flashId()}
                 onJumpQuote={jumpToMessage}
+                selecting={() => selectMode()}
+                selected={() => selectedIds().has((r() as { kind: "msg"; m: Message }).m.id)}
+                onToggleSelect={toggleSelect}
               />
-            )
-          }
-          if (row.kind === "typing") return <TypingBubble label={workLabel} />
-          return <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
-        }}
+            }
+          >
+            <DayDivider label={() => (r() as { kind: "day"; label: string }).label} dimmed={() => flashId() !== null} />
+          </If>
+        )}
       </List>
       </If>
 
@@ -2031,26 +2097,94 @@ export default function Chat(props: {
               </View>
             </If>
 
-            <Composer
-              bot={bot}
-              enterToSend={props.enterToSend}
-              onSend={props.onSend}
-              draft={props.draft}
-              editing={props.editing}
-              onCancelEdit={props.onCancelEdit}
-              quote={props.quote}
-              onCancelQuote={props.onCancelQuote}
-              runningTask={props.runningTask}
-              onStopTask={props.onStopTask}
-              ghostSuggestion={props.ghostSuggestion}
-              voiceDemoPrompt={props.voiceDemoPrompt}
-              voiceAutoSend={props.voiceAutoSend}
-              composerLocks={props.composerLocks}
-              historyPick={() => historyPick()}
-            />
+            <If
+              when={selectMode()}
+              else={
+                <Composer
+                  bot={bot}
+                  enterToSend={props.enterToSend}
+                  onSend={props.onSend}
+                  draft={props.draft}
+                  editing={props.editing}
+                  onCancelEdit={props.onCancelEdit}
+                  quote={props.quote}
+                  onCancelQuote={props.onCancelQuote}
+                  runningTask={props.runningTask}
+                  onStopTask={props.onStopTask}
+                  ghostSuggestion={props.ghostSuggestion}
+                  voiceDemoPrompt={props.voiceDemoPrompt}
+                  voiceAutoSend={props.voiceAutoSend}
+                  composerLocks={props.composerLocks}
+                  historyPick={() => historyPick()}
+                />
+              }
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  borderRadius: 24,
+                  borderWidth: 1,
+                  borderColor: "rgba(0,0,0,0.08)",
+                  backgroundColor: T.surface,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  boxShadow:
+                    "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0, flexShrink: 1 }}>
+                  <StyledButton
+                    label={() => (allVisibleSelected() ? "取消全选" : "全选")}
+                    variant={2}
+                    size="sm"
+                    onPress={toggleSelectAllVisible}
+                  />
+                  <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.65)", numberOfLines: 1 }}>
+                    {`已选 ${selectedCount()} 条消息`}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                  <StyledButton
+                    label="取消"
+                    variant={4}
+                    size="sm"
+                    onPress={exitSelectMode}
+                  />
+                  <StyledButton
+                    label={() => (selectedCount() > 0 ? `删除 (${selectedCount()})` : "删除")}
+                    icon="trash"
+                    variant={5}
+                    size="sm"
+                    disabled={() => selectedCount() === 0}
+                    onPress={() => requestDelete(Array.from(selectedIds()))}
+                  />
+                </View>
+              </View>
+            </If>
           </View>
         </View>
       </View>
+      </If>
+
+      <If when={confirmDeleteIds()}>
+        {(ids) => (
+          <AlertDialog
+            open={() => confirmDeleteIds() !== null}
+            onOpenChange={(open) => {
+              if (!open) confirmDeleteIds.set(null)
+            }}
+            heading={ids().length > 1 ? `删除选中的 ${ids().length} 条消息？` : "删除这条消息？"}
+            body="删除后将从当前对话与本机历史中移除，无法恢复。"
+            cancel="取消"
+            confirm="删除"
+            confirmVariant={5}
+            status="danger"
+            onConfirm={confirmDelete}
+          />
+        )}
       </If>
     </View>
     </If>

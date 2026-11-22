@@ -213,7 +213,115 @@ pub fn prime_env(data_dir: Option<PathBuf>) {
     load_env_file(&dir);
 }
 
+/// 将路径规范化为可安全比较的绝对路径：优先 canonicalize 最长已存在前缀，
+/// 其余段做纯词法清理，避免 macOS `/var` ↔ `/private/var` 等符号链接造成误判。
+fn normalize_path_for_check(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("/"))
+            .join(path)
+    };
+    let mut cleaned = PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                cleaned.pop();
+            }
+            other => cleaned.push(other.as_os_str()),
+        }
+    }
+    if let Ok(canon) = std::fs::canonicalize(&cleaned) {
+        return canon;
+    }
+    let mut existing = cleaned.as_path();
+    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            break;
+        };
+        suffix.push(name.to_os_string());
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => break,
+        }
+    }
+    let mut base = std::fs::canonicalize(existing).unwrap_or_else(|_| existing.to_path_buf());
+    for seg in suffix.into_iter().rev() {
+        base.push(seg);
+    }
+    base
+}
+
 impl Config {
+    /// 默认托管工作区：`<data_dir>/workspace`。
+    ///
+    /// 当进程当前目录不可用或不安全（例如 macOS `.app` 双击启动时 cwd 为 `/`、
+    /// 或位于 `$HOME` / 系统目录 / `<data_dir>` 本身）时回落到此目录，既保证开箱可写，
+    /// 又把文件工具沙箱严格隔离在 `pally.db` / `ipc.key` 之外。
+    pub fn default_work_dir(data_dir: &Path) -> PathBuf {
+        data_dir.join("workspace")
+    }
+
+    /// 校验工作目录是否安全：拒绝系统根目录、系统敏感目录、`.ssh`/`.gnupg`、
+    /// 以及与 `data_dir` 重合或包含 `data_dir` 的目录（防止助理直接读写 `pally.db` / `ipc.key`）。
+    pub fn validate_work_dir(work_dir: &Path, data_dir: &Path) -> Result<()> {
+        if let Some(reason) = Self::unsafe_work_dir_reason(work_dir, data_dir) {
+            return Err(Error::config(format!(
+                "工作目录不安全（{}）：{reason}",
+                work_dir.display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// 未显式指定工作目录时的回落解析：普通项目目录保持原样，不安全目录自动回落到
+    /// `<data_dir>/workspace`。
+    fn resolve_default_work_dir(cwd: PathBuf, data_dir: &Path) -> PathBuf {
+        if Self::unsafe_work_dir_reason(&cwd, data_dir).is_some() {
+            Self::default_work_dir(data_dir)
+        } else {
+            cwd
+        }
+    }
+
+    fn unsafe_work_dir_reason(work_dir: &Path, data_dir: &Path) -> Option<&'static str> {
+        let norm_work = normalize_path_for_check(work_dir);
+        let norm_data = normalize_path_for_check(data_dir);
+
+        if norm_work == Path::new("/") {
+            return Some("不能将文件系统根目录 `/` 作为工作区");
+        }
+        for forbidden in [
+            "/System",
+            "/usr",
+            "/etc",
+            "/bin",
+            "/sbin",
+            "/Applications",
+            "/Library",
+            "/private/etc",
+        ] {
+            let f = Path::new(forbidden);
+            if norm_work == f || norm_work.starts_with(f) {
+                return Some("不能将系统目录作为工作区");
+            }
+        }
+        for comp in norm_work.components() {
+            if let std::path::Component::Normal(name) = comp {
+                if name == ".ssh" || name == ".gnupg" {
+                    return Some("不能将密钥目录（.ssh / .gnupg）作为工作区");
+                }
+            }
+        }
+        if norm_work == norm_data || norm_data.starts_with(&norm_work) {
+            return Some("工作区不能与 Pally 数据目录重合或包含数据目录（会暴露数据库与密钥文件）");
+        }
+        None
+    }
+
     /// 从环境变量 + 配置文件加载；`data_dir` 不存在时创建。
     pub fn load(data_dir: Option<PathBuf>) -> Result<Self> {
         let mut cfg = Config::default();
@@ -227,9 +335,19 @@ impl Config {
         load_env_file(&cfg.data_dir);
         // 先读文件再读环境变量：约定的优先级是「命令行 > 环境变量 > config.toml」，
         // 反过来会让 `PALLY_ACCOUNT_URL` / `PALLY_MODEL_*` 被同一份 config.toml 静默覆盖。
-        cfg.load_file()?;
+        let mut explicit_work_dir = cfg.load_file()?;
         if let Ok(v) = std::env::var("PALLY_WORK_DIR") {
-            cfg.work_dir = PathBuf::from(v);
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                cfg.work_dir = PathBuf::from(trimmed);
+                explicit_work_dir = true;
+            }
+        }
+        if !explicit_work_dir {
+            cfg.work_dir = Self::resolve_default_work_dir(cfg.work_dir.clone(), &cfg.data_dir);
+            std::fs::create_dir_all(&cfg.work_dir)?;
+        } else {
+            Self::validate_work_dir(&cfg.work_dir, &cfg.data_dir)?;
         }
         if let Ok(v) = std::env::var("PALLY_MODEL_PROVIDER") {
             cfg.model_provider = v;
@@ -262,10 +380,11 @@ impl Config {
         Ok(cfg)
     }
 
-    fn load_file(&mut self) -> Result<()> {
+    /// 返回 `config.toml` 是否显式配置了 `work_dir`。
+    fn load_file(&mut self) -> Result<bool> {
         let path = self.config_file();
         let Ok(text) = std::fs::read_to_string(&path) else {
-            return Ok(());
+            return Ok(false);
         };
         // `toml` crate 正式解析（模型导入也用它）；缺省字段回落内置默认值。
         // 未知段（如老的 `[asr]`，ADR-0024 改为平台原生后已无对应字段）由 serde
@@ -273,6 +392,7 @@ impl Config {
         #[derive(Default, serde::Deserialize)]
         #[serde(default)]
         struct FileConfig {
+            work_dir: Option<String>,
             model_provider: Option<String>,
             model_id: Option<String>,
             model_base_url: Option<String>,
@@ -292,6 +412,14 @@ impl Config {
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
+        let mut explicit_work_dir = false;
+        if let Some(v) = fc.work_dir {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                self.work_dir = PathBuf::from(trimmed);
+                explicit_work_dir = true;
+            }
+        }
         if let Some(v) = fc.model_provider {
             self.model_provider = v;
         }
@@ -342,7 +470,7 @@ impl Config {
         if let Some(v) = fc.delegation {
             self.delegation = v;
         }
-        Ok(())
+        Ok(explicit_work_dir)
     }
 
     /// 本地 API 绑定校验：只允许 loopback TCP 或 UDS 路径。
@@ -806,5 +934,82 @@ mod tests {
         cfg.load_file().expect("保存后的文件必须能被解析");
         assert_eq!(cfg.model_provider, "openai-compatible");
         assert_eq!(cfg.model_id, "m-2");
+    }
+
+    #[test]
+    fn unsafe_work_dirs_are_rejected_and_default_workspace_is_allowed() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake_home = tmp.path().join("home");
+        let data_dir = fake_home.join(".pally");
+        let project_dir = fake_home.join("Projects/demo");
+        std::fs::create_dir_all(&data_dir).expect("data_dir");
+        std::fs::create_dir_all(&project_dir).expect("project_dir");
+
+        for bad in [
+            PathBuf::from("/"),
+            PathBuf::from("/System"),
+            PathBuf::from("/etc"),
+            fake_home.clone(),
+            data_dir.clone(),
+            fake_home.join(".ssh"),
+        ] {
+            assert!(
+                Config::validate_work_dir(&bad, &data_dir).is_err(),
+                "不安全工作区必须拒绝：{}",
+                bad.display()
+            );
+        }
+
+        // 默认托管工作区 `<data_dir>/workspace` 与普通项目目录必须放行。
+        Config::validate_work_dir(&Config::default_work_dir(&data_dir), &data_dir)
+            .expect("默认托管工作区允许");
+        Config::validate_work_dir(&project_dir, &data_dir).expect("普通项目目录允许");
+    }
+
+    #[test]
+    fn default_work_dir_falls_back_when_cwd_is_unsafe() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data_dir = tmp.path().join(".pally");
+        let project_dir = tmp.path().join("my-app");
+        std::fs::create_dir_all(&data_dir).expect("data_dir");
+        std::fs::create_dir_all(&project_dir).expect("project_dir");
+
+        assert_eq!(
+            Config::resolve_default_work_dir(PathBuf::from("/"), &data_dir),
+            data_dir.join("workspace")
+        );
+        assert_eq!(
+            Config::resolve_default_work_dir(data_dir.clone(), &data_dir),
+            data_dir.join("workspace")
+        );
+        assert_eq!(
+            Config::resolve_default_work_dir(project_dir.clone(), &data_dir),
+            project_dir
+        );
+    }
+
+    #[test]
+    fn work_dir_reads_from_config_toml_and_env_overrides() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data_dir = tmp.path().join(".pally");
+        let from_toml = tmp.path().join("from-toml");
+        let from_env = tmp.path().join("from-env");
+        std::fs::create_dir_all(&data_dir).expect("data_dir");
+        std::fs::create_dir_all(&from_toml).expect("from_toml");
+        std::fs::create_dir_all(&from_env).expect("from_env");
+        std::fs::write(
+            data_dir.join("config.toml"),
+            format!("work_dir = \"{}\"\n", from_toml.display()),
+        )
+        .expect("write config");
+
+        std::env::remove_var("PALLY_WORK_DIR");
+        let cfg = Config::load(Some(data_dir.clone())).expect("load toml");
+        assert_eq!(cfg.work_dir, from_toml);
+
+        std::env::set_var("PALLY_WORK_DIR", &from_env);
+        let cfg = Config::load(Some(data_dir)).expect("load env");
+        std::env::remove_var("PALLY_WORK_DIR");
+        assert_eq!(cfg.work_dir, from_env);
     }
 }

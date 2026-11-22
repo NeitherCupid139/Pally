@@ -1038,12 +1038,13 @@ export default function Onboarding(props: {
                   </Text>
                 </View>
             </If>
+            <If when={filteredApps().length > 0}>
             <List
               each={filteredApps()}
               keyExtractor={(id) => id}
               estimatedItemSize={52}
               scrollbar={false}
-              style={{ height: 340 }}
+              style={{ height: Math.min(300, Math.max(180, Math.round(windowSize().height * 0.38))) }}
               contentStyle={{ gap: 8, paddingVertical: 2 }}
             >
               {(id) => {
@@ -1110,6 +1111,7 @@ export default function Onboarding(props: {
                   )
               }}
             </List>
+            </If>
 
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
               <StyledButton

@@ -237,6 +237,7 @@ impl Server {
             offline: self.offline,
             login_task: tokio::sync::Mutex::new(None),
             oauth_task: tokio::sync::Mutex::new(None),
+            chat_send_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -295,6 +296,7 @@ impl Server {
                 post(a2ui_renderer_event_handler),
             )
             .route("/v1/chat/messages", get(chat_messages_handler))
+            .route("/v1/chat/messages/delete", post(chat_messages_delete_handler))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
             .route("/v1/task/dep", post(task_dep))
@@ -360,6 +362,10 @@ impl Server {
             .route("/v1/skills/remove", post(skill_remove))
             .route("/v1/skills/toggle", post(skill_toggle))
             .route("/v1/agents/register", post(agent_register))
+            .route(
+                "/v1/agent/workspace",
+                get(agent_workspace_get).post(agent_workspace_set),
+            )
             .route("/v1/memory/list", get(memory_list))
             .route("/v1/memory/update", post(memory_update))
             .route("/v1/memory/delete", post(memory_delete))
@@ -504,6 +510,8 @@ pub struct ApiState {
     /// 正在等待浏览器回环回调的第三方邮箱授权任务（`oauth-browser`）。
     /// 重新发起 = 取消上一次等待，避免两个回环监听抢着写 Keychain。
     oauth_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    /// 正在处理中的 `chat.send` 幂等键集合，防止并发重试触发重复发送。
+    chat_send_inflight: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,6 +1287,20 @@ async fn resources_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
         })
         .collect();
     let db_bytes = std::fs::metadata(cfg.db_path()).map(|m| m.len()).ok();
+    let default_work_dir = absolute_path_string(&cfg.work_dir);
+    let mut work_dirs = vec![default_work_dir.clone()];
+    let bound_work_dirs = db({
+        let store = st.runtime.store.clone();
+        move || store.list_agent_work_dirs()
+    })
+    .await
+    .unwrap_or_default();
+    for (_agent_id, dir) in bound_work_dirs {
+        let dir = absolute_path_string(std::path::Path::new(&dir));
+        if !dir.is_empty() && !work_dirs.contains(&dir) {
+            work_dirs.push(dir);
+        }
+    }
     api_ok(serde_json::json!({
         "model": {
             "provider": cfg.model_provider,
@@ -1296,7 +1318,8 @@ async fn resources_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
             "data_dir": cfg.data_dir,
             "db_bytes": db_bytes,
             "retention_days": cfg.retention_days,
-            "work_dir": absolute_path_string(&cfg.work_dir),
+            "work_dir": default_work_dir,
+            "work_dirs": work_dirs,
         },
         "relay": cfg.relay,
     }))
@@ -1592,11 +1615,56 @@ async fn task_chat(
 /// 汇报给前台（`{{report}}` 原文展开 / 转述 / 静默）。响应带前台**当场**的
 /// 回复（可能为空，稍后经 `chat.messages` 到达）与本条派发到的任务。
 /// 等待上限在 runtime 侧（8s，壳 IPC 超时 10s）。
+struct InflightIdemGuard<'a> {
+    set: &'a std::sync::Mutex<std::collections::HashSet<String>>,
+    key: String,
+}
+
+impl Drop for InflightIdemGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.set.lock() {
+            guard.remove(&self.key);
+        }
+    }
+}
+
 async fn chat_send_handler(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
     Json(req): Json<crate::api::ChatSend>,
 ) -> ApiResult {
+    let bot = req.bot_id.as_deref().unwrap_or("default");
+    let idem_key = req
+        .meta
+        .idempotency_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("chat_send:{bot}:{k}"));
+    let mut _inflight_guard = None;
+    if let Some(ref key) = idem_key {
+        if let Some(cached) = st.runtime.store.idempotent_lookup(key).map_err(internal)? {
+            if let Ok(res) = serde_json::from_str::<crate::api::ChatSendResult>(&cached) {
+                return api_ok(res);
+            }
+        }
+        let inserted = st
+            .chat_send_inflight
+            .lock()
+            .map(|mut s| s.insert(key.clone()))
+            .unwrap_or(true);
+        if !inserted {
+            return Err(err_json(
+                StatusCode::CONFLICT,
+                "request_in_progress",
+                "相同幂等键的聊天请求正在处理中",
+            ));
+        }
+        _inflight_guard = Some(InflightIdemGuard {
+            set: &st.chat_send_inflight,
+            key: key.clone(),
+        });
+    }
     let rt = Arc::clone(&st.runtime);
     let out = crate::runtime::chat::chat_send(
         &rt,
@@ -1612,7 +1680,7 @@ async fn chat_send_handler(
     )
     .await
     .map_err(internal)?;
-    api_ok(crate::api::ChatSendResult {
+    let result = crate::api::ChatSendResult {
         reply: out
             .reply
             .iter()
@@ -1622,7 +1690,13 @@ async fn chat_send_handler(
         continued: out.continued,
         // 本轮 user 行 seq：壳据此把本地用户消息与 feed 行对齐（编辑重发锚点）。
         user_seq: Some(out.user_seq),
-    })
+    };
+    if let Some(ref key) = idem_key {
+        if let Ok(json) = serde_json::to_string(&result) {
+            let _ = st.runtime.store.idempotent_record(key, "chat.send", &json);
+        }
+    }
+    api_ok(result)
 }
 
 fn a2ui_receipt_from_record(
@@ -2363,6 +2437,37 @@ async fn chat_messages_handler(
     let views: Vec<crate::api::ChatMessageView> =
         rows.iter().map(crate::api::ChatMessageView::from).collect();
     api_ok(crate::api::ChatMessagesResult { messages: views })
+}
+
+/// `chat.messages.delete`：删除指定助理的一条或多条对话消息（按 feed seq）。
+async fn chat_messages_delete_handler(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ChatMessagesDelete>,
+) -> ApiResult {
+    let bot_id = req.bot_id.trim().to_string();
+    if bot_id.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "bot_id 不能为空",
+        ));
+    }
+    if req.seqs.len() > 500 {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "单次最多删除 500 条消息",
+        ));
+    }
+    let deleted = db({
+        let store = st.runtime.store.clone();
+        let bot = bot_id.clone();
+        let seqs = req.seqs.clone();
+        move || store.delete_chat_messages(&bot, &seqs)
+    })
+    .await?;
+    api_ok(crate::api::ChatMessagesDeleted { bot_id, deleted })
 }
 
 async fn task_list(
@@ -3795,6 +3900,80 @@ async fn agent_register(
         .select_agent_context(&response_id)
         .map_err(bad_request)?;
     api_ok(serde_json::json!({ "registered": true, "agent_id": response_id }))
+}
+
+#[derive(Deserialize)]
+struct AgentWorkspaceQuery {
+    /// 助理 id（省略默认 `default`）。
+    bot: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AgentWorkspaceSet {
+    bot: String,
+    /// 目标工作目录绝对路径；`null` 或空串表示重置回默认工作区。
+    #[serde(default)]
+    work_dir: Option<String>,
+}
+
+/// `GET /v1/agent/workspace?bot=<id>` —— 查询指定助理当前生效的工作区。
+async fn agent_workspace_get(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<AgentWorkspaceQuery>,
+) -> ApiResult {
+    let bot = q
+        .bot
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+        .to_string();
+    let bound = db({
+        let rt = Arc::clone(&st.runtime);
+        let bot = bot.clone();
+        move || rt.agent_work_dir(&bot)
+    })
+    .await?;
+    let default_work_dir = absolute_path_string(&st.runtime.config.work_dir);
+    let effective_work_dir = bound.clone().unwrap_or_else(|| default_work_dir.clone());
+    api_ok(serde_json::json!({
+        "bot": bot,
+        "work_dir": bound,
+        "effective_work_dir": effective_work_dir,
+        "default_work_dir": default_work_dir,
+        "is_custom": bound.is_some(),
+    }))
+}
+
+/// `POST /v1/agent/workspace { bot, work_dir }` —— 绑定或重置助理工作区（原生专用）。
+async fn agent_workspace_set(
+    _native: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<AgentWorkspaceSet>,
+) -> ApiResult {
+    let bot = req.bot.trim().to_string();
+    if bot.is_empty() {
+        return Err(err_json(StatusCode::BAD_REQUEST, "bad_request", "缺少 bot"));
+    }
+    let rt = Arc::clone(&st.runtime);
+    let bot_for_set = bot.clone();
+    let work_dir = req.work_dir;
+    let bound = tokio::task::spawn_blocking(move || {
+        rt.set_agent_work_dir(&bot_for_set, work_dir.as_deref())
+    })
+    .await
+    .map_err(|e| internal(Error::store(format!("后台线程失败：{e}"))))?
+    .map_err(bad_request)?;
+    let default_work_dir = absolute_path_string(&st.runtime.config.work_dir);
+    let effective_work_dir = bound.clone().unwrap_or_else(|| default_work_dir.clone());
+    api_ok(serde_json::json!({
+        "bot": bot,
+        "work_dir": bound,
+        "effective_work_dir": effective_work_dir,
+        "default_work_dir": default_work_dir,
+        "is_custom": bound.is_some(),
+    }))
 }
 
 /// `GET /v1/memory/list` —— 当前助理 + legacy_shared 的记忆管家视图；过期行保留以供管理。
@@ -5731,7 +5910,7 @@ pub fn contract_skeleton() -> String {
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
-//   POST /v1/chat/send | GET /v1/chat/messages   （聊天入口，ADR-0040）
+//   POST /v1/chat/send | GET /v1/chat/messages | POST /v1/chat/messages/delete   （聊天入口，ADR-0040）
 //   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
 //        （A2UI 流式聊天：start 回执 + 可续读增量帧）
 //   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
@@ -5769,6 +5948,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
+//   GET  /v1/agent/workspace?bot=<id>   POST /v1/agent/workspace { bot, work_dir }   （助理工作区，POST 原生专用）
 //   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆只读视图与显式迁移，右侧面板「记忆」页）
 //   POST /v1/memory/update | /v1/memory/delete
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
@@ -6075,6 +6255,17 @@ export interface ChatSendResult {
 }
 export interface ChatMessagesResult {
   messages: ChatMessageView[]
+}
+export interface ChatMessagesDelete {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  bot_id: string
+  seqs: number[]
+}
+export interface ChatMessagesDeleted {
+  bot_id: string
+  deleted: number
 }
 
 /** project.* —— 项目（个人工作区，ADR-0034）：任务作用域 + 共享上下文 + 看板 */

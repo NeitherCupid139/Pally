@@ -1,7 +1,7 @@
 // 单个助理群组的会话与委派界面（群组切换在左栏，这里只渲染选中的群）。
 // 这里仅呈现由上层 API/bridge 映射好的 UI view model；
 // 不创建执行状态机、不推断审批/恢复资格，也不自行判断临时授权是否到期。
-import { signal, Text, View } from "nsh"
+import { signal, Text, View, windowSize } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
@@ -374,82 +374,89 @@ export default function AssistantGroupsPage(props: {
         <View style={{ padding: 18, gap: 10 }}>
           <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>委派前确认共享范围</Text>
           <Text style={{ fontSize: 11.5, lineHeight: 17, color: "rgba(0,0,0,0.55)" }}>默认只读，不包含整段群聊。只把下方明确勾选的消息与附件放入 context bundle；附件仅传引用，服务端每次读取都会校验授权。</Text>
-          <KitInput value={() => taskTitle()} onChange={(v: string) => taskTitle.set(v)} placeholder="任务标题" />
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理</Text>
-            <Each of={props.data().assistants} key={(agent) => agent.id}>
-              {(agent) => (
-                <View onPress={() => { assignee.set(agent().id); invalidatePreview() }} role="radio" accessibilityLabel={`分配给 ${agent().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 7, padding: 7, borderRadius: 8, backgroundColor: assignee() === agent().id ? "#EEF3FF" : "transparent" }}>
-                  <Icons name={assignee() === agent().id ? "check" : "circle"} size={13} color={assignee() === agent().id ? "#2457C5" : "rgba(0,0,0,0.35)"} />
-                  <Text style={{ fontSize: 12, color: "#222" }}>{agent().name}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
-          <ScrollShadow style={{ maxHeight: 180 }} edge="#FFFFFF" scrollbar={false} contentStyle={{ gap: 4 }}>
-            <Each of={messages()} key={(message) => message.id}>
-              {(message) => (
-                <View style={{ padding: 8, borderRadius: 8, backgroundColor: selectedMessages().includes(message().id) ? "#EEF3FF" : "#F7F7F5", gap: 3 }}>
-                  <View onPress={() => toggleMessage(message())} role="checkbox" accessibilityLabel={`${selectedMessages().includes(message().id) ? "已选择" : "选择"} ${message().senderName} 的消息`} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <Icons name={selectedMessages().includes(message().id) ? "check" : "circle"} size={12} color={selectedMessages().includes(message().id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
-                    <Text style={{ fontSize: 10.5, fontWeight: "600", color: message().senderType === "user" ? "#2457C5" : "#666" }}>{message().senderType === "user" ? "用户消息" : "助理消息"} · {message().senderName}</Text>
-                  </View>
-                  <Text style={{ numberOfLines: 2, fontSize: 11.5, color: "#222" }}>{message().body}</Text>
-                  <Each of={message().attachments} key={(file) => file.id}>
-                    {(file) => (
-                      <View onPress={() => { toggle(selectedAttachments, file().id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${selectedAttachments().includes(file().id) ? "已选择" : "选择"} 附件 ${file().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 2 }}>
-                        <Icons name={selectedAttachments().includes(file().id) ? "check" : "paperclip"} size={12} color="#4A5E84" />
-                        <Text style={{ fontSize: 10.5, color: "#4A5E84" }}>{file().name} · 仅引用</Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              )}
-            </Each>
-          </ScrollShadow>
-          <View style={{ padding: 10, borderRadius: 10, backgroundColor: "#F6F6F3", gap: 6 }}>
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理可执行的动作</Text>
-            {ACTIONS.map((action) => (
-              <View onPress={() => { toggle(allowedActions, action.id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${allowedActions().includes(action.id) ? "已允许" : "允许"} ${action.label}`} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <Icons name={allowedActions().includes(action.id) ? "check" : "circle"} size={13} color={allowedActions().includes(action.id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
-                <Text style={{ fontSize: 11.5, color: "#333" }}>{action.label}</Text>
-              </View>
-            ))}
-            <Text style={{ fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.48)" }}>默认只读；群组消息和助理回复都不是审批。购买、对外发送或权限变更，仍须由用户本人对具体动作和内容确认。</Text>
-          </View>
-          <If when={delegateError()}>
-            <Text style={{ fontSize: 11, color: "#B03030" }}>{delegateError()}</Text>
-          </If>
-          <If when={!!delegateError() && isTransientCollaborationError(delegateError()) && !previewStale()}>
-            <Text style={{ fontSize: 10.5, color: "#8A5B13" }}>暂时网络失败；可安全使用同一请求键重试。</Text>
-          </If>
-          <If when={preview()}>
-            <View style={{ padding: 10, borderRadius: 10, borderWidth: 1, borderColor: "#D9E2F2", backgroundColor: "#F6F8FC", gap: 6 }}>
-              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#263B5A" }}>服务端预览 · 不授予访问权限</Text>
-              <If when={previewStale()}>
-                <Text style={{ fontSize: 10.5, color: "#9A3B2E" }}>此预览已失效。以下摘要仅供查看，旧 previewId 不会再次提交；请重新预览后再确认。</Text>
-              </If>
-              <Text style={{ fontSize: 10.5, color: "#4A5565" }}>接收助理：{preview()?.recipientAgentId} · 范围：{preview()?.accessMode === "read_only" ? "只读" : "限定动作"}</Text>
-              <Each of={preview()?.items ?? []} key={(item, i) => `${i}:${item.kind}:${item.label}`}>
-                {(item) => (
-                  <View style={{ gap: 2 }}>
-                    <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#333" }}>{item().kind === "message" ? "消息" : "附件"} · {item().label}{item().mimeType ? ` · ${item().mimeType}` : ""} · 只读</Text>
-                    <If when={!!item().safeExcerpt}>
-                      <Text style={{ fontSize: 10.5, lineHeight: 14, color: "#4A4A4A" }}>{item().safeExcerpt}</Text>
-                    </If>
+          <ScrollShadow
+            maxHeight={Math.min(460, Math.max(200, windowSize().height - 210))}
+            edge="#FFFFFF"
+            scrollbar={false}
+            contentStyle={{ gap: 10, paddingBottom: 4 }}
+          >
+            <KitInput value={() => taskTitle()} onChange={(v: string) => taskTitle.set(v)} placeholder="任务标题" />
+            <View style={{ gap: 4 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理</Text>
+              <Each of={props.data().assistants} key={(agent) => agent.id}>
+                {(agent) => (
+                  <View onPress={() => { assignee.set(agent().id); invalidatePreview() }} role="radio" accessibilityLabel={`分配给 ${agent().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 7, padding: 7, borderRadius: 8, backgroundColor: assignee() === agent().id ? "#EEF3FF" : "transparent" }}>
+                    <Icons name={assignee() === agent().id ? "check" : "circle"} size={13} color={assignee() === agent().id ? "#2457C5" : "rgba(0,0,0,0.35)"} />
+                    <Text style={{ fontSize: 12, color: "#222" }}>{agent().name}</Text>
                   </View>
                 )}
               </Each>
-              <Text style={{ fontSize: 10.5, color: "#4A5565" }}>请求动作：{preview()?.requestedActions.join("、") || "无"}</Text>
-              <Text style={{ fontSize: 10.5, color: "#4A5565" }}>生效动作：{preview()?.effectiveActions.join("、") || "无"}</Text>
-              <If when={!!preview()?.deniedActions.length}>
-                <Text style={{ fontSize: 10.5, color: "#9A3B2E" }}>未允许：{preview()?.deniedActions.join("、")}</Text>
-              </If>
-              <Text style={{ fontSize: 10.5, color: "#4A5565" }}>预览有效至：{preview()?.previewExpiresAt} · 创建后访问上限：{preview()?.accessTtlMaxSeconds} 秒（以服务端回执为准）</Text>
-              <Text style={{ fontSize: 10.5, color: "#4A5565" }}>创建时服务端会重新校验所选内容；本预览本身不开放读取。</Text>
             </View>
-          </If>
-          <Text style={{ fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.48)" }}>实际访问期限与撤销状态以服务端回执为准；页面不使用本地倒计时推断权限。</Text>
+            <ScrollShadow maxHeight={160} edge="#FFFFFF" scrollbar={false} contentStyle={{ gap: 4 }}>
+              <Each of={messages()} key={(message) => message.id}>
+                {(message) => (
+                  <View style={{ padding: 8, borderRadius: 8, backgroundColor: selectedMessages().includes(message().id) ? "#EEF3FF" : "#F7F7F5", gap: 3 }}>
+                    <View onPress={() => toggleMessage(message())} role="checkbox" accessibilityLabel={`${selectedMessages().includes(message().id) ? "已选择" : "选择"} ${message().senderName} 的消息`} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                      <Icons name={selectedMessages().includes(message().id) ? "check" : "circle"} size={12} color={selectedMessages().includes(message().id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
+                      <Text style={{ fontSize: 10.5, fontWeight: "600", color: message().senderType === "user" ? "#2457C5" : "#666" }}>{message().senderType === "user" ? "用户消息" : "助理消息"} · {message().senderName}</Text>
+                    </View>
+                    <Text style={{ numberOfLines: 2, fontSize: 11.5, color: "#222" }}>{message().body}</Text>
+                    <Each of={message().attachments} key={(file) => file.id}>
+                      {(file) => (
+                        <View onPress={() => { toggle(selectedAttachments, file().id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${selectedAttachments().includes(file().id) ? "已选择" : "选择"} 附件 ${file().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 2 }}>
+                          <Icons name={selectedAttachments().includes(file().id) ? "check" : "paperclip"} size={12} color="#4A5E84" />
+                          <Text style={{ fontSize: 10.5, color: "#4A5E84" }}>{file().name} · 仅引用</Text>
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                )}
+              </Each>
+            </ScrollShadow>
+            <View style={{ padding: 10, borderRadius: 10, backgroundColor: "#F6F6F3", gap: 6 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理可执行的动作</Text>
+              {ACTIONS.map((action) => (
+                <View onPress={() => { toggle(allowedActions, action.id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${allowedActions().includes(action.id) ? "已允许" : "允许"} ${action.label}`} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                  <Icons name={allowedActions().includes(action.id) ? "check" : "circle"} size={13} color={allowedActions().includes(action.id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
+                  <Text style={{ fontSize: 11.5, color: "#333" }}>{action.label}</Text>
+                </View>
+              ))}
+              <Text style={{ fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.48)" }}>默认只读；群组消息和助理回复都不是审批。购买、对外发送或权限变更，仍须由用户本人对具体动作和内容确认。</Text>
+            </View>
+            <If when={delegateError()}>
+              <Text style={{ fontSize: 11, color: "#B03030" }}>{delegateError()}</Text>
+            </If>
+            <If when={!!delegateError() && isTransientCollaborationError(delegateError()) && !previewStale()}>
+              <Text style={{ fontSize: 10.5, color: "#8A5B13" }}>暂时网络失败；可安全使用同一请求键重试。</Text>
+            </If>
+            <If when={preview()}>
+              <View style={{ padding: 10, borderRadius: 10, borderWidth: 1, borderColor: "#D9E2F2", backgroundColor: "#F6F8FC", gap: 6 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#263B5A" }}>服务端预览 · 不授予访问权限</Text>
+                <If when={previewStale()}>
+                  <Text style={{ fontSize: 10.5, color: "#9A3B2E" }}>此预览已失效。以下摘要仅供查看，旧 previewId 不会再次提交；请重新预览后再确认。</Text>
+                </If>
+                <Text style={{ fontSize: 10.5, color: "#4A5565" }}>接收助理：{preview()?.recipientAgentId} · 范围：{preview()?.accessMode === "read_only" ? "只读" : "限定动作"}</Text>
+                <Each of={preview()?.items ?? []} key={(item, i) => `${i}:${item.kind}:${item.label}`}>
+                  {(item) => (
+                    <View style={{ gap: 2 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#333" }}>{item().kind === "message" ? "消息" : "附件"} · {item().label}{item().mimeType ? ` · ${item().mimeType}` : ""} · 只读</Text>
+                      <If when={!!item().safeExcerpt}>
+                        <Text style={{ fontSize: 10.5, lineHeight: 14, color: "#4A4A4A" }}>{item().safeExcerpt}</Text>
+                      </If>
+                    </View>
+                  )}
+                </Each>
+                <Text style={{ fontSize: 10.5, color: "#4A5565" }}>请求动作：{preview()?.requestedActions.join("、") || "无"}</Text>
+                <Text style={{ fontSize: 10.5, color: "#4A5565" }}>生效动作：{preview()?.effectiveActions.join("、") || "无"}</Text>
+                <If when={!!preview()?.deniedActions.length}>
+                  <Text style={{ fontSize: 10.5, color: "#9A3B2E" }}>未允许：{preview()?.deniedActions.join("、")}</Text>
+                </If>
+                <Text style={{ fontSize: 10.5, color: "#4A5565" }}>预览有效至：{preview()?.previewExpiresAt} · 创建后访问上限：{preview()?.accessTtlMaxSeconds} 秒（以服务端回执为准）</Text>
+                <Text style={{ fontSize: 10.5, color: "#4A5565" }}>创建时服务端会重新校验所选内容；本预览本身不开放读取。</Text>
+              </View>
+            </If>
+            <Text style={{ fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.48)" }}>实际访问期限与撤销状态以服务端回执为准；页面不使用本地倒计时推断权限。</Text>
+          </ScrollShadow>
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
             <StyledButton label="返回修改" variant={4} size="sm" onPress={() => delegateOpen.set(false)} />
             <If when={!preview()}>

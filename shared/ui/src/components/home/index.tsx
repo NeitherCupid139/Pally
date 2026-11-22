@@ -190,6 +190,7 @@ export default function Home(props: {
     <View
       style={{
         minWidth: 0,
+        minHeight: 0,
         flex: 1,
         flexDirection: "column",
         // 窄栏形态不铺白底：左栏的底色（含渐变档）直接透上来。
@@ -232,7 +233,7 @@ export default function Home(props: {
       edge={fade().edge}
       edgeTop={fade().top}
       edgeBottom={fade().bottom}
-      style={{ minWidth: 0, flex: 1, backgroundColor: compact() ? undefined : "#fff" }}
+      style={{ minWidth: 0, minHeight: 0, flex: 1, backgroundColor: compact() ? undefined : "#fff" }}
       contentStyle={{}}
     >
       <View

@@ -11,7 +11,6 @@
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { announce, computed, effect, setColorScheme, signal, untracked, View, type JSX, type Signal } from "nsh"
-import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
 import { FullscreenCelebration } from "../../components/src/kit/kit-interactive"
 import { Modal } from "../../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../../components/src/native"
@@ -25,6 +24,8 @@ import {
   bridgeStatus,
   chatFeed,
   chatSendReceipt,
+  chatSendError,
+  deleteChatMessages,
   liveConnectors,
   liveApprovals,
   liveAsks,
@@ -174,20 +175,6 @@ function legacySticker(raw: Message): Message {
 
 
 export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
-  // NSH 0.5 移除了 Window.setTitleBar：主窗口属性统一走 currentWindow().set。
-  // 52pt 是 AppKit 统一工具栏的标题栏高度，红绿灯中心因此落在 26pt。
-  // 桌面壳会自己在原生窗口上再设一遍（隐藏标题文字 + 52pt 工具栏），且 NSH 0.6.0 起
-  // 主窗口 API 受 `application` 能力闸门约束——`shared/ui/nsh.json` 声明 `application: true`
-  // 供开发宿主（`nsh run ui`）隐藏标题栏；最小权限桌面壳不授此能力，权限拒绝时静默跳过（COMPAT C-24）。
-  let uiPreviewHost = false
-  if (desktopShell) {
-    try {
-      currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
-      uiPreviewHost = true
-    } catch {
-      /* 桌面壳未授予 application 能力，由原生 build_main_window 负责标题栏 */
-    }
-  }
 
   // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
   // 免得已完成的用户每次启动都闪一下引导页）。与 `pally.bots` 合并读取，
@@ -360,7 +347,18 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
     }
   })
   // 外观跟随 prefs（改开关当场生效，重启后由上面的回填恢复）。
-  effect(() => setColorScheme(prefs().appearance))
+  // 初始默认值已是 "system"，跳过无意义的首次调用，避免未授 statusBar 能力的最小权限壳在启动时打告警。
+  let lastAppearance: Prefs["appearance"] = "system"
+  effect(() => {
+    const next = prefs().appearance
+    if (next === lastAppearance) return
+    lastAppearance = next
+    try {
+      setColorScheme(next)
+    } catch {
+      /* 未授予 statusBar 能力时静默跳过 */
+    }
+  })
   // 消息字号档同理：写进 theme 的模块级 signal，气泡与输入框在 JSX 里读。
   effect(() => fontScale.set(fontScaleFactor(prefs().fontScale)))
 
@@ -651,6 +649,7 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
         prompt: text,
         botId,
         modelProfile: bot?.model ?? null,
+        requestId: turn,
       })
     } catch (error) {
       endReplying(turn)
@@ -697,6 +696,22 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
     }
     const botId = owner.id
     const idx = owner.messages.findIndex((m) => m.id === msgId)
+    const truncated = owner.messages.slice(idx + 1)
+    const droppedSeqs = new Set<number>()
+    for (const m of truncated) {
+      if (m.kind === "user" && typeof m.feedSeq === "number" && m.feedSeq > 0) {
+        droppedSeqs.add(m.feedSeq)
+      } else if (m.kind === "bot" && /^\d+$/.test(m.id)) {
+        const seq = Number.parseInt(m.id, 10)
+        if (seq > 0) droppedSeqs.add(seq)
+      } else if (m.kind === "card" || m.kind === "weather") {
+        const match = /^(\d+):card:\d+$/.exec(m.id)
+        if (match) {
+          const seq = Number.parseInt(match[1]!, 10)
+          if (seq > 0) droppedSeqs.add(seq)
+        }
+      }
+    }
     update(botId, (b) => ({
       ...b,
       messages: b.messages
@@ -704,6 +719,11 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
         .map((m) => (m.id === msgId && m.kind === "user" ? (stamp ? { ...m, text, editedAt: Date.now() } : m) : m)),
       time: clock(),
     }))
+    persistBotsNow()
+    if (droppedSeqs.size > 0) {
+      for (const seq of droppedSeqs) consumedRowTexts.delete(seq)
+      chatFeed.update((rows) => rows.filter((r) => !(r.bot_id === botId && droppedSeqs.has(r.seq))))
+    }
     queuedMessages.update((q) => [...q, { id: msgId, botId, text, status: "queued" }])
     const turn = uid()
     beginReplying(turn, botId)
@@ -713,6 +733,7 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
         botId,
         modelProfile: owner.model ?? null,
         editSeq: target.feedSeq,
+        requestId: turn,
       })
     } catch (error) {
       endReplying(turn)
@@ -859,6 +880,22 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
         m.kind === "user" && !m.feedSeq ? { ...m, feedSeq: receipt.userSeq } : m,
       )
     }
+  })
+  effect(() => {
+    const err = chatSendError()
+    if (!err) return
+    chatSendError.set(null)
+    endReplyingForBot(err.botId)
+    queuedMessages.update((items) => {
+      const idx = items.findIndex((item) => item.botId === err.botId && item.text === err.prompt)
+      return idx < 0 ? items : [...items.slice(0, idx), ...items.slice(idx + 1)]
+    })
+    push(err.botId, {
+      id: uid(),
+      kind: "system",
+      text: `发送失败：${err.error}`,
+      retry: err.prompt ? { text: err.prompt } : undefined,
+    })
   })
   effect(() => {
     void bots()
@@ -1150,6 +1187,49 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
 
   const rename = (id: string, name: string) =>
     update(id, (b) => ({ ...b, name: name.trim() || b.name }))
+
+  /** 删除单个助理的一条或多条消息：立刻更新本地列表并落盘，同时把有 feed seq 的行同步删掉。 */
+  const deleteMessages = (botId: string, msgIds: string[]) => {
+    if (!botId || msgIds.length === 0) return
+    const idSet = new Set(msgIds)
+    const owner = bots().find((b) => b.id === botId)
+    if (!owner) return
+    const removed = owner.messages.filter((m) => idSet.has(m.id))
+    if (removed.length === 0) return
+    const remaining = owner.messages.filter((m) => !idSet.has(m.id))
+
+    const seqSet = new Set<number>()
+    for (const m of removed) {
+      if (m.kind === "user" && typeof m.feedSeq === "number" && m.feedSeq > 0) {
+        seqSet.add(m.feedSeq)
+      } else if (m.kind === "bot" && /^\d+$/.test(m.id)) {
+        const seq = Number.parseInt(m.id, 10)
+        if (seq > 0) seqSet.add(seq)
+      } else if (m.kind === "card" || m.kind === "weather") {
+        const match = /^(\d+):card:\d+$/.exec(m.id)
+        if (match) {
+          const seq = Number.parseInt(match[1]!, 10)
+          const prefix = `${seq}:card:`
+          const stillUsed = remaining.some((r) => r.id === String(seq) || r.id.startsWith(prefix))
+          if (seq > 0 && !stillUsed) seqSet.add(seq)
+        }
+      }
+    }
+
+    update(botId, (b) => ({ ...b, messages: remaining }))
+    persistBotsNow()
+
+    const editingId = editingMessageId()
+    if (editingId && idSet.has(editingId)) editingMessageId.set(null)
+    const q = quoting()
+    if (q && q.botId === botId && idSet.has(q.id)) quoting.set(null)
+
+    if (seqSet.size > 0) {
+      for (const seq of seqSet) consumedRowTexts.delete(seq)
+      chatFeed.update((rows) => rows.filter((r) => !(r.bot_id === botId && seqSet.has(r.seq))))
+      void deleteChatMessages(botId, Array.from(seqSet))
+    }
+  }
 
   const remove = (id: string) => {
     const rest = bots().filter((b) => b.id !== id)
@@ -1518,6 +1598,7 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
       <View
         style={{
           flex: 1,
+          minHeight: 0,
           backgroundColor: CANVAS_BG,
           paddingHorizontal: 0,
           paddingVertical: 0,
@@ -1526,6 +1607,8 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
     <View
       style={{
         flex: 1,
+        minHeight: 0,
+        minWidth: 0,
         flexDirection: "row",
         backgroundColor: "#fff",
         borderRadius: 0,
@@ -1613,6 +1696,7 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
           enterToSend={() => prefs().enterToSend}
           onSetBotModel={setBotModel}
           actions={actions}
+          onDeleteMessages={(ids) => deleteMessages(activeId(), ids)}
           onBack={openList}
           onSend={(text) => {
             if (onboarded() === false) {

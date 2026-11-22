@@ -504,6 +504,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "memory.update": ("POST", "v1/memory/update"),
                 "memory.delete": ("POST", "v1/memory/delete"),
                 "memory.migrate": ("POST", "v1/memory/migrate"),
+                "chat.messages.delete": ("POST", "v1/chat/messages/delete"),
                 "permissions.devices": ("GET", "v1/device/list"),
                 "permissions.device.revoke": ("POST", "v1/device/revoke"),
                 "permissions.rules": ("GET", "v1/federation/rules"),

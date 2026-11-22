@@ -1,8 +1,9 @@
 // 建群弹窗：名称 + 已配置助理。群组的真源在 CLI，提交由 App 的
 // `createGroup` 完成；这里只维护表单与在途/失败状态。
 
-import { effect, signal, Text, View } from "nsh"
+import { effect, signal, Text, View, windowSize } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { Icons } from "../../../components/src/Icons"
@@ -63,7 +64,12 @@ export default function CreateGroupDialog(props: {
         <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>创建助理群组</Text>
         <KitInput value={() => title()} onChange={(v: string) => title.set(v)} placeholder="群组名称" />
         <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>群主由当前人类用户担任。选择要加入的助理；创建后仍可按权限规则管理成员。</Text>
-        <View style={{ gap: 4 }}>
+        <ScrollShadow
+          maxHeight={Math.min(240, Math.max(120, windowSize().height - 260))}
+          edge="#FFFFFF"
+          scrollbar={false}
+          contentStyle={{ gap: 4 }}
+        >
           <Each of={props.assistants()} key={(agent) => agent.id}>
             {(agent) => (
               <View
@@ -80,7 +86,7 @@ export default function CreateGroupDialog(props: {
           <If when={!props.assistants().length}>
             <Text style={{ padding: 8, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>还没有已配置的助理。先在左侧招募助理，再创建群组。</Text>
           </If>
-        </View>
+        </ScrollShadow>
         <If when={error() !== ""}>
           <Text style={{ fontSize: 11.5, color: "#B03030" }}>{error()}</Text>
         </If>

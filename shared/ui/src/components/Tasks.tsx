@@ -5,7 +5,7 @@
 // - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
-import { computed, signal, Text, View, Scroll } from "nsh"
+import { computed, signal, Text, View, windowSize } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
@@ -103,7 +103,11 @@ function FedShareSheet(props: { peer: string; onClose: () => void }) {
           只发下面填了的字段（白名单共 8 项）。对端未授权的字段会被跳过——确认后这里会如实告诉你实际发出了什么。
         </Text>
 
-        <Scroll style={{ maxHeight: 380 }} contentStyle={{ gap: 10, paddingBottom: 4 }}>
+        <ScrollShadow
+          maxHeight={Math.min(340, Math.max(180, windowSize().height - 260))}
+          edge="#FFFFFF"
+          contentStyle={{ gap: 10, paddingBottom: 4 }}
+        >
           {FED_FIELD_DEFS.map((d) => (
             <View style={{ gap: 4 }}>
               <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
@@ -126,7 +130,7 @@ function FedShareSheet(props: { peer: string; onClose: () => void }) {
               placeholder="600"
             />
           </View>
-        </Scroll>
+        </ScrollShadow>
 
         {/* 预览：确认前看到的 == 实际发出的 */}
         <View
@@ -431,7 +435,7 @@ export default function TasksPage(props: {
   return (
     <If when={!isDesktop()}>
       <ScrollShadow
-        style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
+        style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: "#fff" }}
         contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
       >
       {/* 返回入口放在标题**外面**：`<View>` 不能塞进 `<Text>`（非法嵌套，

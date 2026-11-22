@@ -901,6 +901,7 @@ export default function Sidebar(props: {
     <View
       style={{
         flexShrink: 0,
+        minHeight: 0,
         flexDirection: "column",
         backgroundColor: bg().color,
         backgroundImage: bg().gradient,
@@ -1073,7 +1074,7 @@ export default function Sidebar(props: {
         edgeTop={bg().top}
         edgeBottom={bg().bottom}
         scrollbar={false}
-        style={{ flex: 1 }}
+        style={{ flex: 1, minHeight: 0 }}
         contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
         {/* 引导态：把正在创建的助理当一行列出来（名称 / 形象随引导实时变）。

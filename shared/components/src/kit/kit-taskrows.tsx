@@ -271,10 +271,13 @@ function TaskRowView(props: {
 	 *  展开明细改由尾部的 chevron 单独承担。 */
 	onRowPress?: (id: string) => void
 }) {
-	const enter = createMotion({
-		enter: { keyframes: { opacity: [0, 1], translateY: [8, 0] }, duration: 450, easing: EASE_ARRIVAL },
-		delay: props.index * 80,
-	})
+	const enter =
+		props.index < 10
+			? createMotion({
+					enter: { keyframes: { opacity: [0, 1], translateY: [8, 0] }, duration: 320, easing: EASE_ARRIVAL },
+					delay: Math.min(props.index, 6) * 45,
+				})
+			: null
 	const row = () => props.row()
 	const expandable = () => row().details.length > 0
 	const toggle = () => {
@@ -295,7 +298,7 @@ function TaskRowView(props: {
 		transitionProperty: "border-radius, colors, opacity, transform, shadow",
 		transitionDuration: 300,
 		transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)",
-		...enter.style,
+		...(enter?.style ?? {}),
 	})
 
 	const body = (): JSX.Element => (

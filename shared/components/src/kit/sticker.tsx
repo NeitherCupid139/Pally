@@ -208,7 +208,8 @@ function StickerArt(props: {
 	size: number;
 	lift?: number | AnimatedValue;
 	sheen?: number | AnimatedValue;
-	/** 由调用方决定是否启用 ShaderEffect（选择器只给当前悬停的一颗开）。 */
+	/** 由调用方强制关闭 / 打开 ShaderEffect；缺省跟随宿主能力。选择器也走同一档，
+	 *  否则未悬停的那几颗会掉到无 GPU 的兜底白边，看起来是黑的。 */
 	shader?: () => boolean;
 }) {
 	const size = props.size;
@@ -457,7 +458,6 @@ function PickerStickerTile(props: {
 }) {
 	const hoverLift = createAnimatedValue(0);
 	const sheen = createAnimatedValue(0);
-	const shaderOn = signal(false);
 	const hoverScale = hoverLift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] });
 
 	return (
@@ -465,7 +465,6 @@ function PickerStickerTile(props: {
 			accessibilityLabel={props.emoji.label}
 			onPress={props.onPick}
 			onMouseEnter={() => {
-				shaderOn.set(true);
 				if (props.still) {
 					hoverLift.set(1);
 					return;
@@ -475,7 +474,6 @@ function PickerStickerTile(props: {
 				void sheen.timing(1, { duration: 600, easing: [0.22, 1, 0.36, 1] });
 			}}
 			onMouseLeave={() => {
-				shaderOn.set(false);
 				if (props.still) {
 					hoverLift.set(0);
 					return;
@@ -501,7 +499,6 @@ function PickerStickerTile(props: {
 					size={STICKER_CELL * 0.86}
 					lift={hoverLift}
 					sheen={sheen}
-					shader={shaderOn}
 				/>
 			</View>
 		</Button>

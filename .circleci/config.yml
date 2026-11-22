@@ -4,7 +4,7 @@
 # 格式、lint、单元/集成/契约测试、TSX 类型与界面逻辑、server 类型与本机冒烟。
 #
 # 平台：本仓库只交付 macOS 桌面端，所以门禁只在 CircleCI 的 macOS
-# 执行环境上跑（按分钟计费，因此收成单个 job 顺序执行，不并行开多台）。
+# 执行环境上跑（macOS 额度紧张，因此收成单个 job 顺序执行，不并行开多台）。
 # 不设 Linux job：`apps/desktop` 依赖 `nsh-platform-macos`（AppKit），
 # `nsh` 的 Linux 运行时还要 GTK4 + webkitgtk-6.0——容器里都装不齐。
 #
@@ -19,7 +19,7 @@ executors:
   macos:
     macos:
       xcode: "16.4.0"
-    resource_class: m2pro.medium
+    resource_class: m4pro.medium
 
 commands:
   # NSH（NSH 宿主壳的 TSX 引擎）：版本锁在仓库根 `.nsh-version`，与

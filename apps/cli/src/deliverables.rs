@@ -50,7 +50,7 @@ pub struct DevServer {
 /// `tasks` 必须已按 `created_at` 降序排列（`Store::list_tasks` 就是这样）。
 /// `limit` 是返回条数上限（调用方负责钳制）。
 pub fn list(tasks: &[Task], work_dir: &Path, data_dir: &Path, limit: usize) -> Vec<Deliverable> {
-    let work = work_dir
+    let default_work = work_dir
         .canonicalize()
         .unwrap_or_else(|_| work_dir.to_path_buf());
     let data = data_dir
@@ -67,11 +67,23 @@ pub fn list(tasks: &[Task], work_dir: &Path, data_dir: &Path, limit: usize) -> V
         let Some(text) = task.result.as_deref() else {
             continue;
         };
+        let task_work = task
+            .work_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|p| {
+                let pb = PathBuf::from(p);
+                pb.canonicalize().unwrap_or(pb)
+            })
+            .unwrap_or_else(|| default_work.clone());
         for raw in referenced_paths(text) {
-            let Some(path) = resolve(&raw, &work, home.as_deref()) else {
+            let Some(path) = resolve(&raw, &task_work, home.as_deref()) else {
                 continue;
             };
-            if path.starts_with(&data) || !path.starts_with(&work) {
+            // 允许默认托管工作区（`<data_dir>/workspace`）内的交付物，但仍拒绝
+            // 任何落在 `task_work` 之外的 `data_dir` 内部文件（如 `pally.db`）。
+            if !path.starts_with(&task_work) || (path.starts_with(&data) && !task_work.starts_with(&data)) {
                 continue;
             }
             let Ok(meta) = std::fs::metadata(&path) else {
@@ -101,7 +113,7 @@ pub fn list(tasks: &[Task], work_dir: &Path, data_dir: &Path, limit: usize) -> V
                     .unwrap_or_default(),
                 dir: path
                     .parent()
-                    .and_then(|p| p.strip_prefix(&work).ok())
+                    .and_then(|p| p.strip_prefix(&task_work).ok())
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 path: path.to_string_lossy().into_owned(),
@@ -380,6 +392,7 @@ mod tests {
             result: Some(result.into()),
             model_profile: None,
             project_id: None,
+            work_dir: None,
         }
     }
 
@@ -459,6 +472,31 @@ mod tests {
         let files = list(&tasks, &work, &data, 10);
         assert_eq!(files.len(), 1, "{files:?}");
         assert_eq!(files[0].task_id, "new");
+    }
+
+    #[test]
+    fn supports_default_managed_workspace_and_per_task_work_dir() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = dir.path().join(".pally");
+        let managed = data.join("workspace");
+        let custom = dir.path().join("custom-proj");
+        std::fs::create_dir_all(&managed).expect("managed");
+        std::fs::create_dir_all(&custom).expect("custom");
+        std::fs::write(managed.join("out.html"), b"<h1>ok</h1>").expect("managed file");
+        std::fs::write(data.join("pally.db"), b"secret").expect("db");
+        std::fs::write(custom.join("app.html"), b"<h1>custom</h1>").expect("custom file");
+
+        let t_default = task(
+            "t_default",
+            now_ms() - 60_000,
+            &format!("`out.html` `{}`", data.join("pally.db").display()),
+        );
+        let mut t_custom = task("t_custom", now_ms() - 60_000, "`app.html`");
+        t_custom.work_dir = Some(custom.to_string_lossy().into_owned());
+
+        let files = list(&[t_custom, t_default], &managed, &data, 10);
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, vec!["app.html", "out.html"], "{files:?}");
     }
 
     #[test]

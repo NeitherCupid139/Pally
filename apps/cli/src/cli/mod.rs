@@ -227,6 +227,7 @@ pub fn main(plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
 async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
     let mut cfg = Config::load(cli.data_dir.clone())?;
     if let Some(w) = cli.work_dir.clone() {
+        Config::validate_work_dir(&w, &cfg.data_dir)?;
         cfg.work_dir = w;
     }
     let offline = cli.offline;

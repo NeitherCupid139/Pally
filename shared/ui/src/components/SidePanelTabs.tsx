@@ -684,6 +684,8 @@ export function CommsPage(props: {
   // 扫码弹窗与手填凭据弹窗：统一以 Modal 承接连接流程，不把表单铺在列表下方。
   const scanOpen = signal(false)
   const scanPhase = signal<ImScanPhase | null>(null)
+  // 每次发起 / 重新发起扫码递增，驱动 effect 严格先 start 再 poll，避免抢跑。
+  const scanRun = signal(0)
   const manualOpen = signal(false)
   // 微信 need_verifycode：手机上显示的数字回填给 CLI 的登录任务。
   const verifyCode = signal("")
@@ -693,8 +695,8 @@ export function CommsPage(props: {
     error.set("")
     scanPhase.set(null)
     verifyCode.set("")
+    scanRun.update((n) => n + 1)
     scanOpen.set(true)
-    void settingsCall("im.scan.start", { provider: provider() })
   }
   const closeScan = () => {
     scanOpen.set(false)
@@ -719,7 +721,7 @@ export function CommsPage(props: {
   const regenerateScan = () => {
     scanPhase.set(null)
     verifyCode.set("")
-    void settingsCall("im.scan.start", { provider: provider() })
+    scanRun.update((n) => n + 1)
   }
   const submitVerify = () => {
     const code = verifyCode().trim()
@@ -729,32 +731,51 @@ export function CommsPage(props: {
 
   effect(() => {
     if (!scanOpen()) return
+    void scanRun()
+    const currentProvider = provider()
     let stopped = false
+    let timer: ReturnType<typeof setInterval> | null = null
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
     const pollOnce = () => {
-      void settingsCall("im.scan.poll", { provider: provider() }).then((r) => {
+      void settingsCall("im.scan.poll", { provider: currentProvider }).then((r) => {
         if (stopped || !scanOpen() || !r.ok) return
         const next = r.data as ImScanPhase
         scanPhase.set(next)
         if (next.phase === "connected") {
+          clearTimer()
           // 凭据已在 CLI 落库：绑定到当前助理（未选中助理就先只连接），
           // 再按 connected 口径重刷状态与会话列表。
           scanOpen.set(false)
           scanPhase.set(null)
           const botId = props.bot?.()?.id
           if (botId) {
-            void settingsCall("im.bind", { provider: provider(), bot_id: botId }).then(() =>
+            void settingsCall("im.bind", { provider: currentProvider, bot_id: botId }).then(() =>
               void refreshImStatus(),
             )
           }
           refreshStatus()
+        } else if (next.phase === "failed") {
+          clearTimer()
         }
       })
     }
-    pollOnce()
-    const timer = setInterval(pollOnce, 2000)
+    void settingsCall("im.scan.start", { provider: currentProvider }).then((r) => {
+      if (stopped || !scanOpen()) return
+      if (!r.ok) {
+        scanPhase.set({ phase: "failed", message: r.error || "发起扫码失败，请重试" })
+        return
+      }
+      pollOnce()
+      timer = setInterval(pollOnce, 2000)
+    })
     return () => {
       stopped = true
-      clearInterval(timer)
+      clearTimer()
     }
   })
 
@@ -1319,9 +1340,6 @@ export function CommsPage(props: {
       {/* 扫码一键创建弹窗：协议轮询全在 CLI，UI 只画二维码与读快照。
           关闭钮在右上角（Kit CloseButton，与新建 bot / 设置卡同一枚）。 */}
       <Modal open={() => scanOpen()} onClose={closeScan} width={340} padding={20}>
-        <View style={{ position: "absolute", top: 12, right: 12 }}>
-          <CloseButton label="关闭" onPress={closeScan} />
-        </View>
         <View style={{ width: "100%", alignItems: "center", gap: 10 }}>
           <ImProviderIcon provider={provider} size={36} radius={10} />
           <Text style={{ fontSize: 14, fontWeight: "600" }}>{meta().scanTitle}</Text>
@@ -1359,9 +1377,7 @@ export function CommsPage(props: {
             <QrArrivalCanvas
               value={() => scanPhase()?.qr_url ?? ""}
               open={() => scanOpen()}
-              variant="dust"
               cell={4}
-              speed={0.5}
             />
           </If>
           <If when={scanPhase()?.phase === "need_verifycode"}>
@@ -1403,14 +1419,14 @@ export function CommsPage(props: {
             />
           </If>
         </View>
+        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
+          <CloseButton label="关闭" onPress={closeScan} />
+        </View>
       </Modal>
 
       {/* 凭据连接弹窗：Telegram / Slack 及飞书 / Lark / 钉钉手动填写统一弹窗承接，
           不再在列表下方直接展开表单。 */}
       <Modal open={() => manualOpen()} onClose={closeManual} width={360} padding={20}>
-        <View style={{ position: "absolute", top: 12, right: 12 }}>
-          <CloseButton label="关闭" onPress={closeManual} />
-        </View>
         <View style={{ width: "100%", gap: 12 }}>
           <View style={{ width: "100%", alignItems: "center", gap: 8, paddingTop: 2 }}>
             <ImProviderIcon provider={provider} size={38} radius={10} />
@@ -1502,6 +1518,9 @@ export function CommsPage(props: {
           >
             凭据只写入本机 OS Keychain；不会进日志、不会回显。
           </Text>
+        </View>
+        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
+          <CloseButton label="关闭" onPress={closeManual} />
         </View>
       </Modal>
     </View>

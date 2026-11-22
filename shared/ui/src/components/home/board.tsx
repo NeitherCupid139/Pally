@@ -1,6 +1,6 @@
 // home/board.tsx —— 主页看板三列（等待 / 进行中 / 今日完成）（自 Home.tsx 拆出，纯搬移）。
 
-import { Scroll, Text, View, type JSX } from "nsh"
+import { Text, View, type JSX } from "nsh"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import Avatar from "../Avatar"
@@ -143,13 +143,10 @@ export function BoardColumn(props: {
         <If
           when={props.desktop}
           else={
-            // 移动端同款处理：视口右扩 12、卡片内缩 12。
-            <Scroll
-              style={{ flex: 1, minHeight: 0, marginRight: -12 }}
-              contentStyle={{ gap: 8, paddingRight: 12 }}
-            >
+            // 移动端整页已由外层 ScrollShadow 纵向滚动，列内不再嵌套 Scroll。
+            <View style={{ gap: 8 }}>
               {cards()}
-            </Scroll>
+            </View>
           }
         >
           {/* 渐隐滚动。

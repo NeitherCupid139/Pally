@@ -205,6 +205,22 @@ pub struct ChatMessagesResult {
     pub messages: Vec<ChatMessageView>,
 }
 
+/// `chat.messages.delete` —— 删除指定助理的一条或多条对话消息（按 feed seq）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessagesDelete {
+    #[serde(flatten, default)]
+    pub meta: RequestMeta,
+    pub bot_id: String,
+    pub seqs: Vec<i64>,
+}
+
+/// `chat.messages.delete` 的响应。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessagesDeleted {
+    pub bot_id: String,
+    pub deleted: usize,
+}
+
 /// `task.list` / `task.show`
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskList {
