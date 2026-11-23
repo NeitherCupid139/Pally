@@ -45,7 +45,15 @@ import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
-import { FOCUS_RING, MOTION_FEEDBACK, TCssEase, TDuration, TEase } from "../../../components/src/kit/motion"
+import {
+  FOCUS_RING,
+  MOTION_FEEDBACK,
+  SPRING_SNAPPY,
+  TCssEase,
+  TDuration,
+  TEase,
+  createExitPresence,
+} from "../../../components/src/kit/motion"
 import { BubbleTail, FloatingBubbleRow, StreamWord, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { T } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
@@ -314,6 +322,42 @@ export function replyAfterWork(
   return latest
 }
 
+/** 输入框上方的提示条（编辑 / 引用 / 语音异常）：进入轻微上浮淡入，退出
+ *  150ms 淡出略收后再卸载——此前 `<If>` 直接切换，一帧闪没。 */
+function BannerSlot(props: { open: () => boolean; children: JSX.Element }) {
+  // 离场用临界阻尼弹簧：连点开关被打断时速度连续，不出现「瞬移再重启」。
+  const presence = createExitPresence(() => props.open(), { duration: 260 })
+  const enter = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], translateY: [4, 0] },
+      duration: TDuration.fast,
+      easing: TEase.smoothOut,
+    },
+  })
+  let wasExiting = false
+  effect(() => {
+    if (presence.exiting()) {
+      wasExiting = true
+      void enter.play({
+        keyframes: { opacity: [1, 0], translateY: [0, -2] },
+        spring: SPRING_SNAPPY,
+      })
+    } else if (wasExiting) {
+      wasExiting = false
+      void enter.play({
+        keyframes: { opacity: [0, 1], translateY: [4, 0] },
+        duration: TDuration.fast,
+        easing: TEase.smoothOut,
+      })
+    }
+  })
+  return (
+    <If when={presence.mounted()}>
+      <View style={[{ alignSelf: "stretch" }, enter.style]}>{props.children}</View>
+    </If>
+  )
+}
+
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
@@ -499,7 +543,7 @@ function Composer(props: {
        （2026-11-15 人工指示：提示不挤在输入框里）。 */
     <View style={{ alignSelf: "stretch", gap: 8 }}>
       {/* 编辑态提示：发送会原地更新那条消息而不是新发一条；行尾 ✕ 退出编辑。 */}
-      <If when={!!props.editing?.()}>
+      <BannerSlot open={() => !!props.editing?.()}>
         <Alert
           status="accent"
           indicator="pencil"
@@ -509,9 +553,9 @@ function Composer(props: {
           closable
           onClose={() => props.onCancelEdit?.()}
         />
-      </If>
+      </BannerSlot>
       {/* 引用态提示：被引消息折成引用头，随下一条消息发给助理；行尾 ✕ 取消引用。 */}
-      <If when={!!props.quote?.()}>
+      <BannerSlot open={() => !!props.quote?.()}>
         <Alert
           status="accent"
           indicator="reply"
@@ -521,9 +565,9 @@ function Composer(props: {
           closable
           onClose={() => props.onCancelQuote?.()}
         />
-      </If>
+      </BannerSlot>
       {/* 语音识别异常提示（如系统未授权麦克风或语音识别）：简洁展示、可关闭，不再静默回落模拟文本。 */}
-      <If when={!!voice.error()}>
+      <BannerSlot open={() => !!voice.error()}>
         <Alert
           status="warning"
           title={voice.error() ?? ""}
@@ -531,7 +575,7 @@ function Composer(props: {
           closable
           onClose={() => voice.clearError()}
         />
-      </If>
+      </BannerSlot>
       {/* 统一输入框：语音输入直接在同一胶囊内点亮 VoiceBeam 底部光晕、逐字流式转写与 5 根声波按钮，不切换成独立弹窗卡片。 */}
       <VoiceBeam
         level={voice.level}
@@ -925,12 +969,14 @@ function HistoryVeilRow(props: {
 }
 
 /** 若有若无的薄雾历史对话浮层：从侧栏右侧边缘漫出，无硬边框与实底卡片，
- *  点击右侧渐隐区域或按 ESC 轻盈收起。 */
+ *  点击右侧渐隐区域或按 ESC 轻盈收起；`exiting` 时先播 150ms 淡出与左移再卸载。 */
 function HistoryVeil(props: {
   entries: () => HistoryEntry[]
   onClose: () => void
   onJump: (msgId: string) => void
   onFill: (text: string) => void
+  /** 离场中：整层随薄雾一起散去，播完由 Chat 卸载。 */
+  exiting?: () => boolean
 }) {
   const scrimMotion = createMotion({
     enter: {
@@ -945,6 +991,36 @@ function HistoryVeil(props: {
       duration: TDuration.slow,
       easing: TEase.smoothOut,
     },
+  })
+  let wasExiting = false
+  effect(() => {
+    const exiting = props.exiting?.() ?? false
+    if (exiting) {
+      wasExiting = true
+      void scrimMotion.play({
+        keyframes: { opacity: [1, 0] },
+        duration: TDuration.quick,
+        easing: TEase.smoothOut,
+      })
+      void columnMotion.play({
+        keyframes: { opacity: [1, 0], translateX: [0, -10] },
+        duration: TDuration.quick,
+        easing: TEase.smoothOut,
+      })
+    } else if (wasExiting) {
+      // 离场途中又被打开：从当前值补播入场，不留在半透明状态。
+      wasExiting = false
+      void scrimMotion.play({
+        keyframes: { opacity: [0, 1] },
+        duration: TDuration.slow,
+        easing: TEase.smoothOut,
+      })
+      void columnMotion.play({
+        keyframes: { opacity: [0, 1], translateX: [-14, 0] },
+        duration: TDuration.slow,
+        easing: TEase.smoothOut,
+      })
+    }
   })
 
   return (
@@ -1089,6 +1165,65 @@ function DayDivider(props: { label: () => string; dimmed?: () => boolean }) {
   )
 }
 
+/** 「回到底部」浮钮：进场轻微上浮淡入，离场 150ms 缩回淡出——此前 `<If>` 直接
+ *  卸载，一帧闪没（2026-11-22 人工指示统一离场口径）。 */
+function BackToBottom(props: { bottom: () => number; exiting: () => boolean; onPress: () => void }) {
+  const enter = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], translateY: [6, 0], scale: [0.94, 1] },
+      duration: TDuration.fast,
+      easing: TEase.smoothOut,
+    },
+  })
+  let wasExiting = false
+  effect(() => {
+    if (props.exiting()) {
+      wasExiting = true
+      // 连点上滚 / 回到底时用临界阻尼弹簧，中途被打断也不会瞬移。
+      void enter.play({
+        keyframes: { opacity: [1, 0], translateY: [0, 4], scale: [1, 0.97] },
+        spring: SPRING_SNAPPY,
+      })
+    } else if (wasExiting) {
+      // 离场途中又需要它（用户再次上滚）：从当前值补播入场。
+      wasExiting = false
+      void enter.play({
+        keyframes: { opacity: [0, 1], translateY: [6, 0], scale: [0.94, 1] },
+        duration: TDuration.fast,
+        easing: TEase.smoothOut,
+      })
+    }
+  })
+  return (
+    <View
+      role="button"
+      accessibilityLabel="回到底部"
+      onPress={props.onPress}
+      style={[
+        {
+          position: "absolute",
+          right: 18,
+          bottom: props.bottom(),
+          width: 36,
+          height: 36,
+          borderRadius: 18,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: "#fff",
+          boxShadow: "0 4px 14px -4px rgba(0,0,0,0.28), 0 0 0 0.5px rgba(0,0,0,0.08)",
+          ...MOTION_FEEDBACK,
+        },
+        enter.style,
+      ]}
+      hoverStyle={{ boxShadow: "0 6px 18px -4px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(0,0,0,0.1)" }}
+      activeStyle={{ transform: [{ scale: 0.92 }] }}
+      focusStyle={{ boxShadow: FOCUS_RING }}
+    >
+      <Icons name="chevron-down" size={17} color="rgba(0,0,0,0.6)" />
+    </View>
+  )
+}
+
 export default function Chat(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
   bot: () => Bot
@@ -1162,8 +1297,23 @@ export default function Chat(props: {
   const scroller = signal<ListRef | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
   const composerH = signal(144) // 首帧兜底，onLayout 量到后替换
-  /** 是否滚在离底部 NEAR_BOTTOM_PX 内（List 的 onScrollEnd 汇报）：离底才弹「回到底部」。 */
+  /** 是否滚在离底部 NEAR_BOTTOM_PX 内（List 的 onScroll 汇报）：离底才弹「回到底部」。 */
   const nearBottom = signal(true)
+  /** 浮钮的离场存在性：贴回底部时先播 150ms 缩回再卸载。 */
+  const backToBottom = createExitPresence(() => !nearBottom(), { duration: 260 })
+  /** List 最近一次汇报的原生内容高 / 视口高（onScroll）：离底判定不再按行高估算。 */
+  const NEAR_BOTTOM_PX = 160
+  let lastContentH = 0
+  let lastViewH = 0
+  const updateNearBottom = (y: number) => {
+    if (lastContentH <= 0 || lastViewH <= 0) {
+      if (!nearBottom()) nearBottom.set(true)
+      return
+    }
+    const max = Math.max(0, lastContentH - lastViewH)
+    const near = max - y <= NEAR_BOTTOM_PX
+    if (near !== nearBottom()) nearBottom.set(near)
+  }
   const flashId = signal<string | null>(null)
   let flashTimer: ReturnType<typeof setTimeout> | null = null
   const clearFlash = () => {
@@ -1209,6 +1359,8 @@ export default function Chat(props: {
   const windowLimit = signal(CHAT_WINDOW_SIZE)
   /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿。 */
   const historyOpen = signal(false)
+  /** 离场存在性：收起时先播 150ms 淡出再卸载（不再一帧闪没）。 */
+  const historyPresence = createExitPresence(() => historyOpen())
   const historyPick = signal<{ text: string; nonce: number } | null>(null)
   /** 多选删除模式状态与待确认删除的消息 id 列表。 */
   const selectMode = signal(false)
@@ -1350,16 +1502,30 @@ export default function Chat(props: {
     return rows
   })
 
-  // 新消息、打字状态或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
+  // 贴底交给 `List` 的原生 `maintainVisibleContentPosition`（淡入中的回复、底栏
+  // 高度变化都由它在原生侧保持可见内容贴底）。这里只补两件事：
+  //  1. 切助理 / 首次挂载：直接落到最新一条（不跟原生贴底打架，也不用动画）。
+  //  2. 自己刚发出新消息：跟到底——用户刚发言就是要看回复（离底时也跟）。
+  // 此前每次消息数 / typing / replying / 底栏高度变化都强制 `scrollToEnd`，
+  // 与原生贴底两套叠加，长会话里会互相回弹（2026-11-22 人工指示）。
+  let lastBotScrollId = ""
+  effect(() => {
+    const id = bot().id
+    if (props.onboarding?.()) return
+    const s = scroller()
+    if (!s || !id || id === lastBotScrollId) return
+    lastBotScrollId = id
+    const t = setTimeout(() => s.scrollToEnd({ animated: false }), 0)
+    return () => clearTimeout(t)
+  })
+  let lastUserScrollId = ""
   effect(() => {
     if (props.onboarding?.()) return
-    void bot().id
-    void bot().messages.length
-    void props.typing()
-    void props.replying?.()
-    void replyHandoff()?.id
-    void composerH()
-    if (bot().messages.length === 0 && !props.typing() && !props.replying?.()) return
+    const messages = bot().messages
+    const last = messages[messages.length - 1]
+    const id = last && last.kind === "user" ? last.id : ""
+    if (!id || id === lastUserScrollId) return
+    lastUserScrollId = id
     const s = scroller()
     if (!s) return
     const t = setTimeout(() => s.scrollToEnd({ animated: true }), 30)
@@ -1481,6 +1647,8 @@ export default function Chat(props: {
     if (hasReplyAfterLastUser() && !toolRunning) return false
     return !!props.replying?.() || !!props.typing() || !!workLabel()
   }
+  /** 三点气泡的离场存在性：真实回复落字时原地淡出再卸载。 */
+  const typingPresence = createExitPresence(() => typingBubble())
 
   effect(() => {
     const currentBot = bot()
@@ -1518,7 +1686,10 @@ export default function Chat(props: {
     handoffTimer = setTimeout(() => {
       handoffTimer = null
       if (replyHandoff()?.id === reply.id) replyHandoff.set(null)
-    }, 520)
+      // 交接只需盖住气泡的入场动画（约 200ms）：此前固定 520ms，落字后要
+      // 等半拍才换成真实气泡旁边的列表行，连续对话里有明显的卡顿感
+      // （2026-11-22 人工指示收紧到 180–220ms）。
+    }, 200)
   })
   /** 紧凑态显示的一行：有任务时只说「任务」（具体步骤在消息流尾部），空闲显示名字。 */
   const islandLabel = () =>
@@ -1560,26 +1731,24 @@ export default function Chat(props: {
     islandOpen()
       ? { w: openW(), h: openH(), r: ISLAND_OPEN_R }
       : { w: compactW(), h: ISLAND_COMPACT_H, r: ISLAND_COMPACT_R }
-  const wakeIsland = () => {
+  // 单个 effect 统一计算目标尺寸，且仅在 w/h/r 真正变化时才触发一次原生
+  // 补间——此前拆成「开关 / 名字 / IM 徽标」三个 effect，切助理或任务状态
+  // 变化时常在同一拍里连调多次 animateLayout（2026-11-22 人工指示）。
+  let lastIslandSize = { w: islandW(), h: islandH(), r: islandR() }
+  effect(() => {
     const target = islandTarget()
+    if (
+      target.w === lastIslandSize.w &&
+      target.h === lastIslandSize.h &&
+      target.r === lastIslandSize.r
+    ) {
+      return
+    }
+    lastIslandSize = target
     islandW.set(target.w)
     islandH.set(target.h)
     islandR.set(target.r)
-    islandRef()?.animateLayout({ type: "spring", stiffness: 380, damping: 34 })
-  }
-  effect(() => {
-    islandOpen()
-    wakeIsland()
-  })
-  // 名字 ↔ 活动文案切换（任务开始 / 结束、标题更新）时重新对准紧凑态宽度。
-  effect(() => {
-    void islandLabel()
-    wakeIsland()
-  })
-  // 绑定的 IM 通道变化（通讯页绑定 / 解绑）时同样重新对准。
-  effect(() => {
-    void imBadges().length
-    wakeIsland()
+    islandRef()?.animateLayout(SPRING_SNAPPY)
   })
   /** 内容交叉淡化：紧凑层退、展开层进（两棵树常挂，高度裁掉多余部分）。 */
   const compactFade = createAnimatedValue(1)
@@ -1861,19 +2030,21 @@ export default function Chat(props: {
       </View>
 
       {/* 引导流是固定短序列，保留 ScrollShadow 的完整挂载，保证交互脚本与
-          逐步揭示的卡片都能命中；正式会话才走原生 List 虚拟化。 */}
+          逐步揭示的卡片都能命中；正式会话才走原生 List 虚拟化。
+          滚动区**在底栏上方截止**（`marginBottom`）：底栏是绝对定位的浮层，
+          内容滚到视口底部时会被它盖住、点不到（2026-11-22 实测「跳过气泡
+          体验」落在底栏占位文案上）；让滚动区自己结束在浮层上沿，逐步教程
+          的按钮始终可点。 */}
       <If when={!!props.onboarding?.()}>
         <ScrollShadow
           scrollerRef={(r) => scroller.set(r as unknown as ListRef)}
           onNearBottomChange={(near) => nearBottom.set(near)}
           scrollbar={false}
-          style={{ flex: 1, minHeight: 0 }}
+          style={{ flex: 1, minHeight: 0, marginBottom: composerH() }}
           contentStyle={{
-            maxWidth: 1200,
             width: "100%",
-            alignSelf: "center",
-            paddingHorizontal: 8,
-            paddingBottom: composerH(),
+            paddingHorizontal: 12,
+            paddingBottom: 24,
             paddingTop: 24,
             gap: 6,
           }}
@@ -1916,8 +2087,8 @@ export default function Chat(props: {
               )
             }
           </Each>
-          <If when={typingBubble()}>
-            <TypingBubble label={workLabel} />
+          <If when={typingPresence.mounted()}>
+            <TypingBubble label={workLabel} exiting={typingPresence.exiting} />
           </If>
           <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
         </ScrollShadow>
@@ -1933,21 +2104,23 @@ export default function Chat(props: {
         style={{
           flex: 1,
           minHeight: 0,
-          // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留 8pt。
-          maxWidth: 1200,
           width: "100%",
-          alignSelf: "center",
         }}
         contentStyle={{
-          paddingHorizontal: 8,
+          paddingHorizontal: 12,
           paddingBottom: props.noBots?.() ? 24 : composerH(),
           paddingTop: 24,
           gap: 6,
         }}
-        onScrollEnd={({ offset }) => {
-          const estimated = (streamRows()?.length ?? 0) * 88 + composerH() - windowSize().height
-          nearBottom.set(offset.y >= Math.max(0, estimated - 160))
+        onScroll={({ offset, contentSize, size }) => {
+          // 离底判定用原生的真实内容高与视口高（此前按「行数 × 88pt」估算总高，
+          // 长文本 / 富卡片时误差极大，「回到底部」会误闪）。只在状态翻转时
+          // 写信号，滚动本身不触发重渲染。
+          lastContentH = contentSize.height
+          lastViewH = size.height
+          updateNearBottom(offset.y)
         }}
+        onScrollEnd={({ offset }) => updateNearBottom(offset.y)}
         header={() => (
           <If when={hasMore()}>
             <View
@@ -1999,8 +2172,8 @@ export default function Chat(props: {
         )}
         footer={() => (
           <View style={{ width: "100%", gap: 6 }}>
-            <If when={typingBubble()}>
-              <TypingBubble label={workLabel} />
+            <If when={typingPresence.mounted()}>
+              <TypingBubble label={workLabel} exiting={typingPresence.exiting} />
             </If>
             <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
           </View>
@@ -2030,9 +2203,10 @@ export default function Chat(props: {
 
       {/* 历史对话薄雾浮层：在侧栏右侧的主对话区上方轻浮出一层半透明渐隐遮罩，
           历史上浮于左侧薄雾中，点击右侧或按 ESC 收起。 */}
-      <If when={historyOpen()}>
+      <If when={historyPresence.mounted()}>
         <HistoryVeil
           entries={historyEntries}
+          exiting={historyPresence.exiting}
           onClose={() => historyOpen.set(false)}
           onJump={(id) => void jumpToHistoryMessage(id)}
           onFill={(text) => {
@@ -2042,32 +2216,14 @@ export default function Chat(props: {
         />
       </If>
 
-      {/* 回到底部：离底超过一段缓冲才弹（ScrollShadow 汇报），点了回到最新。
-          顶在底栏上方，不遮输入框；新消息自动滚到底时它自己消失。 */}
-      <If when={!nearBottom()}>
-        <View
-          role="button"
-          accessibilityLabel="回到底部"
+      {/* 回到底部：离底超过一段缓冲才弹（List 汇报），点了回到最新。
+          顶在底栏上方，不遮输入框；贴回底部时浮钮缩回淡出后卸载。 */}
+      <If when={backToBottom.mounted()}>
+        <BackToBottom
+          bottom={() => composerH() + 12}
+          exiting={backToBottom.exiting}
           onPress={() => scroller()?.scrollToEnd({ animated: true })}
-          style={{
-            position: "absolute",
-            right: 18,
-            bottom: composerH() + 12,
-            width: 36,
-            height: 36,
-            borderRadius: 18,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "#fff",
-            boxShadow: "0 4px 14px -4px rgba(0,0,0,0.28), 0 0 0 0.5px rgba(0,0,0,0.08)",
-            ...MOTION_FEEDBACK,
-          }}
-          hoverStyle={{ boxShadow: "0 6px 18px -4px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(0,0,0,0.1)" }}
-          activeStyle={{ transform: [{ scale: 0.92 }] }}
-          focusStyle={{ boxShadow: FOCUS_RING }}
-        >
-          <Icons name="chevron-down" size={17} color="rgba(0,0,0,0.6)" />
-        </View>
+        />
       </If>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，

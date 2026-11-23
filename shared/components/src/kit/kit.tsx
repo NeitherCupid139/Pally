@@ -4,12 +4,22 @@
 // 色值按 oklch 主题变量精确换算成 sRGB（soft 档保留 alpha），尺寸 / 圆角 /
 // 字号按桌面档。各套件页不自己调色，一律从这里取。
 
-import { Overlay, Text, View, colorScheme, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
+import { Overlay, Text, View, colorScheme, effect, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
-import { FOCUS_RING, MOTION_FEEDBACK, SPIN_DURATION, TDuration, dropdownEnterMotion, tooltipEnterMotion } from "./motion";
+import {
+	FOCUS_RING,
+	MOTION_FEEDBACK,
+	SPIN_DURATION,
+	TDuration,
+	createExitPresence,
+	dropdownEnterMotion,
+	dropdownEnterSpec,
+	overlayExitSpec,
+	tooltipEnterMotion,
+} from "./motion";
 
 /** 浅色档：套件主题色板。 */
 const T_LIGHT = {
@@ -362,10 +372,28 @@ export function DemoBlock(props: {
  * Overlay **不继承触发器宽度**，固定宽的直接给数；随容器撑满的（stretch）
  * 按所在容器算好传定值。菜单内容（MenuBody / SuggestPopover / DatePickerBody
  * 等）是自带底色阴影的整卡，不用再包样式。 */
-/** 锚定浮层表面：每次挂载按 transitions.dev 05-menu-dropdown 入场（scale 0.97→1，250ms）。 */
-function PopoverSurface(props: { placement: Placement; style?: ViewStyle; children: JSX.Element | JSX.Element[] }) {
+/** 锚定浮层表面：每次挂载按 transitions.dev 05-menu-dropdown 入场（scale 0.97→1，250ms）；
+ *  `exiting` 时先播 150ms 离场（1 → 0.97 + 透明归 0），播完父级才卸载。 */
+function PopoverSurface(props: {
+	placement: Placement;
+	style?: ViewStyle;
+	exiting?: () => boolean;
+	children: JSX.Element | JSX.Element[];
+}) {
 	const offsetY = props.placement === "top" ? 4 : -4;
 	const enter = dropdownEnterMotion(offsetY);
+	let wasExiting = false;
+	effect(() => {
+		const exiting = props.exiting?.() ?? false;
+		if (exiting) {
+			wasExiting = true;
+			void enter.play(overlayExitSpec());
+		} else if (wasExiting) {
+			// 离场途中又被打开：从当前值补播入场，不留在半透明状态。
+			wasExiting = false;
+			void enter.play(dropdownEnterSpec(offsetY));
+		}
+	});
 	return (
 		<View style={[props.style ?? {}, enter.style]}>
 			{props.children}
@@ -386,18 +414,30 @@ export function KitPopover(props: {
 	children: JSX.Element | JSX.Element[];
 }) {
 	const placement = props.placement ?? "bottom";
+	// 锚点没就位（还没布局）时先不挂；离场途中锚点若被卸载，沿用最后一枚
+	// 好锚点——否则 Overlay 会在空锚上重新定位、闪到角落。
+	let lastAnchor: ViewRef | null = null;
+	const anchor = () => {
+		const node = props.anchor();
+		if (node) lastAnchor = node;
+		return node ?? lastAnchor;
+	};
+	const presence = createExitPresence(() => props.open() && !!props.anchor());
 	return (
-		<If when={props.open() && !!props.anchor()}>
+		<If when={presence.mounted()}>
 			<Overlay
-				anchor={props.anchor() ?? null}
+				anchor={anchor()}
 				placement={placement}
 				align={props.align ?? "start"}
 				offset={props.offset ?? 6}
+				// 贴边留 8pt：窄窗口里锚点靠右时，面板会被推到窗口内，而不是被裁掉
+				// （贴纸选择器 328pt 宽，锚在气泡右上角，窗口 390pt 时右半截整个看不见）。
+				margin={8}
 				onPressOutside={props.onClose}
 				onCancel={props.onClose}
 				style={{ width: props.width }}
 			>
-				<PopoverSurface placement={placement} style={props.style}>
+				<PopoverSurface placement={placement} style={props.style} exiting={presence.exiting}>
 					{props.children}
 				</PopoverSurface>
 			</Overlay>

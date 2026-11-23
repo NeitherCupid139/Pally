@@ -71,13 +71,17 @@ function normalizeToolKey(tool: string): string {
 /** 工具名 → 用户看得懂的动作名 + 行首图标（不暴露原始编码）。 */
 export function toolMeta(tool: string): { title: string; sub?: string; icon: IconsName; mcp: boolean } {
 	if (tool.startsWith("mcp__")) {
+		// `mcp__<server>__<tool>`：server 与 tool 都折成可读文案，不露出下划线编码。
 		const rest = tool.slice(5)
 		const cut = rest.indexOf("__")
 		const server = cut >= 0 ? rest.slice(0, cut) : rest
+		const name = cut >= 0 ? rest.slice(cut + 2) : ""
 		const cleanServer = server.replace(/[_-]+/g, " ").trim()
+		const cleanName = name.replace(/[_-]+/g, " ").trim()
+		const sub = [cleanServer, cleanName].filter(Boolean).join(" · ")
 		return {
-			title: "调用外部工具",
-			sub: cleanServer || undefined,
+			title: "MCP 调用",
+			sub: sub || undefined,
 			icon: "plug",
 			mcp: true,
 		}

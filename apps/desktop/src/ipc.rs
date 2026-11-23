@@ -7,9 +7,9 @@
 //! 原生专用接口（`approval.*` / `secret.set` / `secret.clear`）必须带
 //! `x-pally-native: 1`（P0.11：这些接口不对 TSX 模块开放）。
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::relay_e2e;
@@ -542,6 +542,31 @@ fn open_sse_relay(
     )))
 }
 
+/// JSON 请求共用的 loopback 连接池（HTTP Keep-Alive）：壳的轮询一拍要打十几个
+/// 端点，此前每请求都 `TcpStream::connect` + `Connection: close`——16 次 TCP
+/// 握手 + 一堆 TIME_WAIT 全是白付的。连接池让同端点的请求复用连接（COMPAT
+/// C-60 的「探测连接直接发请求」只是它的一半）。重定向关掉：契约端点不 30x，
+/// 真给了就按响应体处理，不静默跟随。
+static LOOPBACK_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+
+fn loopback_agent() -> ureq::Agent {
+    LOOPBACK_AGENT
+        .get_or_init(|| {
+            ureq::AgentBuilder::new()
+                .redirects(0)
+                .max_idle_connections(8)
+                .max_idle_connections_per_host(8)
+                .build()
+        })
+        .clone()
+}
+
+/// 一次性 agent（连接池可能被 `pally serve` 重启断掉——传输失败时用它重试，
+/// 「过期连接」不等于「本机下线」，不能直接掉进 Relay 回退）。
+fn fresh_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().redirects(0).build()
+}
+
 /// 发一次 IPC 请求，返回响应 JSON（`ApiResponse` 信封原样交回）。
 ///
 /// `native_only = true` 的调用带 `x-pally-native: 1`——只有宿主原生界面
@@ -556,7 +581,7 @@ pub fn request(
     request_with_timeout(ep, method, path, body, native_only, Duration::from_secs(10))
 }
 
-/// 同 [`request`]，但读写超时可调——语音转写 / 流式收尾要等上游，10s 不够。
+/// 同 [`request`]，但超时可调——语音转写 / 流式收尾要等上游，10s 不够。
 pub fn request_with_timeout(
     ep: &Endpoint,
     method: &str,
@@ -565,52 +590,49 @@ pub fn request_with_timeout(
     native_only: bool,
     timeout: Duration,
 ) -> Result<serde_json::Value, String> {
-    // 本机优先（loopback 直连）；连不上且有云端 Relay 配置 → 走 HTTPS 回退
-    // （P1.1 壳切云端端点：远端 agent 经 TunnelDO 暴露同一契约）。
-    // 探测用的连接不复扔：直接拿它发请求（每请求少一次 TCP 握手——轮询一拍
-    // 最多 12 个端点，翻倍的开销全在这；COMPAT C-60）。
-    let mut stream = match TcpStream::connect(&ep.addr) {
-        Ok(s) => s,
-        Err(local_err) => {
-            if let Some(relay) = &ep.relay {
-                return request_relay(relay, method, path, body, native_only);
+    // 本机优先（loopback 直连，Keep-Alive 池复用连接）；连不上且有云端 Relay
+    // 配置 → 走 HTTPS 回退（P1.1 壳切云端端点：远端 agent 经 TunnelDO 暴露
+    // 同一契约）。
+    let url = format!("http://{}{}", ep.addr, path);
+    let mk_req = |agent: ureq::Agent| -> ureq::Request {
+        let mut req = agent
+            .request(method, &url)
+            .set("Content-Type", "application/json")
+            .set("x-pally-token", &ep.token)
+            .timeout(timeout);
+        if native_only {
+            req = req.set("x-pally-native", "1");
+        }
+        req
+    };
+    let body_text = body.map(|b| b.to_string()).unwrap_or_default();
+    let resp = match mk_req(loopback_agent()).send_string(&body_text) {
+        Ok(response) => response,
+        // 非 2xx 也带着 API 信封，不能当传输失败（ureq 2 的 Status 语义）。
+        Err(ureq::Error::Status(_, response)) => response,
+        Err(_) => {
+            // 池连接可能已被对端关掉（`pally serve` 重启过）：用一次性连接重试
+            // 一次，再失败才按「连不上本机」处理。
+            match mk_req(fresh_agent()).send_string(&body_text) {
+                Ok(response) => response,
+                Err(ureq::Error::Status(_, response)) => response,
+                Err(local_err) => {
+                    if let Some(relay) = &ep.relay {
+                        return request_relay(relay, method, path, body, native_only);
+                    }
+                    return Err(format!("连不上 {}：{local_err}", ep.addr));
+                }
             }
-            return Err(format!("连不上 {}：{local_err}", ep.addr));
         }
     };
-    let body = body.map(|b| b.to_string()).unwrap_or_default();
-    let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nx-pally-token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n",
-        body.len(),
-        addr = ep.addr,
-        token = ep.token,
-    );
-    if native_only {
-        req.push_str("x-pally-native: 1\r\n");
-    }
-    req.push_str("\r\n");
-    req.push_str(&body);
-
-    stream
-        .set_read_timeout(Some(timeout))
-        .and_then(|()| stream.set_write_timeout(Some(timeout)))
-        .map_err(|e| e.to_string())?;
-    stream
-        .write_all(req.as_bytes())
-        .map_err(|e| format!("请求写入失败：{e}"))?;
 
     let mut raw = Vec::new();
-    stream
+    resp.into_reader()
         .read_to_end(&mut raw)
         .map_err(|e| format!("响应读取失败：{e}"))?;
     let text = String::from_utf8_lossy(&raw);
-    let payload = text
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b)
-        .ok_or("响应缺少分隔符")?;
-
-    let v: serde_json::Value = serde_json::from_str(payload.trim())
-        .map_err(|e| format!("响应不是 JSON：{e}（前 200 字节：{:.200}）", payload.trim()))?;
+    let v: serde_json::Value = serde_json::from_str(text.trim())
+        .map_err(|e| format!("响应不是 JSON：{e}（前 200 字节：{:.200}）", text.trim()))?;
     if v["status"] == "err" {
         if path.starts_with("/v1/collaboration/") {
             return Err(format!("PALLY_COLLAB_API_ERROR:{}", v["error"]));

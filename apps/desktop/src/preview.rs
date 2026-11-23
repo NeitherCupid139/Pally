@@ -42,6 +42,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -50,9 +51,12 @@ use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::{
     define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use nsh_platform_macos::objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+use nsh_platform_macos::objc2_app_kit::{
+    NSBackingStoreType, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+};
 use nsh_platform_macos::objc2_foundation::{
-    NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURLRequest, NSURL,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURLRequest,
+    NSURL,
 };
 use objc2_web_kit::{
     WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebView,
@@ -71,6 +75,10 @@ const WORK_DIR_TTL: Duration = Duration::from_secs(10);
 
 /// `GET /v1/resources` 里允许预览的工作区列表短 TTL 缓存（进程内单份）。
 static WORK_DIRS: Mutex<Option<(Instant, Vec<PathBuf>)>> = Mutex::new(None);
+
+/// 预览窗口序号：`windowWillClose:` 里按它对位 `PREVIEWS` 条目——文件模式的
+/// origin 全是 `None`，按 origin 找会摘错窗口。
+static PREVIEW_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 校验通过的目标：canonicalize 过的文件 + 只授予读权限的目录。
 #[derive(Debug)]
@@ -329,6 +337,7 @@ fn make_window(
     Retained<NSWindow>,
     Retained<WKWebView>,
     Retained<PreviewNavigationDelegate>,
+    u64,
 ) {
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1024.0, 720.0));
     // SAFETY: 主线程 + 两个类的指定初始化器（`WKWebViewConfiguration` 的
@@ -358,15 +367,23 @@ fn make_window(
     window.setContentView(Some(&webview));
 
     // 导航闸门按窗口存放：ivars 在 `init` 之前填好，selector 由 `define_class!`
-    // 生成；delegate 是 weak 属性，它的 `Retained` 由 `PREVIEWS` 持有。
-    let this =
-        PreviewNavigationDelegate::alloc(mtm).set_ivars(PreviewNavigationDelegateIvars { origin });
+    // 生成；delegate 是 weak 属性，它的 `Retained` 由 `PREVIEWS` 持有——条目在
+    // `windowWillClose:` 里摘除（窗口 / WKWebView / WebContent 随之释放）。
+    let token = PREVIEW_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+    let this = PreviewNavigationDelegate::alloc(mtm).set_ivars(PreviewNavigationDelegateIvars {
+        origin,
+        token,
+        window: window.clone(),
+    });
     // SAFETY: 主线程 + ivars 已初始化；`init` 只是 NSObject 的指定初始化器。
     let delegate: Retained<PreviewNavigationDelegate> = unsafe { msg_send![super(this), init] };
     // SAFETY: `navigationDelegate` 是 weak 属性——delegate 由 `PREVIEWS` 持有。
     unsafe { webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
+    // 关窗回收的入口（pip.rs 同款）：窗口 delegate 是 weak，`PREVIEWS` 里的
+    // 强引用负责让它活到关窗那一刻。
+    window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    (window, webview, delegate)
+    (window, webview, delegate, token)
 }
 
 /// 主线程：载入已校验的文件（读权限只到文件所在目录）。
@@ -380,7 +397,7 @@ fn present(target: Target) -> Result<(), String> {
         .and_then(|n| n.to_str())
         .unwrap_or("预览");
 
-    let (window, webview, delegate) = make_window(mtm, &format!("预览 · {name}"), None);
+    let (window, webview, delegate, token) = make_window(mtm, &format!("预览 · {name}"), None);
 
     let file_url = NSURL::fileURLWithPath(&NSString::from_str(file));
     let dir_url = NSURL::fileURLWithPath(&NSString::from_str(dir));
@@ -391,6 +408,7 @@ fn present(target: Target) -> Result<(), String> {
     window.makeKeyAndOrderFront(None);
     PREVIEWS.with(|p| {
         p.borrow_mut().push(OpenPreview {
+            token,
             _window: window,
             _delegate: delegate,
         });
@@ -410,7 +428,7 @@ fn present_url(target: UrlTarget) -> Result<(), String> {
         target.host.clone()
     };
 
-    let (window, webview, delegate) = make_window(
+    let (window, webview, delegate, token) = make_window(
         mtm,
         &format!("预览 · {display_host}:{}", target.port),
         Some((target.host, target.port)),
@@ -424,6 +442,7 @@ fn present_url(target: UrlTarget) -> Result<(), String> {
     window.makeKeyAndOrderFront(None);
     PREVIEWS.with(|p| {
         p.borrow_mut().push(OpenPreview {
+            token,
             _window: window,
             _delegate: delegate,
         });
@@ -433,23 +452,30 @@ fn present_url(target: UrlTarget) -> Result<(), String> {
 
 /// 已打开的预览窗口（主线程局内）。**引用必须留着**：`navigationDelegate`
 /// 是 weak，WKWebView 不持有它在 Rust 侧的 `Retained`，扔了就悬垂。
+/// 条目由 `windowWillClose:` 按 token 自摘——摘除即整条释放窗口与
+/// WebContent 进程（此前只增不减，关掉的预览常驻内存）。
 struct OpenPreview {
+    token: u64,
     _window: Retained<NSWindow>,
     _delegate: Retained<PreviewNavigationDelegate>,
 }
 
 thread_local! {
-    /// 预览窗口只增不减：用户关掉窗口后对象仍留着（最多几个，成本可忽略），
-    /// 避免在 WebKit 回调里踩到已释放的窗口/ delegate。
+    /// 预览窗口表：开窗登记、`windowWillClose:` 按 token 摘除。窗口与
+    /// delegate 的强引用都在这里，条目一摘，整条 WebKit 对象链随之释放。
     static PREVIEWS: RefCell<Vec<OpenPreview>> = const { RefCell::new(Vec::new()) };
 }
 
-/// 导航 delegate 的 ivars：本窗口允许的 origin。
+/// 导航 delegate 的 ivars：本窗口允许的 origin + 关窗回收所需的窗口与序号。
 ///
-/// 文件模式是 `None`（只放行 `file:`）；URL 模式是目标 dev server 的
+/// `origin`：文件模式是 `None`（只放行 `file:`）；URL 模式是目标 dev server 的
 /// `(host, port)`（host 已规范化：IPv6 不带方括号）。
 struct PreviewNavigationDelegateIvars {
     origin: Option<(String, u16)>,
+    /// 本窗口的强引用（随 delegate 走）：关窗时先摘 WebKit 回调再释放窗口。
+    window: Retained<NSWindow>,
+    /// `PREVIEWS` 对位序号（文件模式的 origin 全是 `None`，不能按 origin 摘）。
+    token: u64,
 }
 
 define_class!(
@@ -468,6 +494,30 @@ define_class!(
     struct PreviewNavigationDelegate;
 
     unsafe impl NSObjectProtocol for PreviewNavigationDelegate {}
+
+    unsafe impl NSWindowDelegate for PreviewNavigationDelegate {
+        /// 关窗：切断 WebKit 异步回调（停加载 + 摘导航 delegate），再从
+        /// `PREVIEWS` 摘掉本条目——窗口 / WKWebView / WebContent 进程内存随之
+        /// 释放。此前条目只增不减，每个关掉的预览窗都常驻一份 WebContent
+        /// （50–150 MB 量级，长时间用预览会持续吃内存）。
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: Option<&NSNotification>) {
+            // 先取本地副本：摘条目会释放本 delegate（最后一个强引用就在
+            // `PREVIEWS` 里），之后不再碰 self——与 pip.rs 的关窗清理同款。
+            let window = self.ivars().window.clone();
+            let token = self.ivars().token;
+            if let Some(view) = window.contentView() {
+                let none: Option<&ProtocolObject<dyn WKNavigationDelegate>> = None;
+                // SAFETY: contentView 就是建窗时塞进去的 WKWebView；主线程
+                // 回调，两个 selector 都是 WebKit 文档明示的回收动作。
+                unsafe {
+                    let _: () = msg_send![&view, stopLoading];
+                    let _: () = msg_send![&view, setNavigationDelegate: none];
+                }
+            }
+            PREVIEWS.with_borrow_mut(|slots| slots.retain(|p| p.token != token));
+        }
+    }
 
     unsafe impl WKNavigationDelegate for PreviewNavigationDelegate {
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
@@ -581,7 +631,10 @@ mod tests {
         let agent_work = TempDir::new("agent");
         let file = agent_work.write("card.html", 0);
         let target = validate_in(
-            &[default_work.path().to_path_buf(), agent_work.path().to_path_buf()],
+            &[
+                default_work.path().to_path_buf(),
+                agent_work.path().to_path_buf(),
+            ],
             as_str(&file),
         )
         .expect("助理绑定工作区内的 HTML 应通过");

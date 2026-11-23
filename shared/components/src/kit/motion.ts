@@ -14,10 +14,13 @@
 import {
   createAnimatedValue,
   createMotion,
+  effect,
   reduceMotion,
+  signal,
   type AnimatedValue,
   type Easing,
   type Motion,
+  type MotionSpec,
   type ViewStyle,
 } from "nsh"
 
@@ -142,56 +145,63 @@ export function enterMotion(distance: number = REVEAL_OFFSET, duration: number =
 }
 
 /** 聊天气泡入场（助理左侧 / 用户右侧）：轻微缩放 + 上浮 + 侧向滑入 + 淡入。
- *  与 transitions.dev 令牌（--duration-medium / --ease-smooth-out）对齐，
- *  开启「减少动态效果」时自动直达终态。 */
-export function bubbleEnterMotion(side: "left" | "right"): Motion {
-  const fromX = side === "left" ? -TDistance.base : TDistance.base
-  const fromY = side === "left" ? 14 : 16
-  return createMotion({
-    enter: {
-      keyframes: {
-        opacity: [0, 1],
-        translateX: [fromX, 0],
-        translateY: [fromY, 0],
-        scale: [0.93, 1],
-      },
-      duration: side === "left" ? TDuration.medium : 320,
-      easing: TEase.smoothOut,
+ *  高频反馈收紧到 220–260ms、6–8pt、0.97（2026-11-22 人工指示：连续收发时
+ *  原来的 320–350ms / 14–16pt / 0.93 显得慢而重）。开启「减少动态效果」时
+ *  自动直达终态。 */
+export function bubbleEnterSpec(side: "left" | "right"): MotionSpec {
+  return {
+    keyframes: {
+      opacity: [0, 1],
+      translateX: [side === "left" ? -TDistance.small : TDistance.small, 0],
+      translateY: [side === "left" ? 7 : 8, 0],
+      scale: [TScale.medium, 1],
     },
-  })
+    duration: side === "left" ? 240 : 230,
+    easing: TEase.smoothOut,
+  }
+}
+
+export function bubbleEnterMotion(side: "left" | "right"): Motion {
+  return createMotion({ enter: bubbleEnterSpec(side) })
 }
 
 /** 06-modal：模态框从中心放大入场（scale 0.96 → 1，250ms smooth-out）。 */
+export function modalEnterSpec(): MotionSpec {
+  return {
+    keyframes: { opacity: [0, 1], scale: [TScale.large, 1] },
+    duration: TDuration.fast,
+    easing: TEase.smoothOut,
+  }
+}
+
 export function modalEnterMotion(): Motion {
-  return createMotion({
-    enter: {
-      keyframes: { opacity: [0, 1], scale: [TScale.large, 1] },
-      duration: TDuration.fast,
-      easing: TEase.smoothOut,
-    },
-  })
+  return createMotion({ enter: modalEnterSpec() })
 }
 
 /** 模态框背景幕淡入（150ms smooth-out）。 */
+export function backdropEnterSpec(): MotionSpec {
+  return {
+    keyframes: { opacity: [0, 1] },
+    duration: TDuration.quick,
+    easing: TEase.smoothOut,
+  }
+}
+
 export function backdropEnterMotion(): Motion {
-  return createMotion({
-    enter: {
-      keyframes: { opacity: [0, 1] },
-      duration: TDuration.quick,
-      easing: TEase.smoothOut,
-    },
-  })
+  return createMotion({ enter: backdropEnterSpec() })
 }
 
 /** 05-menu-dropdown：锚定下拉/气泡卡入场（scale 0.97 → 1，250ms smooth-out）。 */
+export function dropdownEnterSpec(offsetY: number = -TDistance.micro): MotionSpec {
+  return {
+    keyframes: { opacity: [0, 1], scale: [TScale.medium, 1], translateY: [offsetY, 0] },
+    duration: TDuration.fast,
+    easing: TEase.smoothOut,
+  }
+}
+
 export function dropdownEnterMotion(offsetY: number = -TDistance.micro): Motion {
-  return createMotion({
-    enter: {
-      keyframes: { opacity: [0, 1], scale: [TScale.medium, 1], translateY: [offsetY, 0] },
-      duration: TDuration.fast,
-      easing: TEase.smoothOut,
-    },
-  })
+  return createMotion({ enter: dropdownEnterSpec(offsetY) })
 }
 
 /** 17-tooltip：悬浮提示显现（scale 0.98 → 1，150ms ease-out）。 */
@@ -229,14 +239,16 @@ export function panelRevealMotion(distance: number = TDistance.medium): Motion {
 }
 
 /** 08-page-side-by-side：并排子页切换（±8pt 平移 + 淡入，250ms smooth-out）。 */
+export function pageSlideSpec(direction: 1 | -1 = 1): MotionSpec {
+  return {
+    keyframes: { opacity: [0, 1], translateX: [direction * TDistance.base, 0] },
+    duration: TDuration.fast,
+    easing: TEase.smoothOut,
+  }
+}
+
 export function pageSlideMotion(direction: 1 | -1 = 1): Motion {
-  return createMotion({
-    enter: {
-      keyframes: { opacity: [0, 1], translateX: [direction * TDistance.base, 0] },
-      duration: TDuration.fast,
-      easing: TEase.smoothOut,
-    },
-  })
+  return createMotion({ enter: pageSlideSpec(direction) })
 }
 
 /** 03-notification-badge：通知红点弹出（scale 0 → 1，500ms bounce）。 */
@@ -308,4 +320,93 @@ export const REVEAL_HIDDEN: ViewStyle = {
 export const REVEAL_SHOWN: ViewStyle = {
   opacity: 1,
   transform: [{ translateY: 0 }],
+}
+
+/* ------------------------------------------------------------------ 离场（enter 的反向） */
+
+/** 临界阻尼弹簧：快速连点的开关（灵动岛、底栏提示条、回到底部浮钮）用它，中途
+ *  被打断时速度连续，不会「瞬移一下再重启」。 */
+export const SPRING_SNAPPY = { stiffness: 380, damping: 34 } as const
+/** 面板列的展开 / 收起：比控件弹簧软一点，避免聊天列被推得发飘。 */
+export const SPRING_PANEL = { stiffness: 360, damping: 34 } as const
+
+/** 浮层离场：1 → 0.97 收缩 + 透明归 0（150ms，比入场略快）。 */
+export function overlayExitSpec(scale: number = TScale.medium): MotionSpec {
+  return {
+    keyframes: { opacity: [1, 0], scale: [1, scale] },
+    duration: TDuration.quick,
+    easing: TEase.smoothOut,
+  }
+}
+
+/** 背景幕离场（150ms smooth-out）。 */
+export function backdropExitSpec(): MotionSpec {
+  return {
+    keyframes: { opacity: [1, 0] },
+    duration: TDuration.quick,
+    easing: TEase.smoothOut,
+  }
+}
+
+/**
+ * 离场存在性：`open()` 变 false 后先让挂载多留 `duration` 毫秒（子组件在这段
+ * 时间里播自己的 exitMotion），播完才让 `mounted()` 落 false——整棵子树随后卸载。
+ *
+ * 为什么需要它：此前全站浮层都是 `<If when={open()}>` 直接卸载——进来有放大 /
+ * 淡入，关掉时一帧闪没，视觉上像被硬切。TaskDetailPage 的「先播 150ms 离场
+ * 再卸载」是唯一正确的一条，这里把它做成通用口径。
+ *
+ * - `open()` 在离场途中重新变 true：取消计时、`exiting()` 立刻回 false（子组件
+ *   看到 `exiting()` 回 false 会把 exitMotion 收回到终态）。
+ * - `reduceMotion()`：直接卸载，不等计时器（无动画就无离场可看）。
+ * - 组件本身卸载时清掉计时器，不留悬空回调。
+ */
+export function createExitPresence(
+  open: () => boolean,
+  opts: { duration?: number } = {},
+): { mounted: () => boolean; exiting: () => boolean } {
+  const duration = opts.duration ?? TDuration.quick
+  // effect 里只读 `open()` / `reduceMotion()`，挂载与离场两个值用局部镜像读写，
+  // 不在 effect 里回读自己写的信号（否则每次切换都会多跑一轮）。
+  let mountedNow = open()
+  let exitingNow = false
+  const mounted = signal(mountedNow)
+  const exiting = signal(exitingNow)
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const cancel = () => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
+  const setMounted = (next: boolean) => {
+    if (mountedNow === next) return
+    mountedNow = next
+    mounted.set(next)
+  }
+  const setExiting = (next: boolean) => {
+    if (exitingNow === next) return
+    exitingNow = next
+    exiting.set(next)
+  }
+  effect(() => {
+    const isOpen = open()
+    if (isOpen) {
+      cancel()
+      setExiting(false)
+      setMounted(true)
+      return
+    }
+    if (!mountedNow || exitingNow) return
+    if (reduceMotion() || duration <= 0) {
+      setMounted(false)
+      return
+    }
+    setExiting(true)
+    timer = setTimeout(() => {
+      timer = null
+      setMounted(false)
+      setExiting(false)
+    }, duration)
+  })
+  effect(() => () => cancel())
+  return { mounted, exiting }
 }

@@ -11,6 +11,7 @@
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { announce, computed, effect, setColorScheme, signal, untracked, View, type JSX, type Signal } from "nsh"
+import { Scrollbar } from "nsh/base"
 import { FullscreenCelebration } from "../../components/src/kit/kit-interactive"
 import { Modal } from "../../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../../components/src/native"
@@ -174,6 +175,48 @@ function legacySticker(raw: Message): Message {
   return next
 }
 
+// 全局滚动条主题：仅原地淡入淡出（entrance: "fade"），避免滚动条出现时突兀的跨方向弹跳/滑入动画。
+Scrollbar.setTheme({
+  mode: "scrolling",
+  motion: {
+    idle: 1000,
+    enter: 120,
+    exit: 240,
+    entrance: "fade",
+    thumbHoverEntrance: "fade",
+  },
+  minThumbLength: 48,
+  vertical: {
+    style: {
+      position: "absolute",
+      top: 6,
+      bottom: 6,
+      right: 2,
+      width: 10,
+      padding: 2,
+    },
+    thumbStyle: {
+      width: "100%",
+      borderRadius: 999,
+      backgroundColor: "rgba(0,0,0,0.22)",
+    },
+  },
+  horizontal: {
+    style: {
+      position: "absolute",
+      left: 6,
+      right: 6,
+      bottom: 2,
+      height: 10,
+      padding: 2,
+    },
+    thumbStyle: {
+      height: "100%",
+      borderRadius: 999,
+      backgroundColor: "rgba(0,0,0,0.22)",
+    },
+  },
+})
 
 export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
 
@@ -246,16 +289,42 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
   // 前插 + 整体持久化）。这里按固定 id 清掉，避免假「日程助理」等永久混在用户
   // 数据里；真实 bot 的 id 是 `uid("b")` 随机后缀，不会撞上。
   const SAMPLE_BOT_IDS = ["b-calendar", "b-dev", "b-mail", "b-trip", "b-health"]
+  /** Bot 持久化的键：索引（id 顺序）+ 每个助理一份正文。
+   *
+   * 为什么拆（2026-11-22 人工指示）：此前全部助理的历史消息合成一个 JSON——
+   * 任何一条消息变动（回填 feedSeq、贴贴纸、来新消息）都要把**全部会话历史**
+   * 整份序列化并写盘，长会话里每个字都在付「O(全部历史)」的税。拆开后一次
+   * 写入只序列化变化的那一个助理；索引只在增删助理时改。旧键
+   * `pally.bots`（Bot[]）首次启动时一次迁移到新格式，保留不删作兜底。 */
+  const BOTS_INDEX_KEY = "pally.bots.index"
+  const botKey = (id: string) => `pally.bot.${id}`
+  /** 存量单个助理 → 当前形状：删样例、补头像 entity、旧表情回应收敛成贴纸。 */
+  const parseStoredBot = (raw: string | null): Bot | null => {
+    if (!raw) return null
+    try {
+      const b = JSON.parse(raw) as Bot
+      if (!b || typeof b !== "object" || typeof b.id !== "string") return null
+      if (SAMPLE_BOT_IDS.includes(b.id)) return null
+      // 头像模型迁移：旧 Look（shape/face）一次性补 entity。
+      // 同时把旧的表情回应收敛成一张贴纸（legacySticker）。
+      return {
+        ...b,
+        ...normalizeLook(b),
+        messages: (b.messages ?? []).map(legacySticker),
+      }
+    } catch {
+      /* 坏数据：当它不存在 */
+      return null
+    }
+  }
+  /** 旧格式（全部助理一个数组）：只用于一次性迁移。 */
   const parseStoredBots = (raw: string | null): Bot[] => {
     if (!raw) return []
     try {
       const parsed = JSON.parse(raw) as Bot[]
       if (!Array.isArray(parsed) || parsed.length === 0) return []
       return parsed
-        .filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
-        // 头像模型迁移：旧 Look（shape/face）一次性补 entity，随后由
-        // 下面的 debounce effect 自然写回存储（颜色原样保留为氛围色）。
-        // 同时把旧的表情回应收敛成一张贴纸（legacySticker）。
+        .filter((b) => b && !SAMPLE_BOT_IDS.includes(b.id))
         .map((b) => ({
           ...b,
           ...normalizeLook(b),
@@ -266,11 +335,44 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
       return []
     }
   }
+  /** 索引（id 列表）；缺键 / 旧格式 / 坏数据 = null（走旧格式迁移）。 */
+  const parseBotsIndex = (raw: string | null): string[] | null => {
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (!Array.isArray(parsed)) return null
+      return parsed.filter((id): id is string => typeof id === "string" && id !== "")
+    } catch {
+      return null
+    }
+  }
+  /** 已落盘的每个助理对象（同一引用 = 没变过）与索引（id 顺序）：
+   *  只序列化 / 写盘真正变化的那一份（identity 比对，O(助理数) 且零序列化）。 */
+  const savedBotRefs = new Map<string, Bot>()
+  let savedIndexIds = ""
   void Promise.all([
     getItem(OB_KEY).catch(() => null),
+    getItem(BOTS_INDEX_KEY).catch(() => null),
     getItem("pally.bots").catch(() => null),
-  ]).then(([obRaw, botsRaw]) => {
-    const cleaned = parseStoredBots(botsRaw)
+  ]).then(async ([obRaw, indexRaw, legacyRaw]) => {
+    const ids = parseBotsIndex(indexRaw)
+    let cleaned: Bot[] = []
+    if (ids) {
+      const rows = await Promise.all(ids.map((id) => getItem(botKey(id)).catch(() => null)))
+      cleaned = rows.map(parseStoredBot).filter((b): b is Bot => b !== null)
+      for (const b of cleaned) savedBotRefs.set(b.id, b)
+    } else {
+      // 旧格式（一个数组）：一次迁移到「索引 + 每助理一份」，之后不再走这里。
+      cleaned = parseStoredBots(legacyRaw)
+      if (cleaned.length > 0) {
+        await Promise.all(
+          cleaned.map((b) => {
+            savedBotRefs.set(b.id, b)
+            return setItem(botKey(b.id), JSON.stringify(b)).catch(() => {})
+          }),
+        )
+      }
+    }
     if (cleaned.length > 0) {
       bots.set(cleaned)
       if (!cleaned.some((b) => b.id === activeId())) {
@@ -297,25 +399,47 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
       connsLoaded.set(true)
     })
     .catch(() => connsLoaded.set(true))
-  // 持久化三件套：effect 里只读 signal 注册依赖，JSON.stringify 挪进 500ms
-  // debounce 回调——长会话里每条消息都会变 bots，全量序列化若在 effect 内同步
-  // 跑，就是「每条消息 O(全部历史)」的固定税；挪进回调后中间态完全不再付费，
-  // 落盘的也总是最后一次变化的最新状态（COMPAT C-60）。
+  // 持久化三件套：effect 里只读 signal 注册依赖，序列化与写盘挪进 500ms
+  // debounce 回调（COMPAT C-60）。助理按「索引 + 每助理一份」落盘：回调里只
+  // 序列化引用变过的那一个，没变的助理连 JSON.stringify 都不跑
+  // （2026-11-22：此前每条消息都把全部会话历史整份序列化）。
   let botsTimer: any
+  /** 把当前助理列表落盘：索引变化才写索引，引用变化才写该助理，删掉的清键。 */
+  const flushBots = () => {
+    const list = untracked(bots)
+    const ids = list.map((b) => b.id)
+    const index = JSON.stringify(ids)
+    if (index !== savedIndexIds) {
+      savedIndexIds = index
+      void setItem(BOTS_INDEX_KEY, index).catch(() => {})
+    }
+    const live = new Set(ids)
+    for (const b of list) {
+      if (savedBotRefs.get(b.id) === b) continue
+      savedBotRefs.set(b.id, b)
+      void setItem(botKey(b.id), JSON.stringify(b)).catch(() => {})
+    }
+    // 删掉的助理：它的键一并清掉（savedBotRefs 里留下且已不在列表中的）。
+    for (const id of Array.from(savedBotRefs.keys())) {
+      if (live.has(id)) continue
+      savedBotRefs.delete(id)
+      void removeItem(botKey(id)).catch(() => {})
+    }
+  }
   /** 关键变更（新建 / 删除助理）立即落盘，避免 500ms 防抖窗口内重启丢数据。 */
   const persistBotsNow = () => {
     if (botsTimer) {
       clearTimeout(botsTimer)
       botsTimer = undefined
     }
-    void setItem("pally.bots", JSON.stringify(untracked(bots))).catch(() => {})
+    flushBots()
   }
   effect(() => {
     void bots()
     if (!botsLoaded()) return
     if (botsTimer) clearTimeout(botsTimer)
     botsTimer = setTimeout(() => {
-      void setItem("pally.bots", JSON.stringify(bots())).catch(() => {})
+      flushBots()
     }, 500)
     return () => {
       if (botsTimer) clearTimeout(botsTimer)
@@ -1386,10 +1510,18 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
       clearTimeout(botsTimer)
       botsTimer = undefined
     }
+    // 每个助理各自的键（索引 + 正文）一并清掉；旧格式的合并键保留在清理名单里。
+    for (const id of untracked(bots).map((b) => b.id)) {
+      void removeItem(botKey(id)).catch(() => {})
+    }
+    savedBotRefs.clear()
+    savedIndexIds = ""
     for (const k of [
       OB_KEY,
       "bots.home.widgets",
+      "bots.home.widgets.v2",
       "pally.bots",
+      BOTS_INDEX_KEY,
       "pally.connections",
       "pally.prefs",
       "pally.sidebar_width",

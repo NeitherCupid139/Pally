@@ -9,13 +9,14 @@
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
+import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewRef, type ViewStyle } from "nsh"
 import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
-import { T, TShadow } from "../../../components/src/kit/kit"
+import { KitPopover, T, TShadow } from "../../../components/src/kit/kit"
+import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import { Markdown } from "../../../components/src/kit/kit-markdown"
 import {
   ChoiceCard,
@@ -126,7 +127,7 @@ import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { DocCard } from "../../../components/src/kit/kit-doc"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons, type IconsName } from "../../../components/src/Icons"
-import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, TCssEase, TDuration, bubbleEnterMotion, enterMotion, loopValue } from "../../../components/src/kit/motion"
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, TCssEase, TDuration, TEase, bubbleEnterMotion, enterMotion, loopValue, overlayExitSpec } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
@@ -421,8 +422,23 @@ function GooDots() {
  *  `label` 是 CLI 任务的活动步（运行命令 / 获取当前位置 / 排队中 / 思考中…）；
  *  纯对话回合可能为空——那就只显示三点，不冒充有具体动作。
  *  回复一落字，本气泡让位给真实正文（过渡由 WorkingStatus 的 reply 交接动画承担）。 */
-export function TypingBubble(props: { label?: () => string }) {
+export function TypingBubble(props: { label?: () => string; exiting?: () => boolean }) {
   const enter = enterMotion(6, 240)
+  // 真实回复落字时原地淡出（150ms），不再一帧消失（2026-11-22 人工指示）。
+  let wasExiting = false
+  effect(() => {
+    if (props.exiting?.()) {
+      wasExiting = true
+      void enter.play(overlayExitSpec())
+    } else if (wasExiting) {
+      wasExiting = false
+      void enter.play({
+        keyframes: { opacity: [0, 1], translateY: [6, 0] },
+        duration: 200,
+        easing: TEase.smoothOut,
+      })
+    }
+  })
   const label = () => (props.label?.() ?? "").trim()
   return (
     <FloatingBubbleRow floating style={{ alignSelf: "flex-start", paddingLeft: 8 }}>
@@ -484,10 +500,12 @@ export function WorkingStatus(props: {
     if (!reply || reply.id === animatedReplyId) return
     animatedReplyId = reply.id
     if (reduceMotion()) return
-    void dropScale.keyframes([0.45, 1.2, 0], { duration: 280, easing: EASE_ARRIVAL })
-    void dropOpacity.keyframes([1, 0], { duration: 180, delay: 70, easing: EASE_ARRIVAL })
-    void bubbleScale.keyframes([0.08, 1.04, 1], { duration: 420, delay: 120, easing: EASE_ARRIVAL })
-    void bubbleOpacity.keyframes([0, 1], { duration: 190, delay: 180, easing: EASE_ARRIVAL })
+    // 交接动画整体收到 ~200ms（与 Chat 里 replyHandoff 的 200ms 对齐）：
+    // 此前 520ms 的合成滴 + 展开，落字后要等半拍才换成真实气泡。
+    void dropScale.keyframes([0.45, 1.2, 0], { duration: 160, easing: EASE_ARRIVAL })
+    void dropOpacity.keyframes([1, 0], { duration: 120, delay: 20, easing: EASE_ARRIVAL })
+    void bubbleScale.keyframes([0.08, 1.04, 1], { duration: 240, delay: 40, easing: EASE_ARRIVAL })
+    void bubbleOpacity.keyframes([0, 1], { duration: 150, delay: 60, easing: EASE_ARRIVAL })
   })
   const isThinking = () => props.label() === "思考中…"
   return (
@@ -2071,8 +2089,7 @@ export default function MessageView(props: {
           a={props.a}
           spotlight={focused}
           onFanOpenChange={(open) => fanOpen.set(open)}
-          openMenu={() => menuOpen.set(true)}
-          menuPinned={() => menuOpen()}
+          menuActions={menuActions}
         />
       )
     case "approval":
@@ -2109,7 +2126,7 @@ export default function MessageView(props: {
       open={() => menuOpen()}
       onOpenChange={(open) => menuOpen.set(open)}
       actions={menuActions}
-      style={{ zIndex: fanOpen() ? 20 : undefined }}
+      style={{ zIndex: fanOpen() || !!m().sticker ? 20 : undefined }}
       trigger={
         <View
           ref={(node) => props.registerRow?.(m().id, node)}
@@ -2120,7 +2137,7 @@ export default function MessageView(props: {
             width: "100%",
             minWidth: 0,
             position: "relative",
-            zIndex: fanOpen() ? 20 : focused() ? 2 : 0,
+            zIndex: fanOpen() || !!m().sticker ? 20 : focused() ? 2 : 0,
             opacity: dimmed() ? SPOTLIGHT_DIM_OPACITY : 1,
             flexDirection: "row",
             alignItems: "center",
@@ -2197,7 +2214,7 @@ function UserView(props: {
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
-      style={[{ width: "100%", gap: 2, zIndex: fanOpen() ? 20 : undefined }, enter?.style ?? {}]}
+      style={[{ width: "100%", gap: 2, zIndex: fanOpen() || !!props.m().sticker ? 20 : undefined }, enter?.style ?? {}]}
     >
       <View
         style={{
@@ -2440,15 +2457,60 @@ function SystemView(props: {
   )
 }
 
+/** 气泡「更多」扇钮：用 KitPopover 锚定在按钮自身位置弹出菜单（不再借整行 ContextMenu，避免弹窗飘到行首）。 */
+function MoreMenuButton(props: {
+  actions: () => MessageMenuAction[]
+  onOpenChange?: (open: boolean) => void
+}) {
+  const open = signal(false)
+  const anchor = signal<ViewRef | null>(null)
+  const setOpenState = (next: boolean) => {
+    open.set(next)
+    props.onOpenChange?.(next)
+  }
+  const entries = (): MenuEntry[] =>
+    props.actions().flatMap((a) => [
+      ...(a.separated ? [{ label: "", separator: true } as MenuEntry] : []),
+      { label: a.label, icon: a.icon, danger: a.danger },
+    ])
+  return (
+    <View ref={(node) => anchor.set(node)} style={{ flexDirection: "row" }}>
+      <ActionFanButton
+        label="更多"
+        icon="ellipsis"
+        onPress={() => setOpenState(!open())}
+      />
+      <KitPopover
+        open={() => open()}
+        anchor={() => anchor()}
+        width={176}
+        placement="bottom"
+        align="end"
+        offset={6}
+        onClose={() => setOpenState(false)}
+      >
+        <MenuBody
+          width={176}
+          items={entries()}
+          picked={() => ""}
+          onPick={(label) => {
+            const act = props.actions().find((a) => a.label === label)
+            setOpenState(false)
+            act?.onSelect()
+          }}
+        />
+      </KitPopover>
+    </View>
+  )
+}
+
 function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
   bot: Bot
   a: Actions
   spotlight?: () => boolean
-  /** 打开整行共用的消息菜单（「更多」扇钮按下时）。 */
-  openMenu?: () => void
-  /** 菜单开着时扇面保持展开（ActionFan 的 pinned）。 */
-  menuPinned?: () => boolean
+  /** 「更多」扇钮菜单项（与右键 ContextMenu 共用同一份动作表）。 */
+  menuActions?: () => MessageMenuAction[]
   /** 扇面展开态回传，外层行据此抬 zIndex。 */
   onFanOpenChange?: (open: boolean) => void
 }) {
@@ -2462,6 +2524,7 @@ function BotView(props: {
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   const stickerPickerOpen = signal(false)
+  const moreMenuOpen = signal(false)
   /** 扇上的操作：贴纸 / 复制 / 引用 / 更多；重新生成、多选、删除都收进「更多」
    *  菜单（右键整行同一份）。弧上颗数在挂载时固定（ActionFan 按 acts.length 排弧）。 */
   const botFanActs = (): ActionFanAct[] => {
@@ -2481,6 +2544,7 @@ function BotView(props: {
             onStick={(emoji, origin) => {
               stickerPickerOpen.set(false)
               setPinned?.(false)
+              close()
               // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
               if (props.m().sticker?.e === emoji) {
                 props.a.stick(props.m().id, null)
@@ -2514,24 +2578,29 @@ function BotView(props: {
         ),
       },
     ]
-    // 扇上不再直接放重新生成 / 多选 / 删除：一颗「更多」开出整行共用的菜单。
-    acts.push({
-      id: "more",
-      label: "更多",
-      pinned: props.menuPinned,
-      node: () => (
-        <ActionFanButton
-          label="更多"
-          icon="ellipsis"
-          onPress={() => props.openMenu?.()}
-        />
-      ),
-    })
+    // 扇上不再直接放重新生成 / 多选 / 删除：一颗「更多」锚定自身弹出菜单。
+    if (props.menuActions && props.menuActions().length > 0) {
+      acts.push({
+        id: "more",
+        label: "更多",
+        pinned: () => moreMenuOpen(),
+        node: (_close, setPinned) => (
+          <MoreMenuButton
+            actions={props.menuActions!}
+            onOpenChange={(isOpen) => {
+              moreMenuOpen.set(isOpen)
+              setPinned?.(isOpen)
+            }}
+          />
+        ),
+      })
+    }
     return acts
   }
 
   return (
-    <View style={[{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6, zIndex: fanOpen() ? 20 : undefined }, enter?.style ?? {}]}>
+    // 有贴纸的行抬高：贴纸探出气泡下缘 34%，不抬就被下一行盖住——下半截点不到、看着像被裁掉。
+    <View style={[{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6, zIndex: fanOpen() || !!props.m().sticker ? 20 : undefined }, enter?.style ?? {}]}>
     {/* 悬停挂在外层列（范围含行下时间）；操作列与气泡垂直居中——时间移到
         行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。 */}
     <View

@@ -81,9 +81,10 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             else { return }
             let botId = args?["botId"] as? String
             let profile = args?["modelProfile"] as? String
+            let requestId = args?["requestId"] as? String
             var body: [String: Any] = [
                 "schema_version": 2,
-                "idempotency_key": Self.chatIdempotencyKey(botId: botId, prompt: prompt),
+                "idempotency_key": Self.chatIdempotencyKey(botId: botId, prompt: prompt, requestId: requestId),
                 "client": "ios-bridge",
                 "prompt": prompt,
                 "bot_id": botId.map { $0 as Any } ?? NSNull(),
@@ -98,6 +99,14 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 switch result {
                 case .failure(let e):
                     NSLog("pally: 发消息失败：\(e.message)")
+                    // 与桌面桥同形（bridge.rs chatSendError）：模块据此收起
+                    // 「正在回复」并亮可重试的错误条——否则 iOS 离线 / CLI
+                    // 报错时三点动画干等看门狗 15s，失败原因一个字都看不到。
+                    self.emitJSON("chatSendError", [
+                        "botId": botId ?? "default",
+                        "prompt": prompt,
+                        "error": e.message,
+                    ])
                 case .success(let data):
                     // 与桌面桥同形：`{messages, userSeq}`——模块据此回填 feed 与
                     // 刚发出那条用户消息的 feedSeq。
@@ -655,15 +664,21 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         }
     }
 
-    /// 聊天幂等键（AGENTS.md §3）：同一 (bot, prompt) 的重试必须复用。
-    /// FNV-1a 64——稳定、无依赖，客户端侧生成即可。
-    private static func chatIdempotencyKey(botId: String?, prompt: String) -> String {
+    /// 聊天幂等键（AGENTS.md §3）：与桌面桥 `ChatSendArgs::idempotency_key`
+    /// 同口径——携带 `requestId` 直接复用（同一次发送重试幂等）；缺省时在
+    /// FNV-1a 64 哈希后附毫秒时间戳，连续发送相同短语（「好的」「继续」）
+    /// 不至于撞键被 CLI 当重复请求吞掉（此前只有哈希，撞键已实际发生）。
+    private static func chatIdempotencyKey(botId: String?, prompt: String, requestId: String?) -> String {
+        if let requestId, !requestId.isEmpty {
+            return "ios-chat:" + requestId
+        }
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in "\(botId ?? ""):\(prompt):".utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 0x0000_0100_0000_01b3
         }
-        return "ios-chat:" + String(hash, radix: 16)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return "ios-chat:" + String(hash, radix: 16) + ":" + String(nowMs)
     }
 
     /// 发一帧连接器结果给模块（与 `connectorResult` 同形）。

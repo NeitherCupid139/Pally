@@ -17,9 +17,9 @@
 // 经触发器的 `tooltip` 属性挂载**——悬浮即现、离开即收、永不抢指针（2026-10-26
 // 人工报「onPress 切换不是悬浮触发」后改；此前是 KitPopover 点按开合 + 静态贴图）。
 
-import { Overlay, Text, View, signal, type JSX, type ViewRef } from "nsh";
+import { Overlay, Text, View, effect, signal, type JSX, type ViewRef } from "nsh";
 import { createAnimatedValue } from "nsh";
-import { PanResponder } from "nsh";
+import { PanResponder, reduceMotion } from "nsh";
 import { windowSize } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { shadow, space, text } from "./tokens";
@@ -27,17 +27,42 @@ import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, KitTooltip, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { Avatar, Chip } from "./kit-display";
-import { backdropEnterMotion, modalEnterMotion, toastEnterMotion } from "./motion";
+import {
+	backdropEnterMotion,
+	backdropExitSpec,
+	createExitPresence,
+	modalEnterMotion,
+	modalEnterSpec,
+	overlayExitSpec,
+	toastEnterMotion,
+	TEase,
+	TDuration,
+} from "./motion";
 
-/** 浮层卡通用框（06-modal：每次挂载从 scale 0.96 → 1，250ms smooth-out 入场）。 */
+/** 浮层卡通用框（06-modal：每次挂载从 scale 0.96 → 1，250ms smooth-out 入场；
+ *  `exiting` 时先播 150ms 离场（1 → 0.97 + 透明归 0），播完父级才卸载）。 */
 function OverlayCard(props: {
 	children: JSX.Element | JSX.Element[];
 	width?: number;
 	padding?: number;
 	/** 满幅：占满背景幕内容区（背景幕边距保留），同 AlertDialog 的 cover 档。 */
 	cover?: boolean;
+	/** 离场中（presence.exiting）：播 exitMotion，播完由父级卸载。 */
+	exiting?: () => boolean;
 }) {
 	const enter = modalEnterMotion();
+	let wasExiting = false;
+	effect(() => {
+		const exiting = props.exiting?.() ?? false;
+		if (exiting) {
+			wasExiting = true;
+			void enter.play(overlayExitSpec());
+		} else if (wasExiting) {
+			// 离场途中又被打开：从当前值补播入场，不留在半透明状态。
+			wasExiting = false;
+			void enter.play(modalEnterSpec());
+		}
+	});
 	const cardWidth = () =>
 		props.cover
 			? "100%"
@@ -67,13 +92,26 @@ function OverlayCard(props: {
 	);
 }
 
-/** 模态框背景幕：150ms smooth-out 淡入。 */
+/** 模态框背景幕：150ms smooth-out 淡入；`exiting` 时同样 150ms 淡出。 */
 function ModalBackdrop(props: {
 	justifyContent?: "flex-start" | "flex-end" | "center";
 	dimmed?: boolean;
+	/** 离场中（presence.exiting）：背景幕随卡片一起淡出。 */
+	exiting?: () => boolean;
 	children: JSX.Element | JSX.Element[];
 }) {
 	const fade = backdropEnterMotion();
+	let wasExiting = false;
+	effect(() => {
+		const exiting = props.exiting?.() ?? false;
+		if (exiting) {
+			wasExiting = true;
+			void fade.play(backdropExitSpec());
+		} else if (wasExiting) {
+			wasExiting = false;
+			void fade.play({ keyframes: { opacity: [0, 1] }, duration: TDuration.quick, easing: TEase.smoothOut });
+		}
+	});
 	const compact = () => windowSize().width < 640 || windowSize().height < 640;
 	return (
 		<View
@@ -104,8 +142,8 @@ function ModalBackdrop(props: {
 // ---------------------------------------------------------------------------
 
 /** 可复用 Modal（自 ModalDemo 提炼，2026-10-27）：背景幕满幅列居中 +
- * OverlayCard，关闭走 ESC / 卡内关闭钮。关闭时子树整体卸载（表单态
- * 不保留）。 */
+ * OverlayCard，关闭走 ESC / 卡内关闭钮。关闭时**先播 150ms 离场动画、播完才
+ * 卸载**子树（表单态不保留）。 */
 function Modal(props: {
 	open: () => boolean;
 	onClose: () => void;
@@ -117,11 +155,12 @@ function Modal(props: {
 	cover?: boolean;
 	children: JSX.Element | JSX.Element[];
 }) {
+	const presence = createExitPresence(() => props.open());
 	return (
-		<If when={props.open()}>
+		<If when={presence.mounted()}>
 			<Overlay onCancel={props.onClose}>
-				<ModalBackdrop>
-					<OverlayCard width={props.width} padding={props.padding} cover={props.cover}>
+				<ModalBackdrop exiting={presence.exiting}>
+					<OverlayCard width={props.width} padding={props.padding} cover={props.cover} exiting={presence.exiting}>
 						{props.children}
 					</OverlayCard>
 				</ModalBackdrop>
@@ -230,14 +269,16 @@ function AlertDialog(props: {
 	const palette = () => ALERT_DIALOG_ICON[status];
 	const width = ALERT_DIALOG_WIDTH[size];
 	const dimmed = props.backdrop !== "transparent";
+	const presence = createExitPresence(() => props.open());
 	return (
-		<If when={props.open()}>
+		<If when={presence.mounted()}>
 			<Overlay>
 				<ModalBackdrop
 					justifyContent={placement === "top" ? "flex-start" : placement === "bottom" ? "flex-end" : "center"}
 					dimmed={dimmed}
+					exiting={presence.exiting}
 				>
-					<OverlayCard width={width ?? undefined} cover={size === "cover"}>
+					<OverlayCard width={width ?? undefined} cover={size === "cover"} exiting={presence.exiting}>
 						{/* 关闭钮浮在卡内容之上：容器是卡的**第一个**子节点，同 zIndex 下
 						    后写的兄弟节点绘制在它上面——正文/标题一旦盖到右上角就
 						    把钮压住（2026-11-22 排查）。抬 zIndex 让它置顶。 */}
@@ -704,10 +745,33 @@ function BottomSheet(props: {
 	const offsets = heights.map((h) => maxH - h);
 	const dismissFloor = offsets[offsets.length - 1] + 60;
 	const y = createAnimatedValue(maxH);
+	/** 背景幕明暗：随打开 / 离场一起淡入淡出（此前是静态实底，开关时硬切）。 */
+	const dim = createAnimatedValue(0);
+	/** 离场存在性：关掉后先播 150ms 下滑 + 背景幕淡出，播完才卸载。 */
+	const presence = createExitPresence(() => props.open());
 	// JS 侧镜像当前 translateY（move 里自己 set，松手读 stop() 对齐弹簧中途）。
 	let grabOffset = maxH;
-	y.spring(offsets[0], { damping: 30, stiffness: 320 }).then(() => {
+	/** 手势拎过最低档关掉：离场只淡背景幕，不再把面板从屏下拎回来滑一遍。 */
+	let dismissedByDrag = false;
+	effect(() => {
+		if (!props.open()) return;
+		dismissedByDrag = false;
 		grabOffset = offsets[0];
+		if (reduceMotion()) {
+			y.set(offsets[0]);
+			dim.set(1);
+			return;
+		}
+		// 每次打开都从屏下弹到首档（此前只在挂载时弹一次，重开是瞬间出现）。
+		y.set(maxH);
+		dim.set(0);
+		void y.spring(offsets[0], { damping: 30, stiffness: 320 });
+		void dim.timing(1, { duration: TDuration.quick, easing: TEase.smoothOut });
+	});
+	effect(() => {
+		if (!presence.exiting()) return;
+		if (!dismissedByDrag) void y.timing(maxH, { duration: TDuration.quick, easing: TEase.smoothOut });
+		void dim.timing(0, { duration: TDuration.quick, easing: TEase.smoothOut });
 	});
 	const pan = PanResponder.create({
 		onMoveShouldSetPanResponder: () => true,
@@ -722,6 +786,7 @@ function BottomSheet(props: {
 		onPanResponderRelease: (_e, gs) => {
 			y.stop().then(({ value: v }) => {
 				if (v > dismissFloor || (gs.vy > 0.5 && v > offsets[offsets.length - 1] - 20)) {
+					dismissedByDrag = true;
 					props.onOpenChange(false);
 					return;
 				}
@@ -737,7 +802,7 @@ function BottomSheet(props: {
 		},
 	});
 	return (
-		<If when={props.open()}>
+		<If when={presence.mounted()}>
 			<Overlay onCancel={() => props.onOpenChange(false)}>
 				<View
 					style={{ position: "relative", width: windowSize().width, height: windowSize().height, pointerEvents: "box-none" }}
@@ -751,6 +816,7 @@ function BottomSheet(props: {
 							top: 0,
 							bottom: 0,
 							backgroundColor: T.backdrop,
+							opacity: dim,
 						}}
 					/>
 					<View

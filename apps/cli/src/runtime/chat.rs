@@ -48,9 +48,10 @@ const TURN_FAILURE_FEED: &str = "[回复失败] 本轮回复没能完成，请�
 
 /// dual 任务的系统提示词追加段（`run_task` / `continue_task` 挂）。
 pub const REPORT_ADDENDUM: &str = "\n\n## 双 Agent 模式（后台执行）\n\n\
-你在这条任务里是**后台执行 Agent**：前台对话助理已经立刻接话回应了用户，你的回复不会直接给用户，\
-而是作为「汇报」交给前台转达。汇报只写实质结论、工具结果、卡片围栏或交付物；寒暄与过程流水不要写。\
-若用户只是打招呼、闲聊、情绪寒暄或无需工具/卡片/深度处理就能直接回答的简单问题，不要重复作答，只回复：[无需汇报]\n\
+你在这条任务里是**后台执行 Agent**：前台对话助理会直接回复用户的日常对话与普通问答，你的回复不会直接给用户，\
+而是作为「汇报」交给前台转达。汇报只写实质结论、工具结果、卡片围栏或交付物；寒暄、确认收到与过程流水不要写。\
+若用户只是打招呼、闲聊、普通问答/解释/翻译等无需动用工具、连接器、卡片或长耗时处理的请求，\
+且你本轮未调用工具也没有新增卡片或交付物，不要重复作答，只回复：[无需汇报]\n\
 若这一轮没有任何需要转达给用户的新内容，也只回复：[无需汇报]";
 
 /// 用户回合等待首条回复的上限（秒）。超过就先返回，回复稍后经 feed 到达。
@@ -70,25 +71,29 @@ static NEXT_TICK_GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 /// Chat Agent 的系统提示词（前台规则）。Soul 与后台状态摘要由运行时另拼。
 const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
-直接和用户对话的只有你。另有一个后台执行 Agent 负责真正干活——规划、调工具、执行；\
+直接和用户对话的只有你。另有一个后台执行 Agent 负责需要调工具、读写文件、联网查询或长耗时执行的任务；\
 它的产出只会作为「汇报」发给你，由你转达。它永远不能直接回复用户。\n\n\
 你的回合都很短，按触发类型行事：\n\n\
-1. 用户消息到达：先立刻回应——像真人接话：确认要点、说出你打算怎么办。\
-不要长篇大论，不要替后台编造结果；后台还没汇报就说「我先看看进展」。\
-执行是后台的事，不要抢。\n\
+1. 用户消息到达：先判断是否需要后台工具、本地文件、联网/连接器查询、代码执行或卡片产出：\n\
+   - 若无需工具即可直接回答（打招呼、闲聊、知识问答、概念解释、翻译、润色、头脑风暴、简单计算等）：\
+直接自然回答用户的问题，绝不要说「后台我先盯着」「我先看看进展」「有动静马上同步」这类套话，\
+也绝不要把用户刚发的话复述一遍当回复。\n\
+   - 若确实需要后台调工具/查资料/改文件/执行长任务：简短自然地回应接下来要做的事，不要每次重复同一句套话，\
+也不要替后台编造还没查到的结果。\n\
 2. 后台汇报到达：先对照你上一条已经发给用户的回复——若你刚刚已经把问题回答清楚，\
 且这份汇报只是换个说法重复相同意思、没有新增工具结果 / 卡片围栏 / 关键数据，\
 必须只回复：[静默]，绝不要重复回复第二次。\
-若汇报带来了新结论或最终答复，在你的回复里写 {{report}}\
+若汇报带来了新的工具结果、卡片围栏或最终结论，在你的回复里写 {{report}}\
 （运行时会原样展开为汇报全文，包括卡片围栏），可以在前面加一句你自己的话；\
-若只是中间进展，用你自己的话一两句转述。没有值得转达的内容，只回复：[静默]\n\
-3. 进度检查触发：后台还在办。有值得说的新进展就简短说一句；没有就只回复：[静默]\n\n\
+若只是中间进展，用你自己的话一两句转述。没有值得转达的新内容，只回复：[静默]\n\
+3. 进度检查触发：只有在「后台状态」里看到具体的新工具进展、阶段结果或阻塞时才简短同步一句；\
+若只是排队中、刚启动或没有任何实质新进展，必须只回复：[静默]，绝不要发「还在盯着 / 有动静马上同步」等空转安抚。\n\n\
 工具（先回复用户，再动工具）：\n\
 - agent_steer：把用户排队中的消息立刻注入后台当前执行。用户改主意 / 纠错 / \
 催进度而后台还在按旧指令跑时用。\n\
 - agent_cancel：取消后台任务。只在用户明确说「停 / 不用了 / 算了」时用。\n\n\
 说话方式：口语、短句、像同一个真人（与 Soul 一致）。句句有回响：\
-用户的每条消息都要有回应，但回应要短。\
+用户的每条消息都要有回应，但回应要自然直接、不要模板化复读。\
 系统提示末尾带「相关网络梗」段时，按里面的「接法」自然接住，别解释梗、别反问。\n\n\
 贴纸（可选，点缀）：想对用户这句话表个态时，在回复末尾另起一段贴一张模切表情贴纸——\
 它会被贴到用户那条消息的右下角。格式是单独一个围栏：\n\
@@ -1084,13 +1089,17 @@ async fn chat_turn_inner(
             format!("[后台汇报 task={task_id}]\n{body}")
         }
         ChatTrigger::Tick { task_id } => format!(
-            "[进度检查 task={task_id}] 后台任务仍在执行。结合「后台状态」判断：\
-             有值得告诉用户的新进展就简短说一句；没有就只回复：{SILENT}"
+            "[进度检查 task={task_id}] 仅在「后台状态」出现具体的新工具产出、关键阶段变化或阻塞时才简短同步一句；\
+             若无实质新进展，必须只回复：{SILENT}（不要发送「还在盯着 / 有动静同步」等安抚套话）"
         ),
     };
 
+    let current_user_task = match &trigger {
+        ChatTrigger::User { task_id, .. } => task_id.as_deref(),
+        _ => None,
+    };
     let history = build_history(rt, bot, history_filter)?;
-    let mut system = build_system(rt, bot, &focus_task, &message);
+    let mut system = build_system(rt, bot, &focus_task, current_user_task, &message);
     if stream_context.is_some() {
         system.push_str(A2UI_STREAM_RULES);
     }
@@ -1639,10 +1648,10 @@ fn build_history_from_rows(
             HistoryFilter::ExcludeSeq(seq) if m.seq == seq => continue,
             _ => {}
         }
-        let role = if m.role == "assistant" {
-            "assistant"
-        } else {
-            "user"
+        let role = match m.role.as_str() {
+            "assistant" => "assistant",
+            "event" => "event",
+            _ => "user",
         };
         out.push((role.to_string(), m.text));
     }
@@ -1650,7 +1659,13 @@ fn build_history_from_rows(
 }
 
 /// 系统提示词：前台规则 + Soul（按 bot 归属，与后台任务同口径）+ 后台状态摘要。
-fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>, query: &str) -> String {
+fn build_system(
+    rt: &Arc<Runtime>,
+    bot: &str,
+    focus_task: &Option<String>,
+    current_user_task: Option<&str>,
+    query: &str,
+) -> String {
     let mut sp = String::from(CHAT_RULES);
     if let Ok(Some(soul)) = rt.store.soul_get(bot) {
         if !soul.trim().is_empty() {
@@ -1661,7 +1676,7 @@ fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>, query
     }
     sp.push_str(&format!(
         "\n\n## 后台状态（实时摘要，供判断与转述）\n\n{}",
-        background_digest(rt, bot)
+        background_digest(rt, bot, current_user_task)
     ));
     if let Some(tid) = focus_task {
         sp.push_str(&format!(
@@ -1675,7 +1690,11 @@ fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>, query
 
 /// 后台状态摘要：该 bot 的活跃任务 + 最近事件（工具步骤 / 消息预览 =
 /// 后台「思维链」的可读投影）+ 排队中的用户消息。没有活跃任务也要说明。
-fn background_digest(rt: &Arc<Runtime>, bot: &str) -> String {
+///
+/// `current_user_task`：刚由本条用户消息新建/派发的任务；若它尚处于 `Queued` 且
+/// 没有任何执行事件，说明它只是本轮消息的默认双写任务而非已在跑的重任务，
+/// 不当作「后台进行中的任务」展示，避免前台每次都下意识回复「后台我先盯着」。
+fn background_digest(rt: &Arc<Runtime>, bot: &str, current_user_task: Option<&str>) -> String {
     let active: Vec<Task> = rt
         .store
         .list_tasks(Some(20))
@@ -1688,9 +1707,16 @@ fn background_digest(rt: &Arc<Runtime>, bot: &str) -> String {
             )
         })
         .filter(|t| same_bot(&t.title, bot))
+        .filter(|t| {
+            if current_user_task == Some(t.id.as_str()) && t.state == TaskState::Queued {
+                rt.store.event_count(&t.id).unwrap_or(0) > 0
+            } else {
+                true
+            }
+        })
         .collect();
     if active.is_empty() {
-        return "后台当前没有进行中的任务。".to_string();
+        return "后台当前没有正在执行工具的任务。".to_string();
     }
     let mut s = String::from("后台进行中的任务：\n");
     for t in active {
@@ -2020,6 +2046,32 @@ mod report_tests {
             vec![
                 ("user".to_string(), "你好".to_string()),
                 ("assistant".to_string(), "你好！有什么我可以帮你的？".to_string()),
+            ]
+        );
+    }
+
+    /// 后台汇报事件行在上下文历史里保留 `event` 角色（不伪装成 `user`），
+    /// 防止模型把后台事件与用户发言混为一谈。
+    #[test]
+    fn build_history_preserves_event_role() {
+        let store = store();
+        let _u = store
+            .insert_chat_message("b1", "user", "查一下进度", None, now_ms())
+            .unwrap();
+        let _ev = store
+            .insert_chat_message("b1", "event", "[后台汇报 task=t1]\n已完成 50%", Some("t1"), now_ms())
+            .unwrap();
+        let _a = store
+            .insert_chat_message("b1", "assistant", "目前已完成一半。", None, now_ms())
+            .unwrap();
+        let rows = store.recent_chat_messages("b1", 20).unwrap();
+        let history = build_history_from_rows(rows, HistoryFilter::All);
+        assert_eq!(
+            history,
+            vec![
+                ("user".to_string(), "查一下进度".to_string()),
+                ("event".to_string(), "[后台汇报 task=t1]\n已完成 50%".to_string()),
+                ("assistant".to_string(), "目前已完成一半。".to_string()),
             ]
         );
     }

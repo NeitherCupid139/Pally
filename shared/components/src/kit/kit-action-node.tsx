@@ -19,9 +19,10 @@
 //    卡自己盖住，一块等价）。
 
 import { View, createAnimatedValue, effect, platform, reduceMotion, signal, type JSX } from "nsh";
-import { TDuration, TEase } from "./motion";
+import { Button } from "nsh/base";
+import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "./motion";
 import { Icons, type IconsName } from "../Icons";
-import { StyledButton, T } from "./kit";
+import { T } from "./kit";
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -84,6 +85,8 @@ export function ActionFan(props: {
 	children: JSX.Element
 	acts: ActionFanAct[]
 	corner?: "tl" | "tr"
+	/** 排列模式："fan" 沿圆角弧线展开（适合高卡片）；"row" 在气泡旁水平展开（不超出单行高度，避免被上下行遮挡或抢悬停）。 */
+	layout?: "fan" | "row"
 	/** 弧的张口（20–40，越大离卡越远）。 */
 	reach?: number
 	/** 弹簧劲度档（0–100）。 */
@@ -113,8 +116,11 @@ export function ActionFan(props: {
 	const on = signal(touch);
 	// 原生 UI 线程动画值：避免每帧通过 JS signal 重建按钮子树导致卡顿与无法点击。
 	const anims = Array.from({ length: n }, () => createAnimatedValue(touch ? 1 : 0));
-	const stiffness = 280 + clamp(bounce, 0, 100) * 2.2;
-	const damping = 26 - clamp(bounce, 0, 100) * 0.08;
+	// 出现稍慢、从容展开；消失利落快速收起。
+	const openStiffness = 190 + clamp(bounce, 0, 100) * 1.1;
+	const openDamping = 24 - clamp(bounce, 0, 100) * 0.06;
+	const openGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * 72;
+	const closeGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * 20;
 
 	let timers: number[] = [];
 	effect(() => {
@@ -122,15 +128,17 @@ export function ActionFan(props: {
 		timers = [];
 		const isOn = on();
 		props.onOpenChange?.(isOn);
-		const gap = still ? 0 : (clamp(stagger, 0, 100) / 100) * BEAT;
+		const gap = isOn ? openGap : closeGap;
 		for (let i = 0; i < n; i += 1) {
 			const place = isOn ? i : n - 1 - i;
 			const atMs = gap * place;
 			const run = () => {
 				if (still) {
 					anims[i].set(isOn ? 1 : 0);
+				} else if (isOn) {
+					void anims[i].spring(1, { stiffness: openStiffness, damping: openDamping });
 				} else {
-					void anims[i].spring(isOn ? 1 : 0, { stiffness, damping });
+					void anims[i].timing(0, { duration: 135, easing: TEase.out });
 				}
 			};
 			if (atMs <= 0) run();
@@ -143,6 +151,11 @@ export function ActionFan(props: {
 	});
 
 	let leaveTimer: number | null = null;
+	/** 指针是否真的在卡/扇范围里（由**外层**视图的 enter / leave 维护；扇层是
+	 *  外层的子视图，从扇钮移回气泡不触发外层 leave，指针状态不会丢）。收起
+	 *  一律要求指针真的离开过——防抖到点时人在气泡上就绝不收（2026-11-23 人工报
+	 *  「还没点到就收了 / 点了没用」）。 */
+	let pointerIn = false;
 	const cancelLeave = () => {
 		if (leaveTimer !== null) {
 			clearTimeout(leaveTimer);
@@ -151,38 +164,57 @@ export function ActionFan(props: {
 	};
 
 	const handleEnter = () => {
+		pointerIn = true;
 		cancelLeave();
 		if (!touch) on.set(true);
 	};
 
 	const handleLeave = () => {
+		pointerIn = false;
 		if (touch) return;
 		if (isPinned()) return;
 		cancelLeave();
-		// 边缘离开防抖（240ms）：避免指针在气泡边缘与外置扇钮之间移动或从边缘靠近时高频抖动闪烁
+		// 边缘离开防抖（220ms）：避免指针在气泡边缘与外置操作钮之间移动时闪烁，同时保持收起响应干脆。
 		leaveTimer = setTimeout(() => {
-			if (!isPinned()) {
+			if (!isPinned() && !pointerIn) {
 				on.set(false);
 			}
 			leaveTimer = null;
-		}, 240);
+		}, 220);
 	};
 
-	// 监听锁定状态（如表情/贴纸弹窗打开）：打开时强制展开，关闭后若指针未停留则防抖收起
+	/** 扇层的 leave：从扇钮移回气泡（仍是外层的子视图范围）不算离开，不动
+	 *  pointerIn，只走同一套防抖兜底。 */
+	const handleFanLeave = () => {
+		if (touch) return;
+		if (isPinned()) return;
+		cancelLeave();
+		leaveTimer = setTimeout(() => {
+			if (!isPinned() && !pointerIn) {
+				on.set(false);
+			}
+			leaveTimer = null;
+		}, 220);
+	};
+
+	// 监听锁定状态（如贴纸选择器 / 更多菜单打开）：打开时指针会移入独立 Overlay，
+	// 外层气泡可能收不到 mouseleave，因此锁定时先清掉 pointerIn（若之后指针真回到
+	// 气泡上，onMouseEnter 会重新置 true），避免浮层关闭后四颗按钮卡死常驻。
 	let wasPinned = false;
 	effect(() => {
 		const pinned = isPinned();
 		if (pinned) {
+			pointerIn = false;
 			cancelLeave();
 			on.set(true);
 		} else if (wasPinned && !pinned) {
 			cancelLeave();
 			leaveTimer = setTimeout(() => {
-				if (!isPinned()) {
+				if (!isPinned() && !pointerIn) {
 					on.set(false);
 				}
 				leaveTimer = null;
-			}, 280);
+			}, 140);
 		}
 		wasPinned = pinned;
 		return () => {
@@ -190,26 +222,47 @@ export function ActionFan(props: {
 		};
 	});
 
+	const isRow = props.layout === "row";
 	const off = gapPx(reach) + R;
 	const mid = ((c + off) * Math.PI) / 4;
-	const spots = Array.from({ length: n }, (_, i) =>
-		ride(mid + (i - (n - 1) / 2) * SPACING, c, off),
-	).map((s) => (props.corner === "tl" ? { x: -s.x, y: s.y } : s));
+	const ROW_GAP = 6;
+	const ROW_Y = R + 2;
+	const spots = isRow
+		? Array.from({ length: n }, (_, i) => {
+			const x = ROW_GAP + R + i * (DOT + ROW_GAP);
+			return { x: props.corner === "tl" ? -x : x, y: ROW_Y };
+		})
+		: Array.from({ length: n }, (_, i) =>
+			ride(mid + (i - (n - 1) / 2) * SPACING, c, off),
+		).map((s) => (props.corner === "tl" ? { x: -s.x, y: s.y } : s));
 
 	const deep = hideAt(c) / Math.SQRT2;
-	const hid = props.corner === "tl" ? { x: deep, y: deep } : { x: -deep, y: deep };
+	const hid = isRow
+		? { x: props.corner === "tl" ? R : -R, y: ROW_Y }
+		: props.corner === "tl" ? { x: deep, y: deep } : { x: -deep, y: deep };
 
-	// 扇层外接盒（含 16pt 余量）：给扇层实体尺寸而非 0×0，确保所有扇钮都在父视图命中范围内可正常点击。
+	// 扇层外接盒："row" 模式严格限制在 y ∈ [0, 40] 内（不向上探出到上一行气泡里）；
+	// "fan" 模式含 16pt 余量，确保所有扇钮都在父视图命中范围内可正常点击。
 	const BLEED = 16;
-	const box = spots.reduce(
-		(b, s) => ({
-			l: Math.min(b.l, s.x - R - BLEED),
-			r: Math.max(b.r, s.x + R + BLEED),
-			t: Math.min(b.t, s.y - R - BLEED),
-			d: Math.max(b.d, s.y + R + BLEED),
-		}),
-		{ l: Math.min(0, hid.x - R), r: Math.max(0, hid.x + R), t: Math.min(0, hid.y - R), d: Math.max(0, hid.y + R) },
-	);
+	const box = isRow
+		? spots.reduce(
+			(b, s) => ({
+				l: Math.min(b.l, s.x - R - 8),
+				r: Math.max(b.r, s.x + R + 8),
+				t: 0,
+				d: Math.max(b.d, s.y + R + 2),
+			}),
+			{ l: Math.min(0, hid.x - R), r: Math.max(0, hid.x + R), t: 0, d: ROW_Y + R + 2 },
+		)
+		: spots.reduce(
+			(b, s) => ({
+				l: Math.min(b.l, s.x - R - BLEED),
+				r: Math.max(b.r, s.x + R + BLEED),
+				t: Math.min(b.t, s.y - R - BLEED),
+				d: Math.max(b.d, s.y + R + BLEED),
+			}),
+			{ l: Math.min(0, hid.x - R), r: Math.max(0, hid.x + R), t: Math.min(0, hid.y - R), d: Math.max(0, hid.y + R) },
+		);
 
 	const fanBoxPos =
 		props.corner === "tl"
@@ -218,6 +271,7 @@ export function ActionFan(props: {
 
 	const closeFan = () => {
 		if (!isPinned()) {
+			pointerIn = false;
 			cancelLeave();
 			on.set(false);
 		}
@@ -246,10 +300,11 @@ export function ActionFan(props: {
 			<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
 			<View
 				onMouseEnter={handleEnter}
-				onMouseLeave={handleLeave}
+				onMouseLeave={handleFanLeave}
 				style={{
 					position: "absolute",
-					zIndex: 0,
+					zIndex: on() ? 2 : 0,
+					backgroundColor: on() ? "rgba(0,0,0,0.001)" : undefined,
 					pointerEvents: on() ? "auto" : "none",
 					...fanBoxPos,
 				}}
@@ -394,15 +449,32 @@ export function ActionFanButton(props: {
 	disabled?: boolean | (() => boolean)
 	onPress?: () => void
 }) {
+	const off = () => (typeof props.disabled === "function" ? props.disabled() : !!props.disabled);
+	const label = () => (typeof props.label === "function" ? props.label() : props.label);
 	return (
-		<StyledButton
-			label={props.label}
-			lead={<AnimatedFanIcon icon={props.icon} color={props.color} />}
-			iconOnly
-			size="md"
-			variant={2}
-			disabled={props.disabled}
-			onPress={props.onPress}
-		/>
+		<Button
+			accessibilityLabel={label()}
+			onPress={() => {
+				if (!off()) props.onPress?.();
+			}}
+			style={{
+				width: DOT,
+				height: DOT,
+				borderRadius: DOT / 2,
+				alignItems: "center",
+				justifyContent: "center",
+				backgroundColor: T.surface,
+				borderWidth: 1,
+				borderColor: T.border,
+				// 无投影（2026-11-22 人工指示）：气泡上方的操作钮不需要阴影，白底 + 描边足够。
+				opacity: off() ? 0.5 : 1,
+				...MOTION_FEEDBACK,
+			}}
+			hoverStyle={off() ? {} : { backgroundColor: T.defaultBg }}
+			activeStyle={off() ? {} : { backgroundColor: T.defaultHover, transform: [{ scale: 0.94 }] }}
+			focusStyle={off() ? {} : { boxShadow: FOCUS_RING }}
+		>
+			<AnimatedFanIcon icon={props.icon} color={props.color} />
+		</Button>
 	);
 }

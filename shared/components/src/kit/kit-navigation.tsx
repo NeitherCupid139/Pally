@@ -382,6 +382,10 @@ function Tabs(props: {
 	onChange?: (index: number) => void;
 	/** 深色底上用的配色（暗卡内部等）；默认浅色档。 */
 	tone?: "light" | "dark";
+	/** 浅色档覆盖：轨道底色（面板底部入口用白轨道）。 */
+	barColor?: string;
+	/** 浅色档覆盖：选中胶囊底色（面板底部入口用灰胶囊，2026-11-22 人工指示）。 */
+	pillColor?: string;
 	/** tablist 的无障碍名。 */
 	label?: string;
 	style?: ViewStyle;
@@ -398,8 +402,8 @@ function Tabs(props: {
 				fg: "#fcfcfc",
 			}
 		: {
-				bar: T.defaultBg,
-				pill: T.surface,
+				bar: props.barColor ?? T.defaultBg,
+				pill: props.pillColor ?? T.surface,
 				pillShadow: TShadow.surface,
 				muted: T.muted,
 				fg: T.foreground,

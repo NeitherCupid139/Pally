@@ -1050,10 +1050,12 @@ export function CommsPage(props: {
           scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
+          {/* 桥离线：只如实列出可接入的真实范围（连接动作要经本机 pally，
+              离线时给不可用的说明，不放假的「连接」按钮）。 */}
           <View
             style={{
               width: "100%",
-              gap: 8,
+              gap: 4,
               borderRadius: 12,
               borderWidth: 1,
               borderColor: "rgba(0,0,0,0.06)",
@@ -1078,7 +1080,46 @@ export function CommsPage(props: {
                 <Text style={{ fontSize: 13.5, fontWeight: "600" }}>通讯</Text>
               </View>
             </View>
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+              连接 pally 后，接入真实的 IM 会话：飞书 / 钉钉 / 微信（扫码或手填）、Telegram / Slack（手填 token）。
+            </Text>
           </View>
+          <Each of={IM_PROVIDER_ORDER} key={(p) => p}>
+            {(p) => {
+              const meta = () => IM_PROVIDERS[p()]
+              return (
+                <View
+                  style={{
+                    width: "100%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: "rgba(0,0,0,0.06)",
+                    backgroundColor: "#fff",
+                    padding: 12,
+                  }}
+                >
+                  <ImProviderIcon provider={p} size={28} radius={8} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
+                      {meta().label}
+                    </Text>
+                    <Text style={{ numberOfLines: 2, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+                      {meta().subtitle}
+                    </Text>
+                  </View>
+                  <Text style={{ flexShrink: 0, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
+                    未连接
+                  </Text>
+                </View>
+              )
+            }}
+          </Each>
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
+            WhatsApp 暂未接入（个人号协议受限）；iMessage 走系统分享，不在本页。
+          </Text>
         </ScrollShadow>
       </If>
 

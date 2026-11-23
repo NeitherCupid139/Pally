@@ -247,7 +247,24 @@ EOF
       ui)
         shift
         echo "📱 启动 shared/ui 界面开发宿主（含独立 mock 桥入口）..."
-        exec "$REAL_NSH" run "$REPO_ROOT/shared/ui/DevApp.tsx" "$@"
+        # 0.6.0 的开发宿主对单帧有 16 MiB 上限：Pally 的 debug 包
+        # （bundle.nshc + bundle.js.map）约 16.3 MB，超限后宿主连上即被掐断、
+        # 无限重连（日志只有 connected / disconnected）。`--release` 去掉行表与
+        # source map（约 1.7 MB），热重载与模拟桥照常。要给错误栈找回行号时显式
+        # 传 `--debug`（包体降到 16 MiB 以下时也可用）。
+        ui_args=()
+        ui_release=1
+        for ui_arg in "$@"; do
+          case "$ui_arg" in
+            --debug) ui_release=0 ;;
+            --release) ui_release=0; ui_args+=("$ui_arg") ;;
+            *) ui_args+=("$ui_arg") ;;
+          esac
+        done
+        if [ "$ui_release" = 1 ]; then
+          ui_args+=(--release)
+        fi
+        exec "$REAL_NSH" run "$REPO_ROOT/shared/ui/DevApp.tsx" "${ui_args[@]}"
         ;;
 
       gallery)

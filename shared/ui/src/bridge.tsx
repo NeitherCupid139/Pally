@@ -1220,30 +1220,62 @@ function applySnapshot(s: SnapshotPayload) {
           }
         }
       }
-      // 慢变四段与 tasks 段同纪律：内容没变不 set（快照里任意一段变化都会
-      // 重发整包，这几段若是新数组身份就会白白带动首页磁贴重算）。
-      // 缓存上次序列化串，每次快照只序列化新值一次。
+      // 慢变四段与 tasks 段同纪律：**按字段比对**，内容没变不 set。
+      // 此前对着上一份快照反复 JSON.stringify 新值做判重（reminders / 日历 /
+      // 账户 / 资源四段每帧都要整份序列化一次），长列表时是快照轮询的固定税
+      // （2026-11-22 人工指示）。字段比对只在真变化时 set，零序列化。
       if (s.reminders && Array.isArray(s.reminders.items)) {
         const next = s.reminders.items
-        const nextJson = JSON.stringify(next)
-        if (nextJson !== lastRemindersJson) {
-          lastRemindersJson = nextJson
+        const cur = liveReminders()
+        if (
+          !Array.isArray(cur) ||
+          cur.length !== next.length ||
+          cur.some(
+            (r, i) =>
+              r.id !== next[i]?.id ||
+              r.title !== next[i]?.title ||
+              r.due !== next[i]?.due ||
+              r.priority !== next[i]?.priority ||
+              r.list !== next[i]?.list ||
+              r.completed !== next[i]?.completed,
+          )
+        ) {
           liveReminders.set(next)
         }
       }
       if (s.calendar && Array.isArray(s.calendar.events)) {
         const next = s.calendar.events
-        const nextJson = JSON.stringify(next)
-        if (nextJson !== lastCalendarJson) {
-          lastCalendarJson = nextJson
+        const cur = liveCalendarEvents()
+        if (
+          !Array.isArray(cur) ||
+          cur.length !== next.length ||
+          cur.some(
+            (e, i) =>
+              e.id !== next[i]?.id ||
+              e.title !== next[i]?.title ||
+              e.start !== next[i]?.start ||
+              e.end !== next[i]?.end ||
+              e.location !== next[i]?.location ||
+              e.calendar !== next[i]?.calendar,
+          )
+        ) {
           liveCalendarEvents.set(next)
         }
       }
       if (s.account) {
-        const nextJson = JSON.stringify(s.account)
-        if (nextJson !== lastAccountJson) {
-          lastAccountJson = nextJson
-          liveAccount.set(s.account)
+        const next = s.account
+        const cur = liveAccount()
+        if (
+          !cur ||
+          cur.authenticated !== next.authenticated ||
+          cur.email !== next.email ||
+          cur.name !== next.name ||
+          cur.image !== next.image ||
+          cur.user_id !== next.user_id ||
+          cur.expires_at !== next.expires_at ||
+          cur.base !== next.base
+        ) {
+          liveAccount.set(next)
         }
         if (s.account.authenticated) {
           accountLoginPending.set(false)
@@ -1251,10 +1283,36 @@ function applySnapshot(s: SnapshotPayload) {
         }
       }
       if (s.resources) {
-        const nextJson = JSON.stringify(s.resources)
-        if (nextJson !== lastResourcesJson) {
-          lastResourcesJson = nextJson
-          liveResources.set(s.resources)
+        const next = s.resources
+        const cur = liveResources()
+        const pluginsChanged =
+          !cur ||
+          (cur.plugins?.length ?? 0) !== (next.plugins?.length ?? 0) ||
+          (cur.plugins ?? []).some(
+            (p, i) =>
+              p.id !== next.plugins?.[i]?.id ||
+              p.version !== next.plugins?.[i]?.version ||
+              p.disabled !== next.plugins?.[i]?.disabled,
+          )
+        const toolsChanged =
+          !cur ||
+          (cur.tools?.length ?? 0) !== (next.tools?.length ?? 0) ||
+          (cur.tools ?? []).some((t, i) => t.name !== next.tools?.[i]?.name)
+        if (
+          !cur ||
+          cur.model?.provider !== next.model?.provider ||
+          cur.model?.model !== next.model?.model ||
+          cur.model?.base_url !== next.model?.base_url ||
+          cur.model?.offline !== next.model?.offline ||
+          cur.storage?.data_dir !== next.storage?.data_dir ||
+          cur.storage?.work_dir !== next.storage?.work_dir ||
+          cur.storage?.db_bytes !== next.storage?.db_bytes ||
+          cur.storage?.retention_days !== next.storage?.retention_days ||
+          cur.relay !== next.relay ||
+          pluginsChanged ||
+          toolsChanged
+        ) {
+          liveResources.set(next)
         }
       }
       if (s.deliverables === null) {
@@ -1333,12 +1391,7 @@ function applySnapshot(s: SnapshotPayload) {
   markNativeBridgeAlive()
 }
 
-// 缓存慢变四段上次序列化结果，避免每次快照对旧值重复 JSON.stringify。
-// 提到模块级是因为增量快照也走同一个 applySnapshot。
-let lastRemindersJson = ""
-let lastCalendarJson = ""
-let lastAccountJson = ""
-let lastResourcesJson = ""
+// 快照各段一律按字段比对判重（见 applySnapshot），不再缓存序列化串。
 
 export function PallyBridgeView() {
   return PallyBridge({
@@ -1659,7 +1712,21 @@ export function PallyBridgeView() {
       try {
         const r = JSON.parse(data) as { botId?: string; messages?: ChatFeedRow[]; userSeq?: number }
         if (Array.isArray(r.messages)) {
-          chatFeed.set(r.messages)
+          // 与快照同纪律：内容没变不 set（等价于整包新数组会让下游整条 feed 重算）。
+          const next = r.messages
+          const cur = chatFeed()
+          if (
+            cur.length !== next.length ||
+            cur.some(
+              (m, i) =>
+                m.seq !== next[i]?.seq ||
+                m.bot_id !== next[i]?.bot_id ||
+                m.task_id !== next[i]?.task_id ||
+                m.text !== next[i]?.text,
+            )
+          ) {
+            chatFeed.set(next)
+          }
         }
         // chat.send 响应附带的 user 行 seq：壳据此回填本地用户消息的 feedSeq
         // （编辑重发的 CLI 锚点）。即使超时返回空 reply，只要带了 botId 仍照常落回执。

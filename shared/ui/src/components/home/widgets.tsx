@@ -38,32 +38,22 @@ export const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.E
   },
 }
 
-// 默认布局：看板（等待处理 / 进行中 / 今日完成）+ 三张有真实数据源的卡
-// （日历 / 提醒事项 / 邮件）。天气 / 健康 / 音乐 / 便签 / 回忆没有数据源，
-// 2026-11-02 随示例数据收口整体移出目录；要真数据得先有连接器（ROADMAP P1.12）。
-export const DEFAULT_LAYOUT: Slot[] = [
-  { id: "board", size: "l" },
-  { id: "calendar", size: "s" },
-  { id: "reminders", size: "s" },
-  { id: "mail", size: "s" },
-]
+// 默认布局：空（2026-11-22 人工指示：负一屏一开始就是空的——看板与日历 /
+// 提醒事项 / 邮件卡都不默认上）。要组件经「自定义主页 → 添加组件」自己加；
+// 天气 / 健康 / 音乐 / 便签 / 回忆没有数据源，2026-11-02 随示例数据收口
+// 整体移出目录（要真数据得先有连接器，ROADMAP P1.12）。
+export const DEFAULT_LAYOUT: Slot[] = []
 
-export const LAYOUT_KEY = "bots.home.widgets"
-/** 存量布局解析：校验过的 Slot 数组；没存过或坏数据回默认布局。 */
+export const LAYOUT_KEY = "bots.home.widgets.v2"
+/** 存量布局解析：校验过的 Slot 数组（空数组合法——主页可以清空）；
+ *  没存过或坏数据回默认布局（= 空）。v1 键的存量被旧迁移逻辑（短布局一律
+ *  弹回默认）污染成看板 + 三卡，弃用不再读。 */
 export function parseLayout(raw: string | null): Slot[] {
   try {
     const parsed = JSON.parse(raw ?? "null") as unknown
     if (!Array.isArray(parsed)) return DEFAULT_LAYOUT
-    // 旧的拆分统计/任务卡片，迁移为新的看板默认布局
-    const hasLegacy = parsed.some(
-      (x) => x && typeof x === "object" && ["stats", "needs", "working", "done"].includes(x.id),
-    )
-    if (hasLegacy) return DEFAULT_LAYOUT
-    if (parsed.length <= 5 && !parsed.some((x) => x && typeof x === "object" && (x.id === "reminders" || x.id === "weather"))) {
-      return DEFAULT_LAYOUT
-    }
     const seen = new Set<string>()
-    const slots = parsed.filter(
+    return parsed.filter(
       (x): x is Slot =>
         !!x &&
         typeof x === "object" &&
@@ -72,7 +62,6 @@ export function parseLayout(raw: string | null): Slot[] {
         !seen.has((x as Slot).id) &&
         !!seen.add((x as Slot).id),
     )
-    return slots.length ? slots : DEFAULT_LAYOUT
   } catch {
     return DEFAULT_LAYOUT
   }

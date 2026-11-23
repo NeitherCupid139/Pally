@@ -111,18 +111,19 @@ export function MessageSticker(props: {
         bottom: -S * 0.34,
         width: S,
         height: S,
-        zIndex: 3,
+        // 必须高于 ActionFan 悬停展开时的 zIndex: 20，否则悬停气泡时会把贴纸挡住。
+        zIndex: 30,
         pointerEvents: "box-none",
       }}
     >
-      <Each
-        of={!landing() && props.sticker() ? [props.sticker()!] : []}
-        key={(s) => s.e}
-      >
-        {(s) => (
-          <PeelSticker e={s().e} by={s().by} size={S} onRemove={props.onRemove} />
-        )}
-      </Each>
+      <If when={!landing() && !!props.sticker()}>
+        <PeelSticker
+          e={() => props.sticker()?.e ?? ""}
+          by={() => props.sticker()?.by}
+          size={S}
+          onRemove={props.onRemove}
+        />
+      </If>
       <If when={!!flight()}>
         <FlyingSticker f={flight()!} onLand={land} still={still} />
       </If>
@@ -166,10 +167,12 @@ export function StickerAddButton(props: {
           alignItems: "center",
           justifyContent: "center",
           borderRadius: size() / 2,
-          backgroundColor: fan() ? T.defaultBg : "transparent",
+          backgroundColor: fan() ? T.surface : "transparent",
+          borderWidth: fan() ? 1 : 0,
+          borderColor: fan() ? T.border : undefined,
           ...MOTION_FEEDBACK,
         }}
-        hoverStyle={{ backgroundColor: fan() ? T.defaultHover : "rgba(0,0,0,0.06)" }}
+        hoverStyle={{ backgroundColor: fan() ? T.defaultBg : "rgba(0,0,0,0.06)" }}
         activeStyle={{ backgroundColor: fan() ? T.defaultHover : "rgba(0,0,0,0.1)", transform: [{ scale: 0.92 }] }}
         focusStyle={{ boxShadow: FOCUS_RING }}
       >
@@ -190,19 +193,11 @@ export function StickerAddButton(props: {
         onClose={() => setOpenState(false)}
       >
         <StickerPicker
-          onPick={(emoji, node) => {
-            // 先量后关：浮层一关节点就没了，页面坐标要在卸载前拿到。
-            void (node?.measure() ?? Promise.resolve(null)).then((m) => {
-              props.onStick(emoji, m
-                ? {
-                    e: emoji,
-                    x: m.pagePosition.x + m.bounds.size.width / 2,
-                    y: m.pagePosition.y + m.bounds.size.height / 2,
-                    at: Date.now(),
-                  }
-                : undefined)
-              setOpenState(false)
-            })
+          onPick={(emoji) => {
+            // 直接同步贴上并收起选择器：不再在 Overlay 关闭前异步等待 measure，
+            // 避免 Overlay 内坐标测量失败或竞态导致贴纸贴不上。
+            props.onStick(emoji)
+            setOpenState(false)
           }}
         />
       </KitPopover>

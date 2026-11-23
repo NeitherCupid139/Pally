@@ -282,7 +282,9 @@ export default function Home(props: {
           </View>
         </View>
 
-        {layout().length ? (
+        {/* 布局为空时这里什么都不画（2026-11-22 人工指示：负一屏一开始就是空的）；
+            加组件走下面的「自定义主页」。 */}
+        {layout().length > 0 && (
           <View
             style={{
               marginTop: 20,
@@ -316,31 +318,6 @@ export default function Home(props: {
                 </Frame>
               )}
             </Each>
-          </View>
-        ) : (
-          <View
-            style={{
-              marginTop: 24,
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 12,
-            }}
-          >
-            <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: "rgba(0,0,0,0.58)" }}>
-              主页还是空的，加几个组件开始吧。
-            </Text>
-            {!editing() && (
-              <StyledButton
-                label="添加组件"
-                icon="plus"
-                variant={0}
-                size="lg"
-                onPress={() => {
-                  editing.set(true)
-                  pickerOpen.set(true)
-                }}
-              />
-            )}
           </View>
         )}
 

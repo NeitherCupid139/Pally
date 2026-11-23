@@ -624,13 +624,15 @@ export default function Sidebar(props: {
   })
 
   let startWidth = DEFAULT_SIDEBAR_WIDTH
-  // 拖宽合帧：pan move 一秒能来上百次，宽度又是一列 Yoga 重排——这里只记
-  // 目标值，requestAnimationFrame 每帧最多提交一次（松手/卸载清掉挂着的帧）。
+  // 拖拽只移动一根参考线（translateX 走合成层，不触发 Yoga），松手才一次性
+  // 提交宽度——此前每帧改 width() 会让整个会话列逐帧全量重排，长对话拖宽
+  // 有明显粘滞（2026-11-22 人工指示）。rAF 每帧最多更新一次参考线位置。
+  const dragGuide = signal(0)
   let dragFrame = 0
   let dragTarget = DEFAULT_SIDEBAR_WIDTH
-  const commitDragFrame = () => {
+  const commitDragGuide = () => {
     dragFrame = 0
-    width.set(dragTarget)
+    dragGuide.set(dragTarget - startWidth)
   }
   const cancelDragFrame = () => {
     if (dragFrame) {
@@ -638,29 +640,30 @@ export default function Sidebar(props: {
       dragFrame = 0
     }
   }
+  const commitDrag = () => {
+    cancelDragFrame()
+    width.set(dragTarget)
+    dragGuide.set(0)
+    isDragging.set(false)
+    void setItem("pally.sidebar_width", String(width())).catch(() => {})
+  }
   const resizePan = PanResponder.create({
     onStartShouldSetPanResponder: () => desktop,
     onMoveShouldSetPanResponder: () => desktop,
     onPanResponderGrant: () => {
       isDragging.set(true)
       startWidth = width()
+      dragTarget = startWidth
+      dragGuide.set(0)
     },
     onPanResponderMove: (_e, gs) => {
       dragTarget = Math.round(
         Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, startWidth + gs.dx))
       )
-      if (!dragFrame) dragFrame = requestAnimationFrame(commitDragFrame)
+      if (!dragFrame) dragFrame = requestAnimationFrame(commitDragGuide)
     },
-    onPanResponderRelease: () => {
-      cancelDragFrame()
-      isDragging.set(false)
-      void setItem("pally.sidebar_width", String(width())).catch(() => {})
-    },
-    onPanResponderTerminate: () => {
-      cancelDragFrame()
-      isDragging.set(false)
-      void setItem("pally.sidebar_width", String(width())).catch(() => {})
-    },
+    onPanResponderRelease: commitDrag,
+    onPanResponderTerminate: commitDrag,
   })
 
   const pins = computed(() => bots().filter((b) => b.pinned))
@@ -1727,6 +1730,22 @@ export default function Sidebar(props: {
         )}
       </If>
 
+      {/* 拖拽参考线：拖拽中只移动这根线（不逐帧重排会话列），松手才提交宽度。 */}
+      {desktop && isDragging() && (
+        <View
+          style={{
+            pointerEvents: "none",
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: 2,
+            zIndex: 100,
+            backgroundColor: "rgba(0,0,0,0.38)",
+            transform: [{ translateX: dragGuide() }],
+          }}
+        />
+      )}
       {/* 桌面端右边缘拖拽调宽手柄 */}
       {desktop && (
         <View

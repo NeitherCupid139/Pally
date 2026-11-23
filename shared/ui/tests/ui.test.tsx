@@ -120,7 +120,19 @@ async function passOnboarding(app: { waitFor: (s: string, opts?: { timeout?: num
   await app.press("继续使用 Free")
   await app.waitFor("使用内置默认模型")
   await app.press("使用内置默认模型")
-  // 第 5 步互动教程：Tab 补全 → 发送 → 气泡操作 → 卡片缩放 → 语音体验 → 开始使用
+  await passTutorial(app)
+  // 焚烧消散结束后交还控制权进入主界面；再等一拍让会话页拿到焦点。
+  await app.waitFor(HOME_MARK, { timeout: 10000 })
+  await app.wait(300)
+}
+
+/** 第 5 步互动教程：Tab 补全查天气 → 发送 → 气泡操作 → 卡片缩放 → 语音查股票 → 开始使用。
+ *  `onShowcase` 在「开始使用」出现后、按下前拿到当时的屏上文案——教程收尾会把
+ *  整个引导流卸载，之后就读不到天气 / 股票卡了。 */
+async function passTutorial(
+  app: { waitFor: (s: string, opts?: { timeout?: number }) => Promise<void>; press: (s: string) => Promise<void>; wait: (ms: number) => Promise<void>; texts?: () => string[] },
+  onShowcase?: (texts: string[]) => void,
+) {
   await app.waitFor("Tab 补全", { timeout: 20000 })
   await app.press("Tab 补全")
   await app.wait(120)
@@ -133,10 +145,8 @@ async function passOnboarding(app: { waitFor: (s: string, opts?: { timeout?: num
   await app.waitFor("点击体验语音输入", { timeout: 20000 })
   await app.press("点击体验语音输入")
   await app.waitFor("开始使用", { timeout: 20000 })
+  onShowcase?.(app.texts?.() ?? [])
   await app.press("开始使用")
-  // 焚烧消散结束后交还控制权进入主界面；再等一拍让会话页拿到焦点。
-  await app.waitFor(HOME_MARK, { timeout: 10000 })
-  await app.wait(300)
 }
 
 test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () => {
@@ -204,7 +214,7 @@ test("引导页可渲染，走完六步后进入主界面", async () => {
 
   await passOnboarding(app)
   expect(app.shows(HOME_MARK)).toBe(true)
-})
+}, 90_000)
 
 test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
   // 引导六步需要竖向空间，先在常规高度走完，再把窗口压矮验证弹窗本身可滚动。
@@ -412,9 +422,12 @@ test("对话式引导：创建 → 连接 → 登录（未登录只开放 Free�
   // 桌面宽：引导完成后要落在同一个对话页、左栏同时可见（手机上左栏是单列，
   // 引导完成会停在会话页，`HOME_MARK` 本就不在屏上）。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
-  // 步骤 0：对话创建助理
+  // 步骤 0：对话创建助理（点卡片打开与主应用一致的招募弹窗，填名字后创建）
   await app.waitFor("创建助理")
   await app.press("创建助理")
+  await app.waitFor("确认招募")
+  await app.type("text:例如：Alex", "Nova")
+  await app.press("确认招募")
 
   // 步骤 1：连接应用
   await app.waitFor("连接你的应用")
@@ -443,19 +456,18 @@ test("对话式引导：创建 → 连接 → 登录（未登录只开放 Free�
   await app.waitFor("接入你的模型")
   await app.press("使用内置默认模型")
 
-  // 步骤 5：场景卡片展示（天气 / 股票 / 待办）
-  await app.waitFor("开始使用")
-  const showcase = app.texts().join(" ")
-  expect(showcase).toContain("上海")
-  expect(showcase).toContain("Apple")
-  expect(showcase).toContain("今天的待办")
-
-  await app.press("开始使用")
+  // 步骤 5：互动教程（Tab 补全查天气 → 气泡操作 → 卡片缩放 → 语音查股票）
+  await passTutorial(app, (texts) => {
+    const showcase = texts.join(" ")
+    expect(showcase).toContain("上海")
+    expect(showcase).toContain("Apple")
+    expect(showcase).toContain("新手教程全部完成")
+  })
   // 完成后停在同一个对话页，且首个助理已经建好（左栏列出它，主区是它的会话）。
   await app.waitFor(HOME_MARK)
   expect(app.shows(HOME_MARK)).toBe(true)
   expect(app.texts().join(" ")).toContain("Nova")
-})
+}, 90_000)
 
 const WEATHER_VIEW = {
   place: "上海",
@@ -3326,6 +3338,9 @@ test("账户用量汇总只累加真实日记录中的调用与 token", () => {
 test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧授权说明", async () => {
   const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passOnboarding(app)
+  // 左栏与招募弹窗都要真的溢出才谈得上「可滚动」：把窗口压矮（引导已在
+  // 常规高度走完，这里只验证滚动行为本身）。
+  await app.setViewport(1440, 560)
 
   for (let i = 1; i <= 8; i++) {
     await app.press("新建助理或群组")
@@ -3343,6 +3358,8 @@ test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧�
   await app.waitFor("工作台")
   await app.press("应用")
   await app.waitFor("Gmail")
+  // 先按分类收窄到 14 款，再验证隐藏原生滚动条的应用列表仍可滚。
+  await app.press("本机与邮件")
   await app.scroll("Apple 提醒事项", 2000)
   expect(app.shows("Apple 提醒事项")).toBe(true)
   const apps = app.texts().join(" ")

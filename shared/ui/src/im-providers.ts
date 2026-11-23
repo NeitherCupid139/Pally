@@ -139,7 +139,7 @@ export const IM_PROVIDERS: Record<
     label: "微信",
     brand: "#07C160",
     glyph: "微",
-    subtitle: "扫码接入个人微信（微信 ClawBot 官方通道）",
+    subtitle: "扫码接入个人微信（微信 ClawBot 官方插件通道）",
     manual: false,
     supportsScan: true,
     secretLabel: "App Secret",

@@ -688,22 +688,32 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 `pally port export` / `pally port import`（`apps/cli/src/cli/commands/port.rs`，落库逻辑在
 `Store::export_data` / `Store::import_data`）：
 
-- **导出**：19 张表的 JSON 快照（20 张业务表中 `task_deps` 不在导出列表），逐表为行数组：
+- **导出**：schema **全部业务表**的 JSON 快照，逐表为行数组。防漏表护栏：
+  `export_covers_all_schema_tables` 单测对照 `sqlite_master` 清点（只放行
+  sqlite 内部表与 FTS 虚表 / shadow 表——索引由正文重建，不随快照走），
+  新迁移建表漏补清单会直接红（此前联邦表、记忆 / 会话 / 协作 / A2UI 先后漏过）：
 
   | 分组 | 表 |
   | --- | --- |
-  | 任务与审计 | `tasks`、`task_events` |
-  | 审批与执行 | `approvals`、`pending_exec` |
-  | 幂等 | `idempotency` |
+  | 任务与执行 | `tasks`、`task_deps`、`task_events`、`runs`、`run_steps` |
+  | 审批 | `approvals` |
+  | 会话 | `chat_messages` |
+  | 幂等与续传 | `idempotency`、`pending_exec`、`sync_cursors`、`seen_sources` |
   | 设备 | `devices` |
-  | 续传与主动服务 | `sync_cursors`、`seen_sources`、`suggestions` |
-  | 用量 | `usage_records` |
+  | 主动服务与通知 | `suggestions`、`notifications` |
+  | 成本与记账 | `usage_records`、`spend_records` |
+  | 记忆与人格 | `memories`、`souls`、`model_profiles` |
+  | 健康 | `health_samples` |
+  | 助理绑定与面板 | `agents`、`agent_todos`、`agent_goals` |
   | 联邦 | `federation_peers`、`federation_rules`、`federation_permits`、`federation_inbox`、`federation_outbox`、`federation_receipts`、`federation_seen` |
   | 项目 | `projects`、`project_docs` |
+  | 协作群组 | `collab_groups`、`collab_group_members`、`collab_messages`、`collab_events`、`collab_assignments`、`collab_assignment_runs`、`collab_attachments`、`collab_context_bundles`、`collab_context_items`、`collab_previews`、`collab_preview_items`、`collab_idempotency` |
+  | A2UI | `a2ui_streams`、`a2ui_stream_frames`、`a2ui_sessions`、`a2ui_surfaces`、`a2ui_start_requests`、`a2ui_pending_functions`、`a2ui_renderer_events`、`a2ui_session_envelopes` |
 
   快照顶层另含 `schema_version`（`PRAGMA user_version`）与 `pally_version`。
   文件写盘权限 **0600**（含设备凭据哈希与联邦公钥，按敏感文件对待）。
-- **导入**：`--replace` 只清空**快照里出现的表**（外加不导出的 `idempotency` / `pending_exec`）再恢复：旧版本快照不认识后加的表（如 `projects` / `project_docs`），不能因此被删掉；默认合并（`INSERT OR IGNORE`，
+- **导入**：`--replace` 只清空**快照里出现的表**（外加技术表 `idempotency` /
+  `pending_exec`，两者同在快照内）再恢复：旧版本快照不认识后加的表（如 `projects` / `project_docs`），不能因此被删掉；默认合并（`INSERT OR IGNORE`，
   同主键保留本地，重复导入幂等）。版本护栏：快照 `schema_version` **高于**本机 `user_version` 时直接拒绝
   并提示「请先升级 pally」，不做部分导入。
 - **不随快照导出**（迁移时需单独处理）：`ipc.key`（实例密钥）、Keychain 里的模型 Key、

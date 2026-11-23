@@ -1596,18 +1596,40 @@ impl Store {
     /// 设备表含 `secret_hash`（凭据哈希，恢复后设备无需重新配对）——
     /// 导出文件因此按敏感文件对待（调用方负责 0600）。
     pub fn export_data(&self) -> Result<serde_json::Value> {
+        // 导出表清单必须覆盖 schema 的**全部**业务表——`export_covers_all_schema_tables`
+        // 单测直接对照 sqlite_master 清点，新迁移建表漏补这里会红。换机导出漏表 =
+        // 用户核心资产静默丢失（NFR-PORT-1；联邦表、记忆 / 会话 / 协作 / A2UI
+        // 先后漏过两次）。
         const TABLES: &[&str] = &[
             "tasks",
+            "task_deps",
             "task_events",
+            // 执行连续性：run / run_steps 随任务事件可重建语义，带上让续跑可查。
+            "runs",
+            "run_steps",
             "approvals",
+            "chat_messages",
             "idempotency",
             "pending_exec",
             "devices",
             "sync_cursors",
             "seen_sources",
             "suggestions",
-            // P1.7：成本基线原料（迁移后用量曲线可续算）。
+            "notifications",
+            // P1.7：成本基线原料（迁移后用量曲线可续算）+ 记账卡。
             "usage_records",
+            "spend_records",
+            // 长期记忆 / 助理人格底稿 / 多模型档案（v21 / v19）——换机核心资产。
+            "memories",
+            "souls",
+            "model_profiles",
+            // 健康连接器样本（v16 / v18）。
+            "health_samples",
+            // 助理工作区绑定。
+            "agents",
+            // 任务面板待办与目标（v36）。
+            "agent_todos",
+            "agent_goals",
             // P2：联邦身份的对端公钥 / 规则 / 许可 / 收件箱 / 出站 / 回执 / 防重放。
             // 漏掉这些表 = 换机后「对端、授权、收件箱」全丢（NFR-PORT-1）。
             "federation_peers",
@@ -1621,6 +1643,28 @@ impl Store {
             // 共享上下文全丢，任务变成「不属于任何项目」（NFR-PORT-1）。
             "projects",
             "project_docs",
+            // 协作群组：会话 / 事件 / 派工与续跑 / 附件 / 共享上下文 / 预览 / 幂等。
+            "collab_groups",
+            "collab_group_members",
+            "collab_messages",
+            "collab_events",
+            "collab_assignments",
+            "collab_assignment_runs",
+            "collab_attachments",
+            "collab_context_bundles",
+            "collab_context_items",
+            "collab_previews",
+            "collab_preview_items",
+            "collab_idempotency",
+            // A2UI 交互面：流 / 流帧 / 会话 / 交互面 / 起始请求 / 待决函数 / 渲染事件 / 信封。
+            "a2ui_streams",
+            "a2ui_stream_frames",
+            "a2ui_sessions",
+            "a2ui_surfaces",
+            "a2ui_start_requests",
+            "a2ui_pending_functions",
+            "a2ui_renderer_events",
+            "a2ui_session_envelopes",
         ];
         self.with(|conn| {
             let mut out = serde_json::Map::new();
@@ -5946,7 +5990,9 @@ mod chat_feed_tests {
 
         // 单条删除
         assert_eq!(
-            store.delete_chat_messages("bot-a", &[a[1]]).expect("single"),
+            store
+                .delete_chat_messages("bot-a", &[a[1]])
+                .expect("single"),
             1
         );
         // 跨助理隔离 + 重复 seq 去重 + 批量删除
@@ -5979,7 +6025,9 @@ mod chat_feed_tests {
         let b = seed_assistant_rows(&store, "bot-b", 2);
 
         assert_eq!(
-            store.delete_chat_messages_after("bot-a", a[1]).expect("after"),
+            store
+                .delete_chat_messages_after("bot-a", a[1])
+                .expect("after"),
             2
         );
         let rem_a: Vec<i64> = store
@@ -6246,6 +6294,52 @@ mod port_tests {
                 snap2["tables"][t].as_array().map(|a| a.len()),
                 snap["tables"][t].as_array().map(|a| a.len()),
                 "{t} 行数应在导入后保持一致"
+            );
+        }
+    }
+
+    /// 导出必须覆盖 schema 里的**全部**业务表：新迁移建表后忘记补 `export_data`
+    /// 的 `TABLES` 清单，换机导出就会静默丢数据（联邦表、记忆 / 会话 / 协作 /
+    /// A2UI 先后漏过两次）。这条护栏直接对照 sqlite_master 清点，只放行
+    /// sqlite 内部表、FTS 虚表及其 shadow 表（索引由正文重建，不随快照走）。
+    #[test]
+    fn export_covers_all_schema_tables() {
+        let store = Store::in_memory().expect("store");
+        let snap = store.export_data().expect("export");
+        let exported = snap["tables"]
+            .as_object()
+            .expect("tables")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        let rows = store
+            .with(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                )?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .expect("schema");
+        let virtuals: Vec<&str> = rows
+            .iter()
+            .filter(|(_, sql)| sql.as_deref().is_some_and(|s| s.contains("VIRTUAL TABLE")))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        for (name, sql) in &rows {
+            if sql.as_deref().is_some_and(|s| s.contains("VIRTUAL TABLE")) {
+                continue;
+            }
+            if virtuals.iter().any(|v| name.starts_with(&format!("{v}_"))) {
+                continue; // FTS shadow 表：索引由正文重建，不导出也不进清单。
+            }
+            assert!(
+                exported.iter().any(|t| t == name),
+                "导出缺表：{name}（新迁移建表要同步补 export_data 的 TABLES 清单）"
             );
         }
     }

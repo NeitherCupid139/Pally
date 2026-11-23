@@ -291,7 +291,7 @@ function BotBubble(props: {
   return (
     <View
       style={[
-        { alignSelf: "flex-start", maxWidth: 560, paddingLeft: 8, zIndex: fanOpen() ? 20 : undefined },
+        { alignSelf: "flex-start", maxWidth: 560, paddingLeft: 8, zIndex: fanOpen() || !!sticker() ? 20 : undefined },
         enter.style,
       ]}
     >

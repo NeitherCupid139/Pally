@@ -611,25 +611,32 @@ fn new_agent(
     Ok(agent)
 }
 
-/// 把历史 transcript 压成一段提示词前缀（仅在会话文件还是空的时候使用）。
-fn history_preamble(history: &[(String, String)]) -> String {
+/// 把历史 transcript 与本轮输入拼成带显式边界的结构化提示词（仅在会话文件为空时使用）。
+/// 用 XML 块明确区分角色与轮次，避免模型把纯文本 `user: / assistant:` 拼接误当成
+/// 对话续写，从而复述用户刚发的消息或混淆后台事件与用户发言。
+fn build_prompt_with_history(history: &[(String, String)], current: &str) -> String {
     if history.is_empty() {
-        return String::new();
+        return current.to_string();
     }
     let body = history
         .iter()
         .map(|(role, text)| {
-            let role = match role.as_str() {
+            let tag = match role.as_str() {
                 "assistant" => "assistant",
-                "toolCall" => "tool-call",
-                "toolResult" => "tool-result",
+                "event" => "background_event",
+                "toolCall" => "tool_call",
+                "toolResult" => "tool_result",
                 _ => "user",
             };
-            format!("{role}: {text}")
+            format!("<turn role=\"{tag}\">\n{text}\n</turn>")
         })
         .collect::<Vec<_>>()
         .join("\n");
-    format!("（此前对话，供上下文）\n{body}\n\n（本轮）\n")
+    format!(
+        "<conversation_history>\n{body}\n</conversation_history>\n\n\
+         <current_turn>\n{current}\n</current_turn>\n\
+         请仅作为 assistant 直接回应 <current_turn>，不要复述用户输入，也不要输出角色标签。"
+    )
 }
 
 /// 剥离模型混进正文通道的思考标签（`<think>…</think>`、`<think:id>…</think:id>`、
@@ -878,11 +885,7 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
     let session = open_session(config.session_path.as_ref())?;
     let fresh = session.entries().is_empty();
     let prompt = if fresh && !config.history.is_empty() {
-        format!(
-            "{}{}",
-            history_preamble(&config.history),
-            config.model.prompt
-        )
+        build_prompt_with_history(&config.history, &config.model.prompt)
     } else {
         config.model.prompt.clone()
     };
@@ -904,12 +907,12 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
     .await
 }
 
-/// 续跑一次任务：会话已有历史时直接追加，新会话则把历史压成前缀。
+/// 续跑一次任务：会话已有历史时直接追加，新会话则把历史压成结构化上下文块。
 pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)>> {
     let session = open_session(config.session_path.as_ref())?;
     let fresh = session.entries().is_empty();
     let prompt = if fresh {
-        format!("{}{}", history_preamble(&config.history), config.message)
+        build_prompt_with_history(&config.history, &config.message)
     } else {
         config.message.clone()
     };
@@ -1365,5 +1368,22 @@ mod compaction_tests {
         assert_eq!(strip_thinking("前面<thinking>未闭合的推理"), "前面");
         // 普通尖括号不受影响
         assert_eq!(strip_thinking("1 < 2 && 3 > 2"), "1 < 2 && 3 > 2");
+    }
+
+    #[test]
+    fn build_prompt_with_history_separates_roles_and_events() {
+        assert_eq!(build_prompt_with_history(&[], "你好"), "你好");
+        let prompt = build_prompt_with_history(
+            &[
+                ("user".into(), "查一下天气".into()),
+                ("event".into(), "[后台汇报 task=t1]\n晴 22℃".into()),
+                ("assistant".into(), "今天晴，22℃".into()),
+            ],
+            "明天呢",
+        );
+        assert!(prompt.contains("<turn role=\"user\">\n查一下天气\n</turn>"));
+        assert!(prompt.contains("<turn role=\"background_event\">\n[后台汇报 task=t1]\n晴 22℃\n</turn>"));
+        assert!(prompt.contains("<turn role=\"assistant\">\n今天晴，22℃\n</turn>"));
+        assert!(prompt.contains("<current_turn>\n明天呢\n</current_turn>"));
     }
 }

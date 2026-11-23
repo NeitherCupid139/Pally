@@ -25,6 +25,10 @@ import { DurableObject } from "cloudflare:workers"
 
 /** 等响应头的超时（ADR-0013：120s）。 */
 const HEAD_TIMEOUT_MS = 120_000
+/** agent 断开后未回头的在途请求的重放宽限：期内重连重放（P1.3），过期 502
+ *  释放客户端连接。此前这里是空 timer——请求挂到客户端自己的 120s 头超时，
+ *  DO 内存里的 entry 也一直不释放。 */
+const DISCONNECT_GRACE_MS = 15_000
 /** 请求体上限：留余量给 base64 膨胀（×4/3）与 JSON 帧，卡在 32 MiB 消息上限之下。 */
 const MAX_BODY = 24 * 1024 * 1024
 /** 单 DO 并发在途请求上限（超限 503，ADR-0013 采纳 alma 的 256）。 */
@@ -528,16 +532,26 @@ export class TunnelDO extends DurableObject<RelayEnv> {
   }
 
   /**
-   * agent 断开：桥接 socket 全关 1012（客户端重拨）；
-   * **在途 HTTP 请求保留**（P1.3 续传）：清掉头超时计时，等 agent 重连后
-   * 重放（handleRegister → replayPending）。宽限期内客户端的连接由
-   * head timer 之外的 120s 响应头超时自然兜底。
+   * agent 断开：桥接 socket 全关 1012（客户端重拨）；未回头的在途请求保留给
+   * 重连的 agent 重放（P1.3），但只等 `DISCONNECT_GRACE_MS`——期到 502 释放
+   * 客户端与 DO 内存；已回头的流直接断流（半截响应无法重放，客户端整笔重试）。
    */
   private dropTunnels(reason: string): void {
-    for (const [, entry] of this.pending) {
+    for (const [id, entry] of this.pending) {
       clearTimeout(entry.timer)
-      // 头超时暂停：重放后重设（replayPending）。
-      entry.timer = setTimeout(() => {}, HEAD_TIMEOUT_MS)
+      if (entry.headersSent) {
+        // 头已回、正文流中：半截响应无法重放（P1.3 只重放未回头的），断流让
+        // 客户端整笔重试，流不在 DO 内存里挂到天荒地老。
+        this.pending.delete(id)
+        entry.fail?.("Agent disconnected from relay")
+        continue
+      }
+      entry.timer = setTimeout(() => {
+        if (this.pending.get(id) === entry && !entry.headersSent) {
+          this.pending.delete(id)
+          entry.headResolve?.({ status: 502, headers: {} })
+        }
+      }, DISCONNECT_GRACE_MS)
     }
     this.preOpenQueues.clear()
     for (const client of this.ctx.getWebSockets("client")) {
@@ -575,18 +589,12 @@ function getHmacKey(secretHex: string): Promise<CryptoKey> {
       hexToBytes(secretHex) as BufferSource,
       { name: "HMAC", hash: "SHA-256" },
       false,
-      ["sign"],
+      ["verify"],
     )
     if (hmacKeyCache.size >= 16) hmacKeyCache.clear()
     hmacKeyCache.set(secretHex, cached)
   }
   return cached
-}
-
-async function hmacHex(secretHex: string, data: string): Promise<string> {
-  const cryptoKey = await getHmacKey(secretHex)
-  const sig = await crypto.subtle.sign("HMAC", cryptoKey, TEXT_ENCODER.encode(data))
-  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
 /**
@@ -616,17 +624,25 @@ export async function authorizeDevice(
   const body = rest.slice(0, dot)
   const macHex = rest.slice(dot + 1)
 
-  // 逐个信任根试：任一验过即通过（多实例自托管共用一个 Relay）。
+  // 逐个信任根试：任一验过即通过（多实例自托管共用一个 Relay）。验签走
+  // crypto.subtle.verify 的常量时间比较——票据在公网中转上验，手写 === 比较
+  // hex MAC 有时序侧信道。
   let verified = false
   for (const secret of secrets) {
     try {
-      const expect = await hmacHex(secret, HMAC_DOMAIN + body)
-      if (expect === macHex) {
+      const cryptoKey = await getHmacKey(secret)
+      const ok = await crypto.subtle.verify(
+        "HMAC",
+        cryptoKey,
+        hexToBytes(macHex) as BufferSource,
+        TEXT_ENCODER.encode(HMAC_DOMAIN + body),
+      )
+      if (ok) {
         verified = true
         break
       }
     } catch {
-      // 畸形密钥：跳过（配置错误不该让整张票都不可用）。
+      // 畸形密钥 / 畸形 macHex：跳过（配置错误不该让整张票都不可用）。
     }
   }
   if (!verified) return { ok: false, message: "Ticket signature mismatch" }

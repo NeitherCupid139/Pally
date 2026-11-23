@@ -20,6 +20,12 @@ nsh package --target web      # 打包静态站产物
 仓库根的 `./nsh` 路由器另有 `nsh check ui` / `nsh build ui` / `nsh run ui`
 （`nsh run ui` 跑的是 `DevApp.tsx`，带 UI 预览模拟桥）。
 
+`nsh run ui` 默认按 `--release` 起开发宿主：nsh `0.6.0` 的宿主对单帧有 16 MiB
+上限，本 app 的 debug 包（`bundle.nshc` + `bundle.js.map`）已约 16.3 MB，超限时
+宿主连上即被掐断、日志反复出现 `connected` / `disconnected`。release 包约 1.7 MB，
+热重载与模拟桥不变；要给错误栈找回行号时用 `nsh run ui --debug`（包体回落到
+16 MiB 以下后才能连上）。
+
 ## 结构
 
 ```
