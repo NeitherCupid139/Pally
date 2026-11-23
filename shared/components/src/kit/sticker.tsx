@@ -142,10 +142,10 @@ fn shade(uv: vec2f) -> vec4f {
     maxA = max(maxA, sampleSafe(uv + off).a);
   }
 
-  // 阴影实例模式：直接输出与贴纸本体完全一致的模切轮廓暗影
+  // 阴影实例模式：仅在悬浮抬起（lift > 0）时输出模切轮廓暗影，默认平贴态无阴影
   if (uniforms.shadow > 0.5) {
     let shMask = smoothstep(0.06, 0.58, maxA);
-    let shA = shMask * mix(0.24, 0.18, lift);
+    let shA = shMask * (0.22 * lift);
     if (shA <= 0.001) {
       return vec4f(0.0, 0.0, 0.0, 0.0);
     }
@@ -300,11 +300,12 @@ export function StickerFace(props: {
 	const liftVal = props.lift;
 	const isAnim = typeof liftVal === "object" && liftVal !== null;
 	const shX = isAnim
-		? liftVal.interpolate({ inputRange: [0, 1], outputRange: [2, 6] })
-		: 2 + 4 * (liftVal ?? 0);
+		? liftVal.interpolate({ inputRange: [0, 1], outputRange: [0, 5] })
+		: 5 * (liftVal ?? 0);
 	const shY = isAnim
-		? liftVal.interpolate({ inputRange: [0, 1], outputRange: [3, 9] })
-		: 3 + 6 * (liftVal ?? 0);
+		? liftVal.interpolate({ inputRange: [0, 1], outputRange: [0, 8] })
+		: 8 * (liftVal ?? 0);
+	const shOpacity = isAnim ? liftVal : (liftVal ?? 0);
 	const faceX = isAnim
 		? liftVal.interpolate({ inputRange: [0, 1], outputRange: [0, -1.5] })
 		: -1.5 * (liftVal ?? 0);
@@ -331,6 +332,7 @@ export function StickerFace(props: {
 						top: 0,
 						width: S,
 						height: S,
+						opacity: shOpacity,
 						pointerEvents: "none",
 						transform: [{ translateX: shX }, { translateY: shY }],
 					}}

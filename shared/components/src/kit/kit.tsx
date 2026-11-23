@@ -180,6 +180,12 @@ export interface ButtonVariant {
 	border?: boolean;
 	/** 覆盖默认胶囊圆角（999）。 */
 	radius?: number;
+	/** 渐变背景（优先于 bg，bg 作为兜底色）。 */
+	bgImage?: string;
+	/** 悬停态渐变背景（缺省沿用 bgImage）。 */
+	hoverBgImage?: string;
+	/** 按压态渐变背景（缺省沿用 bgImage）。 */
+	pressedBgImage?: string;
 	/** 按钮外阴影。 */
 	shadow?: string;
 	/** 悬停态外阴影（缺省沿用 shadow）。 */
@@ -190,9 +196,11 @@ export interface ButtonVariant {
 	innerGlow?: string;
 	/** 内发光层混合模式（默认 plus-lighter）。 */
 	innerGlowBlend?: "normal" | "plus-lighter" | "screen" | "overlay";
+	/** 顶部光泽高光渐变层（叠加在按钮顶层）。 */
+	topSheen?: string;
 }
 
-/** Button 的八档变体（bg / hover / pressed / 前景，outline 另有 1px 边框，光泽档带多层内外阴影）。
+/** Button 的九档变体（bg / hover / pressed / 前景，outline 另有 1px 边框，光泽与彩虹光泽档带多层内外阴影）。
  * 每次读取按当前主题重算，避免在切主题时留下旧色。 */
 const buttonVariants = (): ButtonVariant[] => [
 	{ name: "主要", fg: T.accentFg, bg: T.accent, hover: T.accentHover, pressed: T.accentHover },
@@ -208,12 +216,32 @@ const buttonVariants = (): ButtonVariant[] => [
 		bg: "#128dff",
 		hover: "#289aff",
 		pressed: "#0b7ee8",
-		radius: 8,
 		shadow: "0 1px 2px 0 rgba(0,0,0,0.29), 0 0 0 1px #128dff",
 		hoverShadow: "0 1px 2px 0 rgba(0,0,0,0.29), 0 0 0 1px #289aff",
 		pressedShadow: "0 1px 2px 0 rgba(0,0,0,0.29), 0 0 0 1px #0b7ee8",
 		innerGlow: "inset 0 -1px 12px 3px rgba(255,255,255,0.3), inset 0 0.5px 1px 0 rgba(255,255,255,0.65)",
 		innerGlowBlend: "plus-lighter",
+	},
+	{
+		name: "彩虹光泽",
+		fg: "#ffffff",
+		bg: "#6c5ce7",
+		hover: "#7c6df0",
+		pressed: "#5b4bd6",
+		bgImage:
+			"linear-gradient(120deg, #ff3b7a 0%, #ff7a2f 18%, #f5be18 35%, #22c55e 52%, #06b6d4 69%, #4f46e5 85%, #d946ef 100%)",
+		hoverBgImage:
+			"linear-gradient(120deg, #ff4f89 0%, #ff8a45 18%, #fac82b 35%, #34d36e 52%, #18c7e3 69%, #6058f2 85%, #e35af5 100%)",
+		pressedBgImage:
+			"linear-gradient(120deg, #e82c69 0%, #eb681e 18%, #dea90b 35%, #16ad4e 52%, #059db8 69%, #4038cf 85%, #c132d6 100%)",
+		shadow: "0 4px 12px -2px rgba(108,92,231,0.34), 0 1px 3px 0 rgba(0,0,0,0.22)",
+		hoverShadow: "0 6px 16px -2px rgba(108,92,231,0.42), 0 2px 5px 0 rgba(0,0,0,0.24)",
+		pressedShadow: "0 2px 6px -1px rgba(108,92,231,0.28), 0 1px 2px 0 rgba(0,0,0,0.22)",
+		innerGlow:
+			"inset 0 -2px 12px 2px rgba(255,255,255,0.36), inset 0 1px 1.5px 0 rgba(255,255,255,0.75)",
+		innerGlowBlend: "plus-lighter",
+		topSheen:
+			"linear-gradient(180deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.12) 42%, rgba(255,255,255,0) 68%)",
 	},
 ];
 
@@ -291,6 +319,7 @@ export function StyledButton(props: {
 			// 反馈先于结果：底色、按压缩放、禁用透明度同走 140ms（C-2 三层）。
 			...MOTION_FEEDBACK,
 		};
+		if (variant.bgImage) next.backgroundImage = variant.bgImage;
 		if (variant.border) {
 			next.borderWidth = 1;
 			next.borderColor = T.border;
@@ -302,6 +331,7 @@ export function StyledButton(props: {
 	const hoverStyle = (): ViewStyle => {
 		const variant = variantOf();
 		const next: ViewStyle = { backgroundColor: variant.hover };
+		if (variant.hoverBgImage ?? variant.bgImage) next.backgroundImage = variant.hoverBgImage ?? variant.bgImage;
 		if (variant.hoverShadow ?? variant.shadow) next.boxShadow = variant.hoverShadow ?? variant.shadow;
 		return next;
 	};
@@ -311,6 +341,7 @@ export function StyledButton(props: {
 			backgroundColor: variant.pressed,
 			transform: [{ scale: dims.scale }],
 		};
+		if (variant.pressedBgImage ?? variant.bgImage) next.backgroundImage = variant.pressedBgImage ?? variant.bgImage;
 		if (variant.pressedShadow ?? variant.shadow) next.boxShadow = variant.pressedShadow ?? variant.shadow;
 		return next;
 	};
@@ -331,6 +362,21 @@ export function StyledButton(props: {
 			activeStyle={off() ? {} : activeStyle()}
 			focusStyle={off() ? {} : focusStyle()}
 		>
+			<If when={!!variantOf().topSheen}>
+				<View
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						borderRadius: variantOf().radius ?? 999,
+						backgroundImage: variantOf().topSheen,
+						mixBlendMode: variantOf().innerGlowBlend ?? "plus-lighter",
+						pointerEvents: "none",
+					}}
+				/>
+			</If>
 			<If when={!!variantOf().innerGlow}>
 				<View
 					style={{

@@ -137,6 +137,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"radio-widget": "复古收音机：点刻度换台，播放时喇叭微微震动，红色指针滑到对应刻度。",
 	"kit-map": "地图：OpenStreetMap 真实底图，可拖动与点选地点。",
 	"sticker": "模切贴纸：选一颗飞到气泡右下角贴上，拖拽边缘或轻点撕下，每消息一张。",
+	"kit-category-picker": "分类胶囊云选择器：默认显示普通按钮，点击展开多行带彩色矢量图标的纯白圆角分类胶囊（无关闭叉号、无新建分类）。",
 	"agent-face": "AgentFace: 20 procedural eye expressions on a fixed left-facing angle, mapped onto blank-face portraits with in-place morphing.",
 	"kit-typography": "排版：标题与正文的字阶。",
 	"markdown": "Markdown：TextView 能画的元素总表（标题、行内、列表、引用与告警、代码、表格、图片、公式、脚注与折叠）。",
@@ -152,6 +153,8 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"m-pressable-feedback": "按压反馈：按下时轻微缩放。",
 	// ---- 卡片组件 ----
 	"create-assistant-card": "创建助理卡：动态气泡轮换展示助理形象，引导创建新助理。",
+	"login-card": "登录卡：顶部双色击掌品牌标、中部无缝跑马灯动态矢量图标与全宽胶囊登录按钮。",
+	"subscription-hub-card": "订阅应用轮盘卡：深色圆角方卡上沿弧线排列倾斜应用图标（Framer / Dribbble / Netflix / Spotify / Apple），带轻浮呼吸与点击弧线波浪动效。",
 	"todo-card": "待办卡：展示任务清单与完成状态。",
 	"countdown-card": "日期卡：倒数日 / 日期间隔 / 周数三种日期读数。",
 	"habit-card": "习惯打卡卡：展示多日打卡记录与连续天数。",

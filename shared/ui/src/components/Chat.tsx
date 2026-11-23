@@ -750,6 +750,7 @@ function Composer(props: {
         <StyledButton
           label={() => SEND_LABEL[mode()]}
           icon={() => SEND_ICON[mode()]}
+          variant={7}
           iconOnly
           size="lg"
           onPress={() => {

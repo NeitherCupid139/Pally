@@ -57,6 +57,8 @@ import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
 import { msgTime } from "../lib"
 import MemoryManager from "./MemoryManager"
+import { FeaturedAppsGrid } from "./FeaturedApps"
+import { CategoryPicker, type CategoryOption } from "../../../components/src/kit/kit-category-picker"
 import {
   IM_PROVIDERS,
   IM_PROVIDER_ORDER,
@@ -411,10 +413,31 @@ export function AppsPage(props: {
       )
     })
   })
-  const chips: { id: AppCategory | "all"; label: string }[] = [
-    { id: "all", label: "全部" },
-    ...APP_CATEGORIES,
+  const chips: readonly CategoryOption<AppCategory | "all">[] = [
+    { id: "all", label: "全部", glyph: "all", color: "#2563EB" },
+    ...APP_CATEGORIES.map((c): CategoryOption<AppCategory | "all"> => ({
+      id: c.id,
+      label: c.label,
+      glyph: c.id,
+    })),
   ]
+  type AppsListRow = "__featured__" | AppId
+  const listRows = computed<AppsListRow[]>(() => {
+    const rows = filtered()
+    if (query().trim() !== "" || rows.length === 0) return rows
+    return ["__featured__", ...rows]
+  })
+  const toggleAppConnection = (app: AppId) => {
+    if (pending(app)) return
+    const on = !!props.connections()[app]
+    if (on) {
+      props.setConnection(app, false)
+    } else if (remote(app)) {
+      connectConnectorViaBrowser(app)
+    } else {
+      props.setConnection(app, true)
+    }
+  }
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
@@ -423,38 +446,12 @@ export function AppsPage(props: {
           onChange={(v) => query.set(v)}
           placeholder="搜索应用、MCP 或技能…"
         />
-        <Scroll horizontal scrollbar={false} contentStyle={{ flexDirection: "row", gap: 6 }}>
-          {chips.map((c) => {
-            const active = () => category() === c.id
-            return (
-              <View
-                role="button"
-                accessibilityLabel={c.label}
-                onPress={() => category.set(c.id)}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 999,
-                  backgroundColor: active() ? T.foreground : T.defaultBg,
-                }}
-                hoverStyle={{
-                  backgroundColor: active() ? T.foreground : T.defaultHover,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    lineHeight: 15,
-                    fontWeight: "500",
-                    color: active() ? T.surface : T.foreground,
-                  }}
-                >
-                  {c.label}
-                </Text>
-              </View>
-            )
-          })}
-        </Scroll>
+        <CategoryPicker
+          options={chips}
+          value={category}
+          onChange={(next) => category.set(next)}
+          buttonPrefix="分类"
+        />
         <Text style={{ fontSize: 11, color: T.muted }}>
           {`已连接 ${connectedCount()} · 当前显示 ${filtered().length} / ${allApps().length} 款`}
         </Text>
@@ -488,68 +485,82 @@ export function AppsPage(props: {
         />
       </If>
       <List
-        each={filtered()}
-        keyExtractor={(a) => a}
+        each={listRows()}
+        keyExtractor={(r) => r}
         estimatedItemSize={64}
         scrollbar={false}
         style={{ flex: 1, minHeight: 0 }}
         contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
       >
-        {(a) => {
-            const on = () => !!props.connections()[a()]
-            return (
-              <KitCard
-                style={{
-                  width: "100%",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: 12,
-                  borderRadius: 12,
-                }}
-              >
-                <AppTile app={a()} size={30} />
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-                    {APPS[a()].name}
-                  </Text>
-                  <Text
-                    style={{
-                      numberOfLines: 2,
-                      fontSize: 11.5,
-                      lineHeight: 16,
-                      color: "rgba(0,0,0,0.45)",
-                    }}
+        {(row) => (
+          <If
+            when={row() !== "__featured__" ? (row() as AppId) : null}
+            else={
+              <FeaturedAppsGrid
+                category={category}
+                connections={props.connections}
+                pending={pending}
+                onToggle={toggleAppConnection}
+              />
+            }
+          >
+            {(a) => {
+              const on = () => !!props.connections()[a()]
+              return (
+                <KitCard
+                  style={{
+                    width: "100%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: 12,
+                    borderRadius: 12,
+                  }}
+                >
+                  <AppTile app={a()} size={30} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
+                      {APPS[a()].name}
+                    </Text>
+                    <Text
+                      style={{
+                        numberOfLines: 2,
+                        fontSize: 11.5,
+                        lineHeight: 16,
+                        color: "rgba(0,0,0,0.45)",
+                      }}
+                    >
+                      {on() ? `已连接 · ${APP_SCOPES[a()]}` : APP_SCOPES[a()]}
+                    </Text>
+                  </View>
+                  <If
+                    when={on()}
+                    else={
+                      <StyledButton
+                        label={() => (pending(a()) ? "授权中…" : "连接")}
+                        variant={0}
+                        size="sm"
+                        disabled={() => pending(a())}
+                        onPress={() => {
+                          if (remote(a())) connectConnectorViaBrowser(a())
+                          else props.setConnection(a(), true)
+                        }}
+                      />
+                    }
                   >
-                    {on() ? `已连接 · ${APP_SCOPES[a()]}` : APP_SCOPES[a()]}
-                  </Text>
-                </View>
-                <If
-                  when={on()}
-                  else={
                     <StyledButton
-                      label={() => (pending(a()) ? "授权中…" : "连接")}
-                      variant={0}
+                      label="断开"
+                      variant={2}
                       size="sm"
                       disabled={() => pending(a())}
-                      onPress={() => {
-                        if (remote(a())) connectConnectorViaBrowser(a())
-                        else props.setConnection(a(), true)
-                      }}
+                      onPress={() => props.setConnection(a(), false)}
                     />
-                  }
-                >
-                  <StyledButton
-                    label="断开"
-                    variant={2}
-                    size="sm"
-                    disabled={() => pending(a())}
-                    onPress={() => props.setConnection(a(), false)}
-                  />
-                </If>
-              </KitCard>
-            )
-        }}
+                  </If>
+                </KitCard>
+              )
+            }}
+          </If>
+        )}
       </List>
     </View>
   )

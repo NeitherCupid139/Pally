@@ -125,6 +125,7 @@ const BUTTON_ICON_MODES = [
 ];
 const BUTTON_ICONS = [
 	{ value: "plus", label: "plus" },
+	{ value: "sparkles", label: "sparkles" },
 	{ value: "globe", label: "globe" },
 	{ value: "mail", label: "mail" },
 	{ value: "settings", label: "settings" },

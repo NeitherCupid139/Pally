@@ -39,6 +39,7 @@ import {
   CommsPage,
 } from "./SidePanelTabs"
 import TaskDetailPage from "./TaskDetailPage"
+import { memoryBookBack, memoryBookOpen } from "./MemoryManager"
 
 export type SidePanelPage = "tasks" | "memory" | "apps" | "comms"
 
@@ -310,7 +311,7 @@ export default function SidePanel(props: {
           }}
         >
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {detail() == null && pageMeta() && (
+            {detail() == null && pageMeta() && !(page() === "memory" && memoryBookOpen()) && (
               <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />
             )}
             <If when={detail() != null}>
@@ -323,9 +324,20 @@ export default function SidePanel(props: {
                 onPress={() => detailBack.current?.()}
               />
             </If>
-            <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
-              {detail() != null ? "任务详情" : title()}
-            </Text>
+            <If when={detail() == null && page() === "memory" && memoryBookOpen()}>
+              <StyledButton
+                label="书架"
+                icon="chevron-left"
+                variant={4}
+                size="sm"
+                onPress={() => memoryBookBack.current?.()}
+              />
+            </If>
+            <If when={!(detail() == null && page() === "memory" && memoryBookOpen())}>
+              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
+                {detail() != null ? "任务详情" : title()}
+              </Text>
+            </If>
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

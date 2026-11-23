@@ -31,14 +31,22 @@ export const PROVIDER_NAME: Record<SignInProviderId, string> = {
 
 /** 三家的品牌徽标（Google / Microsoft 使用官方矢量标，GitHub 使用品牌矢量标；
  *  svg 资源经 asset-registry 读本 app 的注册）。 */
-export const providerBadge = (p: (typeof SIGN_IN_PROVIDERS)[number]) => {
+export const providerBadge = (
+  p: (typeof SIGN_IN_PROVIDERS)[number],
+  opts?: { color?: string | (() => string); size?: number },
+) => {
   const svg = brandSvg(p.id)
+  const size = opts?.size ?? 20
   return (
-    <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
+    <View style={{ width: size + 2, height: size + 2, alignItems: "center", justifyContent: "center" }}>
       {svg ? (
-        <Image src={svg} style={{ width: 20, height: 20 }} />
+        <Image src={svg} style={{ width: size, height: size }} />
       ) : (
-        <Icons name="github" size={20} color="#050505" />
+        <Icons
+          name="github"
+          size={size}
+          color={typeof opts?.color === "function" ? opts.color() : (opts?.color ?? "#050505")}
+        />
       )}
     </View>
   )

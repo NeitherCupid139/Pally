@@ -3357,7 +3357,8 @@ test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧�
   await app.waitFor("工作台")
   await app.press("应用")
   await app.waitFor("Gmail")
-  // 先按分类收窄到 14 款，再验证隐藏原生滚动条的应用列表仍可滚。
+  // 先点分类触发按钮展开胶囊云，再按分类收窄到 14 款，验证隐藏原生滚动条的应用列表仍可滚。
+  await app.press("分类 · 全部")
   await app.press("本机与邮件")
   await app.scroll("Apple 提醒事项", 2000)
   expect(app.shows("Apple 提醒事项")).toBe(true)

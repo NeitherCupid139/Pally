@@ -122,6 +122,9 @@ import { AgentFaceDemo } from "./AgentFaceDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
 import { StepPlayerDemo } from "./StepPlayer";
 import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
+import { LoginCardDemo } from "./LoginCardDemo";
+import { SubscriptionHubCardDemo } from "./SubscriptionHubCardDemo";
+import { CategoryPickerDemo } from "../../../shared/components/src/kit/kit-category-picker";
 import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
@@ -138,6 +141,7 @@ import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
 import { LuggageDemo } from "../../../shared/components/src/kit/kit-luggage";
 import { CassetteDemo } from "../../../shared/components/src/kit/kit-cassette";
 import { RadioDemo } from "../../../shared/components/src/kit/kit-radio";
+import { AskAiButton } from "../../../shared/components/src/kit/kit-ask-ai-button";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -170,10 +174,19 @@ function ButtonDemo() {
 			<DemoBlock title="带图标">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
 					<StyledButton label="Create Proposal" variant={7} icon="plus" />
+					<StyledButton label="Ask AI" variant={8} icon="sparkles" />
 					<StyledButton label="搜索" icon="globe" />
 					<StyledButton label="添加成员" variant={1} icon="plus" />
 					<StyledButton label="邮件" variant={2} icon="mail" />
 					<StyledButton label="删除" variant={5} icon="trash" />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="彩虹光泽（Ask AI）">
+				<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.x3 }}>
+					<AskAiButton label="Ask AI" size="md" tone="vivid" />
+					<AskAiButton label="Ask AI" size="lg" tone="vivid" />
+					<AskAiButton label="Ask AI" size="md" tone="pastel" />
+					<AskAiButton label="Ask AI" size="md" tone="aurora" />
 				</View>
 			</DemoBlock>
 			<DemoBlock title="仅图标">
@@ -596,6 +609,12 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-taskrows": TaskRowsDemo,
 	// ---- Create Assistant Card ----
 	"create-assistant-card": CreateAssistantCardDemo,
+	// ---- Login Card ----
+	"login-card": LoginCardDemo,
+	// ---- Subscription Hub Card ----
+	"subscription-hub-card": SubscriptionHubCardDemo,
+	// ---- Category Picker ----
+	"kit-category-picker": CategoryPickerDemo,
 	// ---- Weather Day Switcher ----
 	"weather-card": WeatherCardDemo,
 	// ---- Stock Candle Chart ----

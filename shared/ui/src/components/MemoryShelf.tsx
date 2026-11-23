@@ -1,7 +1,7 @@
-// MemoryShelf —— 记忆手帐书架、3D 翻开动画与方格纸/哑光胶带原语。
+// MemoryShelf —— 记忆手帐书架、3D 翻开动画与封面原语。
 //
-// 视觉口径：克制的日系文具 / 建筑手帐质感（中性纸白、麻布灰褐、细发丝方格线、
-// 哑光半透明胶带与拉丝金属亚克力书架），不做糖果色或卡通装饰。
+// 视觉口径：亚克力书架（拉丝金属螺钉 + 磨砂台板）+ 3D 翻书开合舞台（底层衔接
+// 浅灰画布上的纯白双列瀑布流笔记卡骨架），保留克制的建筑感与质感。
 
 import {
   Canvas,
@@ -72,36 +72,6 @@ export function DotGridBackdrop(props: {
         }}
       />
     </View>
-  )
-}
-
-/** 哑光半透明纸胶带（无卡通花纹，低饱和磨砂质感）。 */
-export function WashiTape(props: {
-  color?: string
-  tilt?: number
-  width?: number
-}) {
-  const w = props.width ?? 42
-  const tilt = props.tilt ?? -1.2
-  return (
-    <View
-      accessibilityElementsHidden
-      style={{
-        position: "absolute",
-        top: -6,
-        alignSelf: "center",
-        width: w,
-        height: 12,
-        borderRadius: 1.5,
-        backgroundColor: props.color ?? "rgba(218,214,205,0.62)",
-        borderTopWidth: 0.5,
-        borderBottomWidth: 0.5,
-        borderColor: "rgba(255,255,255,0.65)",
-        boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-        transform: [{ rotate: `${tilt}deg` }],
-        pointerEvents: "none",
-      }}
-    />
   )
 }
 
@@ -435,7 +405,7 @@ export function BookOpenStage(props: {
           transform: [{ scale: stageScale }, { translateY: stageY }],
         }}
       >
-        {/* 底层：即将展开的纯净方格纸内页 */}
+        {/* 底层：即将展开的浅灰画布 + 双列纯白瀑布流卡片骨架 */}
         <View
           style={{
             position: "absolute",
@@ -443,59 +413,91 @@ export function BookOpenStage(props: {
             right: 0,
             bottom: 0,
             left: 0,
-            borderRadius: 12,
-            backgroundColor: "#FCFBFA",
+            borderRadius: 16,
+            backgroundColor: "#F4F5F7",
             borderWidth: 1,
-            borderColor: "rgba(0,0,0,0.08)",
+            borderColor: "rgba(0,0,0,0.06)",
             overflow: "hidden",
             opacity: pageOpacity,
-            padding: 16,
-            gap: 12,
+            padding: 12,
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 8,
             boxShadow: "0 14px 34px -18px rgba(0,0,0,0.18)",
           }}
         >
-          <DotGridBackdrop grid gridColor="rgba(0,0,0,0.05)" step={14} />
-          <View style={{ flexDirection: "row", gap: 10, paddingTop: 12 }}>
+          {/* 左列：置顶封面卡 + 极简文本卡 */}
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
             <View
               style={{
-                flex: 1,
-                height: 82,
-                borderRadius: 4,
+                borderRadius: 14,
                 backgroundColor: "#FFFFFF",
                 borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.07)",
-                transform: [{ rotate: "-0.7deg" }],
+                borderColor: "rgba(0,0,0,0.05)",
+                overflow: "hidden",
               }}
             >
-              <WashiTape tilt={-1.4} />
+              <View style={{ height: 48, backgroundColor: "#222933" }} />
+              <View style={{ padding: 10, gap: 6 }}>
+                <View style={{ height: 8, width: "86%", borderRadius: 4, backgroundColor: "#22262E" }} />
+                <View style={{ height: 6, width: "70%", borderRadius: 3, backgroundColor: "rgba(0,0,0,0.12)" }} />
+                <View style={{ height: 14, width: 48, borderRadius: 999, backgroundColor: "#22262E", marginTop: 2 }} />
+              </View>
             </View>
             <View
               style={{
-                flex: 1,
-                height: 82,
-                marginTop: 8,
-                borderRadius: 4,
-                backgroundColor: "#F7F5F0",
+                borderRadius: 14,
+                backgroundColor: "#FFFFFF",
                 borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.07)",
-                transform: [{ rotate: "0.6deg" }],
+                borderColor: "rgba(0,0,0,0.05)",
+                padding: 10,
+                gap: 6,
               }}
             >
-              <WashiTape tilt={1.2} />
+              <View style={{ height: 8, width: "78%", borderRadius: 4, backgroundColor: "#22262E" }} />
+              <View style={{ height: 6, width: "92%", borderRadius: 3, backgroundColor: "rgba(0,0,0,0.10)" }} />
+              <View style={{ height: 14, width: 52, borderRadius: 999, backgroundColor: "#F3F4F6", marginTop: 2 }} />
             </View>
           </View>
-          <View
-            style={{
-              height: 78,
-              borderRadius: 4,
-              backgroundColor: "#FFFFFF",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.07)",
-              transform: [{ rotate: "-0.4deg" }],
-            }}
-          >
-            <WashiTape tilt={-1.0} />
+
+          {/* 右列：锁态卡轮廓 + 清单卡轮廓 */}
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+            <View
+              style={{
+                height: 112,
+                borderRadius: 14,
+                backgroundColor: "#FFFFFF",
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.05)",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                padding: 10,
+              }}
+            >
+              <View style={{ width: 22, height: 24, borderRadius: 8, backgroundColor: "#22262E" }} />
+              <View style={{ height: 7, width: 38, borderRadius: 3.5, backgroundColor: "rgba(0,0,0,0.18)" }} />
+            </View>
+            <View
+              style={{
+                borderRadius: 14,
+                backgroundColor: "#FFFFFF",
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.05)",
+                padding: 10,
+                gap: 6,
+              }}
+            >
+              <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: "rgba(0,0,0,0.10)" }} />
+              <View style={{ height: 8, width: "84%", borderRadius: 4, backgroundColor: "#22262E" }} />
+              <View style={{ height: 6, width: "68%", borderRadius: 3, backgroundColor: "rgba(0,0,0,0.12)" }} />
+              <View style={{ flexDirection: "row", gap: 4, marginTop: 2 }}>
+                <View style={{ width: 16, height: 16, borderRadius: 5, backgroundColor: "#22262E" }} />
+                <View style={{ height: 16, width: 40, borderRadius: 999, backgroundColor: "#F3F4F6" }} />
+              </View>
+            </View>
           </View>
+
           <View
             accessibilityElementsHidden
             style={{
@@ -504,7 +506,7 @@ export function BookOpenStage(props: {
               bottom: 0,
               left: 0,
               width: 28,
-              backgroundImage: "linear-gradient(90deg, rgba(0,0,0,0.16), rgba(0,0,0,0))",
+              backgroundImage: "linear-gradient(90deg, rgba(0,0,0,0.14), rgba(0,0,0,0))",
               opacity: spineShadowOpacity,
               pointerEvents: "none",
             }}

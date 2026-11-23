@@ -35,6 +35,8 @@ import { fontScale } from "../theme"
 import { StyledButton, T } from "../../../components/src/kit/kit"
 import { FACE_SPECS } from "../../../components/src/kit/agent-face-portraits"
 import { CreateAssistantCard } from "../../../components/src/kit/kit-create-assistant"
+import { LoginCard, type LoginCardProvider } from "../../../components/src/kit/kit-login-card"
+import { CategoryPicker, type CategoryOption } from "../../../components/src/kit/kit-category-picker"
 import { FlameBurn } from "../../../components/src/kit/kit-dissolve"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
@@ -436,9 +438,13 @@ export default function Onboarding(props: {
   const appQuery = signal("")
   const appCategory = signal<AppCategory | "all">("all")
   const allApps = () => panelApps(platform.os)
-  const appCategoryChips: { id: AppCategory | "all"; label: string }[] = [
-    { id: "all", label: "全部" },
-    ...APP_CATEGORIES,
+  const appCategoryChips: readonly CategoryOption<AppCategory | "all">[] = [
+    { id: "all", label: "全部", glyph: "all", color: "#2563EB" },
+    ...APP_CATEGORIES.map((c): CategoryOption<AppCategory | "all"> => ({
+      id: c.id,
+      label: c.label,
+      glyph: c.id,
+    })),
   ]
   const filteredApps = computed(() => {
     const q = appQuery().trim().toLowerCase()
@@ -984,38 +990,12 @@ export default function Onboarding(props: {
                 onChange={(v: string) => appQuery.set(v)}
                 placeholder="搜索应用、MCP 或技能…"
               />
-              <Scroll horizontal scrollbar={false} contentStyle={{ flexDirection: "row", gap: 6 }}>
-                {appCategoryChips.map((c) => {
-                  const active = () => appCategory() === c.id
-                  return (
-                    <View
-                      role="button"
-                      accessibilityLabel={c.label}
-                      onPress={() => appCategory.set(c.id)}
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                        borderRadius: 999,
-                        backgroundColor: active() ? T.foreground : T.defaultBg,
-                      }}
-                      hoverStyle={{
-                        backgroundColor: active() ? T.foreground : T.defaultHover,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 11.5,
-                          lineHeight: 15,
-                          fontWeight: "500",
-                          color: active() ? T.surface : T.foreground,
-                        }}
-                      >
-                        {c.label}
-                      </Text>
-                    </View>
-                  )
-                })}
-              </Scroll>
+              <CategoryPicker
+                options={appCategoryChips}
+                value={appCategory}
+                onChange={(next) => appCategory.set(next)}
+                buttonPrefix="分类"
+              />
             </View>
 
             <If when={filteredApps().length === 0}>
@@ -1156,93 +1136,45 @@ export default function Onboarding(props: {
         </If>
 
         <If when={stepHasCard(2)}>
-          <StepCard maxWidth={440}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                登录 Pally 账号
-              </Text>
-              <If when={signIn() !== null}>
-                <Text style={{ fontSize: 12, color: "#1F8A47", fontWeight: "500" }}>
-                  已登录
-                </Text>
-              </If>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <Each of={SIGN_IN_PROVIDERS} key={(p) => p.id}>
-                {(p) => {
-                  const provider = p()
-                  const active = () => signIn()?.provider === provider.id
-                  return (
-                    <If
-                      when={accountLoginPending()}
-                      else={
-                        <StyledButton
-                          variant={active() ? 2 : 3}
-                          size="md"
-                          stretch
-                          disabled={() => accountLoginPending()}
-                          label={active() ? `${PROVIDER_NAME[provider.id]} · 已登录` : provider.label}
-                          contentWidth={180}
-                          lead={providerBadge(provider)}
-                          onPress={() => signInWith(provider.id)}
-                        />
-                      }
-                    >
-                      <StyledButton
-                        variant={active() ? 2 : 3}
-                        size="md"
-                        stretch
-                        disabled={() => accountLoginPending()}
-                        label="在浏览器中完成登录…"
-                        contentWidth={180}
-                        lead={providerBadge(provider)}
-                        onPress={() => signInWith(provider.id)}
-                      />
-                    </If>
-                  )
-                }}
-              </Each>
-            </View>
-
-            <If when={signIn() !== null}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>
-                  {accountEmail()}
-                </Text>
-                <StyledButton label="切换账户" variant={4} size="sm" onPress={signOut} />
-              </View>
-            </If>
-
-            <If when={accountLoginPending()}>
-              <View style={{ gap: 8 }}>
-                <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
-                  已在浏览器打开 Pally 登录页；完成授权后自动继续。
-                </Text>
-                <If when={accountLoginPrompt() !== null}>
-                  <View style={{ flexDirection: "row", gap: 8, justifyContent: "center" }}>
-                    <StyledButton label="重新打开浏览器" variant={3} size="sm" onPress={accountReopenLogin} />
-                    <StyledButton label="取消登录" variant={4} size="sm" onPress={accountLoginCancel} />
-                  </View>
-                </If>
-              </View>
-            </If>
-
-            <If when={accountError() !== null}>
-              <Text style={{ fontSize: 12.5, color: "#B42318", textAlign: "center" }}>
-                {accountError() ?? ""}
-              </Text>
-            </If>
-
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
-              <StyledButton
-                label={() => (signIn() ? "继续" : "跳过登录，继续")}
-                variant={signIn() ? 0 : 3}
-                size="md"
-                onPress={() => goStep(3)}
+          <CardReveal>
+            <View
+              style={{
+                alignSelf: "flex-start",
+                width: "100%",
+                maxWidth: 360,
+                marginLeft: 8,
+                marginTop: 4,
+                marginBottom: 8,
+              }}
+            >
+              <LoginCard
+                providers={(["github", "google", "microsoft"] as const).map((id): LoginCardProvider => {
+                  const p = SIGN_IN_PROVIDERS.find((item) => item.id === id) ?? SIGN_IN_PROVIDERS[0]!
+                  return {
+                    id: p.id,
+                    label: p.label,
+                    activeLabel: `${PROVIDER_NAME[p.id]} · 已登录`,
+                    tone: p.id === "github" ? "dark" : "light",
+                    lead: ({ dark, active }) =>
+                      providerBadge(p, {
+                        color: () => (active() ? "#166534" : dark() ? "#FFFFFF" : "#141416"),
+                        size: 19,
+                      }),
+                  }
+                })}
+                activeProviderId={() => signIn()?.provider ?? null}
+                signedInEmail={() => (signIn() ? accountEmail() : null)}
+                pending={() => accountLoginPending()}
+                hasPrompt={() => accountLoginPrompt() !== null}
+                error={() => accountError()}
+                onSelectProvider={(id) => signInWith(id as SignInProviderId)}
+                onContinue={() => goStep(3)}
+                onSignOut={signOut}
+                onReopen={accountReopenLogin}
+                onCancel={accountLoginCancel}
               />
             </View>
-          </StepCard>
+          </CardReveal>
         </If>
 
         <If when={step() > 2}>

@@ -221,6 +221,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
 			{ id: "sticker", label: "Sticker", mono: true },
+			{ id: "kit-category-picker", label: "CategoryPicker", mono: true },
 			{ id: "cassette", label: "CassettePlayer", mono: true },
 			{ id: "radio-widget", label: "RadioWidget", mono: true },
 		],
@@ -248,6 +249,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 		icon: "calendar-check",
 		items: [
 			{ id: "create-assistant-card", label: "CreateAssistantCard", mono: true },
+			{ id: "login-card", label: "LoginCard", mono: true },
+			{ id: "subscription-hub-card", label: "SubscriptionHubCard", mono: true },
 			{ id: "todo-card", label: "TodoCard", mono: true },
 			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },

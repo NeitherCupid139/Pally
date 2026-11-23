@@ -64,6 +64,7 @@ function GroupButton(props: GroupSpec & {
 		style.borderTopRightRadius = props.last ? cap : 0;
 		style.borderBottomRightRadius = props.last ? cap : 0;
 	}
+	if (variant.bgImage) style.backgroundImage = variant.bgImage;
 	if (variant.border) {
 		style.borderWidth = 1;
 		style.borderColor = T.border;
@@ -76,16 +77,36 @@ function GroupButton(props: GroupSpec & {
 			style={style}
 			hoverStyle={props.disabled ? {} : {
 				backgroundColor: variant.hover,
+				...(variant.hoverBgImage ?? variant.bgImage ? { backgroundImage: variant.hoverBgImage ?? variant.bgImage } : {}),
 				...(variant.hoverShadow ?? variant.shadow ? { boxShadow: variant.hoverShadow ?? variant.shadow } : {}),
 			}}
 			activeStyle={{
 				backgroundColor: variant.pressed,
+				...(variant.pressedBgImage ?? variant.bgImage ? { backgroundImage: variant.pressedBgImage ?? variant.bgImage } : {}),
 				...(variant.pressedShadow ?? variant.shadow ? { boxShadow: variant.pressedShadow ?? variant.shadow } : {}),
 			}}
 			focusStyle={props.disabled ? {} : {
 				boxShadow: variant.shadow ? `${variant.shadow}, ${FOCUS_RING}` : FOCUS_RING,
 			}}
 		>
+			<If when={!!variant.topSheen}>
+				<View
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						borderTopLeftRadius: style.borderTopLeftRadius,
+						borderTopRightRadius: style.borderTopRightRadius,
+						borderBottomLeftRadius: style.borderBottomLeftRadius,
+						borderBottomRightRadius: style.borderBottomRightRadius,
+						backgroundImage: variant.topSheen,
+						mixBlendMode: variant.innerGlowBlend ?? "plus-lighter",
+						pointerEvents: "none",
+					}}
+				/>
+			</If>
 			<If when={!!variant.innerGlow}>
 				<View
 					style={{
