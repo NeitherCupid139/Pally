@@ -38,8 +38,9 @@ function GroupButton(props: GroupSpec & {
 }) {
 	const variant = BUTTON_VARIANTS[props.variant ?? 0];
 	const dims = BUTTON_SIZES[props.size ?? "md"];
-	const cap = 999;
+	const cap = variant.radius ?? 999;
 	const style: ViewStyle = {
+		position: "relative",
 		flexDirection: "row",
 		alignItems: "center",
 		justifyContent: "center",
@@ -67,15 +68,42 @@ function GroupButton(props: GroupSpec & {
 		style.borderWidth = 1;
 		style.borderColor = T.border;
 	}
+	if (variant.shadow) style.boxShadow = variant.shadow;
 	return (
 		<Button
 			onPress={props.disabled ? () => {} : props.onPress}
 			accessibilityLabel={props.label ?? props.icon ?? "button"}
 			style={style}
-			hoverStyle={props.disabled ? {} : { backgroundColor: variant.hover }}
-			activeStyle={{ backgroundColor: variant.pressed }}
-			focusStyle={props.disabled ? {} : { boxShadow: FOCUS_RING }}
+			hoverStyle={props.disabled ? {} : {
+				backgroundColor: variant.hover,
+				...(variant.hoverShadow ?? variant.shadow ? { boxShadow: variant.hoverShadow ?? variant.shadow } : {}),
+			}}
+			activeStyle={{
+				backgroundColor: variant.pressed,
+				...(variant.pressedShadow ?? variant.shadow ? { boxShadow: variant.pressedShadow ?? variant.shadow } : {}),
+			}}
+			focusStyle={props.disabled ? {} : {
+				boxShadow: variant.shadow ? `${variant.shadow}, ${FOCUS_RING}` : FOCUS_RING,
+			}}
 		>
+			<If when={!!variant.innerGlow}>
+				<View
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						borderTopLeftRadius: style.borderTopLeftRadius,
+						borderTopRightRadius: style.borderTopRightRadius,
+						borderBottomLeftRadius: style.borderBottomLeftRadius,
+						borderBottomRightRadius: style.borderBottomRightRadius,
+						boxShadow: variant.innerGlow,
+						mixBlendMode: variant.innerGlowBlend ?? "plus-lighter",
+						pointerEvents: "none",
+					}}
+				/>
+			</If>
 			<If when={!!props.icon}>
 				<Icons name={props.icon ?? "check"} size={16} color={variant.fg} />
 			</If>

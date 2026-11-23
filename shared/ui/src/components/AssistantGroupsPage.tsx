@@ -1,8 +1,9 @@
 // 单个助理群组的会话与委派界面（群组切换在左栏，这里只渲染选中的群）。
 // 这里仅呈现由上层 API/bridge 映射好的 UI view model；
 // 不创建执行状态机、不推断审批/恢复资格，也不自行判断临时授权是否到期。
-import { signal, Text, View, windowSize } from "nsh"
+import { signal, Text, View, windowSize, type JSX } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { MOTION_COLOR, TDuration, bubbleEnterMotion, enterMotion } from "../../../components/src/kit/motion"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -26,6 +27,45 @@ export type GroupMessageView = {
   body: string
   createdAt: string
   attachments: { id: string; name: string }[]
+}
+
+/** 群消息气泡：与主会话同一条入场曲线（用户右 / 助理左）。 */
+function GroupMessageBubble(props: { message: () => GroupMessageView }) {
+  const userMessage = () => props.message().senderType === "user"
+  const enter = bubbleEnterMotion(userMessage() ? "right" : "left")
+  return (
+    <View
+      style={[
+        {
+          alignSelf: userMessage() ? "flex-end" : "flex-start",
+          maxWidth: "88%",
+          padding: 10,
+          borderRadius: 12,
+          backgroundColor: userMessage() ? "#E9F0FF" : "#FFFFFF",
+          borderWidth: 1,
+          borderColor: userMessage() ? "#DCE7FF" : "rgba(0,0,0,0.06)",
+          gap: 4,
+        },
+        enter.style,
+      ]}
+    >
+      <Text style={{ fontSize: 10.5, fontWeight: "600", color: userMessage() ? "#2457C5" : "#636363" }}>
+        {userMessage() ? "用户" : "助理"} · {props.message().senderName} · {props.message().createdAt}
+      </Text>
+      <Text style={{ fontSize: 12.5, lineHeight: 17, color: "#171717" }}>{props.message().body}</Text>
+      <Each of={props.message().attachments} key={(attachment) => attachment.id}>
+        {(attachment) => (
+          <Text style={{ fontSize: 11, color: "#4A5E84" }}>附件：{attachment().name} · 引用</Text>
+        )}
+      </Each>
+    </View>
+  )
+}
+
+/** 列表行入场：新任务 / 新成员挂载时轻微上浮。 */
+function RevealRow(props: { children: JSX.Element }) {
+  const enter = enterMotion(4, TDuration.fast)
+  return <View style={enter.style}>{props.children}</View>
 }
 
 export type GroupTaskView = {
@@ -301,20 +341,7 @@ export default function AssistantGroupsPage(props: {
                   <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>还没有消息。可以先讨论，再选择需要交给助理的上下文。</Text>
                 </If>
                 <Each of={messages()} key={(message) => message.id}>
-                  {(message) => {
-                    const userMessage = () => message().senderType === "user"
-                    return (
-                      <View style={{ alignSelf: userMessage() ? "flex-end" : "flex-start", maxWidth: "88%", padding: 10, borderRadius: 12, backgroundColor: userMessage() ? "#E9F0FF" : "#FFFFFF", borderWidth: 1, borderColor: userMessage() ? "#DCE7FF" : "rgba(0,0,0,0.06)", gap: 4 }}>
-                        <Text style={{ fontSize: 10.5, fontWeight: "600", color: userMessage() ? "#2457C5" : "#636363" }}>{userMessage() ? "用户" : "助理"} · {message().senderName} · {message().createdAt}</Text>
-                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: "#171717" }}>{message().body}</Text>
-                        <Each of={message().attachments} key={(attachment) => attachment.id}>
-                          {(attachment) => (
-                            <Text style={{ fontSize: 11, color: "#4A5E84" }}>附件：{attachment().name} · 引用</Text>
-                          )}
-                        </Each>
-                      </View>
-                    )
-                  }}
+                  {(message) => <GroupMessageBubble message={message} />}
                 </Each>
               </View>
 
@@ -332,6 +359,7 @@ export default function AssistantGroupsPage(props: {
                 </If>
                 <Each of={tasks()} key={(task) => task.id}>
                   {(task) => (
+                    <RevealRow>
                     <View style={{ padding: 11, borderRadius: 11, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.06)", gap: 6 }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                         <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: "#171717" }}>{task().title}</Text>
@@ -354,6 +382,7 @@ export default function AssistantGroupsPage(props: {
                         </If>
                       </View>
                     </View>
+                    </RevealRow>
                   )}
                 </Each>
               </View>
@@ -395,7 +424,7 @@ export default function AssistantGroupsPage(props: {
             <ScrollShadow maxHeight={160} edge="#FFFFFF" scrollbar={false} contentStyle={{ gap: 4 }}>
               <Each of={messages()} key={(message) => message.id}>
                 {(message) => (
-                  <View style={{ padding: 8, borderRadius: 8, backgroundColor: selectedMessages().includes(message().id) ? "#EEF3FF" : "#F7F7F5", gap: 3 }}>
+                  <View style={{ padding: 8, borderRadius: 8, backgroundColor: selectedMessages().includes(message().id) ? "#EEF3FF" : "#F7F7F5", gap: 3, ...MOTION_COLOR }}>
                     <View onPress={() => toggleMessage(message())} role="checkbox" accessibilityLabel={`${selectedMessages().includes(message().id) ? "已选择" : "选择"} ${message().senderName} 的消息`} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                       <Icons name={selectedMessages().includes(message().id) ? "check" : "circle"} size={12} color={selectedMessages().includes(message().id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
                       <Text style={{ fontSize: 10.5, fontWeight: "600", color: message().senderType === "user" ? "#2457C5" : "#666" }}>{message().senderType === "user" ? "用户消息" : "助理消息"} · {message().senderName}</Text>

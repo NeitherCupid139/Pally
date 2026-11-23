@@ -169,6 +169,7 @@ function ButtonDemo() {
 			</DemoBlock>
 			<DemoBlock title="带图标">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
+					<StyledButton label="Create Proposal" variant={7} icon="plus" />
 					<StyledButton label="搜索" icon="globe" />
 					<StyledButton label="添加成员" variant={1} icon="plus" />
 					<StyledButton label="邮件" variant={2} icon="mail" />
@@ -195,7 +196,7 @@ function ButtonDemo() {
 			</DemoBlock>
 			<DemoBlock title="禁用态">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
-					{BUTTON_VARIANTS.slice(0, 6).map((variant, index) => (
+					{BUTTON_VARIANTS.map((variant, index) => (
 						<StyledButton label={variant.name} variant={index} disabled />
 					))}
 				</View>

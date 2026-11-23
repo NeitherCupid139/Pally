@@ -8,10 +8,10 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Clipboard, Image, PanResponder, Text, View, announce, computed, effect, signal, type Align, type ViewRef } from "nsh"
+import { Clipboard, Image, PanResponder, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, type Align, type JSX, type ViewRef, type ViewStyle } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
+import { FOCUS_RING, MOTION_COLOR, MOTION_FEEDBACK, SPRING_SNAPPY, TDuration, TEase } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { Avatar as KitAvatar } from "../../../components/src/kit/kit-display"
@@ -450,10 +450,32 @@ export function summarizeUsageDaily(rows: UsageDailyRow[]) {
   )
 }
 
-/** 打字中的三点气泡。 */
-function Bubble(props: { bot: Bot; bubble: string }) {
+/** 打字中的三点气泡：常挂载，靠透明度 / 位移进出——打字状态切换时不再
+ *  突变，气泡淡出期间保留最后一段文本。 */
+function Bubble(props: { bubble: () => string | null }) {
+  const text = signal(props.bubble() ?? "")
+  const fade = createAnimatedValue(0)
+  const lift = createAnimatedValue(4)
+  effect(() => {
+    const next = props.bubble()
+    if (next) text.set(next)
+    if (reduceMotion()) {
+      fade.set(next ? 1 : 0)
+      lift.set(0)
+      return
+    }
+    if (next) {
+      void fade.timing(1, { duration: TDuration.quick, easing: TEase.smoothOut })
+      void lift.timing(0, { duration: TDuration.quick, easing: TEase.smoothOut })
+    } else {
+      void fade.timing(0, { duration: TDuration.quick, easing: TEase.smoothOut })
+      void lift.timing(3, { duration: TDuration.quick, easing: TEase.smoothOut })
+    }
+  })
+  const showing = () => !!props.bubble()
   return (
     <View
+      accessibilityElementsHidden={!showing()}
       style={{
         position: "absolute",
         left: 0,
@@ -461,6 +483,9 @@ function Bubble(props: { bot: Bot; bubble: string }) {
         top: 6,
         zIndex: 1,
         alignItems: "center",
+        pointerEvents: showing() ? "auto" : "none",
+        opacity: fade,
+        transform: [{ translateY: lift }],
       }}
     >
       <View
@@ -473,7 +498,7 @@ function Bubble(props: { bot: Bot; bubble: string }) {
             "0 3px 10px -3px rgba(0,0,0,.2), 0 0 0 0.5px rgba(0,0,0,.08)",
         }}
       >
-        {props.bubble === "typing" ? (
+        {text() === "typing" ? (
           <View style={{ height: 15, flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 4 }}>
             {[0, 1, 2].map((i) => (
               <View
@@ -498,11 +523,48 @@ function Bubble(props: { bot: Bot; bubble: string }) {
               color: "rgba(0,0,0,0.7)",
             }}
           >
-            {props.bubble}
+            {text()}
           </Text>
         )}
       </View>
     </View>
+  )
+}
+
+/** 悬停出现的浮层入口：自身承载绝对定位，挂载即淡入 + 轻微缩放（100ms）。 */
+function FadeIn(props: { style: ViewStyle; anchor?: (node: ViewRef) => void; children: JSX.Element }) {
+  const enter = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], scale: [0.9, 1] },
+      duration: TDuration.micro,
+      easing: TEase.smoothOut,
+    },
+  })
+  return <View ref={props.anchor} style={[props.style, enter.style]}>{props.children}</View>
+}
+
+/** 未读红点：出现时带一点回弹（400 系弹簧，UI 线程插值）。 */
+function UnreadDot(props: { size: number; top: number; right: number; border: number; ring: string }) {
+  const pop = createAnimatedValue(reduceMotion() ? 1 : 0)
+  effect(() => {
+    if (!reduceMotion()) void pop.spring(1, { stiffness: 420, damping: 22 })
+  })
+  return (
+    <View
+      style={{
+        position: "absolute",
+        right: props.right,
+        top: props.top,
+        width: props.size,
+        height: props.size,
+        borderRadius: 999,
+        backgroundColor: "#FF3B30",
+        borderWidth: props.border,
+        borderColor: props.ring,
+        opacity: pop,
+        scale: pop,
+      }}
+    />
   )
 }
 
@@ -608,6 +670,7 @@ export default function Sidebar(props: {
 
   const width = signal(DEFAULT_SIDEBAR_WIDTH)
   const isDragging = signal(false)
+  const isHoveringHandle = signal(false)
 
   // 跨启动持久化侧边栏宽度
   effect(() => {
@@ -624,15 +687,13 @@ export default function Sidebar(props: {
   })
 
   let startWidth = DEFAULT_SIDEBAR_WIDTH
-  // 拖拽只移动一根参考线（translateX 走合成层，不触发 Yoga），松手才一次性
-  // 提交宽度——此前每帧改 width() 会让整个会话列逐帧全量重排，长对话拖宽
-  // 有明显粘滞（2026-11-22 人工指示）。rAF 每帧最多更新一次参考线位置。
-  const dragGuide = signal(0)
+  // 拖拽时宽度逐帧跟手（2026-11-23 人工指示：不再走参考线预览）；rAF 合并
+  // 高频移动事件，松手才落盘。
   let dragFrame = 0
   let dragTarget = DEFAULT_SIDEBAR_WIDTH
-  const commitDragGuide = () => {
+  const applyDragWidth = () => {
     dragFrame = 0
-    dragGuide.set(dragTarget - startWidth)
+    width.set(dragTarget)
   }
   const cancelDragFrame = () => {
     if (dragFrame) {
@@ -643,7 +704,6 @@ export default function Sidebar(props: {
   const commitDrag = () => {
     cancelDragFrame()
     width.set(dragTarget)
-    dragGuide.set(0)
     isDragging.set(false)
     void setItem("pally.sidebar_width", String(width())).catch(() => {})
   }
@@ -654,13 +714,12 @@ export default function Sidebar(props: {
       isDragging.set(true)
       startWidth = width()
       dragTarget = startWidth
-      dragGuide.set(0)
     },
     onPanResponderMove: (_e, gs) => {
       dragTarget = Math.round(
         Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, startWidth + gs.dx))
       )
-      if (!dragFrame) dragFrame = requestAnimationFrame(commitDragGuide)
+      if (!dragFrame) dragFrame = requestAnimationFrame(applyDragWidth)
     },
     onPanResponderRelease: commitDrag,
     onPanResponderTerminate: commitDrag,
@@ -880,6 +939,20 @@ export default function Sidebar(props: {
   // 原来是每行 paddingTop 里调一遍（N 行 × O(pins×消息)）。
   const anyBubble = computed(() => pins().some((b) => bubbleFor(b)))
 
+  // 列表的排序 / 增删 / 打字气泡留白变化都交给宿主布局动画：
+  // 同一拍只调一轮 animateLayout，行与网格在 UI 线程上滑到新位置。
+  let pinnedGridRef: ViewRef | null = null
+  let lastLayoutKey = `${anyBubble()}|${pins().map((b) => b.id).join(",")}|${list().map((b) => b.id).join(",")}`
+  effect(() => {
+    const key = `${anyBubble()}|${pins().map((b) => b.id).join(",")}|${list().map((b) => b.id).join(",")}`
+    if (key === lastLayoutKey) return
+    lastLayoutKey = key
+    if (reduceMotion()) return
+    pinnedGridRef?.animateLayout(SPRING_SNAPPY)
+    for (const b of pins()) rowNodes[b.id]?.animateLayout(SPRING_SNAPPY)
+    for (const b of list()) rowNodes[b.id]?.animateLayout(SPRING_SNAPPY)
+  })
+
   return (
     <If when={props.visible()}>
     <View
@@ -1095,7 +1168,7 @@ export default function Sidebar(props: {
 
         {/* 置顶区：3 列网格 */}
         {pins().length > 0 && (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 8 }}>
+          <View ref={(node) => pinnedGridRef = node} style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 8 }}>
             <Each of={pins()} key={(b) => b.id}>
               {(b) => (
                 <View
@@ -1119,25 +1192,11 @@ export default function Sidebar(props: {
                       width: "100%",
                     }}
                   >
-                    {bubbleFor(b()) && <Bubble bot={b()} bubble={bubbleFor(b()) as string} />}
+                    <Bubble bubble={() => bubbleFor(b())} />
                     <View style={{ position: "relative" }}>
                       <Avatar look={b()} size={desktop ? 54 : 68} />
                       <ImBadge botId={b().id} ring={bg().base} size={16} />
-                      {b().unread && (
-                        <View
-                          style={{
-                            position: "absolute",
-                            right: -2,
-                            top: 0,
-                            width: 16,
-                            height: 16,
-                            borderRadius: 999,
-                            backgroundColor: "#FF3B30",
-                            borderWidth: 3,
-                            borderColor: bg().base,
-                          }}
-                        />
-                      )}
+                      {b().unread && <UnreadDot size={16} top={0} right={-2} border={3} ring={bg().base} />}
                     </View>
                     <Text
                       style={{ numberOfLines: 1, marginTop: 8,
@@ -1153,8 +1212,8 @@ export default function Sidebar(props: {
                   </View>
                   {/* 桌面悬停才出现的 ⋯ 按钮，精确锚定浮层位置 */}
                   <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
-                    <View
-                      ref={buttonRef(b().id)}
+                    <FadeIn
+                      anchor={buttonRef(b().id)}
                       style={{ position: "absolute", right: 6, top: anyBubble() ? 32 : 8 }}
                     >
                       <Button
@@ -1184,7 +1243,7 @@ export default function Sidebar(props: {
                       >
                         <Icons name="ellipsis" size={13} color="rgba(0,0,0,0.7)" />
                       </Button>
-                    </View>
+                    </FadeIn>
                   </If>
                 </View>
               )}
@@ -1220,26 +1279,13 @@ export default function Sidebar(props: {
                     paddingHorizontal: 12,
                     paddingVertical: 11,
                     backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
+                    ...MOTION_COLOR,
                   }}
                 >
                   <View style={{ position: "relative" }}>
                     <Avatar look={b()} size={46} />
                     <ImBadge botId={b().id} ring={bg().base} />
-                    {b().unread && (
-                      <View
-                        style={{
-                          position: "absolute",
-                          right: -2,
-                          top: -2,
-                          width: 14,
-                          height: 14,
-                          borderRadius: 999,
-                          backgroundColor: "#FF3B30",
-                          borderWidth: 2.5,
-                          borderColor: bg().base,
-                        }}
-                      />
-                    )}
+                    {b().unread && <UnreadDot size={14} top={-2} right={-2} border={2.5} ring={bg().base} />}
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View
@@ -1278,8 +1324,8 @@ export default function Sidebar(props: {
                 </View>
 
                 <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
-                  <View
-                    ref={buttonRef(b().id)}
+                  <FadeIn
+                    anchor={buttonRef(b().id)}
                     style={{ position: "absolute", right: 10, top: "50%", marginTop: -13 }}
                   >
                     <Button
@@ -1309,7 +1355,7 @@ export default function Sidebar(props: {
                     >
                       <Icons name="ellipsis" size={14} color="rgba(0,0,0,0.7)" />
                     </Button>
-                  </View>
+                  </FadeIn>
                 </If>
               </View>
             )
@@ -1339,6 +1385,7 @@ export default function Sidebar(props: {
                       paddingHorizontal: 12,
                       paddingVertical: 11,
                       backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
+                      ...MOTION_COLOR,
                     }}
                   >
                     <View
@@ -1711,40 +1758,45 @@ export default function Sidebar(props: {
         )}
       </If>
 
-      {/* 拖拽参考线：拖拽中只移动这根线（不逐帧重排会话列），松手才提交宽度。 */}
-      {desktop && isDragging() && (
+      {/* 桌面端右边缘拖拽调宽手柄：与右栏同款（10pt 热区 + 3pt 竖条），
+          完整落在栏内，避免 macOS AppKit hitTest 裁掉负坐标区域。 */}
+      {desktop && (
         <View
+          {...resizePan.panHandlers}
+          onMouseEnter={() => isHoveringHandle.set(true)}
+          onMouseLeave={() => isHoveringHandle.set(false)}
+          accessibilityLabel="拖拽调整左侧边栏宽度"
           style={{
-            pointerEvents: "none",
             position: "absolute",
             top: 0,
             bottom: 0,
             right: 0,
-            width: 2,
-            zIndex: 100,
-            backgroundColor: "rgba(0,0,0,0.38)",
-            transform: [{ translateX: dragGuide() }],
-          }}
-        />
-      )}
-      {/* 桌面端右边缘拖拽调宽手柄 */}
-      {desktop && (
-        <View
-          {...resizePan.panHandlers}
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            right: -4,
-            width: 8,
+            width: 10,
             zIndex: 99,
             cursor: "col-resize",
-            backgroundColor: isDragging() ? "rgba(0,0,0,0.12)" : "transparent",
+            alignItems: "flex-end",
+            justifyContent: "center",
+            backgroundColor: isDragging()
+              ? "rgba(0,0,0,0.08)"
+              : isHoveringHandle()
+                ? "rgba(0,0,0,0.04)"
+                : "transparent",
           }}
-          hoverStyle={{
-            backgroundColor: "rgba(0,0,0,0.06)",
-          }}
-        />
+        >
+          <View
+            style={{
+              width: 3,
+              height: isDragging() ? 48 : 32,
+              marginRight: 1,
+              borderRadius: 999,
+              backgroundColor: isDragging()
+                ? "rgba(0,0,0,0.38)"
+                : isHoveringHandle()
+                  ? "rgba(0,0,0,0.24)"
+                  : "rgba(0,0,0,0.12)",
+            }}
+          />
+        </View>
       )}
     </View>
     </If>

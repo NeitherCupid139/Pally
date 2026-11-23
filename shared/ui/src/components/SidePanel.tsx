@@ -187,15 +187,13 @@ export default function SidePanel(props: {
   })
 
   let startWidth = DEFAULT_PANEL_WIDTH
-  // 拖拽只移动一根参考线（translateX 走合成层，不触发 Yoga），松手才一次性
-  // 提交宽度——此前每帧改 width() 会让中间的会话列连同长 Markdown / 富卡片
-  // 逐帧全量重排，长对话拖宽有明显粘滞（2026-11-22 人工指示）。
-  const dragGuide = signal(0)
+  // 拖拽时宽度逐帧跟手（2026-11-23 人工指示：不再走参考线预览）；rAF 合并
+  // 高频移动事件，松手才落盘。
   let dragFrame = 0
   let dragTarget = DEFAULT_PANEL_WIDTH
-  const commitDragGuide = () => {
+  const applyDragWidth = () => {
     dragFrame = 0
-    dragGuide.set(startWidth - dragTarget)
+    width.set(dragTarget)
   }
   const cancelDragFrame = () => {
     if (dragFrame) {
@@ -206,7 +204,6 @@ export default function SidePanel(props: {
   const commitDrag = () => {
     cancelDragFrame()
     width.set(dragTarget)
-    dragGuide.set(0)
     isDragging.set(false)
     void setItem("pally.panel_width", String(width())).catch(() => {})
   }
@@ -218,11 +215,10 @@ export default function SidePanel(props: {
       isDragging.set(true)
       startWidth = width()
       dragTarget = startWidth
-      dragGuide.set(0)
     },
     onPanResponderMove: (_e, gs) => {
       dragTarget = clampWidth(startWidth - gs.dx)
-      if (!dragFrame) dragFrame = requestAnimationFrame(commitDragGuide)
+      if (!dragFrame) dragFrame = requestAnimationFrame(applyDragWidth)
     },
     onPanResponderRelease: commitDrag,
     onPanResponderTerminate: commitDrag,
@@ -416,26 +412,9 @@ export default function SidePanel(props: {
         </View>
         </View>
 
-        {/* 拖拽参考线：拖拽中只移动这根线（transform 走合成层，不重排中间列），
-            松手才提交最终宽度。 */}
-        <If when={isDesk() && isDragging()}>
-          <View
-            style={{
-              pointerEvents: "none",
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: 2,
-              zIndex: 100,
-              backgroundColor: "rgba(0,0,0,0.38)",
-              transform: [{ translateX: dragGuide() }],
-            }}
-          />
-        </If>
-
-        {/* 桌面端左边缘拖拽调宽手柄：完整落在面板 bounds 内（left: 0, width: 10），
-            避免 macOS AppKit hitTest 裁掉负坐标区域；用 <If> 保证响应式挂载。 */}
+        {/* 桌面端左边缘拖拽调宽手柄：与左栏同款（10pt 热区 + 3pt 竖条），
+            完整落在面板 bounds 内（left: 0, width: 10），避免 macOS AppKit
+            hitTest 裁掉负坐标区域；用 <If> 保证响应式挂载。 */}
         <If when={isDesk()}>
           <View
             {...resizePan.panHandlers}

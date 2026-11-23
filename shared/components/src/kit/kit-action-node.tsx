@@ -32,7 +32,7 @@ const R = DOT / 2;
 /** 相邻落点的弧长间隔。 */
 const SPACING = DOT + 12;
 /** 错峰节拍（满档 stagger 时的相邻延迟）。 */
-const BEAT = 55;
+const BEAT = 64;
 
 export const springOf = (tune: number) => ({
 	k: 0.08 + (tune / 100) * 0.16,
@@ -116,11 +116,13 @@ export function ActionFan(props: {
 	const on = signal(touch);
 	// 原生 UI 线程动画值：避免每帧通过 JS signal 重建按钮子树导致卡顿与无法点击。
 	const anims = Array.from({ length: n }, () => createAnimatedValue(touch ? 1 : 0));
-	// 出现稍慢、从容展开；消失利落快速收起。
-	const openStiffness = 190 + clamp(bounce, 0, 100) * 1.1;
-	const openDamping = 24 - clamp(bounce, 0, 100) * 0.06;
-	const openGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * 72;
-	const closeGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * 20;
+	// 出现从容、收势绵软（2026-11-23 人工指示：原弹簧起手过猛，按钮像「弹」出来，
+	// 气泡上的操作扇显得生硬）。劲度降一档、阻尼提到临界附近，落点不过冲；
+	// 淡入拉长到动画中段，按钮是「浮」出来而不是「闪」出来。
+	const openStiffness = 120 + clamp(bounce, 0, 100) * 0.8;
+	const openDamping = 23 - clamp(bounce, 0, 100) * 0.03;
+	const openGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * BEAT;
+	const closeGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * 22;
 
 	let timers: number[] = [];
 	effect(() => {
@@ -138,7 +140,7 @@ export function ActionFan(props: {
 				} else if (isOn) {
 					void anims[i].spring(1, { stiffness: openStiffness, damping: openDamping });
 				} else {
-					void anims[i].timing(0, { duration: 135, easing: TEase.out });
+					void anims[i].timing(0, { duration: TDuration.quick, easing: TEase.smoothOut });
 				}
 			};
 			if (atMs <= 0) run();
@@ -285,8 +287,8 @@ export function ActionFan(props: {
 			a,
 			tx: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.x, spot.x] }),
 			ty: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.y, spot.y] }),
-			sc: anim.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }),
-			op: anim.interpolate({ inputRange: [0, 0.18, 1], outputRange: [0, 1, 1] }),
+			sc: anim.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }),
+			op: anim.interpolate({ inputRange: [0, 0.32, 1], outputRange: [0, 1, 1] }),
 		};
 	});
 

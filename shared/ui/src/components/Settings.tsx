@@ -13,7 +13,7 @@
 //   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
-import { Text, View, effect, signal, windowSize, type JSX, type ViewStyle } from "nsh"
+import { LayoutAnimation, Text, View, effect, reduceMotion, signal, windowSize, type JSX, type ViewStyle } from "nsh"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../components/src/kit/kit-forms"
 import { StyledButton } from "../../../components/src/kit/kit"
@@ -22,7 +22,7 @@ import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../components
 import { Track } from "../../../components/src/kit/kit-feedback"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
+import { FOCUS_RING, MOTION_FEEDBACK, TDuration, enterMotion } from "../../../components/src/kit/motion"
 import { Input as MaskedInput } from "nsh/base"
 import { platform } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
@@ -194,6 +194,19 @@ function Row(props: {
  * 现在内距跟着内容走——`<If>` 不成立时它一起消失，行内容回到垂直居中。 */
 function Below(props: { children?: JSX.Element | JSX.Element[] }) {
   return <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{props.children}</View>
+}
+
+/** 行内展开块：内容轻微上浮淡入；高度变化由调用方配 LayoutAnimation。 */
+function BelowReveal(props: { children: JSX.Element }) {
+  const enter = enterMotion(4, TDuration.fast)
+  return <View style={enter.style}>{props.children}</View>
+}
+
+/** 让下一次布局变化用 250ms 缓动补间（行内编辑器展开 / 收起）。 */
+function smoothNextLayout() {
+  if (!reduceMotion()) {
+    LayoutAnimation.configureNext({ duration: TDuration.fast, update: { type: "easeInEaseOut" } })
+  }
 }
 
 function Segmented<T extends string>(props: {
@@ -967,7 +980,10 @@ function BotsSection(props: SettingsProps) {
       if (savingBotId() === r.botId) {
         savingBotId.set(null)
         // 只收当前还开着的那个编辑器：保存 A 后又点开了 B，A 的回执不关 B。
-        if (soulingId() === r.botId) soulingId.set(null)
+        if (soulingId() === r.botId) {
+          smoothNextLayout()
+          soulingId.set(null)
+        }
         return
       }
       if (soulingId() === r.botId && typeof r.content === "string") {
@@ -998,13 +1014,22 @@ function BotsSection(props: SettingsProps) {
                             placeholder="新名字"
                           />
                         </View>
-                        <StyledButton label="取消" variant={4} size="sm" onPress={() => renamingId.set(null)} />
+                        <StyledButton
+                          label="取消"
+                          variant={4}
+                          size="sm"
+                          onPress={() => {
+                            smoothNextLayout()
+                            renamingId.set(null)
+                          }}
+                        />
                         <StyledButton
                           label="保存"
                           variant={0}
                           size="sm"
                           onPress={() => {
                             props.onRename(b.id, draft())
+                            smoothNextLayout()
                             renamingId.set(null)
                           }}
                         />
@@ -1012,6 +1037,7 @@ function BotsSection(props: SettingsProps) {
                     </Below>
                   ) : soulingId() === b.id ? (
                     <Below>
+                      <BelowReveal>
                       <View style={{ gap: 6 }}>
                         <KitInput
                           multiline
@@ -1027,7 +1053,10 @@ function BotsSection(props: SettingsProps) {
                             label="取消"
                             variant={4}
                             size="sm"
-                            onPress={() => soulingId.set(null)}
+                            onPress={() => {
+                              smoothNextLayout()
+                              soulingId.set(null)
+                            }}
                           />
                           <StyledButton
                             label={savingBotId() === b.id ? "保存中…" : "保存 Soul"}
@@ -1041,6 +1070,7 @@ function BotsSection(props: SettingsProps) {
                           />
                         </View>
                       </View>
+                      </BelowReveal>
                     </Below>
                   ) : undefined
                 }
@@ -1052,6 +1082,7 @@ function BotsSection(props: SettingsProps) {
                       size="sm"
                       onPress={() => {
                         draft.set(b.name)
+                        smoothNextLayout()
                         renamingId.set(b.id)
                       }}
                     />
@@ -1062,6 +1093,7 @@ function BotsSection(props: SettingsProps) {
                       onPress={() => {
                         renamingId.set(null)
                         soulDraft.set(b.soul ?? "")
+                        smoothNextLayout()
                         soulingId.set(b.id)
                         requestSoul(b.id)
                       }}

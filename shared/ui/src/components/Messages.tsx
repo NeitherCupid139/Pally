@@ -569,6 +569,18 @@ export function WorkingStatus(props: {
   )
 }
 
+/** 审批 / 提问卡落定：结态卡轻微淡入 + 缩放，替代整卡硬切。 */
+function SettleIn(props: { children: JSX.Element }) {
+  const enter = createMotion({
+    enter: {
+      keyframes: { opacity: [0.55, 1], scale: [0.985, 1] },
+      duration: 180,
+      easing: TEase.smoothOut,
+    },
+  })
+  return <View style={enter.style}>{props.children}</View>
+}
+
 /** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片用推荐卡的语言只展示 CLI
  *  给出的事实；「去审批」打开应用内 Kit 审批弹窗（`ApprovalDialog`，2026-11-11
  *  人工指示，不再弹宿主原生面板）。审批没有候选方案，所以卡上不出备选抽屉；
@@ -618,7 +630,11 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
     <View style={{ width: "100%" }}>
       <If
         when={!!approval()}
-        else={<ChoiceCard title={settledOf().title} note={settledOf().note} testID="approval-card" />}
+        else={
+          <SettleIn>
+            <ChoiceCard title={settledOf().title} note={settledOf().note} testID="approval-card" />
+          </SettleIn>
+        }
       >
         <ChoiceCard
           title={`需要你确认 · 风险 ${approval()!.risk}`}
@@ -655,11 +671,13 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
       <If
         when={!!ask() && !answered()}
         else={
-          <ChoiceCard
-            title={answered() ? "已回答" : "已处理"}
-            note={answered() ? "回答已转给助理。" : "这个问题已关闭或失效。"}
-            testID="ask-card"
-          />
+          <SettleIn>
+            <ChoiceCard
+              title={answered() ? "已回答" : "已处理"}
+              note={answered() ? "回答已转给助理。" : "这个问题已关闭或失效。"}
+              testID="ask-card"
+            />
+          </SettleIn>
         }
       >
         <ChoiceCard

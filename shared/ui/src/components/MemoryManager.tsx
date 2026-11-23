@@ -1,12 +1,12 @@
-// MemoryManager —— 当前助理的长期记忆日记本：一屏一天、可翻页、可跳日期。
+// MemoryManager —— 当前助理的记忆手帐架（长期记忆 + 人格底稿）。
 //
-// 2026-11-23 人工指示：记忆页做成「记日记」——一屏一天，像一页一页翻；
-// 里面可以选不同的日子；对应的功能都要真能点（翻页 / 选日期 / 手写一条 /
-// 改 / 删 / 迁移）。数据与隐私判定仍全在 CLI：这里只调 `memory.list` /
-// `create` / `update` / `delete` / `migrate`，不自己判归属、不自己过滤内容。
-//
-// 归档口径 = 写下的那天（`created_at`），不是最后修改时间：日记按「那天
-// 发生了什么」翻，编辑旧条目不会把内容搬到今天。
+// 设计取舍：
+// - 定制手帐区：亚克力书架选本 + 3D 翻书开合动画 + 纯净细方格纸内页，每页最多贴 6 张
+//   克制的中性纸质便签（微倾角 + 哑光半透明胶带，无卡通配色或自动塞 emoji），贴满 6 张换页；
+// - 通用组件区：搜索框（KitInput）、新建/编辑记忆与编辑人格底稿统一走通用 Modal +
+//   CloseButton + StyledButton，删除/迁移走通用 AlertDialog；
+// - 全部读写严格走真实 CLI 桥：`memory.list` / `create` / `update` / `delete` /
+//   `migrate` 以及 `requestSoul` / `saveSoul` / `soulResult`。
 import {
   PanResponder,
   Text,
@@ -20,15 +20,33 @@ import {
   type ViewRef,
 } from "nsh"
 import { Button } from "nsh/base"
-import { KitPopover, StyledButton, T } from "../../../components/src/kit/kit"
-import { AlertDialog } from "../../../components/src/kit/kit-overlays"
+import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { CloseButton } from "../../../components/src/kit/kit-buttons"
+import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
-import { monthGrid } from "../../../components/src/kit/kit-month"
+import {
+  StickerFace,
+  StickerPicker,
+  type StickerEmoji,
+} from "../../../components/src/kit/sticker"
 import { Icons } from "../../../components/src/Icons"
-import { bridgeOnline, settingsCall } from "../bridge"
+import {
+  bridgeOnline,
+  requestSoul,
+  saveSoul,
+  settingsCall,
+  soulResult,
+} from "../bridge"
 import type { Bot } from "../data"
 import { msgTime } from "../lib"
+import {
+  BookOpenStage,
+  DotGridBackdrop,
+  MemoryBookshelf,
+  WashiTape,
+  type MemoryBookKind,
+} from "./MemoryShelf"
 
 interface MemoryItem {
   id: string
@@ -51,76 +69,97 @@ const EDIT_EXPIRY_OPTIONS: { id: ExpiryChoice; label: string }[] = [
   { id: "30", label: "30 天" },
   { id: "90", label: "90 天" },
 ]
-/** 新写的一条没有「当前期限」可保持。 */
 const CREATE_EXPIRY_OPTIONS = EDIT_EXPIRY_OPTIONS.filter((o) => o.id !== "keep")
 const DAY_MS = 86_400_000
-const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-/** 日历列头（周一起始，与 `monthGrid` 同口径）。 */
-const CAL_WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"]
+/** 每页贴满 6 张便签，超过自动换页。 */
+const PAGE_SIZE = 6
 const LEGACY = "legacy_shared"
-const INK_MUTED = "rgba(0,0,0,0.42)"
-const INK_FAINT = "rgba(0,0,0,0.32)"
+const INK_MAIN = "#1C1B19"
+const INK_MUTED = "rgba(28,27,25,0.52)"
+const INK_FAINT = "rgba(28,27,25,0.38)"
 const INK_DANGER = "#A12D24"
-const BINDING_RULE = "rgba(203,84,70,0.20)"
-/** 手势翻页：拖过 56pt（或甩得够快）就翻一页；触控板横向滚累计 48pt 翻一页。 */
 const SWIPE_COMMIT = 56
 const WHEEL_COMMIT = 48
 const WHEEL_COOLDOWN = 520
 
-const pad2 = (n: number) => String(n).padStart(2, "0")
+/** 日系文具中性纸张色板（纯白 / 棉纸 / 暖灰 / 淡石 / 浅牛皮白）+ 哑光半透明胶带。 */
+const PAPER_THEMES = [
+  { bg: "#FFFFFF", border: "rgba(0,0,0,0.08)", tape: "rgba(216,212,202,0.62)" },
+  { bg: "#FAF8F3", border: "rgba(0,0,0,0.08)", tape: "rgba(196,204,212,0.56)" },
+  { bg: "#F5F4F0", border: "rgba(0,0,0,0.08)", tape: "rgba(214,204,190,0.60)" },
+  { bg: "#F7F8FA", border: "rgba(0,0,0,0.08)", tape: "rgba(208,210,206,0.58)" },
+  { bg: "#FDFCF9", border: "rgba(0,0,0,0.08)", tape: "rgba(210,206,198,0.60)" },
+] as const
 
-/** 本地日期的页键（YYYY-MM-DD）；日记按读者本地时间分页。 */
-function dayKey(at: number): string {
-  const d = new Date(at)
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+/** 极克制的微倾角（±0.4° ~ ±0.9°）：有纸张手贴感但不显得凌乱卡通。 */
+const NOTE_TILTS = [-0.85, 0.7, -0.55, 0.8, -0.4, 0.6] as const
+const TAPE_TILTS = [-1.8, 1.5, -1.1, 1.7, -1.3] as const
+
+/** 贴纸盒仅作用户主动点选加贴（默认页面干净不乱塞 emoji）。 */
+const JOURNAL_STICKERS: StickerEmoji[] = [
+  { e: "📌", label: "图钉" }, { e: "📎", label: "回形针" }, { e: "🔖", label: "书签" },
+  { e: "✦", label: "星标" }, { e: "☕️", label: "咖啡" }, { e: "🌿", label: "枝叶" },
+  { e: "🌙", label: "月亮" }, { e: "✨", label: "星芒" }, { e: "✉️", label: "信笺" },
+  { e: "📷", label: "胶片" }, { e: "🏷️", label: "标签" }, { e: "🗓️", label: "日程" },
+]
+
+function hashString(input: string): number {
+  let h = 0
+  for (let i = 0; i < input.length; i++) h = (h * 31 + input.charCodeAt(i)) | 0
+  return Math.abs(h)
 }
 
-function dayStart(key: string): number {
-  const parts = key.split("-").map(Number)
-  return new Date(parts[0], parts[1] - 1, parts[2]).getTime()
-}
-
-/** 页眉小字：今天 / 昨天 / 年份；日期行：`11 月 23 日 · 周日`。 */
-function dayHeading(key: string): { overline: string; title: string } {
-  const d = new Date(dayStart(key))
-  const now = new Date()
-  const todayKey = dayKey(now.getTime())
-  const yesterdayKey = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime())
-  const overline = key === todayKey ? "今天" : key === yesterdayKey ? "昨天" : `${d.getFullYear()} 年`
+function stickyVisual(key: string) {
+  const h = hashString(key)
   return {
-    overline,
-    title: `${d.getMonth() + 1} 月 ${d.getDate()} 日 · ${WEEKDAYS[d.getDay()]}`,
+    theme: PAPER_THEMES[h % PAPER_THEMES.length],
+    tilt: NOTE_TILTS[h % NOTE_TILTS.length],
+    tapeTilt: TAPE_TILTS[(h >> 2) % TAPE_TILTS.length],
   }
 }
 
-function clockOf(at: number): string {
-  const d = new Date(at)
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-}
-
 function sourceLabel(memory: MemoryItem): string {
-  if (memory.agent_id === LEGACY) return "历史共享记忆"
-  if (memory.source === "user") return "你写的"
-  if (memory.source === "assistant") return "助理记下的"
-  return "来源未记录"
-}
-
-function expiryLabel(memory: MemoryItem): string {
-  if (memory.expires_at == null) return "永不过期"
-  if (memory.expires_at <= Date.now()) return "已过期"
-  return `到期：${msgTime(memory.expires_at)}`
+  if (memory.agent_id === LEGACY) return "历史共享"
+  if (memory.source === "user") return "手动记录"
+  if (memory.source === "assistant") return "助理记录"
+  return "记忆"
 }
 
 function isExpired(memory: MemoryItem): boolean {
   return memory.expires_at != null && memory.expires_at <= Date.now()
 }
 
-function footnote(memory: MemoryItem): string {
-  const bits = [sourceLabel(memory)]
-  if (memory.source_task_title) bits.push(memory.source_task_title)
-  bits.push(memory.last_accessed == null ? "还没被用到" : `最近用到 ${msgTime(memory.last_accessed)}`)
-  bits.push(expiryLabel(memory))
-  return bits.join(" · ")
+function expiryLabel(memory: MemoryItem): string {
+  if (memory.expires_at == null) return "永不过期"
+  if (memory.expires_at <= Date.now()) return "已过期"
+  return `到期 ${msgTime(memory.expires_at)}`
+}
+
+function soulBlocks(text: string): { id: string; text: string }[] {
+  const trimmed = text.trim()
+  if (!trimmed) return []
+  return trimmed
+    .split(/\n{2,}/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+    .map((chunk, index) => ({
+      id: `soul-${index}-${chunk.slice(0, 12)}`,
+      text: chunk,
+    }))
+}
+
+/** 把最多 6 张便签两两轻微错落成对（右列下错 7pt，克制自然）。 */
+function pairItems<T>(list: T[]): { key: string; left: T; right?: T; staggerRight: boolean }[] {
+  const pairs: { key: string; left: T; right?: T; staggerRight: boolean }[] = []
+  for (let i = 0; i < list.length; i += 2) {
+    pairs.push({
+      key: `row-${i}`,
+      left: list[i],
+      right: list[i + 1],
+      staggerRight: (i / 2) % 2 === 0,
+    })
+  }
+  return pairs
 }
 
 export default function MemoryManager(props: {
@@ -129,60 +168,49 @@ export default function MemoryManager(props: {
 }) {
   const bot = () => props.bot?.()
   const botId = () => bot()?.id ?? ""
-  const todayKey = () => dayKey(Date.now())
+
+  const activeBook = signal<MemoryBookKind | null>(null)
+  const bookTransition = signal<{ book: MemoryBookKind; direction: "open" | "close" } | null>(null)
+
   const items = signal<MemoryItem[] | null>(null)
   const loading = signal(false)
   const error = signal("")
-  /** 当前翻到的那一天（页键）；不在页列表里时回落到最新一页。 */
-  const day = signal(todayKey())
-  const pickerOpen = signal(false)
-  const dateAnchor: { current: ViewRef | null } = { current: null }
-  /** 日历浮层：当前翻到的月份（YYYY-MM）与逐格揭示进度。 */
-  const calMonth = signal(todayKey().slice(0, 7))
-  const revealCount = signal(42)
-  let revealTimer: ReturnType<typeof setInterval> | null = null
-  const stopReveal = () => {
-    if (revealTimer !== null) {
-      clearInterval(revealTimer)
-      revealTimer = null
-    }
-  }
-  /** 一天一天出现：每 14ms 亮一格（减少动态效果时直接全亮）。 */
-  const runReveal = () => {
-    stopReveal()
-    const total = calendarCells().length
-    if (reduceMotion()) {
-      revealCount.set(total)
-      return
-    }
-    revealCount.set(0)
-    revealTimer = setInterval(() => {
-      const next = revealCount() + 1
-      revealCount.set(next)
-      if (next >= total) stopReveal()
-    }, 14)
-  }
+  const query = signal("")
+  const page = signal(0)
+  const soulPage = signal(0)
 
-  /** 手写一条：永远落在今天那页。 */
-  const writing = signal(false)
+  const stickerOpen = signal(false)
+  const stickerAnchor: { current: ViewRef | null } = { current: null }
+  const pageStickers = signal<Record<string, string[]>>({})
+
+  const createOpen = signal(false)
   const draft = signal("")
   const newExpiry = signal<ExpiryChoice>("never")
   const creating = signal(false)
   const createError = signal("")
 
-  const editId = signal("")
+  const editTarget = signal<MemoryItem | null>(null)
   const editDraft = signal("")
   const editExpiry = signal<ExpiryChoice>("keep")
   const saveError = signal("")
   const saving = signal(false)
+
   const deleteTarget = signal<MemoryItem | null>(null)
   const deleting = signal(false)
   const migrationTarget = signal<MemoryItem | null>(null)
   const migrating = signal(false)
+
+  const soulContent = signal("")
+  const soulLoading = signal(false)
+  const soulEditOpen = signal(false)
+  const soulDraft = signal("")
+  const soulSaving = signal(false)
+  const soulError = signal("")
+
   let loadedBotId = ""
   let loadSerial = 0
 
-  const load = (requestedBotId = botId()) => {
+  const loadMemories = (requestedBotId = botId()) => {
     if (!requestedBotId) {
       ++loadSerial
       items.set([])
@@ -219,6 +247,44 @@ export default function MemoryManager(props: {
     })()
   }
 
+  const refreshSoul = (requestedBotId = botId()) => {
+    if (!requestedBotId) {
+      soulContent.set("")
+      soulLoading.set(false)
+      return
+    }
+    soulLoading.set(true)
+    soulError.set("")
+    requestSoul(requestedBotId)
+  }
+
+  effect(() => {
+    const r = soulResult()
+    if (!r || r.botId !== botId()) return
+    if (!r.ok) {
+      soulLoading.set(false)
+      if (soulSaving()) {
+        soulSaving.set(false)
+        soulError.set(r.error || "保存人格底稿失败，请重试。")
+      } else {
+        soulError.set(r.error || "读取人格底稿失败")
+      }
+      return
+    }
+    if (soulSaving()) {
+      soulSaving.set(false)
+      soulContent.set(soulDraft())
+      soulEditOpen.set(false)
+      soulError.set("")
+      return
+    }
+    soulLoading.set(false)
+    if (typeof r.content === "string") {
+      soulContent.set(r.content)
+      if (!soulEditOpen()) soulDraft.set(r.content)
+    }
+  })
+
   effect(() => {
     const selectedBotId = botId()
     if (!bridgeOnline()) {
@@ -226,102 +292,159 @@ export default function MemoryManager(props: {
       loadedBotId = ""
       items.set(null)
       loading.set(false)
-      editId.set("")
+      createOpen.set(false)
+      editTarget.set(null)
       migrationTarget.set(null)
-      writing.set(false)
+      soulLoading.set(false)
+      soulEditOpen.set(false)
+      soulSaving.set(false)
+      bookTransition.set(null)
+      activeBook.set(null)
       return
     }
     if (selectedBotId !== loadedBotId) {
       loadedBotId = selectedBotId
       ++loadSerial
+      bookTransition.set(null)
+      activeBook.set(null)
       items.set(null)
-      editId.set("")
+      query.set("")
+      page.set(0)
+      soulPage.set(0)
+      createOpen.set(false)
+      editTarget.set(null)
       saveError.set("")
       error.set("")
       deleteTarget.set(null)
       migrationTarget.set(null)
-      writing.set(false)
-      closeCalendar()
-      day.set(todayKey())
-      if (selectedBotId) load(selectedBotId)
-      else {
+      stickerOpen.set(false)
+      soulEditOpen.set(false)
+      soulSaving.set(false)
+      soulError.set("")
+      soulContent.set(bot()?.soul ?? "")
+      soulDraft.set(bot()?.soul ?? "")
+      if (selectedBotId) {
+        loadMemories(selectedBotId)
+        refreshSoul(selectedBotId)
+      } else {
         items.set([])
         loading.set(false)
+        soulLoading.set(false)
       }
     }
   })
 
-  /** 按「写下的那天」归档，页内按时间从早到晚（读起来像一天的流水）。 */
-  const groups = computed(() => {
-    const map: Record<string, MemoryItem[]> = {}
-    for (const memory of items() ?? []) {
-      const key = dayKey(memory.created_at)
-      const bucket = map[key]
-      if (bucket) bucket.push(memory)
-      else map[key] = [memory]
-    }
-    for (const key of Object.keys(map)) {
-      map[key].sort((a, b) => a.created_at - b.created_at)
-    }
-    return map
+  const sortedMemories = computed(() =>
+    [...(items() ?? [])].sort((a, b) => b.created_at - a.created_at),
+  )
+
+  const filteredMemories = computed(() => {
+    const q = query().trim().toLowerCase()
+    if (!q) return sortedMemories()
+    return sortedMemories().filter((m) =>
+      m.content.toLowerCase().includes(q) ||
+      (m.source_task_title ?? "").toLowerCase().includes(q) ||
+      sourceLabel(m).toLowerCase().includes(q),
+    )
   })
 
-  /** 有内容的日子 + 今天（今天永远有一页，方便直接写）；新 → 旧。 */
-  const pages = computed(() => {
-    const keys = Object.keys(groups())
-    const today = todayKey()
-    if (!keys.includes(today)) keys.push(today)
-    return keys.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+  const totalMemoryPages = computed(() => Math.max(1, Math.ceil(filteredMemories().length / PAGE_SIZE)))
+  const safeMemoryPage = computed(() => Math.min(page(), totalMemoryPages() - 1))
+  const currentMemorySlice = computed(() => {
+    const start = safeMemoryPage() * PAGE_SIZE
+    return filteredMemories().slice(start, start + PAGE_SIZE)
   })
+  const memoryPairs = computed(() => pairItems(currentMemorySlice()))
 
-  /** 页序只数「写过东西的日子 + 今天」；日历里点到的空白日不算一页。 */
-  const pageIndex = computed(() => pages().indexOf(day()))
-  const currentKey = computed(() => day())
-  const entries = computed(() => groups()[currentKey()] ?? [])
-  const heading = computed(() => dayHeading(currentKey()))
-  /** 翻页目标：当前这天之前 / 之后最近一个有记录（或今天）的日子。 */
-  const olderKey = computed(() => pages().find((key) => key < currentKey()))
-  const newerKey = computed(() => pages().find((key) => key > currentKey()))
+  const allSoulBlocks = computed(() => soulBlocks(soulContent()))
+  const totalSoulPages = computed(() => Math.max(1, Math.ceil(allSoulBlocks().length / PAGE_SIZE)))
+  const safeSoulPage = computed(() => Math.min(soulPage(), totalSoulPages() - 1))
+  const currentSoulSlice = computed(() => {
+    const start = safeSoulPage() * PAGE_SIZE
+    return allSoulBlocks().slice(start, start + PAGE_SIZE)
+  })
+  const soulPairs = computed(() => pairItems(currentSoulSlice()))
 
-  const turnTo = (key: string) => {
-    day.set(key)
-    announce(`翻到 ${dayHeading(key).title}`)
-  }
-  const goOlder = () => {
-    const key = olderKey()
-    if (key) turnTo(key)
-  }
-  const goNewer = () => {
-    const key = newerKey()
-    if (key) turnTo(key)
+  const latestMemoryPreview = computed(() => sortedMemories()[0]?.content.trim() ?? "")
+  const soulPreviewText = computed(() => allSoulBlocks()[0]?.text ?? "")
+
+  const currentStickerKey = computed(() =>
+    activeBook() === "soul" ? `soul:${safeSoulPage()}` : `memory:${safeMemoryPage()}`,
+  )
+  const currentStickers = computed(() => pageStickers()[currentStickerKey()] ?? [])
+
+  const toggleSticker = (emoji: string) => {
+    const key = currentStickerKey()
+    pageStickers.update((prev) => {
+      const list = prev[key] ?? []
+      if (list.includes(emoji)) return { ...prev, [key]: list.filter((e) => e !== emoji) }
+      return { ...prev, [key]: [...list.slice(-5), emoji] }
+    })
+    stickerOpen.set(false)
   }
 
-  /** 页纸跟手位移：拖到边界时只跟一小段（橡皮筋），松手回弹。 */
+  const removeSticker = (emoji: string) => {
+    const key = currentStickerKey()
+    pageStickers.update((prev) => ({
+      ...prev,
+      [key]: (prev[key] ?? []).filter((e) => e !== emoji),
+    }))
+  }
+
+  const goPrevPage = () => {
+    if (activeBook() === "soul") {
+      if (safeSoulPage() > 0) {
+        soulPage.set(safeSoulPage() - 1)
+        announce(`翻到第 ${safeSoulPage()} 页`)
+      }
+      return
+    }
+    if (safeMemoryPage() > 0) {
+      page.set(safeMemoryPage() - 1)
+      announce(`翻到第 ${safeMemoryPage()} 页`)
+    }
+  }
+  const goNextPage = () => {
+    if (activeBook() === "soul") {
+      if (safeSoulPage() + 1 < totalSoulPages()) {
+        soulPage.set(safeSoulPage() + 1)
+        announce(`翻到第 ${safeSoulPage() + 2} 页`)
+      }
+      return
+    }
+    if (safeMemoryPage() + 1 < totalMemoryPages()) {
+      page.set(safeMemoryPage() + 1)
+      announce(`翻到第 ${safeMemoryPage() + 2} 页`)
+    }
+  }
+  const hasPrevPage = () => (activeBook() === "soul" ? safeSoulPage() > 0 : safeMemoryPage() > 0)
+  const hasNextPage = () =>
+    activeBook() === "soul"
+      ? safeSoulPage() + 1 < totalSoulPages()
+      : safeMemoryPage() + 1 < totalMemoryPages()
+
   const shift = createAnimatedValue(0)
   const settleShift = () => {
     if (reduceMotion()) shift.set(0)
     else void shift.spring(0, { damping: 30, stiffness: 320 })
   }
   const pan = PanResponder.create({
-    // 只抢横向手势：纵向拖动留给外层滚动，滚日记不误翻页。
     onMoveShouldSetPanResponder: (_e, gs) =>
       Math.abs(gs.dx) > 10 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
     onPanResponderMove: (_e, gs) => {
-      const canTurn = gs.dx < 0 ? !!olderKey() : !!newerKey()
+      const canTurn = gs.dx < 0 ? hasNextPage() : hasPrevPage()
       shift.set(canTurn ? gs.dx * 0.85 : gs.dx * 0.18)
     },
     onPanResponderRelease: (_e, gs) => {
       const flick = Math.abs(gs.vx) > 0.45
       const far = Math.abs(gs.dx) > SWIPE_COMMIT
-      // 左滑 = 往后翻（更旧的一天），右滑 = 往前翻（更新的一天）。
-      if (gs.dx < 0 && (far || flick)) goOlder()
-      else if (gs.dx > 0 && (far || flick)) goNewer()
+      if (gs.dx < 0 && (far || flick)) goNextPage()
+      else if (gs.dx > 0 && (far || flick)) goPrevPage()
       settleShift()
     },
     onPanResponderTerminate: settleShift,
   })
 
-  /** 触控板两指横滑：同一条手势里累计到阈值才翻一页，之后冷掉一段时间防连翻。 */
   let wheelAcc = 0
   let wheelLockedUntil = 0
   let wheelReset: ReturnType<typeof setTimeout> | null = null
@@ -336,76 +459,17 @@ export default function MemoryManager(props: {
       wheelReset = null
     }, 260)
     if (Math.abs(wheelAcc) < WHEEL_COMMIT) return
-    if (wheelAcc > 0) goOlder()
-    else goNewer()
+    if (wheelAcc > 0) goNextPage()
+    else goPrevPage()
     wheelAcc = 0
     wheelLockedUntil = now + WHEEL_COOLDOWN
   }
 
-  /** 日历：点日期打开当月网格；写过东西的日子带圆点，点任意一天翻过去。 */
-  const calendarTitle = computed(() => {
-    const parts = calMonth().split("-").map(Number)
-    return `${parts[0]} 年 ${parts[1]} 月`
-  })
-  const calendarCells = computed(() => {
-    const month = calMonth()
-    const grid = monthGrid(month)
-    const today = todayKey()
-    const selected = currentKey()
-    const cells: { key: string; day: number | null; order: number; has: boolean; today: boolean; selected: boolean }[] = []
-    let order = 0
-    for (const week of grid?.weeks ?? []) {
-      for (const day of week) {
-        const key = day === null ? "" : `${month}-${pad2(day)}`
-        cells.push({
-          key,
-          day,
-          order: order++,
-          has: day !== null && (groups()[key]?.length ?? 0) > 0,
-          today: day !== null && key === today,
-          selected: day !== null && key === selected,
-        })
-      }
-    }
-    return cells
-  })
-  const closeCalendar = () => {
-    pickerOpen.set(false)
-    stopReveal()
-  }
-  const openCalendar = () => {
-    if (pickerOpen()) {
-      closeCalendar()
-      return
-    }
-    calMonth.set(currentKey().slice(0, 7))
-    pickerOpen.set(true)
-    runReveal()
-  }
-  const shiftCalendar = (delta: number) => {
-    const parts = calMonth().split("-").map(Number)
-    const next = new Date(parts[0], parts[1] - 1 + delta, 1)
-    calMonth.set(`${next.getFullYear()}-${pad2(next.getMonth() + 1)}`)
-    runReveal()
-  }
-  const pickDay = (key: string) => {
-    if (!key) return
-    turnTo(key)
-    closeCalendar()
-  }
-
-  const toggleComposer = () => {
-    if (writing()) {
-      writing.set(false)
-      createError.set("")
-      return
-    }
-    // 新条目记在今天：先翻到今天那页，再在页顶开一张空白稿纸。
-    day.set(todayKey())
+  const openCreateModal = () => {
     draft.set("")
     newExpiry.set("never")
     createError.set("")
-    writing.set(true)
+    createOpen.set(true)
   }
 
   const create = async () => {
@@ -425,27 +489,28 @@ export default function MemoryManager(props: {
     creating.set(false)
     if (botId() !== id) return
     if (!result.ok) {
-      createError.set(result.error || "没有写进去，请重试。")
+      createError.set(result.error || "写入失败，请重试。")
       return
     }
-    writing.set(false)
-    day.set(todayKey())
-    load(id)
+    createOpen.set(false)
+    page.set(0)
+    loadMemories(id)
   }
 
-  const beginEdit = (memory: MemoryItem) => {
-    editId.set(memory.id)
+  const openEditModal = (memory: MemoryItem) => {
+    editTarget.set(memory)
     editDraft.set(memory.content)
     editExpiry.set("keep")
     saveError.set("")
   }
 
-  const save = async (memory: MemoryItem) => {
+  const saveEdit = async () => {
+    const memory = editTarget()
     const id = botId()
-    if (!id || saving()) return
+    if (!memory || !id || saving()) return
     const keepExpired = editExpiry() === "keep" && memory.expires_at != null && memory.expires_at <= Date.now()
     if (keepExpired) {
-      saveError.set("这条记忆已过期；请选择一个新期限或设为永不过期后再保存。")
+      saveError.set("这条记忆已过期，请选择新期限或设为永不过期后再保存。")
       return
     }
     const expiresAt = editExpiry() === "keep"
@@ -470,8 +535,8 @@ export default function MemoryManager(props: {
       saveError.set(result.error || "保存失败，请重试。")
       return
     }
-    editId.set("")
-    load(id)
+    editTarget.set(null)
+    loadMemories(id)
   }
 
   const remove = async (memory: MemoryItem) => {
@@ -493,12 +558,12 @@ export default function MemoryManager(props: {
       return
     }
     if (!(result.data as { deleted?: boolean } | undefined)?.deleted) {
-      error.set("这条记忆已不存在，已刷新列表。")
-      load(id)
+      error.set("这条记忆已不存在，已刷新。")
+      loadMemories(id)
       return
     }
-    if (editId() === memory.id) editId.set("")
-    load(id)
+    if (editTarget()?.id === memory.id) editTarget.set(null)
+    loadMemories(id)
   }
 
   const migrate = async (memory: MemoryItem) => {
@@ -521,393 +586,662 @@ export default function MemoryManager(props: {
     }
     if (!(result.data as { migrated?: boolean } | undefined)?.migrated) {
       error.set("这条共享记忆已不存在或已迁移。")
-      load(id)
+      loadMemories(id)
       return
     }
-    load(id)
+    loadMemories(id)
+  }
+
+  const openBook = (book: MemoryBookKind) => {
+    if (book === "soul" && botId()) refreshSoul(botId())
+    if (reduceMotion()) {
+      activeBook.set(book)
+      return
+    }
+    bookTransition.set({ book, direction: "open" })
+  }
+
+  const closeBook = () => {
+    const current = activeBook()
+    stickerOpen.set(false)
+    if (!current || reduceMotion()) {
+      activeBook.set(null)
+      return
+    }
+    activeBook.set(null)
+    bookTransition.set({ book: current, direction: "close" })
+  }
+
+  const openSoulEditModal = () => {
+    soulDraft.set(soulContent())
+    soulError.set("")
+    soulEditOpen.set(true)
+  }
+
+  const commitSoul = () => {
+    const id = botId()
+    if (!id || soulSaving()) return
+    soulSaving.set(true)
+    soulError.set("")
+    saveSoul(id, soulDraft())
+  }
+
+  /** 克制的中性纸质便签：微倾角 + 哑光半透明纸胶带 + 干净排版。 */
+  const renderStickyNote = (memory: MemoryItem) => {
+    const vis = stickyVisual(memory.id)
+    return (
+      <View
+        style={{
+          position: "relative",
+          borderRadius: 4,
+          backgroundColor: vis.theme.bg,
+          borderWidth: 1,
+          borderColor: vis.theme.border,
+          paddingHorizontal: 11,
+          paddingTop: 12,
+          paddingBottom: 10,
+          gap: 6,
+          boxShadow: "0 1px 2px rgba(0,0,0,0.05), 0 6px 16px -10px rgba(0,0,0,0.16)",
+          transform: [{ rotate: `${vis.tilt}deg` }],
+        }}
+      >
+        <WashiTape color={vis.theme.tape} tilt={vis.tapeTilt} width={40} />
+
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+          <Text style={{ fontSize: 9.5, fontWeight: "500", letterSpacing: 0.2, color: INK_FAINT }}>
+            {sourceLabel(memory)}
+          </Text>
+          <If when={memory.agent_id !== LEGACY}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 0 }}>
+              <StyledButton
+                label="编辑"
+                icon="pencil"
+                iconOnly
+                variant={4}
+                size="sm"
+                onPress={() => openEditModal(memory)}
+              />
+              <StyledButton
+                label="删除"
+                icon="trash"
+                iconOnly
+                variant={4}
+                size="sm"
+                onPress={() => deleteTarget.set(memory)}
+              />
+            </View>
+          </If>
+        </View>
+
+        <Text style={{ fontSize: 12.5, lineHeight: 19, color: INK_MAIN }}>
+          {memory.content}
+        </Text>
+
+        <Text style={{ fontSize: 9, lineHeight: 13, color: isExpired(memory) ? INK_DANGER : INK_FAINT }}>
+          {`${msgTime(memory.created_at)} · ${expiryLabel(memory)}`}
+        </Text>
+
+        <If when={memory.agent_id === LEGACY}>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 2 }}>
+            <StyledButton label="迁移到当前助理" variant={2} size="sm" onPress={() => migrationTarget.set(memory)} />
+          </View>
+        </If>
+      </View>
+    )
+  }
+
+  /** 人格底稿单张纸质便签。 */
+  const renderSoulNote = (block: { id: string; text: string }) => {
+    const vis = stickyVisual(block.id)
+    return (
+      <View
+        style={{
+          position: "relative",
+          borderRadius: 4,
+          backgroundColor: vis.theme.bg,
+          borderWidth: 1,
+          borderColor: vis.theme.border,
+          paddingHorizontal: 11,
+          paddingTop: 13,
+          paddingBottom: 11,
+          boxShadow: "0 1px 2px rgba(0,0,0,0.05), 0 6px 16px -10px rgba(0,0,0,0.16)",
+          transform: [{ rotate: `${vis.tilt}deg` }],
+        }}
+      >
+        <WashiTape color={vis.theme.tape} tilt={vis.tapeTilt} width={40} />
+        <Text style={{ fontSize: 12.5, lineHeight: 19.5, color: INK_MAIN }}>
+          {block.text}
+        </Text>
+      </View>
+    )
   }
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={!bridgeOnline()}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 22 }}>
-          <Icons name="book" size={24} color="rgba(0,0,0,0.35)" />
+          <Icons name="book" size={22} color="rgba(0,0,0,0.32)" />
           <Text style={{ fontSize: 13, fontWeight: "600" }}>记忆不可用</Text>
           <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-            连接本机 pally 后，可翻开当前助理的长期记忆。
+            连接本机 pally 后，可翻开当前助理的长期记忆与人格底稿。
           </Text>
         </View>
       </If>
+
       <If when={bridgeOnline() && !bot()}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 22 }}>
-          <Icons name="book" size={24} color="rgba(0,0,0,0.35)" />
+          <Icons name="book" size={22} color="rgba(0,0,0,0.32)" />
           <Text style={{ fontSize: 13, fontWeight: "600" }}>先选择一个助理</Text>
           <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-            每个助理各有一本日记，不会混在一起。
+            每个助理各有自己的记忆书架，长期记忆与人格底稿不会混在一起。
           </Text>
         </View>
       </If>
-      <If when={bridgeOnline() && !!bot()}>
-        <ScrollShadow
-          style={{ flex: 1, minHeight: 0 }}
-          edge={props.edge}
-          scrollbar={false}
-          contentStyle={{ paddingHorizontal: 14, paddingBottom: 26, gap: 10 }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 2 }}>
-            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-              {`${bot()?.name ?? "当前助理"} · ${items()?.length ?? 0} 条记忆`}
-            </Text>
-            <StyledButton label="刷新" icon="rotate-ccw" iconOnly variant={2} size="sm" onPress={() => load()} />
-            <StyledButton
-              label={writing() ? "收起" : "写一条"}
-              icon={writing() ? "x" : "plus"}
-              variant={writing() ? 2 : 0}
-              size="sm"
-              onPress={toggleComposer}
-            />
-          </View>
 
-          {/* 可翻的页面：横向拖动 / 触控板横滑翻页，纵向拖动仍归外层滚动。 */}
-          <View {...pan.panHandlers} onWheel={onWheel} style={{ gap: 10, transform: [{ translateX: shift }] }}>
-          {/* 日记页眉：日期即目录，点开选另一天。 */}
-          <View style={{ gap: 1, paddingTop: 2 }}>
-            <Text style={{ fontSize: 10, lineHeight: 14, fontWeight: "600", letterSpacing: 1.1, color: INK_FAINT }}>
-              {heading().overline}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <View
-                ref={(node) => dateAnchor.current = node}
-                role="button"
-                accessibilityLabel="选择日期"
-                onPress={openCalendar}
-                style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 2, borderRadius: 10 }}
-                hoverStyle={{ backgroundColor: T.hoverTint }}
-              >
-                <Text style={{ numberOfLines: 1, fontSize: 21, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4, color: T.foreground }}>
-                  {heading().title}
-                </Text>
-                <Icons name="calendar" size={13} color="rgba(0,0,0,0.32)" />
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                <StyledButton
-                  label="前一天"
-                  icon="chevron-left"
-                  iconOnly
-                  variant={4}
-                  size="sm"
-                  disabled={() => !olderKey()}
-                  onPress={goOlder}
-                />
-                <StyledButton
-                  label="后一天"
-                  icon="chevron-right"
-                  iconOnly
-                  variant={4}
-                  size="sm"
-                  disabled={() => !newerKey()}
-                  onPress={goNewer}
-                />
-              </View>
-            </View>
-            <Text style={{ fontSize: 10, lineHeight: 14, color: INK_FAINT }}>
-              {`${entries().length} 条记录 · ${pageIndex() < 0 ? "空白的一页" : `第 ${pageIndex() + 1} / ${pages().length} 页`}`}
-            </Text>
-          </View>
+      {/* 转场：3D 翻书开合动画 */}
+      <If when={bridgeOnline() && !!bot() ? bookTransition() : null}>
+        {(t) => (
+          <BookOpenStage
+            book={t().book}
+            direction={t().direction}
+            memoryCount={loading() && items() === null ? "…" : `${items()?.length ?? 0} 条记录`}
+            soulCount={soulLoading() ? "…" : soulContent().trim().length > 0 ? `${soulContent().trim().length} 字` : "空白"}
+            onDone={() => {
+              const cur = bookTransition()
+              bookTransition.set(null)
+              if (cur?.direction === "open") activeBook.set(cur.book)
+              else activeBook.set(null)
+            }}
+          />
+        )}
+      </If>
 
-          {/* 空白稿纸：写在今天这页的最前面。 */}
-          <If when={writing()}>
-            <View
-              style={{
-                borderRadius: 16,
-                backgroundColor: T.surface,
-                padding: 12,
-                gap: 8,
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05), 0 16px 36px -24px rgba(0,0,0,0.3)",
-              }}
-            >
-              <Text style={{ fontSize: 10, letterSpacing: 1, fontWeight: "600", color: INK_FAINT }}>
-                {`新的一条 · ${dayHeading(todayKey()).title}`}
-              </Text>
-              <KitInput
-                multiline
-                value={() => draft()}
-                onChange={(value) => draft.set(value)}
-                placeholder="写下想让它长期记住的事…"
+      {/* 阶段 1：亚克力书架（任选一本翻开） */}
+      <If when={bridgeOnline() && !!bot() && bookTransition() === null && activeBook() === null}>
+        <MemoryBookshelf
+          botName={() => bot()?.name ?? "当前助理"}
+          memoryCount={() => items()?.length ?? 0}
+          latestPreview={() => latestMemoryPreview()}
+          memoryLoading={() => loading() && items() === null}
+          soulChars={() => soulContent().trim().length}
+          soulPreview={() => soulPreviewText()}
+          soulLoading={() => soulLoading()}
+          onSelect={openBook}
+        />
+      </If>
+
+      {/* 阶段 2A：长期记忆（纯净细方格纸 + 每页 6 张中性纸质便签 + 通用搜索与弹窗） */}
+      <If when={bridgeOnline() && !!bot() && bookTransition() === null && activeBook() === "memory"}>
+        <View style={{ flex: 1, minHeight: 0, gap: 8, paddingHorizontal: 12, paddingBottom: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 2 }}>
+            <StyledButton label="书架" icon="chevron-left" variant={4} size="sm" onPress={closeBook} />
+            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 12, fontWeight: "600", color: INK_MAIN }}>
+              {`长期记忆 · ${filteredMemories().length}`}
+            </Text>
+            <View ref={(node) => { stickerAnchor.current = node }}>
+              <StyledButton
+                label="贴纸"
+                icon="sticker"
+                iconOnly
+                variant={stickerOpen() ? 0 : 2}
+                size="sm"
+                onPress={() => stickerOpen.update((v) => !v)}
               />
-              <Text style={{ fontSize: 10, color: INK_FAINT }}>过期设置</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
-                <Each of={CREATE_EXPIRY_OPTIONS} key={(option) => option.id}>
-                  {(option) => (
-                    <StyledButton
-                      label={option().label}
-                      variant={newExpiry() === option().id ? 0 : 2}
-                      size="sm"
-                      onPress={() => newExpiry.set(option().id)}
-                    />
-                  )}
-                </Each>
-              </View>
-              <If when={createError() !== ""}>
-                <Text style={{ fontSize: 11, lineHeight: 15, color: INK_DANGER }}>{createError()}</Text>
+            </View>
+            <StyledButton label="刷新" icon="rotate-ccw" iconOnly variant={2} size="sm" onPress={() => loadMemories()} />
+            <StyledButton label="新建" icon="plus" variant={0} size="sm" onPress={openCreateModal} />
+          </View>
+
+          <KitInput
+            value={() => query()}
+            onChange={(v) => {
+              query.set(v)
+              page.set(0)
+            }}
+            placeholder="搜索记忆…"
+          />
+
+          <View
+            {...pan.panHandlers}
+            onWheel={onWheel}
+            style={{
+              flex: 1,
+              minHeight: 0,
+              position: "relative",
+              borderRadius: 12,
+              backgroundColor: "#FCFBFA",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.08)",
+              overflow: "hidden",
+              transform: [{ translateX: shift }],
+            }}
+          >
+            <DotGridBackdrop grid gridColor="rgba(0,0,0,0.05)" step={14} />
+
+            <ScrollShadow
+              style={{ flex: 1, minHeight: 0 }}
+              edge="#FCFBFA"
+              scrollbar={false}
+              contentStyle={{ paddingHorizontal: 12, paddingTop: 14, paddingBottom: 18, gap: 14 }}
+            >
+              <If when={currentStickers().length > 0}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                  <Each of={currentStickers()} key={(e) => e}>
+                    {(emoji) => (
+                      <Button
+                        onPress={() => removeSticker(emoji())}
+                        accessibilityLabel={`移除贴纸 ${emoji()}`}
+                        style={{ padding: 0, backgroundColor: "transparent" }}
+                        hoverStyle={{ transform: [{ scale: 1.08 }] }}
+                      >
+                        <StickerFace e={emoji()} size={26} />
+                      </Button>
+                    )}
+                  </Each>
+                </View>
               </If>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-                <StyledButton label="取消" variant={2} size="sm" onPress={() => writing.set(false)} />
-                <StyledButton
-                  label={creating() ? "写入中…" : "写进日记"}
-                  icon="check"
-                  variant={0}
-                  size="sm"
-                  onPress={() => void create()}
-                />
-              </View>
-            </View>
-          </If>
 
-          <If when={loading() && items() === null}>
-            <Text style={{ paddingVertical: 18, textAlign: "center", fontSize: 12, color: INK_MUTED }}>正在翻日记…</Text>
-          </If>
-          <If when={!loading() && error() !== ""}>
-            <View
-              style={{
-                borderRadius: 16,
-                backgroundColor: T.surface,
-                padding: 12,
-                gap: 8,
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-              }}
-            >
-              <Text style={{ fontSize: 12, lineHeight: 17, color: INK_DANGER }}>{error()}</Text>
-              <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                <StyledButton label="重试" variant={2} size="sm" onPress={() => load()} />
-              </View>
-            </View>
-          </If>
+              <If when={loading() && items() === null}>
+                <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
+                  正在读取记忆…
+                </Text>
+              </If>
 
-          {/* 纸页：左栏是装订线与时刻，右栏是当天写下的内容。 */}
-          <If when={!loading() || items() !== null}>
-            <View
-              style={{
-                borderRadius: 16,
-                backgroundColor: T.surface,
-                overflow: "hidden",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05), 0 18px 40px -26px rgba(0,0,0,0.32)",
-              }}
-            >
-              <If when={entries().length === 0}>
-                <View style={{ flexDirection: "row" }}>
-                  <View style={{ width: 50, borderRightWidth: 1, borderRightColor: BINDING_RULE }} />
-                  <View style={{ flex: 1, minWidth: 0, paddingVertical: 30, paddingHorizontal: 16, gap: 6, alignItems: "center" }}>
-                    <Icons name="book-open" size={20} color="rgba(0,0,0,0.25)" />
-                    <Text style={{ fontSize: 13, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>这天还没有记录</Text>
-                    <Text style={{ textAlign: "center", fontSize: 11, lineHeight: 16, color: INK_MUTED }}>
-                      点右上角「写一条」自己写，或对助理说「记住……」。
-                    </Text>
+              <If when={!loading() && error() !== ""}>
+                <View
+                  style={{
+                    borderRadius: 8,
+                    backgroundColor: "#FDF2F0",
+                    borderWidth: 1,
+                    borderColor: "rgba(161,45,36,0.16)",
+                    padding: 12,
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: INK_DANGER }}>{error()}</Text>
+                  <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                    <StyledButton label="重试" variant={2} size="sm" onPress={() => loadMemories()} />
                   </View>
                 </View>
               </If>
-              <Each of={entries()} key={(memory) => memory.id}>
-                {(memory) => (
-                  <View style={{ flexDirection: "row" }}>
-                    <View
-                      style={{
-                        width: 50,
-                        alignItems: "flex-end",
-                        paddingTop: 15,
-                        paddingRight: 9,
-                        borderRightWidth: 1,
-                        borderRightColor: BINDING_RULE,
-                      }}
-                    >
-                      <Text style={{ fontFamily: "monospace", fontSize: 9.5, lineHeight: 13, color: INK_FAINT }}>
-                        {clockOf(memory().created_at)}
-                      </Text>
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 6, paddingTop: 14, paddingBottom: 14, paddingLeft: 12, paddingRight: 12 }}>
-                      <Text style={{ fontSize: 13.5, lineHeight: 21, color: "#161616" }}>{memory().content}</Text>
-                      <Text style={{ fontSize: 9.5, lineHeight: 14, color: isExpired(memory()) ? INK_DANGER : INK_FAINT }}>
-                        {footnote(memory())}
-                      </Text>
 
-                      <If when={memory().agent_id === LEGACY}>
-                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                          <Text style={{ fontSize: 9, letterSpacing: 0.6, color: INK_FAINT }}>旧版共享页</Text>
-                          <StyledButton label="迁移到当前助理" variant={2} size="sm" onPress={() => migrationTarget.set(memory())} />
+              <If when={(!loading() || items() !== null) && currentMemorySlice().length === 0}>
+                <View style={{ paddingVertical: 44, alignItems: "center", gap: 8 }}>
+                  <Icons name={query().trim() ? "search" : "book-open"} size={20} color="rgba(0,0,0,0.26)" />
+                  <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>
+                    {query().trim() ? "没有找到匹配的记忆" : "这页还没有便签"}
+                  </Text>
+                  <Text style={{ textAlign: "center", fontSize: 11, lineHeight: 16, color: INK_MUTED }}>
+                    {query().trim() ? "试试换个关键词，或清空搜索。" : "点右上角「新建」添加，或对助理说「记住……」。"}
+                  </Text>
+                  <If when={!query().trim()}>
+                    <StyledButton label="新建记忆" icon="plus" variant={0} size="sm" onPress={openCreateModal} />
+                  </If>
+                </View>
+              </If>
+
+              <If when={memoryPairs().length > 0}>
+                <View style={{ gap: 14, paddingTop: 4 }}>
+                  <Each of={memoryPairs()} key={(row) => `${safeMemoryPage()}:${row.key}:${row.left.id}`}>
+                    {(row) => (
+                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                        <View style={{ flex: 1, minWidth: 0, marginTop: row().staggerRight ? 0 : 7 }}>
+                          {renderStickyNote(row().left)}
                         </View>
-                      </If>
-
-                      <If when={memory().agent_id !== LEGACY}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                          <StyledButton
-                            label={editId() === memory().id ? "取消编辑" : "编辑"}
-                            icon={editId() === memory().id ? "x" : "pencil"}
-                            iconOnly
-                            variant={4}
-                            size="sm"
-                            onPress={() => {
-                              if (editId() === memory().id) editId.set("")
-                              else beginEdit(memory())
-                            }}
-                          />
-                          <StyledButton label="删除" icon="trash" iconOnly variant={4} size="sm" onPress={() => deleteTarget.set(memory())} />
+                        <View style={{ flex: 1, minWidth: 0, marginTop: row().staggerRight ? 8 : 0 }}>
+                          <If when={!!row().right}>
+                            {() => renderStickyNote(row().right!)}
+                          </If>
                         </View>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </ScrollShadow>
 
-                        <If when={editId() === memory().id}>
-                          <View style={{ gap: 7, paddingTop: 2 }}>
-                            <KitInput
-                              multiline
-                              value={() => editDraft()}
-                              onChange={(value) => editDraft.set(value)}
-                              placeholder="记忆内容"
-                            />
-                            <Text style={{ fontSize: 10, color: INK_FAINT }}>过期设置</Text>
-                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
-                              <Each of={EDIT_EXPIRY_OPTIONS} key={(option) => option.id}>
-                                {(option) => (
-                                  <StyledButton
-                                    label={option().label}
-                                    variant={editExpiry() === option().id ? 0 : 2}
-                                    size="sm"
-                                    onPress={() => {
-                                      editExpiry.set(option().id)
-                                      saveError.set("")
-                                    }}
-                                  />
-                                )}
-                              </Each>
-                            </View>
-                            <If when={isExpired(memory())}>
-                              <Text style={{ fontSize: 10, lineHeight: 15, color: INK_DANGER }}>
-                                此记忆已过期，不会再被检索。保存时请选择新期限或「永不过期」以重新启用。
-                              </Text>
-                            </If>
-                            <If when={saveError() !== ""}>
-                              <Text style={{ fontSize: 11, lineHeight: 15, color: INK_DANGER }}>{saveError()}</Text>
-                            </If>
-                            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                              <StyledButton
-                                label={saving() ? "保存中…" : "保存修改"}
-                                icon="check"
-                                variant={0}
-                                size="sm"
-                                onPress={() => void save(memory())}
-                              />
-                            </View>
-                          </View>
-                        </If>
-                      </If>
-                    </View>
-                  </View>
+            <View
+              style={{
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderTopWidth: 1,
+                borderTopColor: "rgba(0,0,0,0.06)",
+                backgroundColor: "rgba(252,251,250,0.92)",
+              }}
+            >
+              <StyledButton
+                label="上一页"
+                icon="chevron-left"
+                variant={4}
+                size="sm"
+                disabled={() => !hasPrevPage()}
+                onPress={goPrevPage}
+              />
+              <Text style={{ fontFamily: "monospace", fontSize: 10.5, color: INK_MUTED }}>
+                {`${safeMemoryPage() + 1} / ${totalMemoryPages()}`}
+              </Text>
+              <StyledButton
+                label="下一页"
+                icon="chevron-right"
+                variant={4}
+                size="sm"
+                disabled={() => !hasNextPage()}
+                onPress={goNextPage}
+              />
+            </View>
+          </View>
+        </View>
+      </If>
+
+      {/* 阶段 2B：人格底稿（纯净细方格纸 + 每页 6 张中性纸质便签 + 通用弹窗编辑） */}
+      <If when={bridgeOnline() && !!bot() && bookTransition() === null && activeBook() === "soul"}>
+        <View style={{ flex: 1, minHeight: 0, gap: 8, paddingHorizontal: 12, paddingBottom: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 2 }}>
+            <StyledButton label="书架" icon="chevron-left" variant={4} size="sm" onPress={closeBook} />
+            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 12, fontWeight: "600", color: INK_MAIN }}>
+              {`人格底稿 · ${soulContent().trim().length} 字`}
+            </Text>
+            <View ref={(node) => { stickerAnchor.current = node }}>
+              <StyledButton
+                label="贴纸"
+                icon="sticker"
+                iconOnly
+                variant={stickerOpen() ? 0 : 2}
+                size="sm"
+                onPress={() => stickerOpen.update((v) => !v)}
+              />
+            </View>
+            <StyledButton label="刷新" icon="rotate-ccw" iconOnly variant={2} size="sm" onPress={() => refreshSoul()} />
+            <StyledButton label="编辑" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
+          </View>
+
+          <View
+            {...pan.panHandlers}
+            onWheel={onWheel}
+            style={{
+              flex: 1,
+              minHeight: 0,
+              position: "relative",
+              borderRadius: 12,
+              backgroundColor: "#FCFBFA",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.08)",
+              overflow: "hidden",
+              transform: [{ translateX: shift }],
+            }}
+          >
+            <DotGridBackdrop grid gridColor="rgba(0,0,0,0.05)" step={14} />
+
+            <ScrollShadow
+              style={{ flex: 1, minHeight: 0 }}
+              edge="#FCFBFA"
+              scrollbar={false}
+              contentStyle={{ paddingHorizontal: 12, paddingTop: 14, paddingBottom: 18, gap: 14 }}
+            >
+              <If when={currentStickers().length > 0}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                  <Each of={currentStickers()} key={(e) => e}>
+                    {(emoji) => (
+                      <Button
+                        onPress={() => removeSticker(emoji())}
+                        accessibilityLabel={`移除贴纸 ${emoji()}`}
+                        style={{ padding: 0, backgroundColor: "transparent" }}
+                        hoverStyle={{ transform: [{ scale: 1.08 }] }}
+                      >
+                        <StickerFace e={emoji()} size={26} />
+                      </Button>
+                    )}
+                  </Each>
+                </View>
+              </If>
+
+              <If when={soulError() !== "" && !soulEditOpen()}>
+                <View
+                  style={{
+                    borderRadius: 8,
+                    backgroundColor: "#FDF2F0",
+                    borderWidth: 1,
+                    borderColor: "rgba(161,45,36,0.16)",
+                    padding: 10,
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: INK_DANGER }}>{soulError()}</Text>
+                </View>
+              </If>
+
+              <If when={soulLoading() && !soulContent().trim()}>
+                <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
+                  正在读取人格底稿…
+                </Text>
+              </If>
+
+              <If when={!soulLoading() && !soulContent().trim()}>
+                <View style={{ paddingVertical: 44, alignItems: "center", gap: 8 }}>
+                  <Icons name="file-text" size={20} color="rgba(0,0,0,0.26)" />
+                  <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>还没有人格底稿</Text>
+                  <Text style={{ textAlign: "center", fontSize: 11, lineHeight: 16, color: INK_MUTED }}>
+                    写下它的性格、口吻和边界，每次对话前都会先翻看。
+                  </Text>
+                  <StyledButton label="写下底稿" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
+                </View>
+              </If>
+
+              <If when={soulPairs().length > 0}>
+                <View style={{ gap: 14, paddingTop: 4 }}>
+                  <Each of={soulPairs()} key={(row) => `${safeSoulPage()}:${row.key}:${row.left.id}`}>
+                    {(row) => (
+                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                        <View style={{ flex: 1, minWidth: 0, marginTop: row().staggerRight ? 0 : 7 }}>
+                          {renderSoulNote(row().left)}
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0, marginTop: row().staggerRight ? 8 : 0 }}>
+                          <If when={!!row().right}>
+                            {() => renderSoulNote(row().right!)}
+                          </If>
+                        </View>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </ScrollShadow>
+
+            <If when={totalSoulPages() > 1}>
+              <View
+                style={{
+                  flexShrink: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderTopWidth: 1,
+                  borderTopColor: "rgba(0,0,0,0.06)",
+                  backgroundColor: "rgba(252,251,250,0.92)",
+                }}
+              >
+                <StyledButton
+                  label="上一页"
+                  icon="chevron-left"
+                  variant={4}
+                  size="sm"
+                  disabled={() => !hasPrevPage()}
+                  onPress={goPrevPage}
+                />
+                <Text style={{ fontFamily: "monospace", fontSize: 10.5, color: INK_MUTED }}>
+                  {`${safeSoulPage() + 1} / ${totalSoulPages()}`}
+                </Text>
+                <StyledButton
+                  label="下一页"
+                  icon="chevron-right"
+                  variant={4}
+                  size="sm"
+                  disabled={() => !hasNextPage()}
+                  onPress={goNextPage}
+                />
+              </View>
+            </If>
+          </View>
+        </View>
+      </If>
+
+      {/* 手帐贴纸盒浮层（用户主动点选才贴） */}
+      <KitPopover
+        open={() => stickerOpen()}
+        anchor={() => stickerAnchor.current}
+        placement="bottom"
+        align="end"
+        offset={6}
+        onClose={() => stickerOpen.set(false)}
+      >
+        <StickerPicker
+          emojis={JOURNAL_STICKERS}
+          onPick={(emoji) => toggleSticker(emoji)}
+        />
+      </KitPopover>
+
+      {/* 通用弹窗：新建长期记忆 */}
+      <Modal open={() => createOpen()} onClose={() => createOpen.set(false)} width={400} padding={20}>
+        <View style={{ width: "100%", gap: 12 }}>
+          <Text style={{ fontSize: 16, fontWeight: "600" }}>新建记忆</Text>
+          <KitInput
+            multiline
+            value={() => draft()}
+            onChange={(value) => draft.set(value)}
+            placeholder="写下想让助理长期记住的内容…"
+          />
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)" }}>过期设置</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <Each of={CREATE_EXPIRY_OPTIONS} key={(option) => option.id}>
+                {(option) => (
+                  <StyledButton
+                    label={option().label}
+                    variant={newExpiry() === option().id ? 0 : 2}
+                    size="sm"
+                    onPress={() => newExpiry.set(option().id)}
+                  />
                 )}
               </Each>
             </View>
+          </View>
+          <If when={createError() !== ""}>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{createError()}</Text>
           </If>
-          </View>
-        </ScrollShadow>
-      </If>
-
-      {/* 日期目录：只有写过东西的日子 + 今天。 */}
-      <KitPopover
-        open={() => pickerOpen()}
-        anchor={() => dateAnchor.current}
-        width={300}
-        placement="bottom"
-        align="start"
-        offset={4}
-        onClose={closeCalendar}
-      >
-        <View style={{ width: 300, padding: 12, gap: 6 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-            <StyledButton label="上个月" icon="chevron-left" iconOnly variant={4} size="sm" onPress={() => shiftCalendar(-1)} />
-            <Text style={{ flex: 1, textAlign: "center", fontSize: 13, fontWeight: "600", color: T.foreground }}>
-              {calendarTitle()}
-            </Text>
-            <StyledButton label="下个月" icon="chevron-right" iconOnly variant={4} size="sm" onPress={() => shiftCalendar(1)} />
-          </View>
-          <View style={{ flexDirection: "row", justifyContent: "center" }}>
-            <Each of={CAL_WEEKDAYS} key={(label) => label}>
-              {(label) => (
-                <View style={{ width: 36, alignItems: "center", paddingBottom: 2 }}>
-                  <Text style={{ fontSize: 10, color: T.muted }}>{label()}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center" }}>
-            <Each of={calendarCells()} key={(cell) => `${calMonth()}-${cell.order}`}>
-              {(cell) => (
-                <View
-                  style={{
-                    width: 36,
-                    height: 38,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    opacity: cell().order < revealCount() ? 1 : 0,
-                    transform: [{ scale: cell().order < revealCount() ? 1 : 0.8 }],
-                    transitionProperty: "opacity, transform",
-                    transitionDuration: 200,
-                    transitionTimingFunction: "ease-out",
-                    pointerEvents: cell().order < revealCount() ? "auto" : "none",
-                  }}
-                >
-                  <If when={cell().day !== null}>
-                    <Button
-                      onPress={() => pickDay(cell().key)}
-                      accessibilityLabel={`${Number(calMonth().slice(5))} 月 ${cell().day} 日${cell().has ? "，写过" : ""}`}
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 17,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 1,
-                        backgroundColor: cell().selected ? T.accent : cell().today ? T.accentSoft : "transparent",
-                      }}
-                      hoverStyle={{ backgroundColor: cell().selected ? T.accentHover : T.defaultBg }}
-                      activeStyle={{ backgroundColor: T.defaultBg }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          lineHeight: 15,
-                          fontWeight: "500",
-                          color: cell().selected
-                            ? T.accentFg
-                            : cell().today
-                              ? T.accentSoftFg
-                              : cell().has
-                                ? T.foreground
-                                : T.muted,
-                        }}
-                      >
-                        {String(cell().day)}
-                      </Text>
-                      <View
-                        style={{
-                          width: 3.5,
-                          height: 3.5,
-                          borderRadius: 2,
-                          backgroundColor: cell().has ? (cell().selected ? T.accentFg : T.accent) : "transparent",
-                        }}
-                      />
-                    </Button>
-                  </If>
-                </View>
-              )}
-            </Each>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}>
-            <View style={{ width: 3.5, height: 3.5, borderRadius: 2, backgroundColor: T.accent }} />
-            <Text style={{ fontSize: 9.5, color: T.muted }}>圆点 = 这天写过东西</Text>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingTop: 2 }}>
+            <StyledButton label="取消" variant={2} size="sm" onPress={() => createOpen.set(false)} />
+            <StyledButton
+              label={creating() ? "保存中…" : "保存"}
+              icon="check"
+              variant={0}
+              size="sm"
+              disabled={() => creating() || !draft().trim()}
+              onPress={() => void create()}
+            />
           </View>
         </View>
-      </KitPopover>
+        <View style={{ position: "absolute", top: 14, right: 14, zIndex: 10 }}>
+          <CloseButton label="关闭" onPress={() => createOpen.set(false)} />
+        </View>
+      </Modal>
+
+      {/* 通用弹窗：编辑长期记忆 */}
+      <Modal open={() => editTarget() !== null} onClose={() => editTarget.set(null)} width={400} padding={20}>
+        <View style={{ width: "100%", gap: 12 }}>
+          <Text style={{ fontSize: 16, fontWeight: "600" }}>编辑记忆</Text>
+          <KitInput
+            multiline
+            value={() => editDraft()}
+            onChange={(value) => editDraft.set(value)}
+            placeholder="记忆内容"
+          />
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)" }}>过期设置</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <Each of={EDIT_EXPIRY_OPTIONS} key={(option) => option.id}>
+                {(option) => (
+                  <StyledButton
+                    label={option().label}
+                    variant={editExpiry() === option().id ? 0 : 2}
+                    size="sm"
+                    onPress={() => {
+                      editExpiry.set(option().id)
+                      saveError.set("")
+                    }}
+                  />
+                )}
+              </Each>
+            </View>
+          </View>
+          <If when={!!editTarget() && isExpired(editTarget()!)}>
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: INK_DANGER }}>
+              此记忆已过期，不会再被检索。保存时请选择新期限或「永不过期」以重新启用。
+            </Text>
+          </If>
+          <If when={saveError() !== ""}>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{saveError()}</Text>
+          </If>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingTop: 2 }}>
+            <StyledButton label="取消" variant={2} size="sm" onPress={() => editTarget.set(null)} />
+            <StyledButton
+              label={saving() ? "保存中…" : "保存修改"}
+              icon="check"
+              variant={0}
+              size="sm"
+              disabled={() => saving() || !editDraft().trim()}
+              onPress={() => void saveEdit()}
+            />
+          </View>
+        </View>
+        <View style={{ position: "absolute", top: 14, right: 14, zIndex: 10 }}>
+          <CloseButton label="关闭" onPress={() => editTarget.set(null)} />
+        </View>
+      </Modal>
+
+      {/* 通用弹窗：编辑人格底稿 */}
+      <Modal open={() => soulEditOpen()} onClose={() => soulEditOpen.set(false)} width={420} padding={20}>
+        <View style={{ width: "100%", gap: 12 }}>
+          <Text style={{ fontSize: 16, fontWeight: "600" }}>编辑人格底稿</Text>
+          <KitInput
+            multiline
+            value={() => soulDraft()}
+            onChange={(next) => soulDraft.set(next)}
+            placeholder="它是个什么样的助理？说话风格、做事习惯、你希望它记住的原则（空行分段会自动拆成多张便签）"
+          />
+          <If when={soulError() !== ""}>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{soulError()}</Text>
+          </If>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 2 }}>
+            <Text style={{ flex: 1, fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
+              助理也会随你的反馈往这里追加调整
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <StyledButton label="取消" variant={2} size="sm" onPress={() => soulEditOpen.set(false)} />
+              <StyledButton
+                label={soulSaving() ? "保存中…" : "保存底稿"}
+                icon="check"
+                variant={0}
+                size="sm"
+                disabled={() => soulSaving()}
+                onPress={commitSoul}
+              />
+            </View>
+          </View>
+        </View>
+        <View style={{ position: "absolute", top: 14, right: 14, zIndex: 10 }}>
+          <CloseButton label="关闭" onPress={() => soulEditOpen.set(false)} />
+        </View>
+      </Modal>
 
       <AlertDialog
         open={() => deleteTarget() !== null}
         onOpenChange={(open) => { if (!open) deleteTarget.set(null) }}
-        heading="撕掉这一条？"
-        body="删除会永久移除当前助理的这条记忆，日记里不会再出现。历史共享记忆请先迁移到当前助理后再编辑或删除。"
+        heading="删除这条记忆？"
+        body="删除会永久移除当前助理的这条记忆。历史共享记忆请先迁移到当前助理后再编辑或删除。"
         cancel="取消"
         confirm={deleting() ? "删除中…" : "删除"}
         confirmVariant={3}

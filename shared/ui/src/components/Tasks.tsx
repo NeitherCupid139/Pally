@@ -5,12 +5,13 @@
 // - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
-import { computed, signal, Text, View, windowSize } from "nsh"
+import { computed, effect, reduceMotion, signal, Text, View, windowSize, type JSX, type ViewRef } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { taskStateLabel } from "../../../components/src/kit/kit-taskrows"
+import { MOTION_COLOR, SPRING_SNAPPY, TDuration, enterMotion } from "../../../components/src/kit/motion"
 import {
   bridgeCommand,
   fedShareResult,
@@ -306,6 +307,12 @@ const digestSuggestions = computed<LiveSuggestion[]>(() => {
   })
 })
 
+/** 行内容入场：新任务卡 / 新建议卡挂载时淡入上浮。 */
+function EnterRow(props: { children: JSX.Element }) {
+  const enter = enterMotion(6, TDuration.fast)
+  return <View style={enter.style}>{props.children}</View>
+}
+
 function Section(props: {
   title: string
   /** 访问器而不是数值：组件体只跑一次，传值会冻在挂载那一刻（COMPAT C-28）。
@@ -313,6 +320,15 @@ function Section(props: {
   count: () => number
   children: import("nsh").JSX.Element
 }) {
+  const bodyRef = signal<ViewRef | null>(null)
+  // 行增删 / 换桶后整段高度变化交给宿主布局动画，剩余卡片滑上去而不是瞬移。
+  let lastCount = props.count()
+  effect(() => {
+    const count = props.count()
+    if (count === lastCount) return
+    lastCount = count
+    if (!reduceMotion()) bodyRef()?.animateLayout(SPRING_SNAPPY)
+  })
   return (
     <View style={{ marginTop: 28 }}>
       <View style={{ marginBottom: 8, flexDirection: "row", alignItems: "baseline", gap: 8, paddingHorizontal: 4 }}>
@@ -329,7 +345,7 @@ function Section(props: {
           {props.count()}
         </Text>
       </View>
-      <View style={{ gap: 8 }}>{props.children}</View>
+      <View ref={(node) => bodyRef.set(node)} style={{ gap: 8 }}>{props.children}</View>
     </View>
   )
 }
@@ -485,6 +501,7 @@ export default function TasksPage(props: {
               const approval = () => liveApprovals().find((a) => a.task_id === t().id)
               const displayTitle = () => parseCliTaskTitle(t().title).text.trim() || "未命名任务"
               return (
+                <EnterRow>
                 <View
                   onPress={() => detailTarget.set(t())}
                   role="button"
@@ -501,6 +518,7 @@ export default function TasksPage(props: {
                         : t().state === "succeeded" || t().state === "failed" || t().state === "rejected"
                           ? "#EFF5EF"
                           : "#F4F4F1",
+                    ...MOTION_COLOR,
                   }}
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -530,6 +548,7 @@ export default function TasksPage(props: {
                     />
                   </If>
                 </View>
+                </EnterRow>
               )
             }}
           </Each>
@@ -555,6 +574,7 @@ export default function TasksPage(props: {
               // role/accessibilityLabel：iOS 上它会成为单一可访问元素，把两个
               // 按钮折叠掉，VoiceOver 用户点不到。
               return (
+                <EnterRow>
                 <View
                   style={{
                     gap: 6,
@@ -603,6 +623,7 @@ export default function TasksPage(props: {
                     />
                   </View>
                 </View>
+                </EnterRow>
               )
             }}
           </Each>
@@ -719,7 +740,7 @@ export default function TasksPage(props: {
       <Section title="等你处理" count={() => needs().length}>
         {needs().length ? (
           <Each of={needs()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
-            {(t: import("nsh").Accessor<Task>) => card(t())}
+            {(t: import("nsh").Accessor<Task>) => <EnterRow>{card(t())}</EnterRow>}
           </Each>
         ) : (
           <View
@@ -740,7 +761,7 @@ export default function TasksPage(props: {
       <If when={working().length > 0}>
         <Section title="进行中" count={() => working().length}>
           <Each of={working()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
-            {(t: import("nsh").Accessor<Task>) => card(t())}
+            {(t: import("nsh").Accessor<Task>) => <EnterRow>{card(t())}</EnterRow>}
           </Each>
         </Section>
       
@@ -748,7 +769,7 @@ export default function TasksPage(props: {
 
       <Section title="已完成" count={() => done().length}>
         <Each of={done()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
-          {(t: import("nsh").Accessor<Task>) => card(t())}
+          {(t: import("nsh").Accessor<Task>) => <EnterRow>{card(t())}</EnterRow>}
         </Each>
       </Section>
       </ScrollShadow>

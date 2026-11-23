@@ -178,9 +178,21 @@ export interface ButtonVariant {
 	hover: string;
 	pressed: string;
 	border?: boolean;
+	/** 覆盖默认胶囊圆角（999）。 */
+	radius?: number;
+	/** 按钮外阴影。 */
+	shadow?: string;
+	/** 悬停态外阴影（缺省沿用 shadow）。 */
+	hoverShadow?: string;
+	/** 按压态外阴影（缺省沿用 shadow）。 */
+	pressedShadow?: string;
+	/** 内发光层（叠加在按钮顶层的 inset 阴影）。 */
+	innerGlow?: string;
+	/** 内发光层混合模式（默认 plus-lighter）。 */
+	innerGlowBlend?: "normal" | "plus-lighter" | "screen" | "overlay";
 }
 
-/** Button 的七档变体（bg / hover / pressed / 前景，outline 另有 1px 边框）。
+/** Button 的八档变体（bg / hover / pressed / 前景，outline 另有 1px 边框，光泽档带多层内外阴影）。
  * 每次读取按当前主题重算，避免在切主题时留下旧色。 */
 const buttonVariants = (): ButtonVariant[] => [
 	{ name: "主要", fg: T.accentFg, bg: T.accent, hover: T.accentHover, pressed: T.accentHover },
@@ -190,6 +202,19 @@ const buttonVariants = (): ButtonVariant[] => [
 	{ name: "幽灵", fg: T.foreground, bg: "transparent", hover: T.defaultBg, pressed: T.defaultBg },
 	{ name: "危险", fg: T.dangerFg, bg: T.danger, hover: T.dangerHover, pressed: T.dangerHover },
 	{ name: "柔和危险", fg: T.dangerSoftFg, bg: T.dangerSoft, hover: T.dangerSoftHover, pressed: T.dangerSoftHover },
+	{
+		name: "光泽",
+		fg: "#ffffff",
+		bg: "#128dff",
+		hover: "#289aff",
+		pressed: "#0b7ee8",
+		radius: 8,
+		shadow: "0 1px 2px 0 rgba(0,0,0,0.29), 0 0 0 1px #128dff",
+		hoverShadow: "0 1px 2px 0 rgba(0,0,0,0.29), 0 0 0 1px #289aff",
+		pressedShadow: "0 1px 2px 0 rgba(0,0,0,0.29), 0 0 0 1px #0b7ee8",
+		innerGlow: "inset 0 -1px 12px 3px rgba(255,255,255,0.3), inset 0 0.5px 1px 0 rgba(255,255,255,0.65)",
+		innerGlowBlend: "plus-lighter",
+	},
 ];
 
 export const BUTTON_VARIANTS: ButtonVariant[] = new Proxy(
@@ -253,6 +278,7 @@ export function StyledButton(props: {
 	const style = (): ViewStyle => {
 		const variant = variantOf();
 		const next: ViewStyle = {
+			position: "relative",
 			flexDirection: "row",
 			alignItems: "center",
 			justifyContent: "center",
@@ -260,7 +286,7 @@ export function StyledButton(props: {
 			height: dims.height,
 			width: props.iconOnly ? dims.height : undefined,
 			paddingHorizontal: props.iconOnly ? 0 : dims.px,
-			borderRadius: 999,
+			borderRadius: variant.radius ?? 999,
 			backgroundColor: variant.bg,
 			// 反馈先于结果：底色、按压缩放、禁用透明度同走 140ms（C-2 三层）。
 			...MOTION_FEEDBACK,
@@ -269,8 +295,30 @@ export function StyledButton(props: {
 			next.borderWidth = 1;
 			next.borderColor = T.border;
 		}
+		if (variant.shadow) next.boxShadow = variant.shadow;
 		if (props.stretch) next.alignSelf = "stretch";
 		return next;
+	};
+	const hoverStyle = (): ViewStyle => {
+		const variant = variantOf();
+		const next: ViewStyle = { backgroundColor: variant.hover };
+		if (variant.hoverShadow ?? variant.shadow) next.boxShadow = variant.hoverShadow ?? variant.shadow;
+		return next;
+	};
+	const activeStyle = (): ViewStyle => {
+		const variant = variantOf();
+		const next: ViewStyle = {
+			backgroundColor: variant.pressed,
+			transform: [{ scale: dims.scale }],
+		};
+		if (variant.pressedShadow ?? variant.shadow) next.boxShadow = variant.pressedShadow ?? variant.shadow;
+		return next;
+	};
+	const focusStyle = (): ViewStyle => {
+		const variant = variantOf();
+		return {
+			boxShadow: variant.shadow ? `${variant.shadow}, ${FOCUS_RING}` : FOCUS_RING,
+		};
 	};
 	return (
 		<Button
@@ -279,13 +327,25 @@ export function StyledButton(props: {
 			}}
 			accessibilityLabel={label()}
 			style={[style(), { opacity: off() ? 0.5 : 1 }]}
-			hoverStyle={off() ? {} : { backgroundColor: variantOf().hover }}
-			activeStyle={off() ? {} : {
-				backgroundColor: variantOf().pressed,
-				transform: [{ scale: dims.scale }],
-			}}
-			focusStyle={off() ? {} : { boxShadow: FOCUS_RING }}
+			hoverStyle={off() ? {} : hoverStyle()}
+			activeStyle={off() ? {} : activeStyle()}
+			focusStyle={off() ? {} : focusStyle()}
 		>
+			<If when={!!variantOf().innerGlow}>
+				<View
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						borderRadius: variantOf().radius ?? 999,
+						boxShadow: variantOf().innerGlow,
+						mixBlendMode: variantOf().innerGlowBlend ?? "plus-lighter",
+						pointerEvents: "none",
+					}}
+				/>
+			</If>
 			<View
 				style={{
 					flexDirection: "row",
