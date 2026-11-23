@@ -811,6 +811,7 @@ export type SettingsOp =
   | "skills.toggle"
   | "agent.register"
   | "memory.list"
+  | "memory.create"
   | "memory.update"
   | "memory.delete"
   | "memory.migrate"

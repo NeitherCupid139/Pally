@@ -43,8 +43,6 @@ export default function ContextMeter(props: {
   context: () => UsageContextData | null
 }) {
   const tokens = () => props.context()?.tokens ?? 0
-  const model = () => props.context()?.model ?? ""
-  const calls = () => props.context()?.recent.length ?? 0
   /** 一窗的 token 数：按当前模型真实窗口，老记录回落缺省。 */
   const windowTokens = () => {
     const w = props.context()?.window
@@ -139,17 +137,6 @@ export default function ContextMeter(props: {
               )}
             </Each>
           </View>
-          <Text
-            style={{
-              numberOfLines: 1,
-              fontSize: 11,
-              fontWeight: "500",
-              color: "rgba(0,0,0,0.5)",
-              textAlign: "center",
-            }}
-          >
-            {`${model()} · 最近 ${calls()} 次调用`}
-          </Text>
         </View>
       </If>
     </View>

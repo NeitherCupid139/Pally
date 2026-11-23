@@ -510,6 +510,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "skills.toggle": ("POST", "v1/skills/toggle"),
                 "agent.register": ("POST", "v1/agents/register"),
                 "memory.list": ("GET", "v1/memory/list"),
+                "memory.create": ("POST", "v1/memory/create"),
                 "memory.update": ("POST", "v1/memory/update"),
                 "memory.delete": ("POST", "v1/memory/delete"),
                 "memory.migrate": ("POST", "v1/memory/migrate"),

@@ -1008,6 +1008,17 @@ pub struct ProjectAssign {
     pub project: Option<String>,
 }
 
+/// `memory.create` —— 用户在记忆页亲手写一条（归属服务端当前会话的助理）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryCreate {
+    #[serde(flatten, default)]
+    pub meta: RequestMeta,
+    pub agent_id: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+}
+
 /// `memory.update` —— 用户编辑一条长期记忆，并设置可选到期时间。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryUpdate {

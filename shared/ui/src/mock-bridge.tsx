@@ -538,6 +538,29 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         reply(true, { memories: [...ensureBotMemories(agentId), ...legacySharedMemories] })
         return
       }
+      case "memory.create": {
+        const agentId = String(b.agent_id ?? "")
+        const content = String(b.content ?? "").trim()
+        const list = ensureBotMemories(agentId)
+        const existing = list.find((m) => m.content === content)
+        if (existing) {
+          reply(true, { created: false, id: existing.id, agent_id: agentId })
+          return
+        }
+        const row: MockMemoryItem = {
+          id: `mem-${agentId}-${list.length + 1}`,
+          agent_id: agentId,
+          content,
+          source: "user",
+          created_at: Date.now(),
+          updated_at: Date.now(),
+          last_accessed: null,
+          expires_at: typeof b.expires_at === "number" ? b.expires_at : null,
+        }
+        memoryStore.set(agentId, [...list, row])
+        reply(true, { created: true, id: row.id, agent_id: agentId })
+        return
+      }
       case "memory.update": {
         const id = String(b.id ?? "")
         const agentId = String(b.agent_id ?? "")

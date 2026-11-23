@@ -672,7 +672,14 @@ export interface MenuEntry {
  *
  * app 可直接复用（`shared/ui` 的侧边栏 bot 菜单就是它）：配 `KitPopover`
  * 当浮层体、`AlertDialog` 收尾危险动作。 */
-export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (label: string) => void; width?: number }) {
+export function MenuBody(props: {
+	items: MenuEntry[];
+	picked: () => string;
+	onPick: (label: string) => void;
+	width?: number;
+	/** 卡顶只读槽位（账户信息、用量汇总等）：渲染在条目之上、同一张卡里。 */
+	header?: JSX.Element;
+}) {
 	return (
 		<View
 			style={{
@@ -683,6 +690,7 @@ export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPi
 				padding: space.x1,
 			}}
 		>
+			<If when={!!props.header}>{props.header}</If>
 			{props.items.map((item) => (
 				<View>
 					<If when={item.separator ?? false}>

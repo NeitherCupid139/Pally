@@ -1631,10 +1631,6 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
   const bot = () => activeBot()
   /** 左栏当前选中的群组。 */
   const activeGroup = () => groupState().groups.find((g) => g.id === activeGroupId())
-  /** 给助理绑定/解绑模型（null = 跟随全局默认）；对话页与右侧「本机」共用。 */
-  const setBotModel = (botId: string, model: string | null) =>
-    update(botId, (b) => ({ ...b, model: model ?? undefined }))
-
   return (
     <View style={{ flex: 1, backgroundColor: CANVAS_BG }}>
       {/* 隐形宿主组件必须挂在**引导页之外**（宿主未注册时是空视图）：
@@ -1827,7 +1823,6 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
           }
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
-          onSetBotModel={setBotModel}
           actions={actions}
           onDeleteMessages={(ids) => deleteMessages(activeId(), ids)}
           onBack={openList}

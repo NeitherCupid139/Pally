@@ -1170,6 +1170,7 @@ impl NativeComponent for PallyBridge {
                     "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
                     "agent.register" => ("POST", "/v1/agents/register".into()),
                     "memory.list" => ("GET", "/v1/memory/list".into()),
+                    "memory.create" => ("POST", "/v1/memory/create".into()),
                     "memory.update" => ("POST", "/v1/memory/update".into()),
                     "memory.delete" => ("POST", "/v1/memory/delete".into()),
                     "memory.migrate" => ("POST", "/v1/memory/migrate".into()),

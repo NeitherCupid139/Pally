@@ -44,8 +44,8 @@
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
 //   GET  /v1/agent/workspace?bot=<id>   POST /v1/agent/workspace { bot, work_dir }   （助理工作区，POST 原生专用）
-//   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆只读视图与显式迁移，右侧面板「记忆」页）
-//   POST /v1/memory/update | /v1/memory/delete
+//   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆视图与显式迁移，右侧面板「记忆」页）
+//   POST /v1/memory/create | /v1/memory/update | /v1/memory/delete
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
 //   GET  /v1/policy/mode   POST /v1/policy/mode { mode: "ask" | "allow_all" }   （原生专用）

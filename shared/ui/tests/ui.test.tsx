@@ -307,7 +307,7 @@ test("连接器名单只在 iOS 追加 Apple 健康", () => {
   expect(connectorApps("ios").length).toBe(connectorApps("macos").length + 1)
 })
 
-test("对话页灵动岛展开是模型选择 + 操作确认 + 上下文（不再有 Token / 活跃度热力图）", async () => {
+test("对话页灵动岛展开是操作确认 + 上下文（不再有模型选择 / Token / 活跃度热力图）", async () => {
   // passOnboarding 已建好助理并停在它的会话页（桌面尺寸）。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passOnboarding(app)
@@ -315,14 +315,13 @@ test("对话页灵动岛展开是模型选择 + 操作确认 + 上下文（不�
   // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 模型
   // 选择 + 上下文计量；任务行在右侧工作台，执行记录在任务详情页里）。
   await app.press("Alex >> nth=1")
-  // 没有用量数据时 ContextMeter 是空态；模型用真实 profile 列表（测试里为空 = 跟随默认）。
+  // 没有用量数据时 ContextMeter 是空态。
   await app.waitFor("暂无上下文数据")
   const texts = app.texts().join(" ")
   expect(texts.includes("模型")).toBe(false)
   expect(texts.includes("上下文")).toBe(true)
   expect(texts.includes("操作确认")).toBe(true)
   expect(texts.includes("操作前询问")).toBe(true)
-  expect(texts.includes("跟随全局默认")).toBe(true)
   expect(texts.includes("Token")).toBe(false)
   expect(texts.includes("活跃度")).toBe(false)
   expect(texts.includes("时间线")).toBe(false)
@@ -3291,7 +3290,7 @@ test("日期分隔线与引用头：按本地日历日分组，引用块折行�
 })
 
 
-test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退出，连接手机入口独立", async () => {
+test("侧栏账户菜单按顺序显示用户、订阅、额度、设置与退出，连接手机入口独立", async () => {
   const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passOnboarding(app)
 
@@ -3300,10 +3299,10 @@ test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退�
   await app.press("账户菜单")
   await app.waitFor("订阅计划")
   const menu = app.texts().join(" ")
-  for (const label of ["升级与续订在收银台完成", "升级", "用量", "设置", "退出登录"]) {
+  for (const label of ["升级", "查看额度", "设置", "退出登录"]) {
     expect(menu.includes(label)).toBe(true)
   }
-  const order = ["订阅计划", "升级", "用量", "设置", "退出登录"].map((label) => menu.indexOf(label))
+  const order = ["订阅计划", "升级", "查看额度", "设置", "退出登录"].map((label) => menu.indexOf(label))
   expect(order.every((index) => index >= 0)).toBe(true)
   expect(order[0] < order[1] && order[1] < order[2] && order[2] < order[3] && order[3] < order[4]).toBe(true)
 })

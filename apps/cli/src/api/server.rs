@@ -28,7 +28,7 @@ use crate::api::{
     DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction,
     DiagnosticCheckView, DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply,
     FederationDeliver, FederationQueued, FederationRuleRevoke, FederationRuleView,
-    FederationRulesView, FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate,
+    FederationRulesView, FederationSend, MemoryCreate, MemoryDelete, MemoryMigrate, MemoryUpdate,
     ModelImportApply, ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide,
     SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskChat, TaskChatResult, TaskContinue,
     TaskCreate, TaskCreated, TaskList, TaskRun, TaskSessionClear, TaskSessionCleared, TaskView,
@@ -367,6 +367,7 @@ impl Server {
                 get(agent_workspace_get).post(agent_workspace_set),
             )
             .route("/v1/memory/list", get(memory_list))
+            .route("/v1/memory/create", post(memory_create))
             .route("/v1/memory/update", post(memory_update))
             .route("/v1/memory/delete", post(memory_delete))
             .route("/v1/memory/migrate", post(memory_migrate))
@@ -4002,6 +4003,31 @@ async fn memory_list(
     api_ok(serde_json::json!({ "agent_id": response_agent_id, "memories": rows }))
 }
 
+/// `POST /v1/memory/create` —— 用户在记忆页手写一条：归属当前会话登记的助理，
+/// 来源 `user`，不绑定任务；疑似敏感内容由 store 拒绝（界面不持有隐私策略）。
+async fn memory_create(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<MemoryCreate>,
+) -> ApiResult {
+    let store = st.runtime.store.clone();
+    let agent_id = st.runtime.active_agent_context().map_err(bad_request)?;
+    let response_agent_id = agent_id.clone();
+    let content = req.content;
+    let expires_at = req.expires_at;
+    let (id, created) = tokio::task::spawn_blocking(move || {
+        store.memory_create_for_agent(&agent_id, &content, expires_at)
+    })
+    .await
+    .map_err(|e| internal(Error::store(format!("后台线程失败：{e}"))))?
+    .map_err(bad_request)?;
+    api_ok(serde_json::json!({
+        "created": created,
+        "id": id,
+        "agent_id": response_agent_id,
+    }))
+}
+
 async fn memory_update(
     _auth: NativeOnly,
     State(st): State<Arc<ApiState>>,
@@ -5949,8 +5975,8 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
 //   GET  /v1/agent/workspace?bot=<id>   POST /v1/agent/workspace { bot, work_dir }   （助理工作区，POST 原生专用）
-//   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆只读视图与显式迁移，右侧面板「记忆」页）
-//   POST /v1/memory/update | /v1/memory/delete
+//   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆视图与显式迁移，右侧面板「记忆」页）
+//   POST /v1/memory/create | /v1/memory/update | /v1/memory/delete
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
 //   GET  /v1/policy/mode   POST /v1/policy/mode { mode: "ask" | "allow_all" }   （原生专用）

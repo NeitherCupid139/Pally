@@ -69,7 +69,6 @@ src/
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
     SidePanel.tsx        # 右侧工作面板（工作台 + 底部四入口）
     SidePanelTabs.tsx    # 面板页面：工作台 / 任务 / 记忆 / 应用 / 通讯
-    ModelPicker.tsx      # 灵动岛展开态的模型选择（全局默认 / 已导入 Profile）
     Spinner.tsx          # 加载环形（Canvas + `spin` 动画）
     home/                # common / tiles / widgets / edit / board + index
     onboarding/          # tiers / badge-card + step1…step5（左栏与右栏各自的内容块）

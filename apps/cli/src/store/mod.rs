@@ -4114,6 +4114,58 @@ impl Store {
         })
     }
 
+    /// 用户在记忆页亲手写下一条：归属当前已登记助理、来源 `user`、不绑定任务。
+    /// 同内容（未失效且未过期）幂等，返回已有行；不改 `created_at`——日记按
+    /// 写下的那天归档，重写同一条不会把它挪到另一页。
+    pub fn memory_create_for_agent(
+        &self,
+        agent_id: &str,
+        content: &str,
+        expires_at: Option<i64>,
+    ) -> Result<(String, bool)> {
+        self.require_memory_agent(agent_id)?;
+        if agent_id == LEGACY_SHARED_AGENT_ID {
+            return Err(Error::store("用户手写的记忆必须归属一个助理"));
+        }
+        let content = content.trim();
+        if content.is_empty() || content.len() > 4_000 {
+            return Err(Error::store("记忆内容须为 1–4000 字节"));
+        }
+        if memory_looks_sensitive(content) {
+            return Err(Error::store("记忆包含疑似敏感信息，已拒绝保存"));
+        }
+        let now = crate::util::now_ms();
+        if expires_at.is_some_and(|at| at <= now) {
+            return Err(Error::store("过期时间必须晚于当前时间"));
+        }
+        self.with(|conn| {
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM memories WHERE agent_id = ?1 AND content = ?2
+                     AND invalid_at IS NULL AND (expires_at IS NULL OR expires_at > ?3)
+                     ORDER BY updated_at DESC LIMIT 1",
+                    params![agent_id, content, now],
+                    |r| r.get(0),
+                )
+                .ok();
+            if let Some(id) = existing {
+                // 已在日记里：只刷新时间戳与来源，到期设置保持原样。
+                conn.execute(
+                    "UPDATE memories SET updated_at = ?2, source = 'user' WHERE id = ?1",
+                    params![id, now],
+                )?;
+                return Ok((id, false));
+            }
+            let id = uuid::Uuid::now_v7().to_string();
+            conn.execute(
+                "INSERT INTO memories (id, content, created_at, updated_at, source, agent_id, expires_at)
+                 VALUES (?1, ?2, ?3, ?3, 'user', ?4, ?5)",
+                params![id, content, now, agent_id, expires_at],
+            )?;
+            Ok((id, true))
+        })
+    }
+
     /// 兼容旧入口：只能写入共享区，不会把旧记忆归属到某个助理。
     pub fn memory_save(&self, content: &str) -> Result<(String, bool)> {
         self.memory_save_for_agent(content, LEGACY_SHARED_AGENT_ID, None)

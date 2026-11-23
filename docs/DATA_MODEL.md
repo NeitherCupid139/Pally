@@ -500,7 +500,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 | `agent_id` | `TEXT NOT NULL DEFAULT 'legacy_shared'`（v31） | 记忆 owner；旧行固定留在共享区，只有 `memory.migrate` 可改变归属 |
 | `source_task_id` | `TEXT`（v31） | 来源任务 ID；仅作溯源，不存任务正文；管理列表可联表显示标题 |
 
-v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登记表，用于校验非共享 owner。`legacy_shared` 是保留值，不登记为普通助理。记忆管理列表返回当前助理与旧共享记录的 owner、来源、最近使用与过期信息，列表读取本身不刷新 `last_accessed`；编辑 / 删除只作用于当前助理，旧共享记录须先显式迁移。保存与编辑会保守拒绝明显的凭据、身份、财务及健康敏感内容；这是防线而非完整的敏感信息分类器。
+v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登记表，用于校验非共享 owner。`legacy_shared` 是保留值，不登记为普通助理。记忆管理列表返回当前助理与旧共享记录的 owner、来源、最近使用与过期信息，列表读取本身不刷新 `last_accessed`；编辑 / 删除只作用于当前助理，旧共享记录须先显式迁移。记忆页手写的一条经 `memory.create` 以 `source='user'` 直接落在当前助理名下（不绑 `source_task_id`）。保存与编辑会保守拒绝明显的凭据、身份、财务及健康敏感内容；这是防线而非完整的敏感信息分类器。
 
 **检索**：≥3 字搜索走 `memories_fts`（v23，FTS5 **trigram** external-content 虚表 + INSERT / UPDATE / DELETE 触发器，迁移内回填存量），按 bm25 排序；短查询与 FTS 零命中回落 LIKE 子串。`memory_search_for_agent` 在数据库过滤当前助理 + `legacy_shared`，不读取其他助理；自动注入 `memory_scan_terms_for_agent` 仅扫描同一范围，并把来源分别标作 `[当前助理]` 与 `[历史共享]`。任一查询词子串命中即入选，按命中词数、重要度、更新时间排序（见 [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md)）。语义检索（sqlite-vec + embedding）待实测后再立项。
 

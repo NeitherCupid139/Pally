@@ -14,6 +14,7 @@ import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/ki
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
+import { Avatar as KitAvatar } from "../../../components/src/kit/kit-display"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { MenuBody, Tabs, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import type { AppId, Bot, Message } from "../data"
@@ -69,10 +70,9 @@ function ImBadge(props: { botId: string; ring: string; size?: number }) {
 import { sidebarBg, type SidebarBgId } from "../theme"
 import {
   accountLogout,
-  accountUsageDaily,
-  accountUsageStatus,
+  liveAccount,
   openBillingCheckout,
-  requestAccountUsageDaily,
+  openExternal,
   settingsCall,
 } from "../bridge"
 import type { UsageDailyRow } from "../bridge"
@@ -727,9 +727,20 @@ export default function Sidebar(props: {
     accountAnchorNode.set(accountButtonNode)
     accountMenuOpen.set(true)
   }
-  effect(() => {
-    if (accountMenuOpen()) requestAccountUsageDaily(30)
-  })
+  /** 账户菜单条目：走画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */
+  const accountMenuEntries = (): MenuEntry[] => [
+    { label: "设置", icon: "sliders-horizontal" },
+    { label: "", separator: true },
+    { label: "联系我们", icon: "mail" },
+    { label: "", separator: true },
+    { label: "退出登录", icon: "log-out", danger: true },
+  ]
+  const pickAccountMenu = (label: string) => {
+    closeAccountMenu()
+    if (label === "设置") props.onSettings()
+    else if (label === "联系我们") openExternal("mailto:support@pally.dev")
+    else if (label === "退出登录") accountLogout()
+  }
   const closePairing = () => {
     pairingOpen.set(false)
     pairingAnchorNode.set(null)
@@ -789,45 +800,15 @@ export default function Sidebar(props: {
       })
       .catch(() => pairingCopied.set(false))
   }
-  const accountUsageSummary = () => {
-    if (accountUsageStatus() === "error") return "本地用量暂不可用"
-    const data = accountUsageDaily()
-    if (!data) return "正在读取最近 30 天用量…"
-    if (data.daily.length === 0) return "最近 30 天暂无用量记录"
-    const totals = summarizeUsageDaily(data.daily)
-    return `${totals.calls} 次调用 · ${totals.tokens} tokens`
+  const accountDisplayName = () => {
+    const acc = liveAccount()
+    return acc?.name?.trim() || props.userName()
   }
-  const accountMenuAction = (
-    label: string,
-    icon: "settings" | "power",
-    onPick: () => void,
-    danger = false,
-  ) => (
-    <Button
-      onPress={() => {
-        closeAccountMenu()
-        onPick()
-      }}
-      accessibilityLabel={label}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        minHeight: 36,
-        paddingHorizontal: 8,
-        borderRadius: 16,
-      }}
-      hoverStyle={{ backgroundColor: T.defaultBg }}
-      activeStyle={{ backgroundColor: T.defaultHover }}
-      focusStyle={{ boxShadow: FOCUS_RING }}
-    >
-      <View style={{ width: 16, alignItems: "center" }}>
-        <Icons name={icon} size={16} color={danger ? T.danger : T.muted} />
-      </View>
-      <Text style={{ fontSize: 14, color: danger ? T.danger : T.foreground }}>{label}</Text>
-    </Button>
-  )
-
+  const accountSubtitle = () => {
+    const acc = liveAccount()
+    if (acc?.email?.trim()) return acc.email.trim()
+    return acc?.authenticated ? "已登录" : "本地账户"
+  }
   const menuAlign = (): Align => {
     const id = menuId()
     if (!id) return "end"
@@ -1483,6 +1464,9 @@ export default function Sidebar(props: {
         </View>
       </If>
 
+      {/* 账户菜单：与「连接手机」同一口径——248 宽、圆角 20、只靠 overlay 阴影、
+          p 10 / gap 10、无描边。个人信息与订阅 / 用量走 MenuBody 的 header 槽位，
+          操作条目本身复用画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */}
       <KitPopover
         open={() => accountMenuOpen()}
         anchor={accountMenuAnchor}
@@ -1492,74 +1476,71 @@ export default function Sidebar(props: {
         offset={4}
         onClose={closeAccountMenu}
       >
-        <View
-          style={{
-            width: 248,
-            borderRadius: 20,
-            backgroundColor: T.surface,
-            boxShadow: TShadow.overlay,
-            padding: 4,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 8 }}>
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 999,
-                backgroundColor: T.defaultBg,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Text style={{ fontSize: 14, fontWeight: "600", color: T.foreground }}>
-                {initialsOf(props.userName())}
-              </Text>
+        <MenuBody
+          items={accountMenuEntries()}
+          picked={() => ""}
+          onPick={pickAccountMenu}
+          width={248}
+          header={
+            <View style={{ gap: 8 }}>
+              {/* 账户：头像 + 昵称与邮箱 / 账户状态 */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  paddingHorizontal: 8,
+                  paddingTop: 2,
+                  paddingBottom: 2,
+                }}
+              >
+                <KitAvatar sizePx={34} fontPx={12} src={liveAccount()?.image ?? undefined}>
+                  {initialsOf(accountDisplayName())}
+                </KitAvatar>
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "600", color: T.foreground }}>
+                    {accountDisplayName()}
+                  </Text>
+                  <Text style={{ numberOfLines: 1, fontSize: 12, color: T.muted }}>
+                    {accountSubtitle()}
+                  </Text>
+                </View>
+              </View>
+
+              {/* 订阅计划与额度：卡内条目同样走画廊组件 */}
+              <View style={{ marginHorizontal: 8, borderRadius: 14, backgroundColor: T.defaultBg, padding: 10, gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: T.foreground }}>订阅计划</Text>
+                  </View>
+                  <StyledButton
+                    label="升级"
+                    size="sm"
+                    variant={2}
+                    onPress={() => {
+                      closeAccountMenu()
+                      openBillingCheckout("pro")
+                    }}
+                  />
+                </View>
+
+                <View style={{ height: 1, backgroundColor: T.surfaceSeparator }} />
+
+                <StyledButton
+                  label="查看额度"
+                  icon="gauge"
+                  size="sm"
+                  variant={2}
+                  stretch
+                  onPress={() => {
+                    closeAccountMenu()
+                    openBillingCheckout()
+                  }}
+                />
+              </View>
             </View>
-            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 15, fontWeight: "600", color: T.foreground }}>
-              {props.userName()}
-            </Text>
-          </View>
-          <View style={{ height: 1, marginHorizontal: 8, backgroundColor: T.separator }} />
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              paddingHorizontal: 8,
-              paddingVertical: 10,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text style={{ fontSize: 12, color: T.muted }}>订阅计划</Text>
-              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: T.foreground }}>
-                升级与续订在收银台完成
-              </Text>
-            </View>
-            <StyledButton
-              label="升级"
-              icon="zap"
-              size="sm"
-              variant={0}
-              onPress={() => {
-                closeAccountMenu()
-                openBillingCheckout("pro")
-              }}
-            />
-          </View>
-          <View style={{ height: 1, marginHorizontal: 8, backgroundColor: T.separator }} />
-          <View style={{ gap: 4, paddingHorizontal: 8, paddingVertical: 10 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: T.foreground }}>用量</Text>
-              <Text style={{ fontSize: 11.5, color: T.muted }}>最近 30 天</Text>
-            </View>
-            <Text style={{ fontSize: 12, color: T.muted }}>{accountUsageSummary()}</Text>
-          </View>
-          <View style={{ height: 1, marginHorizontal: 8, backgroundColor: T.separator }} />
-          {accountMenuAction("设置", "settings", props.onSettings)}
-          {accountMenuAction("退出登录", "power", accountLogout, true)}
-        </View>
+          }
+        />
       </KitPopover>
 
       <KitPopover

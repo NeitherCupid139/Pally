@@ -280,6 +280,89 @@ async fn contract_skeleton_lists_current_endpoints() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn memory_create_writes_to_current_agent() {
+    // 记忆页「写一条」：归属服务端当前会话的助理（请求体的 agent_id 不授权跨助理），
+    // 同内容幂等，疑似敏感内容拒。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/agents/register",
+        &token,
+        Some(&serde_json::json!({ "schema_version": 3, "agent_id": "assistantA", "name": "助手 A" })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/create",
+        &token,
+        Some(&serde_json::json!({
+            "schema_version": 3,
+            "agent_id": "assistantB",
+            "content": "周三晚上固定去游泳"
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["created"], true);
+    assert_eq!(v["data"]["agent_id"], "assistantA");
+    let id = v["data"]["id"].as_str().expect("id").to_string();
+
+    // 同内容重写：不重复建行，返回同一条。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/create",
+        &token,
+        Some(&serde_json::json!({
+            "schema_version": 3,
+            "agent_id": "assistantA",
+            "content": "周三晚上固定去游泳"
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["created"], false);
+    assert_eq!(v["data"]["id"], id);
+
+    // 归属当前助理（不是 legacy_shared），管理列表里可见。
+    let (status, v) = http(&addr, "GET", "/v1/memory/list?limit=10", &token, None, true).await;
+    assert_eq!(status, 200, "{v}");
+    let rows = v["data"]["memories"].as_array().expect("memories 数组");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], id);
+    assert_eq!(rows[0]["agent_id"], "assistantA");
+    assert_eq!(rows[0]["content"], "周三晚上固定去游泳");
+
+    // 疑似敏感内容拒。
+    let (status, _) = http(
+        &addr,
+        "POST",
+        "/v1/memory/create",
+        &token,
+        Some(&serde_json::json!({
+            "schema_version": 3,
+            "agent_id": "assistantA",
+            "content": "我的 password 是 hunter2"
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    // 无鉴权必须拒。
+    let (status, _) = http(&addr, "POST", "/v1/memory/create", "wrong", None, false).await;
+    assert_eq!(status, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn memory_list_returns_saved_rows() {
     // 右侧面板「记忆」页的数据源：只读、按更新时间倒序；形状固定。
     let (rt, addr, _tmp) = serve().await;

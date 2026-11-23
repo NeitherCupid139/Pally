@@ -81,7 +81,7 @@ export function preferredBrowserSession(): BrowserSessionView | null {
 /** 工作台：当前助理的屏幕，下方接交付文件与开发预览。
  *  原「本机」「资源」两页的全部内容都在这里，共用一条滚动流。
  *  「当前任务」不在这里——2026-11-12 人工指示：会话页灵动岛已经显示当前任务，
- *  面板里再来一份是重复。模型选择同理，归对话页灵动岛（`ModelPicker.tsx`）。 */
+ *  面板里再来一份是重复。 */
 export function Overview(props: {
   bot?: () => Bot | undefined
 }) {
