@@ -99,6 +99,7 @@ import { CARD_MEDIUM_MIN_WIDTH, canFitMediumCard, dayDividerLabel, messageRowLay
 import { previousUserPrompt, quotePrefix, stripQuotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
+const DEV_ENTRY = new URL("../DevApp.tsx", import.meta.url).pathname
 /** 主界面就绪标记 = 左栏那枚加号（两种形态都有）：桌面首屏是助理列表（2026-11-15
  *  起不再自动进负一屏，看板只在按钮 / ⌘K 之后出现），移动端首屏落在负一屏。 */
 const HOME_MARK = "新建助理或群组"
@@ -3305,6 +3306,119 @@ test("侧栏账户菜单按顺序显示用户、订阅、额度、设置与退�
   const order = ["订阅计划", "升级", "查看额度", "设置", "退出登录"].map((label) => menu.indexOf(label))
   expect(order.every((index) => index >= 0)).toBe(true)
   expect(order[0] < order[1] && order[1] < order[2] && order[2] < order[3] && order[3] < order[4]).toBe(true)
+})
+
+async function passDevOnboarding(app: { waitFor: (s: string, opts?: { timeout?: number }) => Promise<void>; press: (s: string) => Promise<void>; type: (sel: string, t: string) => Promise<void>; wait: (ms: number) => Promise<void> }, name = "Alex") {
+  await app.waitFor("创建助理")
+  await app.press("创建助理")
+  await app.waitFor("确认招募")
+  await app.type("text:例如：Alex", name)
+  await app.press("确认招募")
+  await app.waitFor("连接你的应用")
+  await app.press("跳过，不连应用")
+  await app.waitFor("preview@example.com")
+  await app.waitFor("继续")
+  await app.press("继续")
+  await app.waitFor("继续使用 Free")
+  await app.press("继续使用 Free")
+  await app.waitFor("使用内置默认模型")
+  await app.press("使用内置默认模型")
+  await passTutorial(app)
+  await app.waitFor(HOME_MARK, { timeout: 10000 })
+  await app.wait(300)
+}
+
+test("账户菜单点击升级先弹出套餐选择弹窗，选定档位与计费周期后才触发付款", async () => {
+  const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passDevOnboarding(app)
+
+  await app.press("账户菜单")
+  await app.waitFor("升级")
+  await app.press("升级")
+  await app.waitFor("升级订阅计划")
+
+  const initial = app.texts().join(" ")
+  expect(initial.includes("Free")).toBe(true)
+  expect(initial.includes("Plus")).toBe(true)
+  expect(initial.includes("Pro")).toBe(true)
+  expect(initial.includes("Ultra")).toBe(true)
+  expect(initial.includes("US$")).toBe(true)
+  expect(initial.includes("前往 DodoPay 付款 · US$15/月")).toBe(true)
+
+  // 切到 Ultra 与年度计费：金额立即切换，且仍未触发 DodoPay 跳转。
+  await app.press("Ultra 套餐")
+  await app.waitFor("前往 DodoPay 付款 · US$40/月")
+  await app.press("年度 · 省 2 个月")
+  await app.waitFor("前往 DodoPay 付款 · US$400/年")
+  expect(app.texts().join(" ").includes("已在浏览器打开 DodoPay 收银台")).toBe(false)
+
+  // 点击付款后才通过 mock 桥触发收银台回执。
+  await app.press("前往 DodoPay 付款 · US$400/年")
+  await app.waitFor("已在浏览器打开 DodoPay 收银台，完成支付后点击「查看额度」刷新即可生效", { timeout: 3000 })
+})
+
+test("账户菜单点击查看额度展示当前套餐、任务配额与模型用量，并可跳转升级", async () => {
+  const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passDevOnboarding(app)
+
+  await app.press("账户菜单")
+  await app.waitFor("查看额度")
+  await app.press("查看额度")
+  await app.waitFor("额度与用量")
+  await app.waitFor("claude-sonnet-4", { timeout: 3000 })
+
+  const quotaTexts = app.texts().join(" ")
+  expect(quotaTexts.includes("当前套餐：Free")).toBe(true)
+  expect(quotaTexts.includes("3 / 20 个任务")).toBe(true)
+  expect(quotaTexts.includes("24,600 tokens")).toBe(true)
+
+  await app.press("升级套餐")
+  await app.waitFor("升级订阅计划")
+})
+
+test("任务页上方展示可编辑定时任务，记忆页不显示新建和刷新", async () => {
+  const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passDevOnboarding(app)
+
+  await app.press("打开右侧面板")
+  await app.waitFor("工作台")
+
+  // 任务页上方展示定时任务，支持编辑与新建。
+  await app.press("任务")
+  await app.waitFor("定时任务 · 2")
+  await app.waitFor("每日晨报摘要")
+
+  await app.press("每日晨报摘要")
+  await app.waitFor("编辑定时任务")
+  await app.press("工作日 09:00")
+  await app.press("保存")
+  await app.waitFor("工作日 09:00 · 0 9 * * 1-5")
+
+  await app.press("新建")
+  await app.waitFor("新建定时任务")
+  await app.type("text:例如：每日晨报摘要", "每日站会纪要")
+  await app.type("text:到点后交给助理执行的指令", "整理今日站会待办并同步重点。")
+  await app.press("每小时")
+  await app.press("保存")
+  await app.waitFor("定时任务 · 3")
+  await app.waitFor("每日站会纪要")
+
+  // 记忆页长期记忆与人格底稿不再显示「新建」与「刷新」。
+  await app.press("记忆")
+  await app.waitFor("打开长期记忆")
+  await app.press("打开长期记忆")
+  await app.waitFor("书架")
+  expect(app.shows("新建")).toBe(false)
+  expect(app.shows("刷新")).toBe(false)
+  expect(app.texts().includes("新建")).toBe(false)
+  expect(app.texts().includes("刷新")).toBe(false)
+
+  await app.press("书架")
+  await app.waitFor("打开人格底稿")
+  await app.press("打开人格底稿")
+  await app.waitFor("书架")
+  expect(app.shows("刷新")).toBe(false)
+  expect(app.texts().includes("刷新")).toBe(false)
 })
 
 test("权限中心与诊断分节可达，诊断仅在用户点击后运行", async () => {

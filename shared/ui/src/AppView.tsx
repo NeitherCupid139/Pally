@@ -37,11 +37,15 @@ import {
   resumeTask,
   taskResumeResult,
   saveSoul,
+  settingsCall,
+  liveAccount,
   collaboration,
   collaborationEvent,
+  type BillingStatusView,
   type ChatFeedRow,
   type LiveTask,
 } from "./bridge"
+import { QuotaDialog, UpgradePlanDialog, effectivePlanFromStatus } from "./components/BillingDialogs"
 import { refreshImStatus } from "./im-providers"
 import Chat, { hydrateDrafts, type QueuedItem } from "./components/Chat"
 import BridgeBanner from "./components/BridgeBanner"
@@ -1039,6 +1043,22 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
     if (bridgeStatus() !== "online") return
     void refreshImStatus()
   })
+
+  const billingStatus = signal<BillingStatusView | null>(null)
+  let billingStatusSeq = 0
+  const refreshBillingStatus = (force = false) => {
+    const seq = ++billingStatusSeq
+    void settingsCall(force ? "billing.status.refresh" : "billing.status").then((res) => {
+      if (seq !== billingStatusSeq) return
+      if (res.ok && res.data && typeof res.data === "object") {
+        billingStatus.set(res.data as BillingStatusView)
+      }
+    })
+  }
+  effect(() => {
+    if (bridgeStatus() !== "online") return
+    refreshBillingStatus(false)
+  })
   let groupsRefreshTimer: number | undefined
   effect(() => {
     if (!activeGroupId()) return
@@ -1371,10 +1391,15 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
     }
   }
 
-  /** 弹窗（画廊 Modal）：null = 关闭。设置 / 新建 bot 都在本模块内渲染。 */
-  const dialog = signal<"settings" | "new-bot" | null>(null)
+  /** 弹窗（画廊 Modal）：null = 关闭。设置 / 新建 bot / 升级 / 额度都在本模块内渲染。 */
+  const dialog = signal<"settings" | "new-bot" | "upgrade" | "quota" | null>(null)
   const groupDialogOpen = signal(false)
-  const openDialog = (kind: "settings" | "new-bot") => dialog.set(kind)
+  const openDialog = (kind: "settings" | "new-bot" | "upgrade" | "quota") => {
+    dialog.set(kind)
+    if (kind === "settings" || kind === "upgrade") {
+      refreshBillingStatus(false)
+    }
+  }
   const closeDialog = () => dialog.set(null)
 
   /** ⌘K 命令面板搜索浮层 */
@@ -1675,9 +1700,24 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
           onDelete={remove}
           onReplayOnboarding={replayOnboarding}
           onResetAll={resetAll}
+          onUpgrade={() => openDialog("upgrade")}
+          onQuota={() => openDialog("quota")}
+          billingStatus={() => billingStatus()}
           onClose={closeDialog}
         />
       </Modal>
+      <UpgradePlanDialog
+        open={() => dialog() === "upgrade"}
+        onClose={closeDialog}
+        currentPlan={() => effectivePlanFromStatus(billingStatus())}
+        authenticated={() => liveAccount()?.authenticated ?? billingStatus()?.authenticated ?? false}
+      />
+      <QuotaDialog
+        open={() => dialog() === "quota"}
+        onClose={closeDialog}
+        onUpgrade={() => openDialog("upgrade")}
+        onStatusLoaded={(s) => billingStatus.set(s)}
+      />
       <Modal
         open={() => onboarded() === true && dialog() === "new-bot"}
         onClose={closeDialog}
@@ -1769,6 +1809,8 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
         onNew={() => openDialog("new-bot")}
         onCreateGroup={openCreateGroup}
         onSettings={() => openDialog("settings")}
+        onUpgrade={() => openDialog("upgrade")}
+        onQuota={() => openDialog("quota")}
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}
@@ -1802,6 +1844,9 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
           onDelete={remove}
           onReplayOnboarding={replayOnboarding}
           onResetAll={resetAll}
+          onUpgrade={() => openDialog("upgrade")}
+          onQuota={() => openDialog("quota")}
+          billingStatus={() => billingStatus()}
         />
       </If>
 

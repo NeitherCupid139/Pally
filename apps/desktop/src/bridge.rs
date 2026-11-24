@@ -1156,6 +1156,13 @@ impl NativeComponent for PallyBridge {
                     // 真正放行仍由 Policy Engine 按风险判定。
                     "policy.status" => ("GET", "/v1/policy/mode".into()),
                     "policy.mode" => ("POST", "/v1/policy/mode".into()),
+                    "billing.status" => ("GET", "/v1/billing/status".into()),
+                    "billing.status.refresh" => ("GET", "/v1/billing/status?refresh=true".into()),
+                    "usage.summary" => ("GET", "/v1/usage?days=30".into()),
+                    "schedules.list" => ("GET", "/v1/schedules".into()),
+                    "schedules.save" => ("POST", "/v1/schedules/save".into()),
+                    "schedules.delete" => ("POST", "/v1/schedules/delete".into()),
+                    "schedules.toggle" => ("POST", "/v1/schedules/toggle".into()),
                     "mcp.list" => ("GET", "/v1/mcp/servers".into()),
                     "mcp.save" => ("POST", "/v1/mcp/server/save".into()),
                     "mcp.remove" => ("POST", "/v1/mcp/server/remove".into()),
@@ -1561,8 +1568,7 @@ const RECOVER_PROBE: std::time::Duration = std::time::Duration::from_millis(250)
 fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         // 快照与事件探测都是**本线程局内状态**（轮询只有一个线程）：
-        // 上次快照字符串 + 探测到的最新 event_id。
-        let mut last = String::new();
+        // 各段上次的哈希 + 探测到的最新 event_id。
         let mut last_event_id: Option<Option<String>> = None;
         let mut segment_hashes: HashMap<String, u64> = HashMap::new();
         let mut full_sent = false;
@@ -1577,20 +1583,21 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
             match poll_once(
                 &mut ep_cache,
                 &mut last_event_id,
-                &last,
                 &mut segment_hashes,
                 full_sent,
             ) {
-                PollOutcome::Updated { full, delta } => {
+                PollOutcome::Updated {
+                    payload,
+                    full,
+                    snapshot,
+                } => {
                     backoff = 0;
-                    last = full.clone();
-                    crate::notify::observe(&full);
-                    match delta {
-                        None => {
-                            ctx.emit("snapshot", serde_json::Value::String(full));
-                            full_sent = true;
-                        }
-                        Some(delta) => ctx.emit("snapshotDelta", serde_json::Value::String(delta)),
+                    crate::notify::observe(&snapshot);
+                    if full {
+                        ctx.emit("snapshot", serde_json::Value::String(payload));
+                        full_sent = true;
+                    } else {
+                        ctx.emit("snapshotDelta", serde_json::Value::String(payload));
                     }
                 }
                 PollOutcome::Unchanged => {
@@ -1787,20 +1794,63 @@ fn spawn_location_poll(stop: Arc<AtomicBool>) {
 
 /// 一次轮询的结果：新快照 / 无变化 / CLI 不可达。
 enum PollOutcome {
-    /// `delta = None` 表示首帧全量；`Some` 是只含变化段的增量包。
+    /// `full = true`：首帧整包（发 `snapshot`）；否则是只含变化段的增量包
+    /// （发 `snapshotDelta`）。随带的快照结构体给通知差分读，不再把载荷解析回去。
     Updated {
-        full: String,
-        delta: Option<String>,
+        payload: String,
+        full: bool,
+        snapshot: serde_json::Value,
     },
     Unchanged,
     Failed,
 }
 
-/// 对一段快照做稳定哈希：内容没变就不下发，避免整包 JSON 垃圾。
-fn segment_hash(value: &serde_json::Value) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    value.to_string().hash(&mut hasher);
-    hasher.finish()
+/// 快照里的一段：键、序列化好的 JSON、它的哈希。
+struct Segment {
+    key: String,
+    json: String,
+    hash: u64,
+}
+
+/// 把快照对象按段各序列化**一次**，顺带算出每段哈希。
+///
+/// 此前一趟要序列化近三遍：整包 `to_string()` 一遍、逐段再 `to_string()` 才能
+/// 算哈希一遍、变化的段克隆进 `Map` 后拼增量包又一遍，末了还把整包串克隆一份
+/// 留作比对——任务在跑时每秒一趟、每趟几百 KB。这里每段只落一次字节：用来算
+/// 哈希，也直接拼进要发的那一包。
+fn serialize_segments(snapshot: &serde_json::Value) -> Vec<Segment> {
+    snapshot
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| {
+            let json = value.to_string();
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            json.hash(&mut hasher);
+            Segment {
+                key: key.clone(),
+                json,
+                hash: hasher.finish(),
+            }
+        })
+        .collect()
+}
+
+/// 把若干段拼成一个 JSON 对象（与 `serde_json::Value::to_string` 同一紧凑格式）。
+fn join_segments<'a>(segments: impl IntoIterator<Item = &'a Segment>) -> String {
+    let mut out = String::new();
+    out.push('{');
+    for (i, seg) in segments.into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        // 键都是固定段名；`to_string` 对 `&str` 不会失败。
+        out.push_str(&serde_json::to_string(&seg.key).unwrap_or_else(|_| "\"\"".into()));
+        out.push(':');
+        out.push_str(&seg.json);
+    }
+    out.push('}');
+    out
 }
 
 /// 拉一次快照（任务 + 待审批 + 连接器列表）。
@@ -1841,10 +1891,11 @@ fn probe_cursor(probe: &serde_json::Value) -> Option<String> {
 /// `ep_cache`：发现文件（`~/.pally/ipc.json`）按 mtime 缓存——文件没变
 /// 就不重读；CLI 重启会写新文件（新 mtime、可能新端口/token），自动失效。
 /// `last_event_id`：探测游标（本线程局内；None = 首轮，必拉全量）。
+/// `segment_hashes`：各段上一次下发的哈希（本线程局内）。没变就不下发，避免
+/// 整包 JSON 垃圾。
 fn poll_once(
     ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>,
     last_event_id: &mut Option<Option<String>>,
-    last_snapshot: &str,
     segment_hashes: &mut HashMap<String, u64>,
     full_sent: bool,
 ) -> PollOutcome {
@@ -1874,34 +1925,31 @@ fn poll_once(
     }
     match build_snapshot_value(&ep) {
         Ok(snap) => {
-            let full = snap.to_string();
-            let mut delta = serde_json::Map::new();
-            if let Some(obj) = snap.as_object() {
-                for (key, value) in obj {
-                    let hash = segment_hash(value);
-                    if segment_hashes.get(key).copied() != Some(hash) {
-                        segment_hashes.insert(key.clone(), hash);
-                        delta.insert(key.clone(), value.clone());
-                    }
+            let segments = serialize_segments(&snap);
+            let mut changed = Vec::new();
+            for seg in &segments {
+                if segment_hashes.get(&seg.key).copied() != Some(seg.hash) {
+                    segment_hashes.insert(seg.key.clone(), seg.hash);
+                    changed.push(seg);
                 }
             }
             *last_event_id = Some(newest);
-            if full == last_snapshot {
+            // 首帧之前 `segment_hashes` 是空的，每一段都算「变过」，
+            // 所以首帧必然走到下面的全量分支。
+            if changed.is_empty() {
                 return PollOutcome::Unchanged;
             }
-            if !full_sent {
-                return PollOutcome::Updated { full, delta: None };
-            }
-            if delta.is_empty() {
-                PollOutcome::Unchanged
-            } else {
-                PollOutcome::Updated {
-                    full,
-                    delta: Some(serde_json::Value::Object(delta).to_string()),
-                }
+            let full = !full_sent;
+            PollOutcome::Updated {
+                payload: if full {
+                    join_segments(&segments)
+                } else {
+                    join_segments(changed.iter().copied())
+                },
+                full,
+                snapshot: snap,
             }
         }
-        // 探测游标变了但内容没变（幂等事件）；这里已推进游标。
         Err(_) => PollOutcome::Failed,
     }
 }

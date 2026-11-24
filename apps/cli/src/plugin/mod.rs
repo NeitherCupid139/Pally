@@ -639,9 +639,26 @@ pub mod entitlement {
         Paid,
     }
 
+    /// 账户当前订阅权益与 24 小时任务配额状态（`GET /v1/billing/status`）。
+    #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+    pub struct BillingStatus {
+        pub authenticated: bool,
+        pub plan: String,
+        pub status: String,
+        pub daily_tasks_used: u64,
+        pub daily_tasks_limit: Option<u64>,
+    }
+
+    #[derive(Clone)]
+    struct EntitlementSnapshot {
+        tier: Tier,
+        plan: String,
+        status: String,
+    }
+
     struct Cached {
         key: String,
-        tier: Tier,
+        snapshot: EntitlementSnapshot,
         at: Instant,
     }
 
@@ -651,29 +668,65 @@ pub mod entitlement {
         CACHE.get_or_init(|| Mutex::new(None))
     }
 
+    fn resolve(session: &AccountSession) -> EntitlementSnapshot {
+        let key = format!("{}|{}", session.base, session.email);
+        if let Ok(slot) = cache().lock() {
+            if let Some(c) = slot.as_ref() {
+                if c.key == key && c.at.elapsed() < CACHE_TTL {
+                    return c.snapshot.clone();
+                }
+            }
+        }
+        let snapshot = fetch(session);
+        if let Ok(mut slot) = cache().lock() {
+            *slot = Some(Cached {
+                key,
+                snapshot: snapshot.clone(),
+                at: Instant::now(),
+            });
+        }
+        snapshot
+    }
+
     /// 当前会话的档位。`None` = 没有登录会话，权益体系不适用（本地离线路径不设限）。
     pub fn tier() -> Option<Tier> {
         let session = crate::account::stored().ok().flatten()?;
         if session.token.is_empty() || session.base.is_empty() {
             return None;
         }
-        let key = format!("{}|{}", session.base, session.email);
-        if let Ok(slot) = cache().lock() {
-            if let Some(c) = slot.as_ref() {
-                if c.key == key && c.at.elapsed() < CACHE_TTL {
-                    return Some(c.tier);
-                }
-            }
+        Some(resolve(&session).tier)
+    }
+
+    /// 查询当前订阅档位、状态与最近 24 小时任务配额。
+    pub fn status(store: &Store, refresh: bool) -> BillingStatus {
+        let since = crate::util::now_ms() - 24 * 60 * 60 * 1000;
+        let daily_tasks_used = store.count_tasks_since(since).unwrap_or(0);
+        let session = crate::account::stored().ok().flatten();
+        let Some(session) = session.filter(|s| !s.token.is_empty() && !s.base.is_empty()) else {
+            return BillingStatus {
+                authenticated: false,
+                plan: "free".into(),
+                status: "none".into(),
+                daily_tasks_used,
+                daily_tasks_limit: None,
+            };
+        };
+        if refresh {
+            invalidate_cache();
         }
-        let tier = fetch(&session);
-        if let Ok(mut slot) = cache().lock() {
-            *slot = Some(Cached {
-                key,
-                tier,
-                at: Instant::now(),
-            });
+        let snap = resolve(&session);
+        let daily_tasks_limit = if snap.tier == Tier::Paid {
+            None
+        } else {
+            Some(FREE_DAILY_TASKS)
+        };
+        BillingStatus {
+            authenticated: true,
+            plan: snap.plan,
+            status: snap.status,
+            daily_tasks_used,
+            daily_tasks_limit,
         }
-        Some(tier)
     }
 
     /// 打开收银台时清掉缓存：付款完成后下一次任务创建会重新读权益。
@@ -683,7 +736,32 @@ pub mod entitlement {
         }
     }
 
-    fn fetch(session: &AccountSession) -> Tier {
+    fn parse_entitlement_body(body: &serde_json::Value) -> EntitlementSnapshot {
+        let status = body["data"]["status"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("none")
+            .to_string();
+        let plan = body["data"]["plan"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("free")
+            .to_ascii_lowercase();
+        let active = status == "active";
+        let tier = if active && plan != "free" {
+            Tier::Paid
+        } else {
+            Tier::Free
+        };
+        EntitlementSnapshot { tier, plan, status }
+    }
+
+    fn fetch(session: &AccountSession) -> EntitlementSnapshot {
+        let offline = || EntitlementSnapshot {
+            tier: Tier::Free,
+            plan: "free".into(),
+            status: "offline".into(),
+        };
         // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
         let base = session.base.clone();
         let token = session.token.clone();
@@ -693,7 +771,7 @@ pub mod entitlement {
                 .build()
             {
                 Ok(c) => c,
-                Err(_) => return Tier::Free,
+                Err(_) => return offline(),
             };
             let url = format!("{}/api/billing/entitlements", base.trim_end_matches('/'));
             let resp = match client
@@ -702,19 +780,13 @@ pub mod entitlement {
                 .send()
             {
                 Ok(r) if r.status().is_success() => r,
-                _ => return Tier::Free,
+                _ => return offline(),
             };
             let body: serde_json::Value = match resp.json() {
                 Ok(v) => v,
-                Err(_) => return Tier::Free,
+                Err(_) => return offline(),
             };
-            let active = body["data"]["status"].as_str() == Some("active");
-            let plan = body["data"]["plan"].as_str().unwrap_or("free");
-            if active && plan != "free" {
-                Tier::Paid
-            } else {
-                Tier::Free
-            }
+            parse_entitlement_body(&body)
         })
     }
 
@@ -789,5 +861,34 @@ pub mod entitlement {
             }
             Ok(loc)
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn parse_entitlement_response_covers_paid_canceled_and_default() {
+            let active_pro = parse_entitlement_body(&serde_json::json!({
+                "status": "ok",
+                "data": { "plan": "PRO", "status": "active" }
+            }));
+            assert_eq!(active_pro.tier, Tier::Paid);
+            assert_eq!(active_pro.plan, "pro");
+            assert_eq!(active_pro.status, "active");
+
+            let canceled = parse_entitlement_body(&serde_json::json!({
+                "status": "ok",
+                "data": { "plan": "pro", "status": "canceled" }
+            }));
+            assert_eq!(canceled.tier, Tier::Free);
+            assert_eq!(canceled.plan, "pro");
+            assert_eq!(canceled.status, "canceled");
+
+            let empty = parse_entitlement_body(&serde_json::json!({ "status": "ok", "data": {} }));
+            assert_eq!(empty.tier, Tier::Free);
+            assert_eq!(empty.plan, "free");
+            assert_eq!(empty.status, "none");
+        }
     }
 }

@@ -694,6 +694,10 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 统一走 `util::lock`：中毒也接着用（锁后是普通 map / 计数器 / 标志位），不让一次故障放大成连锁故障。
 API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal` 行。
 
+**观察循环的安装探测**：`browser::watch` 在 PATH 上找不到 `agent-browser` 时不起进程，每 30 秒复查一次路径
+（`util::which`，只查路径）——一次失败的 spawn 照样要走完建管 / fork / exec，按 2 秒节奏空试就成了没装该工具的
+机器上 `pally serve` 空闲时最贵的单项开销。`desktop::watch` 只在 120 秒内有过 agent-desktop 调用时才 spawn，不受此影响。
+
 ### 11.3 环境变量
 
 `PALLY_DATA_DIR`、`PALLY_WORK_DIR`、`PALLY_MODEL_PROVIDER`、`PALLY_MODEL_ID`、`PALLY_BIND`、`PALLY_MAX_STEPS`、`PALLY_RETENTION_DAYS`、`PALLY_RELAY_URL`；日志过滤用 `PALLY_LOG`。

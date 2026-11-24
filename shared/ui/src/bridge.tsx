@@ -799,6 +799,13 @@ export const settingsResults = signal<Record<string, SettingsResult>>({})
 export type SettingsOp =
   | "policy.status"
   | "policy.mode"
+  | "billing.status"
+  | "billing.status.refresh"
+  | "usage.summary"
+  | "schedules.list"
+  | "schedules.save"
+  | "schedules.delete"
+  | "schedules.toggle"
   | "mcp.list"
   | "mcp.save"
   | "mcp.remove"
@@ -833,6 +840,49 @@ export type SettingsOp =
   | "im.scan.poll"
   | "im.scan.verify"
   | "im.scan.cancel"
+
+/** `GET /v1/billing/status`：当前订阅档位与 24 小时任务配额。 */
+export interface BillingStatusView {
+  authenticated: boolean
+  plan: "free" | "plus" | "pro" | "ultra" | string
+  status: string
+  daily_tasks_used: number
+  daily_tasks_limit: number | null
+}
+
+/** `GET /v1/usage` 的一行：按 provider + model 聚合的用量与成本。 */
+export interface UsageModelSummary {
+  provider: string
+  model: string
+  calls: number
+  input: number
+  output: number
+  cache_read: number
+  cache_write: number
+  total: number
+  cost_usd: number
+}
+
+/** `GET /v1/usage?days=N` 响应体。 */
+export interface UsageSummaryView {
+  days: number
+  models: UsageModelSummary[]
+}
+
+/** `GET /v1/schedules` 的单条定时任务。 */
+export interface ScheduledTaskView {
+  id: string
+  title: string
+  prompt: string
+  bot_id: string | null
+  cron_expr: string
+  enabled: boolean
+  next_run_at: number | null
+  last_run_at: number | null
+  last_task_id: string | null
+  created_at: number
+  updated_at: number
+}
 
 /** 与 CLI `DeviceView`/`FederationRuleView` 对齐的最小权限中心视图。 */
 export interface PermissionDeviceView {

@@ -310,7 +310,7 @@ fd 耗尽时它能区分「没请求」与「接入层在退避重试」，只�
 
 `title` 省略时取 `prompt` 前 40 字符（空则 `未命名任务`）。准入拒绝时创建直接失败（`500 internal`）。
 
-`POST /v1/task/run`（需鉴权，非原生专用）——创建并**后台执行**。请求体与 `task/create` 相同（`TaskRun`）。执行事件**不推送**给壳；壳用 `task.list` 轮询（宿主桥 2s 周期，见 §9）。任务停在 `waiting_approval` 时，决定必须走原生 `approval.decide`。DAG 上游依赖未满足时不进入 Agent Loop（准入闸门在 `runtime::run_task`；后台执行失败只记日志，任务状态不被推进）。插件准入已下线（ADR-0014），不再参与这道闸门。响应同 `TaskCreated`。
+`POST /v1/task/run`（需鉴权，非原生专用）——创建并**后台执行**。请求体与 `task/create` 相同（`TaskRun`）。执行事件**不推送**给壳；壳用 `task.list` 轮询（宿主桥 1s 周期，见 §9）。任务停在 `waiting_approval` 时，决定必须走原生 `approval.decide`。DAG 上游依赖未满足时不进入 Agent Loop（准入闸门在 `runtime::run_task`；后台执行失败只记日志，任务状态不被推进）。插件准入已下线（ADR-0014），不再参与这道闸门。响应同 `TaskCreated`。
 
 `POST /v1/task/chat`（需鉴权）——壳的聊天闭环入口。请求 `{meta, prompt, bot_id?, title?}`。
 CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息属于哪个任务的延续（判定结果落审计 note；
@@ -335,6 +335,7 @@ A2UI 流回合的 assistant 行生命周期（回合开始空正文插入、正�
 `GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`，最多 200 行（按 `created_at` 倒序）。
 可选查询参数 `?brief=1`：`result` 截为预览（`util::truncate(r, 160)`，超长补 `…`），
 列表轮询用（桌面宿主桥默认走 brief），完整 `result` 用 `task/show` 按 id 取。
+brief 时 CLI 不从库里读 `prompt` 与 `result` 全文（`result` 只取前 200 字再截成预览），响应形状不变。
 
 `TaskView.activity`（契约加法）= 任务最近一步活动，**只在 `task/list` 对活动态任务**（`queued` / `running` / `waiting_approval`）回填：
 `{ kind: "tool_started" | "tool_finished" | "approval_requested", tool?, ok?, seq, at }`。只回结构化事实（事件类型 / 工具名 / 成败 / 事件序号），
@@ -733,7 +734,7 @@ A2UI 流回合的 assistant 行生命周期（回合开始空正文插入、正�
                      "created_at": 1761000000000 } ] } }
 ```
 
-**“交付”口径**（`apps/cli/src/deliverables.rs`）：路径来自任务 `result` 文本（Markdown 链接 / 行内代码 / 裸路径），必须能解析到 `work_dir` 内的普通文件、修改时间不早于任务创建时间、且不在数据目录里；同一路径只保留最新任务。生成报表用的脚本、中间 JSON 等过程文件通常不会出现在最终回复里，因此不列。`dev_servers` 与文件同源：只收 `succeeded` 任务最终回复里出现的 URL，且必须满足宿主的回环闸门（`http` + 字面地址 `127.0.0.1` / `[::1]` + 显式端口；拒 `localhost`、`0.0.0.0`、域名与 `https`）；按 URL 去重，`limit` 与文件列表同口径。dev server 由 agent 经 bash 启动、不由 CLI 托管（ADR-0018）。该端点只读、不含正文与密钥。
+**“交付”口径**（`apps/cli/src/deliverables.rs`）：路径来自任务 `result` 文本（Markdown 链接 / 行内代码 / 裸路径），必须能解析到 `work_dir` 内的普通文件、修改时间不早于任务创建时间、且不在数据目录里；同一路径只保留最新任务。生成报表用的脚本、中间 JSON 等过程文件通常不会出现在最终回复里，因此不列。`dev_servers` 与文件同源：只收 `succeeded` 任务最终回复里出现的 URL，且必须满足宿主的回环闸门（`http` + 字面地址 `127.0.0.1` / `[::1]` + 显式端口；拒 `localhost`、`0.0.0.0`、域名与 `https`）；按 URL 去重，`limit` 与文件列表同口径。dev server 由 agent 经 bash 启动、不由 CLI 托管（ADR-0018）。该端点只读、不含正文与密钥。结果带缓存：以「已成功且有结果的任务」集合的指纹（行数 + 最近修改时间）、`limit` 与 5 秒时间片为键——该集合没变就直接回上一份；文件系统那一侧的变化（交付文件被删、改名）最迟 5 秒后反映。
 
 #### 6.3.10.1 `agent.register` / `memory.*`
 
@@ -974,7 +975,7 @@ flowchart LR
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
 | `snapshot` | `{ tasks, task_inbox, approvals, asks, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **全量快照（首帧与显式 resync；桌面同形，iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0033/0045）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
-| `snapshotDelta` | 只含变化字段的 `snapshot` 子集 | 桌面壳在首帧全量之后按段哈希比对，只下发真正变化的段；模块合并到本地缓存后按全量快照同一套 diff 更新信号。iOS 仍只发全量 `snapshot`。 |
+| `snapshotDelta` | 只含变化字段的 `snapshot` 子集 | 桌面壳在首帧全量之后按段哈希比对，只下发真正变化的段（各段只序列化一次：同一份字节既算哈希也拼载荷）；模块合并到本地缓存后按全量快照同一套 diff 更新信号。iOS 仍只发全量 `snapshot`。 |
 | `chatMessages` | `{ messages: ChatFeedRow[], userSeq? }` | `chatSend` 的即时回复（ADR-0033/0045）：`chat/send` 响应里的 `reply` 数组原样转发，`userSeq` 为本轮 user 行 seq（v4 加法，壳回填编辑锚点）；与快照 `chat` 段同源，模块按持久化游标 `seq` 去重 |
 | `collaborationResult` | `{ requestId, method, ok, data?, code?, retryable?, error? }` | typed collaboration host command 的关联响应。服务端 API 错误保留其 `code/retryable`；无权威响应的传输故障用 `network_failure/retryable=true`。`preview_stale` 为 `409/retryable=false`，需刷新预览和幂等键；网络失败写重试只能复用原 key |
 | `collaborationEvent` | `{ sequence, group_id, type, payload, created_at }` | 宿主按单调游标轮询 `GET /v1/collaboration/events`，重连后从已处理游标补拉；收到序号缺口时模块自动补拉，事件按 sequence 去重 |
@@ -993,7 +994,7 @@ flowchart LR
 - `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
 - `ModelImportCandidate` 字段同 §6.3.7。
 - 收到至少一次 `snapshot` 后，模块置 `bridgeOnline = true`；之后 `heartbeat` 也会推进 `lastSnapshotAt`（不是数据快照）。空数组表示「CLI 没跑或没任务」。
-- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，复合游标 `event_id|chat_seq` 未变就不重拉十四段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
+- 轮询节奏：桌面壳 **1s** 一次，先打 `GET /v1/sync/latest` 做探测，复合游标 `event_id|chat_seq` 未变就不重拉十六段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
 - 桌面壳在建议决定后还会 `emit("suggestDecided", {ok, id, error})`；模块当前未在事件声明里列出该事件。
 
 ### 9.2 命令（模块 → 宿主）

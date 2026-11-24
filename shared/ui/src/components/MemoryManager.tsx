@@ -44,6 +44,7 @@ import {
   MemoryBookshelf,
   type MemoryBookKind,
 } from "./MemoryShelf"
+import { PANEL } from "./panel-theme"
 
 interface MemoryItem {
   id: string
@@ -78,10 +79,8 @@ const EDIT_EXPIRY_OPTIONS: { id: ExpiryChoice; label: string }[] = [
   { id: "30", label: "30 天" },
   { id: "90", label: "90 天" },
 ]
-const CREATE_EXPIRY_OPTIONS = EDIT_EXPIRY_OPTIONS.filter((o) => o.id !== "keep")
 const DAY_MS = 86_400_000
 const LEGACY = "legacy_shared"
-const CANVAS_BG = "#F4F5F7"
 const INK_MAIN = "#1E222A"
 const INK_MUTED = "rgba(30,34,42,0.58)"
 const INK_FAINT = "rgba(30,34,42,0.42)"
@@ -365,12 +364,6 @@ export default function MemoryManager(props: {
   const menuAnchor = signal<ViewRef | null>(null)
   const menuNodes: Record<string, ViewRef | null> = {}
 
-  const createOpen = signal(false)
-  const draft = signal("")
-  const newExpiry = signal<ExpiryChoice>("never")
-  const creating = signal(false)
-  const createError = signal("")
-
   const editTarget = signal<MemoryItem | null>(null)
   const editDraft = signal("")
   const editExpiry = signal<ExpiryChoice>("keep")
@@ -477,7 +470,6 @@ export default function MemoryManager(props: {
       pinnedIds.set({})
       lockedIds.set({})
       menuTarget.set(null)
-      createOpen.set(false)
       editTarget.set(null)
       migrationTarget.set(null)
       soulLoading.set(false)
@@ -497,7 +489,6 @@ export default function MemoryManager(props: {
       pinnedIds.set({})
       lockedIds.set({})
       menuTarget.set(null)
-      createOpen.set(false)
       editTarget.set(null)
       saveError.set("")
       error.set("")
@@ -638,37 +629,6 @@ export default function MemoryManager(props: {
     } else if (label === "删除") {
       deleteTarget.set(memory)
     }
-  }
-
-  const openCreateModal = () => {
-    draft.set("")
-    newExpiry.set("never")
-    createError.set("")
-    createOpen.set(true)
-  }
-
-  const create = async () => {
-    const id = botId()
-    const content = draft().trim()
-    if (!id || creating() || !content) return
-    creating.set(true)
-    createError.set("")
-    const result = await settingsCall("memory.create", {
-      schema_version: 3,
-      agent_id: id,
-      content,
-      expires_at: newExpiry() === "never" ? null : Date.now() + Number(newExpiry()) * DAY_MS,
-      idempotency_key: `memory-create:${id}:${content}`,
-      client: "ui",
-    })
-    creating.set(false)
-    if (botId() !== id) return
-    if (!result.ok) {
-      createError.set(result.error || "写入失败，请重试。")
-      return
-    }
-    createOpen.set(false)
-    loadMemories(id)
   }
 
   const openEditModal = (memory: MemoryItem) => {
@@ -1383,15 +1343,13 @@ export default function MemoryManager(props: {
         />
       </If>
 
-      {/* 阶段 2A：长期记忆（浅灰画布 + 双列纯白圆角瀑布流卡片 + 通用搜索与弹窗） */}
+      {/* 阶段 2A：长期记忆（双列纯白圆角瀑布流卡片 + 通用搜索与弹窗） */}
       <If when={bridgeOnline() && !!bot() && bookTransition() === null && activeBook() === "memory"}>
         <View style={{ flex: 1, minHeight: 0, gap: 8, paddingTop: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12 }}>
             <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 13, fontWeight: "600", color: INK_MAIN }}>
               {`长期记忆 · ${filteredMemories().length}`}
             </Text>
-            <StyledButton label="刷新" icon="rotate-ccw" iconOnly variant={2} size="sm" onPress={() => loadMemories()} />
-            <StyledButton label="新建" icon="plus" variant={0} size="sm" onPress={openCreateModal} />
           </View>
 
           <View style={{ paddingHorizontal: 12 }}>
@@ -1402,19 +1360,10 @@ export default function MemoryManager(props: {
             />
           </View>
 
-          <View
-            style={{
-              flex: 1,
-              minHeight: 0,
-              backgroundColor: CANVAS_BG,
-              borderTopLeftRadius: 16,
-              borderTopRightRadius: 16,
-              overflow: "hidden",
-            }}
-          >
+          <View style={{ flex: 1, minHeight: 0 }}>
             <ScrollShadow
               style={{ flex: 1, minHeight: 0 }}
-              edge={CANVAS_BG}
+              edge={PANEL}
               scrollbar={false}
               contentStyle={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 18, gap: 12 }}
             >
@@ -1449,11 +1398,8 @@ export default function MemoryManager(props: {
                     {query().trim() ? "没有找到匹配的记忆" : "还没有记忆卡片"}
                   </Text>
                   <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                    {query().trim() ? "试试换个关键词，或清空搜索。" : "点右上角「新建」添加，或对助理说「记住……」。"}
+                    {query().trim() ? "试试换个关键词，或清空搜索。" : "对话中对助理说「记住……」，会自动沉淀到这里。"}
                   </Text>
-                  <If when={!query().trim()}>
-                    <StyledButton label="新建记忆" icon="plus" variant={0} size="sm" onPress={openCreateModal} />
-                  </If>
                 </View>
               </If>
 
@@ -1476,30 +1422,20 @@ export default function MemoryManager(props: {
         </View>
       </If>
 
-      {/* 阶段 2B：人格底稿（浅灰画布 + 双列纯白圆角瀑布流卡片 + 通用弹窗编辑） */}
+      {/* 阶段 2B：人格底稿（双列纯白圆角瀑布流卡片 + 通用弹窗编辑） */}
       <If when={bridgeOnline() && !!bot() && bookTransition() === null && activeBook() === "soul"}>
         <View style={{ flex: 1, minHeight: 0, gap: 8, paddingTop: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12 }}>
             <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 13, fontWeight: "600", color: INK_MAIN }}>
               {`人格底稿 · ${soulContent().trim().length} 字`}
             </Text>
-            <StyledButton label="刷新" icon="rotate-ccw" iconOnly variant={2} size="sm" onPress={() => refreshSoul()} />
             <StyledButton label="编辑" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
           </View>
 
-          <View
-            style={{
-              flex: 1,
-              minHeight: 0,
-              backgroundColor: CANVAS_BG,
-              borderTopLeftRadius: 16,
-              borderTopRightRadius: 16,
-              overflow: "hidden",
-            }}
-          >
+          <View style={{ flex: 1, minHeight: 0 }}>
             <ScrollShadow
               style={{ flex: 1, minHeight: 0 }}
-              edge={CANVAS_BG}
+              edge={PANEL}
               scrollbar={false}
               contentStyle={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 18, gap: 12 }}
             >
@@ -1574,51 +1510,6 @@ export default function MemoryManager(props: {
           )}
         </If>
       </KitPopover>
-
-      {/* 通用弹窗：新建长期记忆 */}
-      <Modal open={() => createOpen()} onClose={() => createOpen.set(false)} width={400} padding={20}>
-        <View style={{ width: "100%", gap: 12 }}>
-          <Text style={{ fontSize: 16, fontWeight: "600" }}>新建记忆</Text>
-          <KitInput
-            multiline
-            value={() => draft()}
-            onChange={(value) => draft.set(value)}
-            placeholder="写下想让助理长期记住的内容…"
-          />
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)" }}>过期设置</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              <Each of={CREATE_EXPIRY_OPTIONS} key={(option) => option.id}>
-                {(option) => (
-                  <StyledButton
-                    label={option().label}
-                    variant={newExpiry() === option().id ? 0 : 2}
-                    size="sm"
-                    onPress={() => newExpiry.set(option().id)}
-                  />
-                )}
-              </Each>
-            </View>
-          </View>
-          <If when={createError() !== ""}>
-            <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{createError()}</Text>
-          </If>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingTop: 2 }}>
-            <StyledButton label="取消" variant={2} size="sm" onPress={() => createOpen.set(false)} />
-            <StyledButton
-              label={creating() ? "保存中…" : "保存"}
-              icon="check"
-              variant={0}
-              size="sm"
-              disabled={() => creating() || !draft().trim()}
-              onPress={() => void create()}
-            />
-          </View>
-        </View>
-        <View style={{ position: "absolute", top: 14, right: 14, zIndex: 10 }}>
-          <CloseButton label="关闭" onPress={() => createOpen.set(false)} />
-        </View>
-      </Modal>
 
       {/* 通用弹窗：编辑长期记忆 */}
       <Modal open={() => editTarget() !== null} onClose={() => editTarget.set(null)} width={400} padding={20}>

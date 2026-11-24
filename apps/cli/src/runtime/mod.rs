@@ -244,6 +244,10 @@ impl Runtime {
             .store(offline, std::sync::atomic::Ordering::Relaxed);
     }
 
+    pub fn is_offline(&self) -> bool {
+        self.offline.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// 由 native-only agent.register 建立当前助理上下文；只接受服务端已登记的 ID。
     pub fn select_agent_context(&self, agent_id: &str) -> Result<()> {
         if agent_id == crate::store::LEGACY_SHARED_AGENT_ID

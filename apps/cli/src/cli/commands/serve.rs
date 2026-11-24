@@ -78,6 +78,8 @@ pub async fn run(
     crate::browser::spawn_watch(rt.config.data_dir.clone());
     // agent-desktop 观察面（ADR-0030：目标提取 + 逐帧截图落盘）。未装静默空转。
     crate::desktop::spawn_watch(rt.config.data_dir.clone());
+    // 定时任务轮询器（v39）：按分钟级 Cron 触发已启用的定时任务，走正常策略与审批闸门。
+    crate::runtime::scheduler::spawn_cron_ticker(rt.clone());
 
     // `pally serve --offline`：离线模式必须传给 API 层，否则 IPC 触发的任务
     // 仍走真实 provider（无 Key 直接失败），标志形同虚设。

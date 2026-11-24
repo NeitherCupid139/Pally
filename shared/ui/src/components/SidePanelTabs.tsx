@@ -23,6 +23,7 @@ import {
   type BrowserSessionView,
   type LiveTask,
   type LiveTaskInboxItem,
+  type ScheduledTaskView,
   type TaskResumeResult,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
@@ -33,13 +34,15 @@ import {
   taskResumeRouteCompatible,
   taskStatus,
 } from "../task-inbox"
-import { Image, List, Scroll, Text, View, computed, effect, platform, signal } from "nsh"
+import { Image, List, Scroll, Text, View, computed, effect, keymap, platform, signal } from "nsh"
+import { Input as NshInput } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { StyledButton, T } from "../../../components/src/kit/kit"
+import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
+import { createExitPresence } from "../../../components/src/kit/motion"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
-import { Input as KitInput } from "../../../components/src/kit/kit-forms"
+import { Input as KitInput, Switch } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard } from "../../../components/src/kit/kit-display"
 import {
@@ -55,17 +58,19 @@ import {
 import { appIcon } from "../asset-registry"
 import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
-import { msgTime } from "../lib"
 import MemoryManager from "./MemoryManager"
 import { FeaturedAppsGrid } from "./FeaturedApps"
-import { CategoryPicker, type CategoryOption } from "../../../components/src/kit/kit-category-picker"
+import {
+  CategoryTriggerButton,
+  CategoryVeil,
+  type CategoryOption,
+} from "../../../components/src/kit/kit-category-picker"
 import {
   IM_PROVIDERS,
   IM_PROVIDER_ORDER,
   imStatus,
   refreshImStatus,
   type ImProviderId,
-  type ImProviderStatus,
   type ImStatus,
 } from "../im-providers"
 
@@ -176,18 +181,208 @@ function TeachDraft() {
 
 /* ------------------------------------------------------------------ 任务 */
 
+const SCHEDULE_PRESETS = [
+  { label: "每 30 分钟", cron: "*/30 * * * *" },
+  { label: "每小时", cron: "0 * * * *" },
+  { label: "每天 09:00", cron: "0 9 * * *" },
+  { label: "工作日 09:00", cron: "0 9 * * 1-5" },
+  { label: "每周一 09:00", cron: "0 9 * * 1" },
+] as const
+
+const CRON_WEEKDAY_LABELS: Record<string, string> = {
+  "0": "周日",
+  "1": "周一",
+  "2": "周二",
+  "3": "周三",
+  "4": "周四",
+  "5": "周五",
+  "6": "周六",
+  "7": "周日",
+}
+
+function padTwo(n: string): string {
+  return n.length === 1 ? `0${n}` : n
+}
+
+function describeCron(expr: string): string {
+  const trimmed = expr.trim()
+  const preset = SCHEDULE_PRESETS.find((item) => item.cron === trimmed)
+  if (preset) return preset.label
+  const parts = trimmed.split(/\s+/)
+  if (parts.length !== 5) return "自定义周期"
+  const [min, hour, dom, mon, dow] = parts
+  if (/^\*\/\d+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
+    return `每 ${min.slice(2)} 分钟`
+  }
+  if (/^\d+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
+    return min === "0" ? "每小时" : `每小时第 ${min} 分`
+  }
+  if (/^\d+$/.test(min) && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
+    const hm = `${padTwo(hour)}:${padTwo(min)}`
+    if (dow === "*") return `每天 ${hm}`
+    if (dow === "1-5") return `工作日 ${hm}`
+    if (dow === "0,6" || dow === "6,0") return `周末 ${hm}`
+    const wk = CRON_WEEKDAY_LABELS[dow]
+    if (wk) return `每${wk} ${hm}`
+  }
+  return "自定义周期"
+}
+
 /** 任务页展示用的名称：剥离内部 `bot:<id>:` / `[steer]:` 前缀，不拼接任务 ID。 */
 function taskDisplayTitle(task: LiveTask): string {
   return parseCliTaskTitle(task.title).text.trim() || "未命名任务"
 }
 
-/** Run 收件箱只读 task.inbox v3；旧 task/list 仅展示清理后的任务名称。 */
+/** 定时任务位于上方（支持新建、启停与编辑）；Run 收件箱只读 task.inbox v3；旧 task/list 仅展示清理后的任务名称。 */
 export function TasksPage(props: {
+  bot?: () => Bot | undefined
   onOpen: (t: LiveTask) => void
   onContinue: (t: LiveTask) => void
   onResume: (id: string) => void
   resumeResult: () => TaskResumeResult | null
 }) {
+  const schedules = signal<ScheduledTaskView[]>([])
+  const schedulesLoading = signal(false)
+  const scheduleError = signal("")
+  const editingSchedule = signal<ScheduledTaskView | "new" | null>(null)
+  const draftTitle = signal("")
+  const draftPrompt = signal("")
+  const draftCron = signal("0 9 * * *")
+  const draftEnabled = signal(true)
+  const savingSchedule = signal(false)
+  const deletingSchedule = signal(false)
+  const modalError = signal("")
+
+  const loadSchedules = async () => {
+    if (!bridgeOnline()) return
+    schedulesLoading.set(true)
+    const res = await settingsCall("schedules.list")
+    schedulesLoading.set(false)
+    const list = (res.data as { schedules?: ScheduledTaskView[] } | undefined)?.schedules
+    if (res.ok && Array.isArray(list)) {
+      schedules.set(list)
+      scheduleError.set("")
+    } else if (!res.ok) {
+      scheduleError.set(res.error || "读取定时任务失败")
+    }
+  }
+
+  effect(() => {
+    if (bridgeOnline()) {
+      void loadSchedules()
+    } else {
+      schedules.set([])
+      schedulesLoading.set(false)
+      scheduleError.set("")
+    }
+  })
+
+  const openNewSchedule = () => {
+    modalError.set("")
+    draftTitle.set("")
+    draftPrompt.set("")
+    draftCron.set("0 9 * * *")
+    draftEnabled.set(true)
+    editingSchedule.set("new")
+  }
+
+  const openEditSchedule = (item: ScheduledTaskView) => {
+    modalError.set("")
+    draftTitle.set(item.title)
+    draftPrompt.set(item.prompt)
+    draftCron.set(item.cron_expr)
+    draftEnabled.set(item.enabled)
+    editingSchedule.set(item)
+  }
+
+  const saveSchedule = async () => {
+    if (savingSchedule() || deletingSchedule()) return
+    const target = editingSchedule()
+    if (!target) return
+    const title = draftTitle().trim()
+    const prompt = draftPrompt().trim()
+    const cron = draftCron().trim()
+    if (!title) {
+      modalError.set("请填写定时任务名称")
+      return
+    }
+    if (!prompt) {
+      modalError.set("请填写执行内容")
+      return
+    }
+    if (!cron) {
+      modalError.set("请填写 Cron 表达式")
+      return
+    }
+    savingSchedule.set(true)
+    modalError.set("")
+    const existing = target === "new" ? null : target
+    const res = await settingsCall("schedules.save", {
+      ...(existing ? { id: existing.id } : {}),
+      title,
+      prompt,
+      bot_id: existing ? existing.bot_id : (props.bot?.()?.id ?? null),
+      cron_expr: cron,
+      enabled: draftEnabled(),
+    })
+    savingSchedule.set(false)
+    const saved = (res.data as { schedule?: ScheduledTaskView } | undefined)?.schedule
+    if (res.ok && saved) {
+      schedules.update((list) => {
+        const idx = list.findIndex((x) => x.id === saved.id)
+        if (idx >= 0) {
+          const next = [...list]
+          next[idx] = saved
+          return next
+        }
+        return [saved, ...list]
+      })
+      scheduleError.set("")
+      editingSchedule.set(null)
+    } else {
+      modalError.set(res.error || "保存定时任务失败")
+    }
+  }
+
+  const toggleSchedule = async (item: ScheduledTaskView, nextEnabled: boolean) => {
+    const prev = item.enabled
+    schedules.update((list) =>
+      list.map((x) => (x.id === item.id ? { ...x, enabled: nextEnabled } : x)),
+    )
+    const res = await settingsCall("schedules.toggle", {
+      id: item.id,
+      enabled: nextEnabled,
+    })
+    const updated = (res.data as { schedule?: ScheduledTaskView } | undefined)?.schedule
+    if (res.ok && updated) {
+      schedules.update((list) => list.map((x) => (x.id === updated.id ? updated : x)))
+      scheduleError.set("")
+    } else {
+      schedules.update((list) =>
+        list.map((x) => (x.id === item.id ? { ...x, enabled: prev } : x)),
+      )
+      scheduleError.set(res.error || "更新定时任务状态失败")
+    }
+  }
+
+  const deleteSchedule = async () => {
+    const target = editingSchedule()
+    if (!target || target === "new" || savingSchedule() || deletingSchedule()) return
+    deletingSchedule.set(true)
+    modalError.set("")
+    const res = await settingsCall("schedules.delete", {
+      id: target.id,
+    })
+    deletingSchedule.set(false)
+    if (res.ok) {
+      schedules.update((list) => list.filter((x) => x.id !== target.id))
+      scheduleError.set("")
+      editingSchedule.set(null)
+    } else {
+      modalError.set(res.error || "删除定时任务失败")
+    }
+  }
+
   const tasks = computed(() =>
     [...liveTasks()].sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
   )
@@ -229,7 +424,7 @@ export function TasksPage(props: {
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <If
-        when={tasks().length > 0 || liveTaskInbox().length > 0}
+        when={bridgeOnline() || tasks().length > 0 || liveTaskInbox().length > 0 || schedules().length > 0}
         else={
           <EmptyBlock
             icon="list-checks"
@@ -248,6 +443,67 @@ export function TasksPage(props: {
           scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 2 }}>
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+              定时任务 · {schedules().length}
+            </Text>
+            <If when={bridgeOnline()}>
+              <StyledButton label="新建" icon="plus" variant={2} size="sm" onPress={openNewSchedule} />
+            </If>
+          </View>
+          <If when={scheduleError() !== ""}>
+            <Text style={{ fontSize: 12, color: T.danger }}>
+              {scheduleError()}
+            </Text>
+          </If>
+          <If when={schedules().length === 0}>
+            <Text style={{ paddingVertical: 6, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
+              {schedulesLoading() ? "正在读取定时任务…" : "还没有定时任务，点「新建」添加。"}
+            </Text>
+          </If>
+          <Each of={schedules()} key={(s) => s.id}>
+            {(s) => (
+              <KitCard
+                style={{
+                  width: "100%",
+                  gap: 6,
+                  padding: 12,
+                  borderRadius: 12,
+                  opacity: s().enabled ? 1 : 0.72,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <View
+                    onPress={() => openEditSchedule(s())}
+                    role="button"
+                    accessibilityLabel={`${s().title} · ${describeCron(s().cron_expr)}`}
+                    style={{ flex: 1, minWidth: 0, gap: 2 }}
+                  >
+                    <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#111" }}>
+                      {s().title}
+                    </Text>
+                    <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>
+                      {describeCron(s().cron_expr)} · {s().cron_expr}
+                    </Text>
+                  </View>
+                  <Switch
+                    size="sm"
+                    checked={() => s().enabled}
+                    onChange={(next) => void toggleSchedule(s(), next)}
+                  />
+                  <StyledButton
+                    label="编辑"
+                    variant={4}
+                    size="sm"
+                    onPress={() => openEditSchedule(s())}
+                  />
+                </View>
+                <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.55)" }}>
+                  {s().prompt}
+                </Text>
+              </KitCard>
+            )}
+          </Each>
           <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
             待办收件箱 · {inbox().length}
           </Text>
@@ -278,6 +534,113 @@ export function TasksPage(props: {
           />
         </ScrollShadow>
       </If>
+      <Modal
+        open={() => editingSchedule() !== null}
+        onClose={() => {
+          if (!savingSchedule() && !deletingSchedule()) editingSchedule.set(null)
+        }}
+        width={420}
+        padding={20}
+      >
+        <If when={editingSchedule() !== null}>
+          <View style={{ gap: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: T.foreground }}>
+                {editingSchedule() === "new" ? "新建定时任务" : "编辑定时任务"}
+              </Text>
+              <CloseButton
+                label="关闭"
+                onPress={() => {
+                  if (!savingSchedule() && !deletingSchedule()) editingSchedule.set(null)
+                }}
+              />
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>名称</Text>
+              <KitInput
+                value={() => draftTitle()}
+                onChange={(v) => draftTitle.set(v)}
+                placeholder="例如：每日晨报摘要"
+              />
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>执行内容</Text>
+              <KitInput
+                value={() => draftPrompt()}
+                onChange={(v) => draftPrompt.set(v)}
+                placeholder="到点后交给助理执行的指令"
+                multiline
+              />
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>常用频率</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {SCHEDULE_PRESETS.map((preset) => (
+                  <StyledButton
+                    label={preset.label}
+                    variant={2}
+                    size="sm"
+                    onPress={() => draftCron.set(preset.cron)}
+                  />
+                ))}
+              </View>
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>
+                Cron 表达式（分 时 日 月 周）
+              </Text>
+              <KitInput
+                value={() => draftCron()}
+                onChange={(v) => draftCron.set(v)}
+                placeholder="0 9 * * *"
+              />
+              <Text style={{ fontSize: 11.5, color: T.muted }}>
+                周期说明：{describeCron(draftCron())}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 2 }}>
+              <Text style={{ fontSize: 13, color: T.foreground }}>启用定时任务</Text>
+              <Switch
+                size="sm"
+                checked={() => draftEnabled()}
+                onChange={(next) => draftEnabled.set(next)}
+              />
+            </View>
+            <If when={modalError() !== ""}>
+              <Text style={{ fontSize: 12, color: T.danger }}>{modalError()}</Text>
+            </If>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 4 }}>
+              <View>
+                <If when={editingSchedule() !== "new" && editingSchedule() !== null}>
+                  <StyledButton
+                    label={() => (deletingSchedule() ? "删除中…" : "删除")}
+                    variant={6}
+                    size="sm"
+                    disabled={() => savingSchedule() || deletingSchedule()}
+                    onPress={() => void deleteSchedule()}
+                  />
+                </If>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <StyledButton
+                  label="取消"
+                  variant={3}
+                  size="sm"
+                  disabled={() => savingSchedule() || deletingSchedule()}
+                  onPress={() => editingSchedule.set(null)}
+                />
+                <StyledButton
+                  label={() => (savingSchedule() ? "保存中…" : "保存")}
+                  variant={0}
+                  size="sm"
+                  disabled={() => savingSchedule() || deletingSchedule()}
+                  onPress={() => void saveSchedule()}
+                />
+              </View>
+            </View>
+          </View>
+        </If>
+      </Modal>
     </View>
   )
 }
@@ -395,11 +758,26 @@ export function AppsPage(props: {
   const remote = (a: AppId) => a === "gmail" || a === "outlook"
   const pending = (a: AppId) => connectorPending() === a
   const query = signal("")
+  const searchOpen = signal(false)
   const category = signal<AppCategory | "all">("all")
+  const categoryOpen = signal(false)
+  const categoryPresence = createExitPresence(() => categoryOpen())
+  effect(() => {
+    if (categoryOpen()) {
+      return keymap.bind("escape", () => categoryOpen.set(false), { when: "always" })
+    }
+    if (searchOpen()) {
+      return keymap.bind(
+        "escape",
+        () => {
+          query.set("")
+          searchOpen.set(false)
+        },
+        { when: "always" },
+      )
+    }
+  })
   const allApps = () => panelApps(platform.os)
-  const connectedCount = computed(() =>
-    allApps().filter((id) => !!props.connections()[id]).length,
-  )
   const filtered = computed(() => {
     const q = query().trim().toLowerCase()
     const cat = category()
@@ -439,22 +817,79 @@ export function AppsPage(props: {
     }
   }
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
-        <KitInput
-          value={() => query()}
-          onChange={(v) => query.set(v)}
-          placeholder="搜索应用、MCP 或技能…"
-        />
-        <CategoryPicker
-          options={chips}
-          value={category}
-          onChange={(next) => category.set(next)}
-          buttonPrefix="分类"
-        />
-        <Text style={{ fontSize: 11, color: T.muted }}>
-          {`已连接 ${connectedCount()} · 当前显示 ${filtered().length} / ${allApps().length} 款`}
-        </Text>
+    <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <View style={{ flexShrink: 0 }}>
+            <CategoryTriggerButton
+              options={chips}
+              value={category}
+              open={() => categoryOpen()}
+              onPress={() => categoryOpen.update((v) => !v)}
+            />
+          </View>
+          <If
+            when={searchOpen()}
+            else={
+              <StyledButton
+                label="搜索"
+                icon="search"
+                iconOnly
+                variant={2}
+                size="sm"
+                onPress={() => {
+                  categoryOpen.set(false)
+                  searchOpen.set(true)
+                }}
+              />
+            }
+          >
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: 32,
+                borderRadius: 999,
+                flexDirection: "row",
+                alignItems: "center",
+                paddingLeft: 10,
+                paddingRight: 4,
+                gap: 6,
+                backgroundColor: T.surface,
+                boxShadow: TShadow.field,
+              }}
+            >
+              <Icons name="search" size={14} color={T.muted} />
+              <NshInput
+                value={query()}
+                onChange={({ value }: { value: string }) => query.set(value)}
+                placeholder="搜索应用、MCP 或技能…"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 30,
+                  fontSize: 13,
+                  color: T.foreground,
+                  backgroundColor: "transparent",
+                }}
+              />
+              <CloseButton
+                label="收起搜索"
+                onPress={() => {
+                  query.set("")
+                  searchOpen.set(false)
+                }}
+              />
+            </View>
+          </If>
+        </View>
       </View>
       <If when={!!connectorError()}>
         <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
@@ -562,6 +997,19 @@ export function AppsPage(props: {
           </If>
         )}
       </List>
+      <If when={categoryPresence.mounted()}>
+        <CategoryVeil
+          options={chips}
+          value={category}
+          exiting={categoryPresence.exiting}
+          topOffset={40}
+          onClose={() => categoryOpen.set(false)}
+          onChange={(next) => {
+            category.set(next)
+            categoryOpen.set(false)
+          }}
+        />
+      </If>
     </View>
   )
 }
@@ -569,30 +1017,6 @@ export function AppsPage(props: {
 /* ------------------------------------------------------------------ 通讯 */
 
 /* ------------------------------------------------------------------ 通讯 */
-
-/** 会话 / 消息 / 扫码快照沿用本地形状；连接状态与 provider 表在
- *  `../im-providers.ts`（灵动岛 / 侧栏徽标同源）。 */
-interface ImChat {
-  chat_id: string
-  name: string
-  description: string
-  chat_mode: string
-  chat_type: string
-  external: boolean
-  /** 钉钉 = 会话只来自已收到的消息（无列表 API），重启清空。 */
-  cached?: boolean
-}
-
-interface ImMessage {
-  message_id: string
-  chat_id: string
-  sender: string
-  sender_type: string
-  outgoing: boolean
-  msg_type: string
-  text: string
-  created_at: number
-}
 
 /** 扫码会话快照（CLI `/v1/im/scan/poll` 的 `data`；phase 是 UI 状态机唯一依据）。 */
 interface ImScanPhase {
@@ -647,34 +1071,18 @@ export function CommsPage(props: {
 }) {
   const status = signal<ImStatus | null>(null)
   const statusError = signal("")
-  const chats = signal<ImChat[]>([])
-  const active = signal<string | null>(null)
-  const messages = signal<ImMessage[]>([])
   const loading = signal(false)
-  const sending = signal(false)
+  const disconnecting = signal<ImProviderId | null>(null)
   const error = signal("")
   const appId = signal("")
   const appSecret = signal("")
   // 第二凭据（Slack 的 xapp- app-level token，Socket Mode 握手用）。
   const appSecret2 = signal("")
-  const draft = signal("")
   let loadedOnce = false
 
-  // 当前 provider：切换即清会话视图；各平台各自维护连接状态。
+  // 当前进行连接弹窗的 provider；各平台各自维护连接状态。
   const provider = signal<ImProviderId>("feishu")
   const meta = () => IM_PROVIDERS[provider()]
-  /** 当前 provider 的连接状态：providers 数组优先，飞书回落 legacy 字段。 */
-  const providerState = (): ImProviderStatus | null => {
-    const next = status()
-    if (!next) return null
-    const listed = next.providers?.find((p) => p.provider === provider())
-    if (listed) return listed
-    if (provider() === "feishu") {
-      return { provider: "feishu", connected: next.connected === true, account: next.account ?? null }
-    }
-    return { provider: provider(), connected: false, account: null }
-  }
-  const providerConnected = () => providerState()?.connected === true
 
   /** 绑定动作：把通道落到当前助理（CLI 的 bindings 表；灵动岛 / 侧栏徽标
    *  随共享信号亮起）。 */
@@ -790,35 +1198,15 @@ export function CommsPage(props: {
     }
   })
 
-  const activeChat = () => chats().find((c) => c.chat_id === active()) ?? null
-
   const selectProvider = (next: ImProviderId) => {
     if (provider() === next) return
     provider.set(next)
-    chats.set([])
-    active.set(null)
-    messages.set([])
     error.set("")
     statusError.set("")
     manualOpen.set(false)
     appId.set("")
     appSecret.set("")
     appSecret2.set("")
-    if (providerConnected()) loadChats()
-  }
-
-  const loadChats = () => {
-    loading.set(true)
-    error.set("")
-    void settingsCall("im.chats", { provider: provider() }).then((r) => {
-      loading.set(false)
-      if (!r.ok) {
-        error.set(r.error || `读取${meta().label}会话失败`)
-        return
-      }
-      const rows = (r.data as { chats?: ImChat[] } | undefined)?.chats
-      chats.set(Array.isArray(rows) ? rows : [])
-    })
   }
 
   const refreshStatus = () => {
@@ -832,7 +1220,6 @@ export function CommsPage(props: {
       const next = r.data as ImStatus
       status.set(next)
       imStatus.set(next)
-      if (providerConnected()) loadChats()
     })
   }
 
@@ -891,13 +1278,13 @@ export function CommsPage(props: {
     })
   }
 
-  const disconnect = () => {
-    loading.set(true)
+  const disconnect = (target: ImProviderId) => {
+    disconnecting.set(target)
     error.set("")
-    void settingsCall("im.disconnect", { provider: provider() }).then((r) => {
-      loading.set(false)
+    void settingsCall("im.disconnect", { provider: target }).then((r) => {
+      disconnecting.set(null)
       if (!r.ok) {
-        error.set(r.error || `断开${meta().label}失败`)
+        error.set(r.error || `断开${IM_PROVIDERS[target].label}失败`)
         return
       }
       // 本地只清当前 provider 的连接态；其余 provider 不受影响。
@@ -905,63 +1292,21 @@ export function CommsPage(props: {
       if (next) {
         status.set({
           ...next,
-          connected: provider() === "feishu" ? false : next.connected,
-          account: provider() === "feishu" ? null : next.account,
+          connected: target === "feishu" ? false : next.connected,
+          account: target === "feishu" ? null : next.account,
           providers: next.providers?.map((p) =>
-            p.provider === provider() ? { ...p, connected: false, account: null } : p,
+            p.provider === target ? { ...p, connected: false, account: null, bot_id: null } : p,
           ),
         })
       }
-      chats.set([])
-      active.set(null)
-      messages.set([])
       // 解绑随断开一起发生（CLI 侧）；共享信号同步。
       void refreshImStatus()
     })
   }
 
-  const openChat = (chat: ImChat) => {
-    active.set(chat.chat_id)
-    messages.set([])
-    error.set("")
-    loading.set(true)
-    void settingsCall("im.messages", { provider: provider(), chat_id: chat.chat_id }).then((r) => {
-      loading.set(false)
-      if (!r.ok) {
-        error.set(r.error || "读取消息失败")
-        return
-      }
-      const rows = (r.data as { messages?: ImMessage[] } | undefined)?.messages
-      messages.set(Array.isArray(rows) ? rows : [])
-    })
-  }
-
-  const refreshMessages = () => {
-    const chat = activeChat()
-    if (chat) openChat(chat)
-  }
-
-  const send = () => {
-    const chat = activeChat()
-    const text = draft().trim()
-    if (!chat || !text || sending()) return
-    sending.set(true)
-    error.set("")
-    void settingsCall("im.send", { provider: provider(), chat_id: chat.chat_id, text }).then((r) => {
-      sending.set(false)
-      if (!r.ok) {
-        error.set(r.error || "发送失败")
-        return
-      }
-      draft.set("")
-      // 钉钉的会话/消息是 CLI 缓存：自己发的消息不经过回调，刷新只是收新消息。
-      refreshMessages()
-    })
-  }
-
   /** 平台卡片：与应用页同一套卡片语言，一条平台一张卡，使用真实品牌图标。
    *  未连接点「连接」一律打开弹窗（扫码型弹二维码，Telegram / Slack 弹凭据框）；
-   *  已连接点「进入会话」切到该平台的会话列表。按钮高亮态走 If 双实例（C-28）。 */
+   *  已连接直接展示绑定助理操作与「断开」按钮。按钮高亮态走 If 双实例（C-28）。 */
   const ProviderCards = () => (
     <View style={{ width: "100%", gap: 8 }}>
       <Each of={IM_PROVIDER_ORDER} key={(p) => p}>
@@ -974,7 +1319,6 @@ export function CommsPage(props: {
               account: null,
             }
           const connected = () => st().connected
-          const enter = () => selectProvider(p())
           const join = () => {
             selectProvider(p())
             if (IM_PROVIDERS[p()].supportsScan) openScan()
@@ -1019,7 +1363,7 @@ export function CommsPage(props: {
                     >
                       {st().bot_id
                         ? `绑定到 ${boundBotLabel(st().bot_id)} · 来信自动回复`
-                        : "未绑定助理：来信只进面板，不自动回复"}
+                        : "未绑定助理：暂不自动回复来信"}
                     </Text>
                     <If
                       when={!!props.bot?.()?.id && st().bot_id !== props.bot?.()!.id}
@@ -1040,7 +1384,13 @@ export function CommsPage(props: {
                 </If>
               </View>
               <If when={connected()}>
-                <StyledButton label="进入会话" variant={2} size="sm" onPress={enter} />
+                <StyledButton
+                  label="断开"
+                  variant={2}
+                  size="sm"
+                  disabled={() => disconnecting() === p()}
+                  onPress={() => disconnect(p())}
+                />
               </If>
               <If when={!connected()}>
                 <StyledButton label="连接" variant={0} size="sm" onPress={join} />
@@ -1142,7 +1492,7 @@ export function CommsPage(props: {
         />
       </If>
 
-      <If when={bridgeOnline() && status() != null && !providerConnected()}>
+      <If when={bridgeOnline() && status() != null}>
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
@@ -1152,7 +1502,7 @@ export function CommsPage(props: {
           <View style={{ width: "100%", gap: 2, paddingTop: 2 }}>
             <Text style={{ fontSize: 15, fontWeight: "600" }}>通讯平台</Text>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-              点「连接」在弹窗中扫码或填写凭据接入，完成后点「进入会话」收发消息。
+              点「连接」在弹窗中扫码或填写凭据接入，连接后可绑定当前助理自动回复消息。
             </Text>
           </View>
           <ProviderCards />
@@ -1175,218 +1525,6 @@ export function CommsPage(props: {
             凭据只写入本机 OS Keychain；不会进日志、不会回显。
           </Text>
         </ScrollShadow>
-      </If>
-
-      <If when={bridgeOnline() && providerConnected() && active() == null}>
-        <ScrollShadow
-          style={{ flex: 1, minHeight: 0 }}
-          edge={PANEL}
-          scrollbar={false}
-          contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
-        >
-          <ProviderCards />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <ImProviderIcon provider={provider} size={24} radius={6} />
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={{ fontSize: 15, fontWeight: "600" }}>{meta().label}</Text>
-              <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-                {providerState()?.account?.app_id ?? ""}
-              </Text>
-            </View>
-            <StyledButton label="刷新" variant={3} size="sm" disabled={() => loading()} onPress={loadChats} />
-          </View>
-          <If when={error() !== ""}>
-            <View
-              style={{
-                width: "100%",
-                borderRadius: 12,
-                backgroundColor: "#FDF2E3",
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-              }}
-            >
-              <Text style={{ fontSize: 12, lineHeight: 16, color: "#92400E" }}>{error()}</Text>
-            </View>
-          </If>
-          <If when={loading() && chats().length === 0}>
-            <InlineEmpty icon="message-circle" title="正在读取会话…" body={meta().listFetch} />
-          </If>
-          <If when={!loading() && chats().length === 0}>
-            <InlineEmpty icon="message-circle" title="还没有会话" body={meta().listEmpty} />
-          </If>
-          <Each of={chats()} key={(c) => c.chat_id}>
-            {(c) => (
-              <View onPress={() => openChat(c())} role="button" accessibilityLabel={`打开会话 ${c().name}`}>
-                <KitCard
-                  style={{
-                    width: "100%",
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 12,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 32,
-                      height: 32,
-                      flexShrink: 0,
-                      borderRadius: 10,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: "#E6EEFD",
-                    }}
-                  >
-                    <Icons name="users" size={16} color="#2457C5" />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-                      {c().name}
-                    </Text>
-                    <Text
-                      style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}
-                    >
-                      {c().description ||
-                        (c().cached
-                          ? c().chat_type === "group"
-                            ? "群聊 · 来自已收消息"
-                            : "单聊 · 来自已收消息"
-                          : c().external
-                            ? "外部群"
-                            : c().chat_mode === "p2p"
-                              ? "单聊"
-                              : "群聊")}
-                    </Text>
-                  </View>
-                  <Icons name="chevron-right" size={15} color="rgba(0,0,0,0.3)" />
-                </KitCard>
-              </View>
-            )}
-          </Each>
-          <StyledButton
-            label={() => `断开${meta().label}`}
-            variant={6}
-            size="sm"
-            disabled={() => loading()}
-            onPress={disconnect}
-          />
-        </ScrollShadow>
-      </If>
-
-      <If when={bridgeOnline() && providerConnected() && active() != null}>
-        <View style={{ flex: 1, minHeight: 0 }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: "rgba(0,0,0,0.06)",
-            }}
-          >
-            <StyledButton
-              label="返回"
-              icon="chevron-left"
-              variant={4}
-              size="sm"
-              onPress={() => {
-                active.set(null)
-                messages.set([])
-                error.set("")
-              }}
-            />
-            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-              {activeChat()?.name ?? "会话"}
-            </Text>
-            <StyledButton label="刷新" variant={4} size="sm" disabled={() => loading()} onPress={refreshMessages} />
-          </View>
-          <ScrollShadow
-            style={{ flex: 1, minHeight: 0 }}
-            edge={PANEL}
-            scrollbar={false}
-            contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}
-          >
-            <If when={loading() && messages().length === 0}>
-              <InlineEmpty icon="message-circle" title="正在读取消息…" body={meta().threadFetch} />
-            </If>
-            <If when={error() !== ""}>
-              <View
-                style={{
-                  width: "100%",
-                  borderRadius: 12,
-                  backgroundColor: "#FDF2E3",
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                }}
-              >
-                <Text style={{ fontSize: 12, lineHeight: 16, color: "#92400E" }}>{error()}</Text>
-              </View>
-            </If>
-            <If when={!loading() && error() === "" && messages().length === 0}>
-              <InlineEmpty icon="message-circle" title="还没有消息" body={meta().threadEmpty} />
-            </If>
-            <Each of={messages()} key={(m) => m.message_id}>
-              {(m) => (
-                <View
-                  style={{
-                    width: "100%",
-                    alignItems: m().outgoing ? "flex-end" : "flex-start",
-                  }}
-                >
-                  <View
-                    style={{
-                      maxWidth: "88%",
-                      gap: 3,
-                      borderRadius: 12,
-                      backgroundColor: m().outgoing ? "#E6EEFD" : "#FFFFFF",
-                      borderWidth: 1,
-                      borderColor: m().outgoing ? "rgba(36,87,197,0.14)" : "rgba(0,0,0,0.06)",
-                      paddingHorizontal: 10,
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.4)" }}>
-                      {`${m().sender} · ${msgTime(m().created_at)}`}
-                    </Text>
-                    <Text style={{ fontSize: 13, lineHeight: 19, color: "#111" }}>{m().text}</Text>
-                  </View>
-                </View>
-              )}
-            </Each>
-          </ScrollShadow>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "flex-end",
-              gap: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              borderTopWidth: 1,
-              borderTopColor: "rgba(0,0,0,0.06)",
-              backgroundColor: PANEL,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <KitInput
-                value={() => draft()}
-                onChange={(v) => draft.set(v)}
-                placeholder={`发送到 ${activeChat()?.name ?? "会话"}`}
-                multiline
-              />
-            </View>
-            <StyledButton
-              label={() => (sending() ? "发送中…" : "发送")}
-              icon="send"
-              variant={0}
-              size="sm"
-              disabled={() => sending() || draft().trim() === ""}
-              onPress={send}
-            />
-          </View>
-        </View>
       </If>
 
       {/* 扫码一键创建弹窗：协议轮询全在 CLI，UI 只画二维码与读快照。

@@ -1248,3 +1248,139 @@ async fn ask_endpoints_roundtrip_via_hub() {
     let (_status, list) = http(&addr, "GET", "/v1/ask/pending", &token, None, false).await;
     assert_eq!(list["data"].as_array().map(Vec::len), Some(0));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn billing_status_returns_schema_fields() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    let (status, v) = http(&addr, "GET", "/v1/billing/status", &token, None, false).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["status"], "ok");
+    let data = &v["data"];
+    assert!(data["authenticated"].is_boolean(), "{data}");
+    assert!(data["plan"].is_string(), "{data}");
+    assert!(data["status"].is_string(), "{data}");
+    assert!(data["daily_tasks_used"].is_u64(), "{data}");
+    assert!(
+        data["daily_tasks_limit"].is_null() || data["daily_tasks_limit"].is_u64(),
+        "{data}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn schedules_crud_and_validation() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    let (status, empty) = http(&addr, "GET", "/v1/schedules", &token, None, false).await;
+    assert_eq!(status, 200, "{empty}");
+    assert_eq!(empty["data"]["schedules"].as_array().map(Vec::len), Some(0));
+
+    // 非法 Cron 表达式必须拒收（400）。
+    let (status, bad) = http(
+        &addr,
+        "POST",
+        "/v1/schedules/save",
+        &token,
+        Some(&serde_json::json!({
+            "title": "坏任务",
+            "prompt": "跑一次",
+            "cron_expr": "99 * * * *"
+        })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 400, "{bad}");
+
+    // 创建。
+    let (status, created) = http(
+        &addr,
+        "POST",
+        "/v1/schedules/save",
+        &token,
+        Some(&serde_json::json!({
+            "title": "每日晨报",
+            "prompt": "汇总昨日未读邮件与今日日程",
+            "bot_id": "b1",
+            "cron_expr": "0 9 * * 1-5",
+            "enabled": true
+        })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{created}");
+    let sch = &created["data"]["schedule"];
+    let id = sch["id"].as_str().expect("id").to_string();
+    assert_eq!(sch["title"], "每日晨报");
+    assert_eq!(sch["enabled"], true);
+    assert!(sch["next_run_at"].is_i64(), "{sch}");
+
+    // 列表。
+    let (status, listed) = http(&addr, "GET", "/v1/schedules", &token, None, false).await;
+    assert_eq!(status, 200);
+    assert_eq!(listed["data"]["schedules"].as_array().map(Vec::len), Some(1));
+
+    // 编辑更新。
+    let (status, updated) = http(
+        &addr,
+        "POST",
+        "/v1/schedules/save",
+        &token,
+        Some(&serde_json::json!({
+            "id": id,
+            "title": "每日晨报（已更新）",
+            "prompt": "只看重点邮件",
+            "cron_expr": "30 8 * * *",
+            "enabled": true
+        })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{updated}");
+    assert_eq!(updated["data"]["schedule"]["title"], "每日晨报（已更新）");
+    assert_eq!(updated["data"]["schedule"]["cron_expr"], "30 8 * * *");
+
+    // 停用与重新启用。
+    let (status, paused) = http(
+        &addr,
+        "POST",
+        "/v1/schedules/toggle",
+        &token,
+        Some(&serde_json::json!({ "id": id, "enabled": false })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{paused}");
+    assert_eq!(paused["data"]["schedule"]["enabled"], false);
+    assert!(paused["data"]["schedule"]["next_run_at"].is_null());
+
+    let (status, resumed) = http(
+        &addr,
+        "POST",
+        "/v1/schedules/toggle",
+        &token,
+        Some(&serde_json::json!({ "id": id, "enabled": true })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{resumed}");
+    assert_eq!(resumed["data"]["schedule"]["enabled"], true);
+    assert!(resumed["data"]["schedule"]["next_run_at"].is_i64());
+
+    // 删除。
+    let (status, del) = http(
+        &addr,
+        "POST",
+        "/v1/schedules/delete",
+        &token,
+        Some(&serde_json::json!({ "id": id })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{del}");
+    assert_eq!(del["data"]["deleted"], true);
+
+    let (_status, after) = http(&addr, "GET", "/v1/schedules", &token, None, false).await;
+    assert_eq!(after["data"]["schedules"].as_array().map(Vec::len), Some(0));
+}

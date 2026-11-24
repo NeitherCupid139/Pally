@@ -61,6 +61,7 @@ import {
   type ModelImportCandidate,
   type PermissionDeviceView,
   type PermissionRuleView,
+  type ScheduledTaskView,
   type SettingsOp,
   type SkillInfo,
   type TaskDetail,
@@ -454,6 +455,34 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
   const imScanTick = new Map<string, number>()
   const collabGroups: CollaborationGroup[] = []
   let collabPreviewSeq = 1
+  let mockSchedules: ScheduledTaskView[] = [
+    {
+      id: "sch-mock-1",
+      title: "每日晨报摘要",
+      prompt: "汇总未读重点邮件、今日日历日程和待办提醒",
+      bot_id: null,
+      cron_expr: "0 9 * * 1-5",
+      enabled: true,
+      next_run_at: now + 3600_000,
+      last_run_at: now - MOCK_DAY_MS,
+      last_task_id: null,
+      created_at: now - 5 * MOCK_DAY_MS,
+      updated_at: now - 2 * MOCK_DAY_MS,
+    },
+    {
+      id: "sch-mock-2",
+      title: "每周项目进度周报",
+      prompt: "整理本周已完成的任务交付，生成周报草稿供确认",
+      bot_id: null,
+      cron_expr: "0 18 * * 5",
+      enabled: true,
+      next_run_at: now + 3 * MOCK_DAY_MS,
+      last_run_at: now - 7 * MOCK_DAY_MS,
+      last_task_id: null,
+      created_at: now - 10 * MOCK_DAY_MS,
+      updated_at: now - 3 * MOCK_DAY_MS,
+    },
+  ]
   const currentAssistants = () => untracked(options.getBots).map((b) => ({ id: b.id, name: b.name }))
 
   const handleSettingsApi = (requestId: string, op: SettingsOp, body: unknown) => {
@@ -714,6 +743,99 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         } else {
           reply(true, { phase: "qr_ready", qr_url: `pally-preview://scan/${provider}/${Date.now()}`, expire_in_secs: 180, message: "UI 预览模式：约 4 秒后自动模拟扫码完成" })
         }
+        return
+      }
+      case "billing.status":
+      case "billing.status.refresh":
+        reply(true, {
+          authenticated: true,
+          plan: "free",
+          status: "none",
+          daily_tasks_used: 3,
+          daily_tasks_limit: 20,
+        })
+        return
+      case "usage.summary":
+        reply(true, {
+          days: 30,
+          models: [
+            {
+              provider: "anthropic",
+              model: "claude-sonnet-4",
+              calls: 12,
+              input: 18400,
+              output: 6200,
+              cache_read: 0,
+              cache_write: 0,
+              total: 24600,
+              cost_usd: 0.148,
+            },
+          ],
+        })
+        return
+      case "schedules.list":
+        reply(true, { schedules: mockSchedules.map((s) => ({ ...s })) })
+        return
+      case "schedules.save": {
+        const title = String(b.title ?? "").trim()
+        const prompt = String(b.prompt ?? "").trim()
+        const cronExpr = String(b.cron_expr ?? "").trim()
+        if (!title || !prompt) {
+          reply(false, undefined, "定时任务名称与执行内容不能为空")
+          return
+        }
+        if (cronExpr.split(/\s+/).filter(Boolean).length !== 5) {
+          reply(false, undefined, "Cron 表达式必须包含 5 段：分 时 日 月 周")
+          return
+        }
+        const ts = Date.now()
+        const id = typeof b.id === "string" && b.id.trim() ? b.id.trim() : `sch-mock-${ts.toString(36)}`
+        const enabled = b.enabled !== false
+        const botId = typeof b.bot_id === "string" && b.bot_id.trim() ? b.bot_id.trim() : null
+        const prev = mockSchedules.find((s) => s.id === id)
+        const next: ScheduledTaskView = {
+          id,
+          title,
+          prompt,
+          bot_id: botId ?? prev?.bot_id ?? null,
+          cron_expr: cronExpr,
+          enabled,
+          next_run_at: enabled ? ts + 3600_000 : null,
+          last_run_at: prev?.last_run_at ?? null,
+          last_task_id: prev?.last_task_id ?? null,
+          created_at: prev?.created_at ?? ts,
+          updated_at: ts,
+        }
+        mockSchedules = prev
+          ? mockSchedules.map((s) => (s.id === id ? next : s))
+          : [next, ...mockSchedules]
+        reply(true, { schedule: { ...next } })
+        return
+      }
+      case "schedules.delete": {
+        const id = String(b.id ?? "").trim()
+        const before = mockSchedules.length
+        mockSchedules = mockSchedules.filter((s) => s.id !== id)
+        reply(true, { deleted: mockSchedules.length !== before })
+        return
+      }
+      case "schedules.toggle": {
+        const id = String(b.id ?? "").trim()
+        const enabled = b.enabled === true
+        const target = mockSchedules.find((s) => s.id === id)
+        if (!target) {
+          reply(false, undefined, "定时任务不存在")
+          return
+        }
+        const ts = Date.now()
+        const next: ScheduledTaskView = {
+          ...target,
+          enabled,
+          next_run_at: enabled ? ts + 3600_000 : null,
+          updated_at: ts,
+        }
+        mockSchedules = mockSchedules.map((s) => (s.id === id ? next : s))
+        reply(true, { schedule: { ...next } })
         return
       }
       default:

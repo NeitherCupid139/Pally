@@ -38,14 +38,18 @@ import {
   connectorError,
   connectorPending,
   connectConnectorViaBrowser,
+  liveAccount,
   openBillingCheckout,
   settingsCall,
   requestSoul,
   saveSoul,
   soulResult,
+  type BillingStatusView,
   type McpServerInfo,
   type SkillInfo,
 } from "../bridge"
+import { effectivePlanFromStatus } from "./BillingDialogs"
+import { TIERS } from "./onboarding/tiers"
 
 export type SectionId =
   | "account"
@@ -77,6 +81,9 @@ export interface SettingsProps {
   onDelete: (id: string) => void
   onReplayOnboarding: () => void
   onResetAll: () => void
+  onUpgrade?: () => void
+  onQuota?: () => void
+  billingStatus?: () => BillingStatusView | null
 }
 
 const SECTIONS: {
@@ -357,10 +364,46 @@ export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
 
 /** 设置各组的分节体：都收 `props`（访问器版），挂载后再改偏好也会跟着走。 */
 function AccountSection(props: SettingsProps) {
-    // 名字可改（写进 prefs，左上角 / 主页问候当场更新）；邮箱是本地占位，
-    // 服务端账户（device.* / secret.*）还没有接入，所以只读并说明。
+    // 名字优先取已登录账户，缺省回落本机 prefs；邮箱优先取真实会话，未登录回落本地占位。
     const editing = signal(false)
     const draft = signal("")
+    const acc = () => liveAccount()
+    const displayName = () => acc()?.name?.trim() || props.prefs().userName
+    const accountSub = () => {
+      const e = acc()?.email?.trim()
+      if (e) return e
+      return acc()?.authenticated ? "已登录账户" : `${USER.email} · 本机账户`
+    }
+    const emailValue = () => {
+      const e = acc()?.email?.trim()
+      if (e) return e
+      return acc()?.authenticated ? "已登录" : `${USER.email} · 未登录`
+    }
+    const planId = () => effectivePlanFromStatus(props.billingStatus?.())
+    const activeTier = () => TIERS.find((t) => t.id === planId()) ?? TIERS[0]!
+    const planSub = () => {
+      const st = props.billingStatus?.()
+      if (planId() === "free") {
+        if (st?.status === "canceled") return "订阅已取消 · 每 24 小时最多 20 个任务"
+        return st?.authenticated ? "免费版 · 每 24 小时最多 20 个任务" : "免费版 · 本地模式不限制任务数"
+      }
+      return `US$${activeTier().monthlyPrice} / 月 · 不限任务数量`
+    }
+    const planBadge = () => {
+      const st = props.billingStatus?.()
+      if (!st) return "本机"
+      if (st.status === "active" && planId() !== "free") return "生效中"
+      if (st.status === "canceled") return "已取消"
+      return "当前"
+    }
+    const quotaSub = () => {
+      const st = props.billingStatus?.()
+      if (st?.daily_tasks_limit != null) {
+        return `24 小时已用 ${st.daily_tasks_used} / ${st.daily_tasks_limit} 个任务`
+      }
+      if (st) return `24 小时已创建 ${st.daily_tasks_used} 个任务 · 不限次`
+      return "查看 24 小时任务配额与近 30 天模型用量"
+    }
     const startEdit = () => {
       draft.set(props.prefs().userName)
       editing.set(true)
@@ -374,11 +417,11 @@ function AccountSection(props: SettingsProps) {
     return (
       <>
         <View style={{ flexDirection: "column", alignItems: "center", paddingBottom: 8, paddingTop: 8 }}>
-          <Initials size={84} name={props.prefs().userName} />
+          <Initials size={84} name={displayName()} />
           <Text style={{ marginTop: 12, fontSize: 21, fontWeight: "600", letterSpacing: -0.2 }}>
-            {props.prefs().userName}
+            {displayName()}
           </Text>
-          <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{USER.email} · 本机账户</Text>
+          <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{accountSub()}</Text>
         </View>
         <Group title="个人资料">
           <Row
@@ -414,7 +457,7 @@ function AccountSection(props: SettingsProps) {
             title="邮箱"
             right={
               <Text style={{ numberOfLines: 1, fontSize: 15, color: "rgba(0,0,0,0.5)" }}>
-                {USER.email}
+                {emailValue()}
               </Text>
             }
           />
@@ -423,15 +466,40 @@ function AccountSection(props: SettingsProps) {
           <Row
             divider={false}
             title="订阅管理"
-            sub="打开收银台完成支付或调整续订"
+            sub="查看方案权益、选择档位或前往 DodoPay 付款"
             right={
-              <StyledButton label="打开" variant={2} size="sm" onPress={() => openBillingCheckout("pro")} />
+              <StyledButton
+                label="升级 / 变更"
+                variant={2}
+                size="sm"
+                onPress={() => (props.onUpgrade ? props.onUpgrade() : openBillingCheckout("pro"))}
+              />
             }
           />
           <Row
-            title="Pro"
-            sub="$40 / 月 · 按年计费"
-            right={<Badge standalone>当前</Badge>}
+            title={activeTier().title}
+            sub={planSub()}
+            right={
+              <Badge
+                standalone
+                color={planId() !== "free" ? "success" : "default"}
+                variant="soft"
+              >
+                {planBadge()}
+              </Badge>
+            }
+          />
+          <Row
+            title="额度与用量"
+            sub={quotaSub()}
+            right={
+              <StyledButton
+                label="查看额度"
+                variant={2}
+                size="sm"
+                onPress={() => (props.onQuota ? props.onQuota() : openBillingCheckout())}
+              />
+            }
           />
           <Row
             title="助理"
@@ -1897,13 +1965,13 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
           padding: 16,
         }}
       >
-        <Initials size={58} name={props.p.prefs().userName} />
+        <Initials size={58} name={liveAccount()?.name?.trim() || props.p.prefs().userName} />
         <View style={{ minWidth: 0, flex: 1 }}>
           <Text style={{ fontSize: 18, fontWeight: "600", letterSpacing: -0.2 }}>
-            {props.p.prefs().userName}
+            {liveAccount()?.name?.trim() || props.p.prefs().userName}
           </Text>
           <Text style={{ numberOfLines: 1, fontSize: 14, color: "rgba(0,0,0,0.5)" }}>
-            {USER.email} · 本机账户
+            {liveAccount()?.email?.trim() || (liveAccount()?.authenticated ? "已登录账户" : `${USER.email} · 本机账户`)}
           </Text>
         </View>
         <Icons name="chevron-right" size={18} color="rgba(0,0,0,0.3)" />

@@ -598,6 +598,8 @@ export default function Sidebar(props: {
   /** 加号菜单的第二项：直接进入助理群组的建群流程。 */
   onCreateGroup: () => void
   onSettings: () => void
+  onUpgrade?: () => void
+  onQuota?: () => void
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
@@ -1566,7 +1568,8 @@ export default function Sidebar(props: {
                     variant={2}
                     onPress={() => {
                       closeAccountMenu()
-                      openBillingCheckout("pro")
+                      if (props.onUpgrade) props.onUpgrade()
+                      else openBillingCheckout("pro")
                     }}
                   />
                 </View>
@@ -1581,7 +1584,8 @@ export default function Sidebar(props: {
                   stretch
                   onPress={() => {
                     closeAccountMenu()
-                    openBillingCheckout()
+                    if (props.onQuota) props.onQuota()
+                    else openBillingCheckout()
                   }}
                 />
               </View>

@@ -71,6 +71,18 @@ pub fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// 在 `PATH` 里找可执行文件：只查路径、**不起进程**，找到返回全路径。
+///
+/// 给常驻观察循环判断「某个外部工具装没装」用。没装时直接 `spawn` 也会失败，
+/// 但一次失败的 spawn 照样要走完建管 / fork / exec 整套流程，比查一次路径贵
+/// 两个数量级——按轮询节奏空试，就成了空闲 CPU 里最贵的一项。
+pub fn which(bin: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(bin))
+        .find(|candidate| std::fs::metadata(candidate).is_ok_and(|m| m.is_file()))
+}
+
 /// 长驻循环的一轮包一层 panic 网：本轮 panic 就记日志、返回 `None`，循环继续。
 ///
 /// 这些循环都跑在 `tokio::spawn` 的任务里：一轮 panic 只杀掉那个任务，日志里

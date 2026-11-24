@@ -211,6 +211,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("pally-desktop 必须在主线程运行");
         return std::process::ExitCode::FAILURE;
     };
+    let _context_menu_guard = install_text_context_menu_guard(mtm);
 
     // 开发模式（`--features dev-ui` + `PALLY_DEV_UI`）：把界面交给 nsh 的开发
     // 宿主热更新，TSX 改完即推送，不再 `cargo build` 重编；原生组件仍由本壳注册。
@@ -255,9 +256,48 @@ fn main() -> std::process::ExitCode {
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
     app.run();
+    drop(_context_menu_guard);
     drop(view);
     drop(delegate);
     std::process::ExitCode::SUCCESS
+}
+
+/// 屏蔽 `NshView` 上的右键 / Ctrl+左键系统文本菜单（复制 / 全选 / 查询 / 服务等），
+/// 同时保留原生输入框（`NSTextView` / `NSTextField`）与 `WKWebView` 的右键菜单，
+/// 以及左键划词选中与 `Cmd+C` 复制。
+fn install_text_context_menu_guard(mtm: MainThreadMarker) -> Option<Retained<objc2::runtime::AnyObject>> {
+    use block2::RcBlock;
+    use core::ptr::NonNull;
+    use objc2_app_kit::{NSEvent, NSEventMask, NSEventType};
+
+    let block = RcBlock::new(move |event_ptr: NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit 在主线程把有效 NSEvent 传给本地事件监听器。
+        let event = unsafe { event_ptr.as_ref() };
+        let ty = event.r#type();
+        let is_secondary = ty == NSEventType::RightMouseDown
+            || (ty == NSEventType::LeftMouseDown
+                && event.modifierFlags().contains(NSEventModifierFlags::Control));
+        if is_secondary {
+            if let Some(window) = event.window(mtm) {
+                if let Some(content) = window.contentView() {
+                    let loc = event.locationInWindow();
+                    if let Some(hit) = content.hitTest(loc) {
+                        if hit.class().name().to_str() == Ok("NshView") {
+                            return std::ptr::null_mut();
+                        }
+                    }
+                }
+            }
+        }
+        event_ptr.as_ptr()
+    });
+    // SAFETY: block 返回有效 NSEvent 指针或 null；返回的 monitor 对象由调用方持有直到退出。
+    unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            NSEventMask::RightMouseDown | NSEventMask::LeftMouseDown,
+            &block,
+        )
+    }
 }
 
 /// 装引擎的 logger（`nsh_engine::logging`）。

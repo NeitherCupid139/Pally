@@ -30,6 +30,9 @@ const BIN: &str = "agent-browser";
 /// 只用于消费方优先展示；会话发现不限于这个名字。
 pub const PREFERRED_SESSION: &str = "pally";
 const POLL_SECS: u64 = 2;
+/// PATH 上找不到 agent-browser 时的复检间隔。没装就先不起进程（见
+/// [`crate::util::which`]），隔这么久再查一次路径——运行中装上也能被发现。
+const ABSENT_RECHECK_SECS: u64 = 30;
 const FRAME_MAX_FPS: u32 = 2;
 /// 面板预览只需缩略图：落盘前按最长边压到 960、JPEG 质量 75。
 const FRAME_MAX_DIM: u32 = 960;
@@ -117,6 +120,20 @@ async fn watch(data_dir: PathBuf) {
     let conns: std::sync::Arc<Mutex<HashMap<String, u16>>> =
         std::sync::Arc::new(Mutex::new(HashMap::new()));
     loop {
+        // 没装：观察面置空，等一个复检间隔。此前每 2s 都真去 spawn 一次
+        // `agent-browser session list` 再失败——没装这个工具的机器上，
+        // 这一拍是 `pally serve` 空闲时最贵的单项开销。
+        if crate::util::which(BIN).is_none() {
+            let _ = crate::util::fenced("browser::watch", async {
+                crate::util::lock(&conns).clear();
+                if let Ok(mut g) = registry().lock() {
+                    g.clear();
+                }
+            })
+            .await;
+            tokio::time::sleep(Duration::from_secs(ABSENT_RECHECK_SECS)).await;
+            continue;
+        }
         // 一轮 = 枚举会话 + 对齐连接；单轮 panic 只落日志，观察面下一轮自愈。
         let _ = crate::util::fenced("browser::watch", async {
             match session_list().await {

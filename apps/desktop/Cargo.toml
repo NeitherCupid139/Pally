@@ -26,6 +26,8 @@ objc2 = "0.6"
 # 那批 feature 一并删掉——壳里只剩窗口与原生面板。
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"std",
+	"block2",
+	"NSEvent",
 	"NSToolbar",
 	"NSButton",
 	"NSDockTile",

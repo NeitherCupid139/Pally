@@ -9,10 +9,12 @@
 
 import {
 	Canvas,
+	Overlay,
 	Path2D,
 	Text,
 	View,
 	createAnimatedValue,
+	createMotion,
 	effect,
 	reduceMotion,
 	signal,
@@ -22,8 +24,14 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { Icons, type IconsName } from "../Icons";
-import { DemoBlock, StyledButton, T } from "./kit";
-import { FOCUS_RING, MOTION_FEEDBACK, SPRING_SNAPPY, TEase } from "./motion";
+import { DemoBlock, StyledButton, T, TShadow } from "./kit";
+import {
+	FOCUS_RING,
+	MOTION_FEEDBACK,
+	TDuration,
+	TEase,
+	createExitPresence,
+} from "./motion";
 import { space, text } from "./tokens";
 
 export type CategoryGlyphKind =
@@ -296,14 +304,24 @@ function CategoryGlyph(props: { option: () => CategoryOption }) {
 	);
 }
 
-export function CategoryPicker<T extends string = string>(props: CategoryPickerProps<T>) {
-	const open = signal(props.defaultOpen ?? false);
+/** 错峰弹性浮出的多行胶囊分类云（供 CategoryVeil 与 CategoryPicker 浮层共用）。 */
+function CategoryCloud<T extends string = string>(props: {
+	options: readonly CategoryOption<T>[];
+	value: () => T;
+	onSelect: (next: T) => void;
+	/** 触发一次入场错峰动画（默认 true）。 */
+	animateOnMount?: boolean;
+}) {
 	const still = reduceMotion();
-	let cloudRef: ViewRef | null = null;
-
-	const scales = props.options.map(() => createAnimatedValue(props.defaultOpen ? 1 : 0.86));
-	const offsets = props.options.map(() => createAnimatedValue(props.defaultOpen ? 0 : 8));
-	const alphas = props.options.map(() => createAnimatedValue(props.defaultOpen ? 1 : 0));
+	const scales = props.options.map(() =>
+		createAnimatedValue(still || props.animateOnMount === false ? 1 : 0.84),
+	);
+	const offsets = props.options.map(() =>
+		createAnimatedValue(still || props.animateOnMount === false ? 0 : 8),
+	);
+	const alphas = props.options.map(() =>
+		createAnimatedValue(still || props.animateOnMount === false ? 1 : 0),
+	);
 	const timers = new Set<ReturnType<typeof setTimeout>>();
 
 	const clearTimers = () => {
@@ -311,168 +329,299 @@ export function CategoryPicker<T extends string = string>(props: CategoryPickerP
 		timers.clear();
 	};
 
-	effect(() => () => {
-		clearTimers();
-		for (const s of scales) void s.stop();
-		for (const o of offsets) void o.stop();
-		for (const a of alphas) void a.stop();
-	});
-
-	const playExpand = (nextOpen: boolean) => {
-		clearTimers();
-		if (!still) {
-			cloudRef?.animateLayout({ type: "spring", ...SPRING_SNAPPY });
-		}
-		open.set(nextOpen);
-
-		if (still) {
+	effect(() => {
+		if (!still && props.animateOnMount !== false) {
 			props.options.forEach((_, i) => {
-				scales[i]!.set(nextOpen ? 1 : 0.86);
-				offsets[i]!.set(nextOpen ? 0 : 8);
-				alphas[i]!.set(nextOpen ? 1 : 0);
-			});
-			return;
-		}
-
-		props.options.forEach((_, i) => {
-			const delay = nextOpen ? i * 26 : 0;
-			const run = () => {
-				if (nextOpen) {
+				const delay = i * 24;
+				const run = () => {
 					scales[i]!.set(0.84);
 					offsets[i]!.set(8);
 					alphas[i]!.set(0);
 					void scales[i]!.spring(1, { stiffness: 320, damping: 22 });
 					void offsets[i]!.spring(0, { stiffness: 320, damping: 24 });
 					void alphas[i]!.timing(1, { duration: 160, easing: TEase.smoothOut });
-				} else {
-					void scales[i]!.timing(0.88, { duration: 120, easing: TEase.smoothOut });
-					void offsets[i]!.timing(6, { duration: 120, easing: TEase.smoothOut });
-					void alphas[i]!.timing(0, { duration: 110, easing: TEase.smoothOut });
-				}
-			};
-			if (delay <= 0) {
-				run();
-			} else {
-				const id = setTimeout(() => {
-					timers.delete(id);
+				};
+				if (delay <= 0) {
 					run();
-				}, delay);
-				timers.add(id);
-			}
-		});
-	};
+				} else {
+					const id = setTimeout(() => {
+						timers.delete(id);
+						run();
+					}, delay);
+					timers.add(id);
+				}
+			});
+		}
+		return () => {
+			clearTimers();
+			for (const s of scales) void s.stop();
+			for (const o of offsets) void o.stop();
+			for (const a of alphas) void a.stop();
+		};
+	});
 
+	return (
+		<View
+			style={{
+				width: "100%",
+				flexDirection: "row",
+				flexWrap: "wrap",
+				alignItems: "center",
+				justifyContent: "center",
+				gap: 8,
+				rowGap: 8,
+				paddingVertical: 4,
+				paddingHorizontal: 2,
+			}}
+		>
+			{props.options.map((opt, idx) => {
+				const active = () => props.value() === opt.id;
+				return (
+					<View
+						style={{
+							opacity: alphas[idx]!,
+							transform: [
+								{ translateY: offsets[idx]! },
+								{ scale: scales[idx]! },
+							],
+						}}
+					>
+						<Button
+							accessibilityLabel={opt.label}
+							onPress={() => props.onSelect(opt.id)}
+							style={{
+								height: 36,
+								paddingHorizontal: 14,
+								borderRadius: 999,
+								flexDirection: "row",
+								alignItems: "center",
+								justifyContent: "center",
+								gap: 7,
+								backgroundColor: "#FFFFFF",
+								borderWidth: 1,
+								borderColor: active()
+									? "rgba(4, 133, 247, 0.42)"
+									: "rgba(0, 0, 0, 0.05)",
+								boxShadow: active()
+									? "0 4px 12px -2px rgba(4, 133, 247, 0.16), 0 0 0 1px rgba(4, 133, 247, 0.20)"
+									: "0 2px 10px -2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.03)",
+								...MOTION_FEEDBACK,
+							}}
+							hoverStyle={{
+								backgroundColor: "#FAFAFC",
+								borderColor: active()
+									? "rgba(4, 133, 247, 0.52)"
+									: "rgba(0, 0, 0, 0.12)",
+							}}
+							activeStyle={{
+								transform: [{ scale: 0.96 }],
+							}}
+							focusStyle={{ boxShadow: FOCUS_RING }}
+						>
+							<CategoryGlyph option={() => opt} />
+							<Text
+								style={{
+									fontSize: 13,
+									lineHeight: 17,
+									fontWeight: active() ? "700" : "600",
+									color: active() ? "#0485F7" : "#18181B",
+								}}
+							>
+								{opt.label}
+							</Text>
+						</Button>
+					</View>
+				);
+			})}
+		</View>
+	);
+}
+
+/** 分类按钮触发器（仅展示当前所选分类图标与名称，配合 CategoryVeil 使用）。 */
+export function CategoryTriggerButton<T extends string = string>(props: {
+	options: readonly CategoryOption<T>[];
+	value: () => T;
+	open?: () => boolean;
+	buttonPrefix?: string;
+	onPress: () => void;
+}) {
 	const currentOption = (): CategoryOption<T> =>
 		props.options.find((o) => o.id === props.value()) ?? props.options[0]!;
-
-	const triggerLabel = () =>
+	const label = () =>
 		props.buttonPrefix
 			? `${props.buttonPrefix} · ${currentOption().label}`
 			: currentOption().label;
+	return (
+		<StyledButton
+			label={label}
+			variant={props.open?.() ? 1 : 2}
+			size="sm"
+			lead={<CategoryGlyph option={currentOption} />}
+			onPress={props.onPress}
+		/>
+	);
+}
 
+/** 像历史记录按钮一样的薄雾遮罩分类浮层：遮罩只覆盖到分类选项高度，点击外部即收起。 */
+export function CategoryVeil<T extends string = string>(props: {
+	options: readonly CategoryOption<T>[];
+	value: () => T;
+	onChange: (next: T) => void;
+	onClose: () => void;
+	exiting?: () => boolean;
+	/** 顶部留白（避开顶栏搜索/分类行，默认 44）。 */
+	topOffset?: number;
+}) {
+	const panelMotion = createMotion({
+		enter: {
+			keyframes: { opacity: [0, 1], translateY: [-8, 0] },
+			duration: TDuration.slow,
+			easing: TEase.smoothOut,
+		},
+	});
+	let wasExiting = false;
+	effect(() => {
+		const exiting = props.exiting?.() ?? false;
+		if (exiting) {
+			wasExiting = true;
+			void panelMotion.play({
+				keyframes: { opacity: [1, 0], translateY: [0, -6] },
+				duration: TDuration.quick,
+				easing: TEase.smoothOut,
+			});
+		} else if (wasExiting) {
+			wasExiting = false;
+			void panelMotion.play({
+				keyframes: { opacity: [0, 1], translateY: [-8, 0] },
+				duration: TDuration.slow,
+				easing: TEase.smoothOut,
+			});
+		}
+	});
+
+	return (
+		<View
+			style={{
+				position: "absolute",
+				top: 0,
+				right: 0,
+				bottom: 0,
+				left: 0,
+				zIndex: 15,
+				overflow: "hidden",
+			}}
+		>
+			<View
+				role="button"
+				accessibilityLabel="收起分类"
+				onPress={props.onClose}
+				style={{
+					position: "absolute",
+					top: 0,
+					right: 0,
+					bottom: 0,
+					left: 0,
+					backgroundColor: "transparent",
+				}}
+			/>
+			<View
+				style={[
+					{
+						position: "absolute",
+						top: props.topOffset ?? 44,
+						right: 0,
+						left: 0,
+						paddingHorizontal: 16,
+						paddingTop: 10,
+						paddingBottom: 18,
+						borderBottomLeftRadius: 18,
+						borderBottomRightRadius: 18,
+						backgroundImage:
+							"linear-gradient(to bottom, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.92) 78%, rgba(255,255,255,0.84) 100%)",
+						boxShadow: "0 12px 28px -10px rgba(0,0,0,0.12)",
+					},
+					panelMotion.style,
+				]}
+			>
+				<CategoryCloud
+					options={props.options}
+					value={props.value}
+					onSelect={(id) => {
+						props.onChange(id);
+						props.onClose();
+					}}
+				/>
+			</View>
+		</View>
+	);
+}
+
+export function CategoryPicker<T extends string = string>(props: CategoryPickerProps<T>) {
+	const open = signal(props.defaultOpen ?? false);
+	const triggerRef = signal<ViewRef | null>(null);
+	let lastAnchor: ViewRef | null = null;
+	const anchor = () => {
+		const node = triggerRef();
+		if (node) lastAnchor = node;
+		return node ?? lastAnchor;
+	};
+	const presence = createExitPresence(() => open() && !!triggerRef(), { duration: 180 });
+	const close = () => open.set(false);
 	const alignCenter = () => props.align === "center";
 
 	return (
 		<View
-			ref={(node) => {
-				cloudRef = node;
-			}}
 			style={{
-				width: "100%",
-				alignItems: alignCenter() ? "center" : "flex-start",
-				gap: open() ? 10 : 0,
+				alignSelf: alignCenter() ? "center" : "flex-start",
 			}}
 		>
-			{/* 展开态：多行居中胶囊分类云（无 × 关闭按钮、无新建分类） */}
-			<If when={open()}>
-				<View
-					style={{
-						width: "100%",
-						flexDirection: "row",
-						flexWrap: "wrap",
-						alignItems: "center",
-						justifyContent: "center",
-						gap: 8,
-						rowGap: 8,
-						paddingVertical: 4,
-						paddingHorizontal: 2,
-					}}
+			<View
+				ref={(node) => triggerRef.set(node)}
+				style={{ alignSelf: "flex-start" }}
+			>
+				<CategoryTriggerButton
+					options={props.options}
+					value={props.value}
+					open={() => open()}
+					buttonPrefix={props.buttonPrefix}
+					onPress={() => open.update((v) => !v)}
+				/>
+			</View>
+			<If when={presence.mounted()}>
+				<Overlay
+					anchor={anchor()}
+					placement="bottom"
+					align={alignCenter() ? "center" : "start"}
+					offset={8}
+					margin={8}
+					onPressOutside={close}
+					onCancel={close}
+					style={{ width: 320, maxWidth: "92%" }}
 				>
-					{props.options.map((opt, idx) => {
-						const active = () => props.value() === opt.id;
-						return (
-							<View
-								style={{
-									opacity: alphas[idx]!,
-									transform: [
-										{ translateY: offsets[idx]! },
-										{ scale: scales[idx]! },
-									],
-								}}
-							>
-								<Button
-									accessibilityLabel={opt.label}
-									onPress={() => {
-										props.onChange(opt.id);
-										if (props.closeOnSelect !== false && open()) {
-											playExpand(false);
-										}
-									}}
-									style={{
-										height: 36,
-										paddingHorizontal: 14,
-										borderRadius: 999,
-										flexDirection: "row",
-										alignItems: "center",
-										justifyContent: "center",
-										gap: 7,
-										backgroundColor: "#FFFFFF",
-										borderWidth: 1,
-										borderColor: active()
-											? "rgba(4, 133, 247, 0.42)"
-											: "rgba(0, 0, 0, 0.05)",
-										boxShadow: active()
-											? "0 4px 12px -2px rgba(4, 133, 247, 0.16), 0 0 0 1px rgba(4, 133, 247, 0.20)"
-											: "0 2px 10px -2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.03)",
-										...MOTION_FEEDBACK,
-									}}
-									hoverStyle={{
-										backgroundColor: "#FAFAFC",
-										borderColor: active()
-											? "rgba(4, 133, 247, 0.52)"
-											: "rgba(0, 0, 0, 0.12)",
-									}}
-									activeStyle={{
-										transform: [{ scale: 0.96 }],
-									}}
-									focusStyle={{ boxShadow: FOCUS_RING }}
-								>
-									<CategoryGlyph option={() => opt} />
-									<Text
-										style={{
-											fontSize: 13,
-											lineHeight: 17,
-											fontWeight: active() ? "700" : "600",
-											color: active() ? "#0485F7" : "#18181B",
-										}}
-									>
-										{opt.label}
-									</Text>
-								</Button>
-							</View>
-						);
-					})}
-				</View>
+					<View
+						style={{
+							padding: 12,
+							borderRadius: 18,
+							backgroundColor: "rgba(255,255,255,0.92)",
+							borderWidth: 1,
+							borderColor: T.border,
+							boxShadow: TShadow.overlay,
+						}}
+					>
+						<CategoryCloud
+							options={props.options}
+							value={props.value}
+							animateOnMount={false}
+							onSelect={(id) => {
+								props.onChange(id);
+								if (props.closeOnSelect !== false) {
+									close();
+								}
+							}}
+						/>
+					</View>
+				</Overlay>
 			</If>
-
-			{/* 默认普通按钮：点击展开 / 收起分类云（不创建新分类） */}
-			<StyledButton
-				label={triggerLabel}
-				variant={open() ? 1 : 2}
-				size="sm"
-				lead={<CategoryGlyph option={currentOption} />}
-				onPress={() => playExpand(!open())}
-			/>
 		</View>
 	);
 }
@@ -525,7 +674,6 @@ export function CategoryPickerDemo() {
 						options={GALLERY_APP_CATEGORIES}
 						value={() => pickedAppCat()}
 						onChange={(id) => pickedAppCat.set(id)}
-						buttonPrefix="分类"
 					/>
 				</View>
 			</DemoBlock>

@@ -8,7 +8,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use nsh_platform_macos::objc2::rc::Retained;
@@ -118,15 +118,19 @@ pub fn install(_mtm: MainThreadMarker) {
     );
 }
 
+/// 上一次写出去的徽标数（`usize::MAX` = 还没写过，首次必刷）。
+static BADGE_SHOWN: AtomicUsize = AtomicUsize::new(usize::MAX);
+
 /// 从桥快照更新通知与徽标。首轮只建立基线（不补发历史审批/任务），
 /// 但 CLI 通知 feed 是「待投递」语义，首轮也要投递。
-pub fn observe(snapshot: &str) {
-    let Ok(v) = serde_json::from_str::<Value>(snapshot) else {
-        return;
-    };
+///
+/// 收的是快照**结构体**（桥按段 diff 时手里本来就有），不是序列化后的串——
+/// 此前每次快照更新都把整包（含几十条对话正文）重新解析一遍，只为读
+/// `approvals` / `tasks` / `notifications` 三段。
+pub fn observe(snapshot: &Value) {
     let (posts, badge, ack) = {
         let mut st = crate::sync::lock(state());
-        diff(&mut st, &v)
+        diff(&mut st, snapshot)
     };
 
     if AVAILABLE.load(Ordering::Acquire) {
@@ -137,8 +141,12 @@ pub fn observe(snapshot: &str) {
             ack_feed(&ack);
         }
     }
-    update_badge(badge);
-    crate::tray::set_count(badge);
+    // 快照每轮更新都会走到这里，待办数却几乎从不变：没变就不往主线程派发、
+    // 不碰 Dock 与托盘。
+    if BADGE_SHOWN.swap(badge, Ordering::AcqRel) != badge {
+        update_badge(badge);
+        crate::tray::set_count(badge);
+    }
 }
 
 /// 一条待弹的通知：`(kind, id, title, body)`。

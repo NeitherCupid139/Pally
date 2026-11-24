@@ -12,6 +12,7 @@
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox
+//   GET  /v1/schedules   POST /v1/schedules/save | /v1/schedules/delete | /v1/schedules/toggle   （Cron 定时任务）
 //   GET  /v1/audit/list
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/sync/terminal/stream   （任务终态 SSE 推流，桌面桥长连接）
@@ -24,6 +25,7 @@
 //   GET  /v1/diagnostics   （原生专用；只返回脱敏状态与安全恢复提示）
 //   GET  /v1/plugins
 //   GET  /v1/billing/checkout?plan=plus|pro|ultra   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
+//   GET  /v1/billing/status?refresh=true|false      （当前订阅档位与 24 小时任务配额，只读）
 //   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
 //   GET  /v1/resources
 //   GET  /v1/deliverables
@@ -619,6 +621,11 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
+ *   GET  /v1/billing/status?refresh=       -> { authenticated, plan, status, daily_tasks_used, daily_tasks_limit }
+ *   GET  /v1/schedules                     -> { schedules: ScheduledTask[] }
+ *   POST /v1/schedules/save { id?, title, prompt, bot_id?, cron_expr, enabled? } -> { schedule: ScheduledTask }
+ *   POST /v1/schedules/delete { id }       -> { deleted: bool }
+ *   POST /v1/schedules/toggle { id, enabled } -> { schedule: ScheduledTask }
  *   GET  /v1/usage/daily?days=105&bot=<id> -> { days, bot, daily: UsageDaily[], context }
  *        按本地自然日聚合（含今天；没有调用的日子不出行）；bot 缺省 = 全部任务，
  *        给定时含 bot:<id>: 任务与 chat:<id> 前台聊天回合

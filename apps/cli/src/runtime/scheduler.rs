@@ -147,6 +147,226 @@ impl<'a> Scheduler<'a> {
     }
 }
 
+// ---------- 定时任务（5 段本地时区 Cron 解析与后台 Ticker）----------
+
+#[derive(Debug, Clone)]
+struct CronField {
+    restricted: bool,
+    allowed: Vec<bool>,
+}
+
+impl CronField {
+    fn parse(raw: &str, min: usize, max: usize, wrap_sunday: bool) -> Result<Self> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(Error::config("Cron 字段不能为空"));
+        }
+        let mut allowed = vec![false; max + 1];
+        for part in trimmed.split(',') {
+            let part = part.trim();
+            if part.is_empty() {
+                return Err(Error::config(format!("Cron 字段格式非法：{raw}")));
+            }
+            let (range_str, step) = match part.split_once('/') {
+                Some((r, s)) => {
+                    if s.contains('/') {
+                        return Err(Error::config(format!("Cron 步长格式非法：{part}")));
+                    }
+                    let step: usize = s
+                        .parse()
+                        .map_err(|_| Error::config(format!("Cron 步长不是有效整数：{part}")))?;
+                    if step == 0 {
+                        return Err(Error::config("Cron 步长必须大于 0"));
+                    }
+                    (r.trim(), step)
+                }
+                None => (part, 1),
+            };
+            let (start, end) = if range_str == "*" {
+                (min, max)
+            } else if let Some((a, b)) = range_str.split_once('-') {
+                let start: usize = a
+                    .trim()
+                    .parse()
+                    .map_err(|_| Error::config(format!("Cron 范围起点非法：{part}")))?;
+                let end: usize = b
+                    .trim()
+                    .parse()
+                    .map_err(|_| Error::config(format!("Cron 范围终点非法：{part}")))?;
+                if start < min || end > max || start > end {
+                    return Err(Error::config(format!("Cron 范围越界：{part}")));
+                }
+                (start, end)
+            } else {
+                let val: usize = range_str
+                    .parse()
+                    .map_err(|_| Error::config(format!("Cron 数值非法：{part}")))?;
+                if val < min || val > max {
+                    return Err(Error::config(format!("Cron 数值越界：{part}")));
+                }
+                (val, val)
+            };
+            let mut v = start;
+            while v <= end {
+                let idx = if wrap_sunday && v == 7 { 0 } else { v };
+                allowed[idx] = true;
+                v += step;
+            }
+        }
+        Ok(Self {
+            restricted: trimmed != "*",
+            allowed,
+        })
+    }
+
+    fn contains(&self, value: usize) -> bool {
+        self.allowed.get(value).copied().unwrap_or(false)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CronSchedule {
+    minute: CronField,
+    hour: CronField,
+    dom: CronField,
+    month: CronField,
+    dow: CronField,
+}
+
+impl CronSchedule {
+    fn parse(expr: &str) -> Result<Self> {
+        let parts: Vec<&str> = expr.split_whitespace().collect();
+        if parts.len() != 5 {
+            return Err(Error::config(
+                "Cron 表达式必须包含 5 段：分 时 日 月 周（例如 0 9 * * 1-5）",
+            ));
+        }
+        let minute = CronField::parse(parts[0], 0, 59, false)?;
+        let hour = CronField::parse(parts[1], 0, 23, false)?;
+        let dom = CronField::parse(parts[2], 1, 31, false)?;
+        let month = CronField::parse(parts[3], 1, 12, false)?;
+        let dow = CronField::parse(parts[4], 0, 7, true)?;
+
+        // 防止配置了当月永远不存在的日期（例如 2 月 31 日）。
+        if dom.restricted && !dow.restricted {
+            let max_days = |m: usize| match m {
+                2 => 29,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            let any_valid = (1..=12).any(|m| {
+                month.contains(m) && (1..=max_days(m)).any(|d| dom.contains(d))
+            });
+            if !any_valid {
+                return Err(Error::config("Cron 指定的月份与日期组合在日历上不存在"));
+            }
+        }
+
+        Ok(Self {
+            minute,
+            hour,
+            dom,
+            month,
+            dow,
+        })
+    }
+
+    fn matches(&self, dt: &chrono::DateTime<chrono::Local>) -> bool {
+        use chrono::{Datelike, Timelike};
+        if !self.minute.contains(dt.minute() as usize)
+            || !self.hour.contains(dt.hour() as usize)
+            || !self.month.contains(dt.month() as usize)
+        {
+            return false;
+        }
+        let dom_ok = self.dom.contains(dt.day() as usize);
+        let dow_ok = self.dow.contains(dt.weekday().num_days_from_sunday() as usize);
+        if self.dom.restricted && self.dow.restricted {
+            dom_ok || dow_ok
+        } else {
+            dom_ok && dow_ok
+        }
+    }
+}
+
+/// 校验 5 段式 Cron 表达式（分 时 日 月 周）。
+pub fn validate_cron(expr: &str) -> Result<()> {
+    CronSchedule::parse(expr).map(|_| ())
+}
+
+/// 计算 `after_ms` 之后下一次命中的本地整分钟时间戳（毫秒）。
+pub fn next_fire_ms(expr: &str, after_ms: i64) -> Result<i64> {
+    let schedule = CronSchedule::parse(expr)?;
+    let start_min = after_ms.div_euclid(60_000) + 1;
+    // 最多扫描 366 天，足够覆盖绝大多数定期任务；如闰日 2/29 再多给 4 年兜底。
+    let max_mins = 4 * 366 * 24 * 60;
+    for offset in 0..max_mins {
+        let ts_secs = (start_min + offset) * 60;
+        let Some(utc) = chrono::DateTime::from_timestamp(ts_secs, 0) else {
+            continue;
+        };
+        let local = utc.with_timezone(&chrono::Local);
+        if schedule.matches(&local) {
+            return Ok(ts_secs * 1000);
+        }
+    }
+    Err(Error::config("Cron 表达式在可预见周期内没有可触发时间"))
+}
+
+/// 启动定时任务后台轮询器（每 30 秒检查一次到期任务并投递进运行时）。
+pub fn spawn_cron_ticker(rt: std::sync::Arc<crate::runtime::Runtime>) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            let now_ms = crate::util::now_ms();
+            let due = match rt.store.list_due_scheduled_tasks(now_ms) {
+                Ok(rows) => rows,
+                Err(e) => {
+                    tracing::warn!(target: "pally::cron", "读取到期定时任务失败：{e}");
+                    continue;
+                }
+            };
+            for job in due {
+                let next_run = next_fire_ms(&job.cron_expr, now_ms).ok();
+                let title = match job.bot_id.as_deref().filter(|b| !b.is_empty()) {
+                    Some(bot_id) => format!("bot:{bot_id}:[定时] {}", job.title),
+                    None => format!("[定时] {}", job.title),
+                };
+                match rt.create_task(&job.prompt, Some(&title)) {
+                    Ok(task) => {
+                        if let Err(e) = rt.store.mark_scheduled_task_fired(
+                            &job.id,
+                            now_ms,
+                            next_run,
+                            &task.id,
+                        ) {
+                            tracing::warn!(target: "pally::cron", schedule = %job.id, "记录定时触发失败：{e}");
+                        }
+                        let rt2 = std::sync::Arc::clone(&rt);
+                        let task_id = task.id.clone();
+                        let offline = rt2.is_offline();
+                        let observer = rt2.loop_observer(&task_id);
+                        tokio::spawn(async move {
+                            if let Err(e) = rt2.run_task(&task_id, offline, observer, None).await {
+                                tracing::warn!(target: "pally::cron", task = %task_id, "定时任务执行失败：{e}");
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        tracing::warn!(target: "pally::cron", schedule = %job.id, "创建定时任务实例失败：{e}");
+                        // 推进下一次触发时间，避免因配额或配置问题每 30s 重复告警。
+                        let _ = rt
+                            .store
+                            .mark_scheduled_task_fired(&job.id, now_ms, next_run, "");
+                    }
+                }
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +517,50 @@ mod tests {
         store.transition(&b.id, TaskState::Succeeded).expect("ok");
         let out = sch.tick().expect("tick2");
         assert!(out.admitted.contains(&c.id));
+    }
+
+    #[test]
+    fn cron_validates_expressions_and_computes_next_fire() {
+        use chrono::Datelike;
+        use chrono::Timelike;
+
+        assert!(validate_cron("* * * * *").is_ok());
+        assert!(validate_cron("0 9 * * 1-5").is_ok());
+        assert!(validate_cron("*/15 * * * *").is_ok());
+        assert!(validate_cron("0 18 * * 5").is_ok());
+        assert!(validate_cron("0 8 * * 7").is_ok());
+
+        assert!(validate_cron("* * *").is_err());
+        assert!(validate_cron("60 * * * *").is_err());
+        assert!(validate_cron("*/0 * * * *").is_err());
+        assert!(validate_cron("0 0 31 2 *").is_err());
+
+        let now_ms = crate::util::now_ms();
+
+        let next_min = next_fire_ms("* * * * *", now_ms).expect("every minute");
+        assert!(next_min > now_ms && next_min <= now_ms + 60_000);
+        assert_eq!(next_min % 60_000, 0);
+
+        let next_quarter = next_fire_ms("*/15 * * * *", now_ms).expect("every 15 mins");
+        let dt_q = chrono::DateTime::from_timestamp(next_quarter / 1000, 0)
+            .unwrap()
+            .with_timezone(&chrono::Local);
+        assert_eq!(dt_q.minute() % 15, 0);
+
+        let next_weekday = next_fire_ms("0 9 * * 1-5", now_ms).expect("weekdays 9am");
+        let dt_w = chrono::DateTime::from_timestamp(next_weekday / 1000, 0)
+            .unwrap()
+            .with_timezone(&chrono::Local);
+        assert_eq!(dt_w.hour(), 9);
+        assert_eq!(dt_w.minute(), 0);
+        assert!(matches!(dt_w.weekday().num_days_from_monday(), 0..=4));
+
+        let next_fri = next_fire_ms("0 18 * * 5", now_ms).expect("friday 6pm");
+        let dt_f = chrono::DateTime::from_timestamp(next_fri / 1000, 0)
+            .unwrap()
+            .with_timezone(&chrono::Local);
+        assert_eq!(dt_f.hour(), 18);
+        assert_eq!(dt_f.minute(), 0);
+        assert_eq!(dt_f.weekday(), chrono::Weekday::Fri);
     }
 }

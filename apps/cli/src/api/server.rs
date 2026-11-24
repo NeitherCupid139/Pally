@@ -238,6 +238,7 @@ impl Server {
             login_task: tokio::sync::Mutex::new(None),
             oauth_task: tokio::sync::Mutex::new(None),
             chat_send_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
+            deliverables_cache: std::sync::Mutex::new(DeliverablesCache::default()),
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -302,6 +303,10 @@ impl Server {
             .route("/v1/task/dep", post(task_dep))
             .route("/v1/task/schedule", post(task_schedule))
             .route("/v1/task/graph", get(task_graph))
+            .route("/v1/schedules", get(schedules_list))
+            .route("/v1/schedules/save", post(schedules_save))
+            .route("/v1/schedules/delete", post(schedules_delete))
+            .route("/v1/schedules/toggle", post(schedules_toggle))
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/sync/events", get(sync_events))
             .route("/v1/sync/latest", get(sync_latest))
@@ -328,6 +333,7 @@ impl Server {
             .route("/v1/diagnostics", get(diagnostics_run))
             .route("/v1/plugins", get(plugins_list))
             .route("/v1/billing/checkout", get(billing_checkout))
+            .route("/v1/billing/status", get(billing_status))
             .route("/v1/teach/start", post(teach_start))
             .route("/v1/teach/stop", post(teach_stop))
             .route("/v1/resources", get(resources_view))
@@ -513,6 +519,36 @@ pub struct ApiState {
     oauth_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
     /// 正在处理中的 `chat.send` 幂等键集合，防止并发重试触发重复发送。
     chat_send_inflight: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// 交付物列表的小缓存（见 [`DeliverablesKey`]）。
+    deliverables_cache: std::sync::Mutex<DeliverablesCache>,
+}
+
+/// 交付物列表的缓存键。
+///
+/// 桌面桥每轮快照都拉一次 `GET /v1/deliverables`，而这份列表只从「已成功且有
+/// 结果的任务」里取：任务在跑的时候它根本不会变，重算（读 80 行任务 + 扫结果
+/// 正文 + 一串文件系统调用）全是白付的。
+///
+/// - `limit`：请求参数，决定两份列表的截断。
+/// - `tasks`：上述任务集合的指纹（行数 + 最近修改时间）。任何一个任务进入 /
+///   离开这个集合、或结果被改写，指纹都会变。
+/// - `bucket`：时间片。文件系统那一侧的变化（交付文件被删、被改名）没有信号，
+///   靠换片兜底重算。
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DeliverablesKey {
+    limit: usize,
+    tasks: (i64, i64),
+    bucket: i64,
+}
+
+/// 交付物列表按时间片兜底重算的间隔（毫秒）。
+const DELIVERABLES_RESCAN_MS: i64 = 5_000;
+
+#[derive(Default)]
+struct DeliverablesCache {
+    key: Option<DeliverablesKey>,
+    files: Vec<crate::deliverables::Deliverable>,
+    dev_servers: Vec<crate::deliverables::DevServer>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1255,6 +1291,21 @@ async fn billing_checkout(
     }
 }
 
+/// `GET /v1/billing/status?refresh=true|false` —— 当前账户订阅档位与 24 小时任务配额（只读）。
+async fn billing_status(
+    _auth: Authed,
+    Query(q): Query<BillingStatusQuery>,
+    State(st): State<Arc<ApiState>>,
+) -> ApiResult {
+    let refresh = q.refresh.unwrap_or(false);
+    let status = db({
+        let store = st.runtime.store.clone();
+        move || Ok(crate::plugin::entitlement::status(&store, refresh))
+    })
+    .await?;
+    api_ok(status)
+}
+
 /// `POST /v1/teach/start` —— 开始一段演示录制（ADR-0029）：只记起点，不采集屏幕内容。
 async fn teach_start(_auth: Authed) -> ApiResult {
     crate::skills::teach::start().map_err(bad_request)?;
@@ -1358,11 +1409,23 @@ async fn deliverables_view(
     let work_dir = st.runtime.config.work_dir.clone();
     let data_dir = st.runtime.config.data_dir.clone();
     let limit = q.limit.unwrap_or(100).clamp(1, 300);
+    let cache = Arc::clone(&st);
     let (files, dev_servers) = db(move || {
-        let tasks = store.list_tasks(Some(80))?;
-        let files = crate::deliverables::list(&tasks, &work_dir, &data_dir, limit);
-        let dev_servers = crate::deliverables::list_dev_servers(&tasks, limit);
-        Ok((files, dev_servers))
+        let key = DeliverablesKey {
+            limit,
+            tasks: store.delivered_tasks_fingerprint()?,
+            bucket: crate::util::now_ms() / DELIVERABLES_RESCAN_MS,
+        };
+        // 锁横跨重算：并发的两路请求只算一次，后到的直接命中。
+        let mut cache = crate::util::lock(&cache.deliverables_cache);
+        if cache.key != Some(key) {
+            // 只要 `state` / `result` / `work_dir` / 时间列，不读 prompt。
+            let tasks = store.list_tasks_light(80, None)?;
+            cache.key = Some(key);
+            cache.files = crate::deliverables::list(&tasks, &work_dir, &data_dir, limit);
+            cache.dev_servers = crate::deliverables::list_dev_servers(&tasks, limit);
+        }
+        Ok((cache.files.clone(), cache.dev_servers.clone()))
     })
     .await?;
     api_ok(serde_json::json!({ "files": files, "dev_servers": dev_servers }))
@@ -2480,13 +2543,22 @@ async fn task_list(
     let views = db({
         let store = st.runtime.store.clone();
         move || -> crate::error::Result<Vec<TaskView>> {
-            let tasks = store.list_tasks(Some(LIST_LIMIT))?;
+            let tasks = if brief {
+                // 预览只留 160 字，全文（prompt 根本不进视图）读出来是白付的。
+                store.list_tasks_light(LIST_LIMIT, Some(TASK_BRIEF_PREVIEW_CHARS))?
+            } else {
+                store.list_tasks(Some(LIST_LIMIT))?
+            };
             Ok(task_views(&store, &tasks, brief))
         }
     })
     .await?;
     api_ok(TaskList { tasks: views })
 }
+
+/// `brief=1` 时从库里取出的 `result` 字符数：`TaskView::brief_from` 截到 160 字，
+/// 多取一些是为了让「超出 160 字」的判断与读全文时一致。
+const TASK_BRIEF_PREVIEW_CHARS: usize = 200;
 
 /// `task.inbox`: privacy-minimized run items for the UI; no prompt, parameters, result, or error body.
 async fn task_inbox(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
@@ -2619,6 +2691,11 @@ struct BillingCheckoutQuery {
     plan: Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct BillingStatusQuery {
+    refresh: Option<bool>,
+}
+
 async fn task_show(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -2705,6 +2782,161 @@ async fn task_graph(
         "parents": parents,
         "children": children,
     }))
+}
+
+#[derive(serde::Deserialize)]
+struct ScheduleSaveReq {
+    id: Option<String>,
+    title: String,
+    prompt: String,
+    bot_id: Option<String>,
+    cron_expr: String,
+    enabled: Option<bool>,
+}
+
+#[derive(serde::Deserialize)]
+struct ScheduleDeleteReq {
+    id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ScheduleToggleReq {
+    id: String,
+    enabled: bool,
+}
+
+/// `GET /v1/schedules` —— 列出全部持久化定时任务。
+async fn schedules_list(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let schedules = db({
+        let store = st.runtime.store.clone();
+        move || store.list_scheduled_tasks()
+    })
+    .await?;
+    api_ok(serde_json::json!({ "schedules": schedules }))
+}
+
+/// `POST /v1/schedules/save` —— 新建或编辑定时任务，校验 Cron 并重算下次触发时间。
+async fn schedules_save(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<ScheduleSaveReq>,
+) -> ApiResult {
+    let title = req.title.trim().to_string();
+    let prompt = req.prompt.trim().to_string();
+    let cron_expr = req.cron_expr.trim().to_string();
+    if title.is_empty() || prompt.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "定时任务名称与执行内容不能为空",
+        ));
+    }
+    crate::runtime::scheduler::validate_cron(&cron_expr).map_err(bad_request)?;
+    let now_ms = crate::util::now_ms();
+    let enabled = req.enabled.unwrap_or(true);
+    let next_run_at = if enabled {
+        Some(crate::runtime::scheduler::next_fire_ms(&cron_expr, now_ms).map_err(bad_request)?)
+    } else {
+        None
+    };
+    let req_id = req.id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let req_bot = req
+        .bot_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let item = db({
+        let store = st.runtime.store.clone();
+        move || {
+            let existing = match &req_id {
+                Some(id) => store.get_scheduled_task(id)?,
+                None => None,
+            };
+            let item = crate::store::ScheduledTask {
+                id: req_id.unwrap_or_else(|| format!("sch_{}", uuid::Uuid::now_v7())),
+                title,
+                prompt,
+                bot_id: req_bot.or_else(|| existing.as_ref().and_then(|e| e.bot_id.clone())),
+                cron_expr,
+                enabled,
+                next_run_at,
+                last_run_at: existing.as_ref().and_then(|e| e.last_run_at),
+                last_task_id: existing.as_ref().and_then(|e| e.last_task_id.clone()),
+                created_at: existing.as_ref().map_or(now_ms, |e| e.created_at),
+                updated_at: now_ms,
+            };
+            store.upsert_scheduled_task(&item)?;
+            Ok(item)
+        }
+    })
+    .await?;
+    api_ok(serde_json::json!({ "schedule": item }))
+}
+
+/// `POST /v1/schedules/delete` —— 删除定时任务。
+async fn schedules_delete(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<ScheduleDeleteReq>,
+) -> ApiResult {
+    let id = req.id.trim().to_string();
+    if id.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "缺少定时任务 id",
+        ));
+    }
+    let deleted = db({
+        let store = st.runtime.store.clone();
+        move || store.delete_scheduled_task(&id)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "deleted": deleted }))
+}
+
+/// `POST /v1/schedules/toggle` —— 启停定时任务（启用时重算下次触发时间）。
+async fn schedules_toggle(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<ScheduleToggleReq>,
+) -> ApiResult {
+    let id = req.id.trim().to_string();
+    if id.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "缺少定时任务 id",
+        ));
+    }
+    let enabled = req.enabled;
+    let now_ms = crate::util::now_ms();
+    let store = st.runtime.store.clone();
+    let existing = db({
+        let store = store.clone();
+        let id = id.clone();
+        move || store.get_scheduled_task(&id)
+    })
+    .await?;
+    let Some(mut item) = existing else {
+        return Err(not_found("定时任务不存在"));
+    };
+    item.enabled = enabled;
+    item.updated_at = now_ms;
+    item.next_run_at = if enabled {
+        Some(crate::runtime::scheduler::next_fire_ms(&item.cron_expr, now_ms).map_err(bad_request)?)
+    } else {
+        None
+    };
+    let saved = db({
+        let item_to_save = item.clone();
+        move || {
+            store.upsert_scheduled_task(&item_to_save)?;
+            Ok(item_to_save)
+        }
+    })
+    .await?;
+    api_ok(serde_json::json!({ "schedule": saved }))
 }
 
 #[derive(serde::Deserialize)]
@@ -2847,19 +3079,13 @@ struct SyncEventsQuery {
 /// 客户端拿它做**轻量探测**：与上一轮相同就不重拉列表。用 `sync/events?limit=1`
 /// 是不行的——那是升序偏移分页，`limit=1` 返回的是最旧一条。
 async fn sync_latest(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    let id = db({
-        let store = st.runtime.store.clone();
-        move || store.latest_event_id()
-    })
-    .await?;
     // 对话 feed 的最新 seq 与事件流是两个独立的量：壳的探测游标把两者拼在
     // 一起比对（ADR-0033——对话消息不写 task_events，避免审计流被聊天打满）。
-    let chat_seq = db({
+    let (id, chat_seq) = db({
         let store = st.runtime.store.clone();
-        move || store.latest_chat_seq()
+        move || store.sync_head()
     })
-    .await
-    .unwrap_or(0);
+    .await?;
     api_ok(serde_json::json!({ "event_id": id, "chat_seq": chat_seq }))
 }
 
@@ -5943,6 +6169,7 @@ pub fn contract_skeleton() -> String {
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox
+//   GET  /v1/schedules   POST /v1/schedules/save | /v1/schedules/delete | /v1/schedules/toggle   （Cron 定时任务）
 //   GET  /v1/audit/list
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/sync/terminal/stream   （任务终态 SSE 推流，桌面桥长连接）
@@ -5955,6 +6182,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/diagnostics   （原生专用；只返回脱敏状态与安全恢复提示）
 //   GET  /v1/plugins
 //   GET  /v1/billing/checkout?plan=plus|pro|ultra   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
+//   GET  /v1/billing/status?refresh=true|false      （当前订阅档位与 24 小时任务配额，只读）
 //   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
 //   GET  /v1/resources
 //   GET  /v1/deliverables
@@ -6550,6 +6778,11 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
+ *   GET  /v1/billing/status?refresh=       -> { authenticated, plan, status, daily_tasks_used, daily_tasks_limit }
+ *   GET  /v1/schedules                     -> { schedules: ScheduledTask[] }
+ *   POST /v1/schedules/save { id?, title, prompt, bot_id?, cron_expr, enabled? } -> { schedule: ScheduledTask }
+ *   POST /v1/schedules/delete { id }       -> { deleted: bool }
+ *   POST /v1/schedules/toggle { id, enabled } -> { schedule: ScheduledTask }
  *   GET  /v1/usage/daily?days=105&bot=<id> -> { days, bot, daily: UsageDaily[], context }
  *        按本地自然日聚合（含今天；没有调用的日子不出行）；bot 缺省 = 全部任务，
  *        给定时含 bot:<id>: 任务与 chat:<id> 前台聊天回合

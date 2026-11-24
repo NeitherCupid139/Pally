@@ -200,29 +200,40 @@ fn referenced_paths(text: &str) -> Vec<String> {
     }
 
     // 裸路径：以 `/` 或 `~/` 开头、前面是空白 / 开括号 / 冒号的 token。
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let (offset, ch) = chars[i];
-        let starts =
-            ch == '/' || (ch == '~' && chars.get(i + 1).is_some_and(|(_, next)| *next == '/'));
-        let boundary = i == 0
-            || chars[i - 1].1.is_whitespace()
-            || matches!(
-                chars[i - 1].1,
-                '(' | '[' | '<' | '"' | '\'' | '`' | '（' | '【' | '「' | '：' | ':'
-            );
+    // 流式扫描：此前先把全文物化成 `Vec<(usize, char)>`（每字 16 字节），长回复
+    // 一次就是上 MB 的临时分配——快照每轮都要对最近 80 条结果各扫一遍。
+    let mut chars = text.char_indices().peekable();
+    let mut prev: Option<char> = None;
+    while let Some((offset, ch)) = chars.next() {
+        let starts = ch == '/' || (ch == '~' && chars.peek().is_some_and(|(_, next)| *next == '/'));
+        let boundary = match prev {
+            None => true,
+            Some(p) => {
+                p.is_whitespace()
+                    || matches!(
+                        p,
+                        '(' | '[' | '<' | '"' | '\'' | '`' | '（' | '【' | '「' | '：' | ':'
+                    )
+            }
+        };
         if !starts || !boundary {
-            i += 1;
+            prev = Some(ch);
             continue;
         }
-        let mut j = i;
-        while j < chars.len() && !is_delimiter(chars[j].1) {
-            j += 1;
+        prev = Some(ch);
+        // token 起点字符不是分隔符（`/` 与 `~` 都不在 `is_delimiter` 里）：
+        // 从它的下一个字符扫到第一个分隔符（或文末）。
+        let mut end = chars.peek().map_or(text.len(), |(idx, _)| *idx);
+        while let Some(&(idx, c)) = chars.peek() {
+            if is_delimiter(c) {
+                end = idx;
+                break;
+            }
+            chars.next();
+            prev = Some(c);
+            end = chars.peek().map_or(text.len(), |(next_idx, _)| *next_idx);
         }
-        let end = chars.get(j).map_or(text.len(), |(idx, _)| *idx);
         raw.push(&text[offset..end]);
-        i = j;
     }
 
     raw.into_iter().filter_map(normalize).collect()

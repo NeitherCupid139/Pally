@@ -357,6 +357,7 @@ export default function SidePanel(props: {
           <If when={!!visited().tasks}>
             <PanelPage id="tasks" page={page} dir={slideDir}>
               <TasksPage
+                bot={props.bot}
                 onOpen={(t) => detail.set(t)}
                 onContinue={props.onContinueTask}
                 onResume={props.onResumeTask}

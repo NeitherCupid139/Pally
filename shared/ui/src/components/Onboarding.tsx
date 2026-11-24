@@ -979,9 +979,6 @@ export default function Onboarding(props: {
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
                 连接你的应用
               </Text>
-              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                {`已选 ${apps().length} · 当前显示 ${filteredApps().length} / ${allApps().length} 款`}
-              </Text>
             </View>
 
             <View style={{ gap: 8 }}>
@@ -994,7 +991,6 @@ export default function Onboarding(props: {
                 options={appCategoryChips}
                 value={appCategory}
                 onChange={(next) => appCategory.set(next)}
-                buttonPrefix="分类"
               />
             </View>
 

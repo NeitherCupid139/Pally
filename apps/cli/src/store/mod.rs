@@ -884,12 +884,36 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE agents ADD COLUMN work_dir TEXT;
     ALTER TABLE tasks ADD COLUMN work_dir TEXT;
     "#,
+    // v39：定时任务持久化表（Cron 表达式 + 下次执行时间戳）。
+    r#"
+    CREATE TABLE IF NOT EXISTS scheduled_tasks (
+        id           TEXT PRIMARY KEY,
+        title        TEXT NOT NULL,
+        prompt       TEXT NOT NULL,
+        bot_id       TEXT,
+        cron_expr    TEXT NOT NULL,
+        enabled      INTEGER NOT NULL DEFAULT 1,
+        next_run_at  INTEGER,
+        last_run_at  INTEGER,
+        last_task_id TEXT,
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_due
+        ON scheduled_tasks(enabled, next_run_at);
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
 /// 加列必须同时改这里（否则插入/读取列序错位）。
 const TASK_COLUMNS: &str = "id,title,prompt,state,seq,step_seq,session_id,last_error,\
 created_at,updated_at,result,model_profile,project_id,work_dir";
+
+/// 全局事件流里最新一条的 `event_id`（`latest_event_id` 与 `sync_head` 共用；
+/// 走语句缓存，所以提成常量）。
+const LATEST_EVENT_ID_SQL: &str = "SELECT event_id FROM task_events
+                 ORDER BY created_at DESC, task_id DESC, seq DESC
+                 LIMIT 1";
 
 /// 一条待投递通知（桌面 feed）。不含正文/密钥。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -923,6 +947,38 @@ fn chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         text: r.get(3)?,
         task_id: r.get(4)?,
         created_at: r.get(5)?,
+    })
+}
+
+/// 定时任务（`scheduled_tasks`，v39）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ScheduledTask {
+    pub id: String,
+    pub title: String,
+    pub prompt: String,
+    pub bot_id: Option<String>,
+    pub cron_expr: String,
+    pub enabled: bool,
+    pub next_run_at: Option<i64>,
+    pub last_run_at: Option<i64>,
+    pub last_task_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn scheduled_task_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduledTask> {
+    Ok(ScheduledTask {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        prompt: r.get(2)?,
+        bot_id: r.get(3)?,
+        cron_expr: r.get(4)?,
+        enabled: r.get::<_, i64>(5)? != 0,
+        next_run_at: r.get(6)?,
+        last_run_at: r.get(7)?,
+        last_task_id: r.get(8)?,
+        created_at: r.get(9)?,
+        updated_at: r.get(10)?,
     })
 }
 
@@ -1630,6 +1686,8 @@ impl Store {
             // 任务面板待办与目标（v36）。
             "agent_todos",
             "agent_goals",
+            // 定时任务（v39）。
+            "scheduled_tasks",
             // P2：联邦身份的对端公钥 / 规则 / 许可 / 收件箱 / 出站 / 回执 / 防重放。
             // 漏掉这些表 = 换机后「对端、授权、收件箱」全丢（NFR-PORT-1）。
             "federation_peers",
@@ -1931,6 +1989,44 @@ impl Store {
         })
     }
 
+    /// 同 [`Self::list_tasks`]，但不把正文读出来：`prompt` 恒为空串，`result`
+    /// 只取前 `result_preview` 个字符（`None` = 读全文）。给每轮快照都要跑的
+    /// 端点用（`task/list?brief=1` / `deliverables`）——它们读一两百行只为截成
+    /// 预览或根本不看正文，全文读出来是白付的。
+    pub fn list_tasks_light(
+        &self,
+        limit: usize,
+        result_preview: Option<usize>,
+    ) -> Result<Vec<Task>> {
+        // 列序仍以 `TASK_COLUMNS` 为准（`task_from_row` 按位置取值），只替换正文两列。
+        let mut columns = TASK_COLUMNS.replace("prompt", "''");
+        if let Some(n) = result_preview {
+            // SQLite 的 `substr` 对 TEXT 按字符计数，与 `util::truncate` 同口径。
+            columns = columns.replacen("result", &format!("substr(result,1,{n})"), 1);
+        }
+        self.with(|conn| {
+            let sql = format!("SELECT {columns} FROM tasks ORDER BY created_at DESC LIMIT {limit}");
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt
+                .query_map([], Self::task_from_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 「已成功且有结果的任务」这一集合的指纹（行数 + 最近修改时间）。交付物
+    /// 只从这些任务里取：指纹没变，列表就不必重算（`deliverables` 端点）。
+    pub fn delivered_tasks_fingerprint(&self) -> Result<(i64, i64)> {
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM tasks
+                 WHERE state = 'succeeded' AND result IS NOT NULL",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )?)
+        })
+    }
+
     /// id 含给定片段的任务 id（`resolve_id` 用，只扫 id 列，不拖全文行）。
     pub fn find_ids_containing(&self, fragment: &str) -> Result<Vec<String>> {
         self.with(|conn| {
@@ -2215,13 +2311,30 @@ impl Store {
     /// 永远认为「没有变化」，首次快照后就冻结（2026-11-02 实测）。
     pub fn latest_event_id(&self) -> Result<Option<String>> {
         self.with(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT event_id FROM task_events
-                 ORDER BY created_at DESC, task_id DESC, seq DESC
-                 LIMIT 1",
-            )?;
+            let mut stmt = conn.prepare_cached(LATEST_EVENT_ID_SQL)?;
             let mut rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             Ok(rows.next().transpose()?)
+        })
+    }
+
+    /// 壳的探测游标（`GET /v1/sync/latest`）：最新 `event_id` 与最新对话 `seq`
+    /// 在同一次加锁里取齐。两个量各自查询时要两次线程池跳转、两次抢连接锁，
+    /// 而这条端点每秒都要走一遍。
+    ///
+    /// `event_id` 查询失败是错误；`chat_seq` 查询失败按 0（与此前端点口径一致）。
+    pub fn sync_head(&self) -> Result<(Option<String>, i64)> {
+        self.with(|conn| {
+            let event_id = {
+                let mut stmt = conn.prepare_cached(LATEST_EVENT_ID_SQL)?;
+                let mut rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                rows.next().transpose()?
+            };
+            let chat_seq = conn
+                .query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_messages", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap_or(0);
+            Ok((event_id, chat_seq))
         })
     }
 
@@ -5465,6 +5578,105 @@ impl Store {
             conn.execute(
                 "UPDATE devices SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
                 params![id, revoked_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    // ---------- scheduled_tasks（v39）----------
+
+    pub fn list_scheduled_tasks(&self) -> Result<Vec<ScheduledTask>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id,title,prompt,bot_id,cron_expr,enabled,next_run_at,last_run_at,\
+                 last_task_id,created_at,updated_at \
+                 FROM scheduled_tasks ORDER BY updated_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([], scheduled_task_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn get_scheduled_task(&self, id: &str) -> Result<Option<ScheduledTask>> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT id,title,prompt,bot_id,cron_expr,enabled,next_run_at,last_run_at,\
+                 last_task_id,created_at,updated_at \
+                 FROM scheduled_tasks WHERE id = ?1",
+                params![id],
+                scheduled_task_from_row,
+            )
+            .optional()
+            .map_err(Into::into)
+        })
+    }
+
+    pub fn upsert_scheduled_task(&self, item: &ScheduledTask) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO scheduled_tasks \
+                 (id,title,prompt,bot_id,cron_expr,enabled,next_run_at,last_run_at,\
+                  last_task_id,created_at,updated_at) \
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) \
+                 ON CONFLICT(id) DO UPDATE SET \
+                 title=excluded.title, prompt=excluded.prompt, bot_id=excluded.bot_id, \
+                 cron_expr=excluded.cron_expr, enabled=excluded.enabled, \
+                 next_run_at=excluded.next_run_at, updated_at=excluded.updated_at",
+                params![
+                    item.id,
+                    item.title,
+                    item.prompt,
+                    item.bot_id,
+                    item.cron_expr,
+                    item.enabled as i64,
+                    item.next_run_at,
+                    item.last_run_at,
+                    item.last_task_id,
+                    item.created_at,
+                    item.updated_at,
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn delete_scheduled_task(&self, id: &str) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute("DELETE FROM scheduled_tasks WHERE id = ?1", params![id])? > 0)
+        })
+    }
+
+    pub fn list_due_scheduled_tasks(&self, now_ms: i64) -> Result<Vec<ScheduledTask>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id,title,prompt,bot_id,cron_expr,enabled,next_run_at,last_run_at,\
+                 last_task_id,created_at,updated_at \
+                 FROM scheduled_tasks \
+                 WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?1 \
+                 ORDER BY next_run_at ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![now_ms], scheduled_task_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn mark_scheduled_task_fired(
+        &self,
+        id: &str,
+        fired_at: i64,
+        next_run_at: Option<i64>,
+        task_id: &str,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE scheduled_tasks \
+                 SET last_run_at = ?2, next_run_at = ?3, last_task_id = ?4, updated_at = ?2 \
+                 WHERE id = ?1",
+                params![id, fired_at, next_run_at, task_id],
             )?;
             Ok(())
         })
