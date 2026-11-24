@@ -619,18 +619,15 @@ export default function Sidebar(props: {
   /** 账户菜单开合走 uisdk 的 popup 行为。 */
   const accountMenu = createPopup()
   const accountAnchorNode = signal<ViewRef | null>(null)
-  let accountButtonNode: ViewRef | null = null
-  const accountButtonRef = (node: ViewRef) => {
-    accountButtonNode = node
+  /** 底部操作区整行：账户菜单与连接手机浮层都锚在它上面，在侧栏内水平居中。 */
+  let bottomBarNode: ViewRef | null = null
+  const bottomBarRef = (node: ViewRef) => {
+    bottomBarNode = node
   }
   /** 连接手机弹窗：一次性邀请由宿主壳转 IPC 创建，链接只用来本地画二维码。 */
   /** 连接手机浮层开合走 uisdk 的 popup 行为。 */
   const pairing = createPopup()
   const pairingAnchorNode = signal<ViewRef | null>(null)
-  let pairingButtonNode: ViewRef | null = null
-  const pairingButtonRef = (node: ViewRef) => {
-    pairingButtonNode = node
-  }
   const pairingAnchor = () => pairingAnchorNode()
   const pairingState = signal<"idle" | "loading" | "ready" | "error">("idle")
   const pairingUrl = signal("")
@@ -714,6 +711,9 @@ export default function Sidebar(props: {
     onPanResponderTerminate: () => resize.commit(),
   })
 
+  /** 底部账户菜单 / 连接手机浮层宽度：随侧栏宽度走（左右各留 8pt）。 */
+  const bottomPopoverWidth = () => Math.max(204, width() - 16)
+
   const pins = computed(() => bots().filter((b) => b.pinned))
   // 非置顶会话最近活跃在前：按最后一条消息的 sentAt 倒序；没消息的按原相对
   // 顺序沉底（新建会话在数组头，天然排在最前）。置顶区维持原数组序。
@@ -770,9 +770,10 @@ export default function Sidebar(props: {
       closeAccountMenu()
       return
     }
+    closePairing()
     closeNewMenu()
     closeMenu()
-    accountAnchorNode.set(accountButtonNode)
+    accountAnchorNode.set(bottomBarNode)
     accountMenu.setOpen(true)
   }
   /** 账户菜单条目：走画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */
@@ -832,7 +833,7 @@ export default function Sidebar(props: {
     closeAccountMenu()
     closeNewMenu()
     closeMenu()
-    pairingAnchorNode.set(pairingButtonNode)
+    pairingAnchorNode.set(bottomBarNode)
     pairing.setOpen(true)
     if (pairingState() === "loading") return
     if (pairingState() === "ready" && pairingExpires() > Date.now()) return
@@ -1053,7 +1054,6 @@ export default function Sidebar(props: {
         </If>
         <Home
           tasks={props.tasks}
-          userName={props.userName}
           connections={props.connections}
           visible={() => true}
           compact={() => true}
@@ -1452,8 +1452,8 @@ export default function Sidebar(props: {
             paddingBottom: 14,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <View ref={accountButtonRef} style={{ alignSelf: "flex-start" }}>
+          <View ref={bottomBarRef} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <View style={{ alignSelf: "flex-start" }}>
               <StyledButton
                 label="账户菜单"
                 iconOnly
@@ -1486,7 +1486,7 @@ export default function Sidebar(props: {
               onChange={(index) => props.onScreen(index === 1 ? "home" : "list")}
               label="侧栏视图切换"
             />
-            <View ref={pairingButtonRef} style={{ alignSelf: "flex-start" }}>
+            <View style={{ alignSelf: "flex-start" }}>
               <StyledButton
                 label="连接手机"
                 icon="smartphone"
@@ -1500,15 +1500,15 @@ export default function Sidebar(props: {
         </View>
       </If>
 
-      {/* 账户菜单：与「连接手机」同一口径——248 宽、圆角 20、只靠 overlay 阴影、
+      {/* 账户菜单：与「连接手机」同一口径——宽度随侧栏、圆角 20、只靠 overlay 阴影、
           p 10 / gap 10、无描边。个人信息与订阅 / 用量走 MenuBody 的 header 槽位，
           操作条目本身复用画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */}
       <KitPopover
         open={accountMenu.open}
         anchor={accountMenuAnchor}
-        width={248}
+        width={bottomPopoverWidth}
         placement="top"
-        align="start"
+        align="center"
         offset={4}
         onClose={closeAccountMenu}
       >
@@ -1516,7 +1516,7 @@ export default function Sidebar(props: {
           items={accountMenuEntries()}
           picked={() => ""}
           onPick={pickAccountMenu}
-          width={248}
+          width={bottomPopoverWidth}
           header={
             <View style={{ gap: 8 }}>
               {/* 账户：头像 + 昵称与邮箱 / 账户状态 */}
@@ -1584,15 +1584,15 @@ export default function Sidebar(props: {
       <KitPopover
         open={pairing.open}
         anchor={pairingAnchor}
-        width={248}
+        width={bottomPopoverWidth}
         placement="top"
-        align="end"
+        align="center"
         offset={4}
         onClose={closePairing}
       >
         <View
           style={{
-            width: 248,
+            width: bottomPopoverWidth(),
             borderRadius: 20,
             backgroundColor: T.surface,
             boxShadow: TShadow.overlay,

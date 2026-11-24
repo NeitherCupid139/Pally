@@ -93,23 +93,23 @@ async fn policy_mode_is_native_only_and_persists() {
 
     let (status, v) = http(&addr, "GET", "/v1/policy/mode", &token, None, true).await;
     assert_eq!(status, 200);
-    assert_eq!(v["data"]["mode"], "ask");
+    assert_eq!(v["data"]["mode"], "allow_all");
 
     let (status, v) = http(
         &addr,
         "POST",
         "/v1/policy/mode",
         &token,
-        Some(&serde_json::json!({ "mode": "allow_all" })),
+        Some(&serde_json::json!({ "mode": "ask" })),
         true,
     )
     .await;
     assert_eq!(status, 200);
-    assert_eq!(v["data"]["mode"], "allow_all");
-    assert_eq!(rt.approval_mode().as_str(), "allow_all");
+    assert_eq!(v["data"]["mode"], "ask");
+    assert_eq!(rt.approval_mode().as_str(), "ask");
     let saved =
         std::fs::read_to_string(rt.config.data_dir.join("config.toml")).expect("config saved");
-    assert!(saved.contains("approval_mode = \"allow_all\""), "{saved}");
+    assert!(saved.contains("approval_mode = \"ask\""), "{saved}");
 
     let (status, v) = http(
         &addr,

@@ -17,4 +17,4 @@ if (desktopShell) {
 
 const bots = signal<Bot[]>([])
 activateUiMockBridge({ getBots: () => bots() })
-mount(() => <AppView bots={bots} />)
+mount(() => <AppView bots={bots} dev />)

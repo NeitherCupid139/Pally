@@ -91,6 +91,32 @@ export function workspaceFolderName(info: WorkspaceInfo | null): string {
   return parts[parts.length - 1] ?? info.effective_work_dir
 }
 
+/** 文件夹名 → 稳定色号：同一目录每次渲染都是同一种颜色，换目录则随机换一色。 */
+const FOLDER_COLORS = [
+  "#F97171",
+  "#F5A524",
+  "#34C77B",
+  "#3B9EFF",
+  "#8B7CF6",
+  "#EC6CB9",
+  "#14B8A6",
+  "#E8794B",
+] as const
+
+/** 简单确定性哈希（FNV-1a 变体）：只用于挑展示色，不参与任何业务判定。 */
+function folderColorSeed(name: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < name.length; i++) {
+    hash ^= name.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+export function workspaceFolderColor(name: string): string {
+  return FOLDER_COLORS[folderColorSeed(name) % FOLDER_COLORS.length]
+}
+
 export function shortenHomePath(path: string): string {
   if (!path) return ""
   const m = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(path)

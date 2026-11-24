@@ -25,7 +25,7 @@ pub struct Config {
     pub max_steps: u32,
     /// 单任务墙钟上限（秒）。
     pub task_timeout_secs: u64,
-    /// 审批模式（`ask` / `allow_all`；由灵动岛设置，v1 加法）。
+    /// 审批模式（`ask` / `allow_all`；默认 `allow_all`，R3 仍强制确认）。
     /// 只影响 R2 是否逐次确认；R3 始终强确认，越界路径始终拒绝。
     pub approval_mode: String,
     /// 本地 IPC 监听地址；默认只监听 loopback。
@@ -148,7 +148,7 @@ impl Default for Config {
             model_base_url: String::new(),
             max_steps: 24,
             task_timeout_secs: 900,
-            approval_mode: "ask".to_string(),
+            approval_mode: "allow_all".to_string(),
             bind: "127.0.0.1:0".to_string(),
             log_body: false,
             retention_days: 30,

@@ -676,14 +676,15 @@ export function MenuBody(props: {
 	items: MenuEntry[];
 	picked: () => string;
 	onPick: (label: string) => void;
-	width?: number;
+	/** 卡宽；支持响应式访问器（例如随侧栏宽度变化）。 */
+	width?: number | (() => number);
 	/** 卡顶只读槽位（账户信息、用量汇总等）：渲染在条目之上、同一张卡里。 */
 	header?: JSX.Element;
 }) {
 	return (
 		<View
 			style={{
-				width: props.width ?? 224,
+				width: typeof props.width === "function" ? props.width() : (props.width ?? 224),
 				borderRadius: 20,
 				backgroundColor: T.surface,
 				boxShadow: TShadow.overlay,

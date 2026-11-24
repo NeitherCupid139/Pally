@@ -5,7 +5,7 @@
 // - 自动增高有原生行为，无 `scrollHeight` 可读（C-4）。
 // - 滚到底用 `ref.scrollToEnd()`，不是 `scrollTo({top: scrollHeight})`。
 // - 录音波形 40 根按相位错开的原生 keyframes（C-3：呼吸感，不是均匀脉动）。
-// - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
+// - Composer 的「添加」菜单是画廊 KitPopover 等宽能力面板（C-8 已解除：点外部 / ESC 收起）。
 
 import { Input } from "nsh/base"
 import {
@@ -13,6 +13,7 @@ import {
   List,
   Text,
   View,
+  colorScheme,
   announce,
   computed,
   createAnimatedValue,
@@ -29,20 +30,21 @@ import {
 } from "nsh"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { surfacesForMessage } from "../a2ui/store"
-import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { KitPopover, StyledButton, T } from "../../../components/src/kit/kit"
 import { createPopup } from "../../../uisdk/src"
 import { Alert } from "../../../components/src/kit/kit-feedback"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import {
   bridgeStatus,
+  liveApprovals,
   liveTasks,
   requestUsageDaily,
   usageDaily,
   type TaskActivity,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
+import ContextMeter from "./ContextMeter"
 import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
@@ -56,17 +58,15 @@ import {
   createExitPresence,
 } from "../../../components/src/kit/motion"
 import { BubbleTail, FloatingBubbleRow, StreamWord, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
-import { T } from "../../../components/src/kit/kit"
-import { Icons } from "../../../components/src/Icons"
+import { Icons, type IconsName } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
-import ApprovalModePicker from "./ApprovalModePicker"
-import ContextMeter from "./ContextMeter"
 import WorkspacePicker, {
   clearWorkspaceError,
   pickWorkspace,
   refreshWorkspace,
   setWorkspace,
   workspaceErrorOf,
+  workspaceFolderColor,
   workspaceFolderName,
   workspaceOf,
 } from "./WorkspacePicker"
@@ -367,6 +367,114 @@ function BannerSlot(props: { open: () => boolean; children: JSX.Element }) {
   )
 }
 
+/** 输入框与「+」浮层共用同一道阴影，避免菜单像另一套卡片。 */
+const COMPOSER_PANEL_SHADOW =
+  "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)"
+
+type ComposerCapabilityId =
+  | "web-search"
+  | "plan"
+  | "schedule"
+  | "mail"
+  | "calendar"
+  | "health"
+  | "location"
+  | "connector"
+
+interface ComposerCapability {
+  id: ComposerCapabilityId
+  label: string
+  desc: string
+  icon: IconsName
+  color: string
+  promptPrefix: string
+}
+
+/** 「+」能力菜单条目：严格对齐 Pally 真实可用能力（不放未实现的文件上传/绘图入口）。 */
+const COMPOSER_CAPABILITIES: ComposerCapability[] = [
+  {
+    id: "web-search",
+    label: "网页搜索",
+    desc: "查找实时新闻与网页信息",
+    icon: "globe",
+    color: "#0EA5E9",
+    promptPrefix: "[使用网页搜索]",
+  },
+  {
+    id: "plan",
+    label: "先制定计划",
+    desc: "拆解步骤并在确认后执行",
+    icon: "list-checks",
+    color: "#8B5CF6",
+    promptPrefix: "[先制定计划并确认后再执行]",
+  },
+  {
+    id: "schedule",
+    label: "定时运行",
+    desc: "安排按周期自动执行的任务",
+    icon: "clock",
+    color: "#F59E0B",
+    promptPrefix: "[创建定时运行任务]",
+  },
+  {
+    id: "mail",
+    label: "查看邮件",
+    desc: "查询、总结或整理收件箱邮件",
+    icon: "mail",
+    color: "#3B82F6",
+    promptPrefix: "[结合邮件处理]",
+  },
+  {
+    id: "calendar",
+    label: "日程与提醒",
+    desc: "查看日程安排或创建提醒事项",
+    icon: "calendar",
+    color: "#F97316",
+    promptPrefix: "[结合日程与提醒事项处理]",
+  },
+  {
+    id: "health",
+    label: "健康",
+    desc: "关联并探索你的健康数据",
+    icon: "heart",
+    color: "#EF4444",
+    promptPrefix: "[结合健康数据分析]",
+  },
+  {
+    id: "location",
+    label: "当前位置",
+    desc: "结合所在城市与周边信息作答",
+    icon: "map-pin",
+    color: "#10B981",
+    promptPrefix: "[结合当前位置信息]",
+  },
+  {
+    id: "connector",
+    label: "连接应用",
+    desc: "接入本机或外部服务与工具",
+    icon: "plug",
+    color: "#6366F1",
+    promptPrefix: "[连接或使用外部应用]",
+  },
+]
+
+const COMPOSER_CAPABILITY_MAP: Record<ComposerCapabilityId, ComposerCapability> = Object.fromEntries(
+  COMPOSER_CAPABILITIES.map((item) => [item.id, item]),
+) as Record<ComposerCapabilityId, ComposerCapability>
+
+/** `#RRGGBB` → rgba 字符串（芯片浅底用）。 */
+function chipRgb(hex: string): { r: number; g: number; b: number } {
+  const n = parseInt(hex.slice(1), 16)
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
+}
+
+/** 深色外观下把芯片主色往亮里调一档（与 kit 深色 soft 色的口径一致）。 */
+function chipColorForDark(hex: string): string {
+  const { r, g, b } = chipRgb(hex)
+  const lift = (v: number) => Math.round(v + (255 - v) * 0.32)
+  return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`
+}
+
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
@@ -416,8 +524,41 @@ function Composer(props: {
   const multiline = () => text().includes("\n") || inputContentH() > lineH() * 2.5
   /** 添加菜单开合走 uisdk 的 popup 行为。 */
   const menu = createPopup()
-  /** KitPopover 的锚点（Add 钮的包壳）。 */
-  const anchor = signal<ViewRef | null>(null)
+  /** KitPopover 的锚点与实测宽：锚在整个输入框容器上，使浮层与输入框等宽对齐。 */
+  const composerAnchor = signal<ViewRef | null>(null)
+  const composerW = signal(0)
+  /** 已选中的能力小标签（挂在输入框内，发送时拼入指令并清空）。 */
+  const activeTags = signal<ComposerCapabilityId[]>([])
+  const hasTag = (id: ComposerCapabilityId) => activeTags().includes(id)
+  const toggleTag = (id: ComposerCapabilityId) => {
+    activeTags.update((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
+    menu.setOpen(false)
+    inputRef()?.focus()
+  }
+  const removeTag = (id: ComposerCapabilityId) => {
+    activeTags.update((list) => list.filter((x) => x !== id))
+  }
+  const hasComposerTags = () => !!workspaceOf(props.bot().id)?.is_custom || activeTags().length > 0
+  /** 项目芯片的颜色：目录名稳定取色，深色外观下提亮以保对比（只影响展示）。 */
+  const workspaceChipColor = () => {
+    const name = workspaceFolderName(workspaceOf(props.bot().id))
+    const raw = workspaceFolderColor(name)
+    return colorScheme() === "dark" ? chipColorForDark(raw) : raw
+  }
+  const workspaceChipBg = () => {
+    const c = workspaceChipColor()
+    const { r, g, b } = chipRgb(c)
+    return colorScheme() === "dark"
+      ? `rgba(${r}, ${g}, ${b}, 0.16)`
+      : `rgba(${r}, ${g}, ${b}, 0.10)`
+  }
+  const workspaceChipHoverBg = () => {
+    const c = workspaceChipColor()
+    const { r, g, b } = chipRgb(c)
+    return colorScheme() === "dark"
+      ? `rgba(${r}, ${g}, ${b}, 0.26)`
+      : `rgba(${r}, ${g}, ${b}, 0.18)`
+  }
   /** 输入框文字的唯一写入口：同步进按助理的草稿（空串清除）。
    *  编辑回填 / 快捷短语 / 手打都走这里，切走再回来不丢；改动合并落盘。 */
   const setText = (v: string) => {
@@ -467,10 +608,12 @@ function Composer(props: {
     inputRef()?.focus()
   })
 
-  // 切助理：换回那个助理留下的草稿（没有就是空框）并停止进行中的语音输入。
+  // 切助理：换回那个助理留下的草稿（没有就是空框），清空未发的能力标签并收起菜单。
   effect(() => {
     const id = props.bot().id
     voice.cancel()
+    menu.setOpen(false)
+    activeTags.set([])
     text.set(COMPOSER_DRAFTS.get(id) ?? "")
   })
 
@@ -489,24 +632,18 @@ function Composer(props: {
     if (!textEnabled()) return
     if (!text().trim()) return
     const value = text().trim()
-    props.onSend(value)
+    const tags = activeTags()
+    const prefix = tags.map((id) => COMPOSER_CAPABILITY_MAP[id].promptPrefix).join(" ")
+    props.onSend(prefix ? `${prefix}\n${value}` : value)
     // 记进发送历史：点「历史」能把它调回输入框（发错一句不用手打）。
     pushSendHistory(props.bot().id, value)
     setText("")
+    if (tags.length > 0) activeTags.set([])
   }
   const onPressVoice = () => {
     if (!voiceEnabled() && !recording()) return
     menu.setOpen(false)
     voice.tapMic()
-  }
-  // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
-  // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
-  const pick = (k: "app" | "schedule") => {
-    menu.setOpen(false)
-    // 追加到现有草稿后面，不覆盖：用户已经打了一半的字不该被模板清空
-    // （2026-11-17 修）。
-    if (k === "app") setText(text() ? `${text()}帮我把 Notion 连上，这样你就能 ` : "帮我把 Notion 连上，这样你就能 ")
-    if (k === "schedule") setText(text() ? `${text()}每周一早上 9 点，` : "每周一早上 9 点，")
   }
 
   // 幽灵补全：输入框为空、文本输入已解锁且存在预设建议时生效，按 Tab 补全并聚焦输入框。
@@ -554,53 +691,23 @@ function Composer(props: {
     return q.text.length > 60 ? `${q.text.slice(0, 60)}…` : q.text
   }
 
-  /** 左侧按钮：常态「添加」（带附件菜单），录音中原地切换为「取消语音」。 */
+  /** 左侧按钮：常态「添加」（展开与输入框等宽的能力浮层），录音中原地切换为「取消语音」。 */
   const addButton = (
     <If
       when={recording()}
       else={
-        <View style={{ position: "relative" }}>
-          {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮 */}
-          <View ref={(node) => anchor.set(node)}>
-            <StyledButton
-              label="添加"
-              icon="plus"
-              iconOnly
-              variant={3}
-              size="lg"
-              disabled={() => !addEnabled()}
-              onPress={() => {
-                if (!addEnabled()) return
-                menu.toggle()
-              }}
-            />
-          </View>
-          <KitPopover
-            open={menu.open}
-            anchor={anchor}
-            width={224}
-            placement="top"
-            align="start"
-            onClose={() => menu.setOpen(false)}
-          >
-            <MenuBody
-              items={[
-                { label: "选择项目文件夹", icon: "folder" },
-                { label: "连接应用", icon: "plug" },
-                { label: "定时运行", icon: "calendar" },
-              ]}
-              picked={() => ""}
-              onPick={(label) => {
-                if (label === "选择项目文件夹") {
-                  menu.setOpen(false)
-                  void pickWorkspace(props.bot().id)
-                  return
-                }
-                pick(label === "连接应用" ? "app" : "schedule")
-              }}
-            />
-          </KitPopover>
-        </View>
+        <StyledButton
+          label="添加"
+          icon="plus"
+          iconOnly
+          variant={3}
+          size="lg"
+          disabled={() => !addEnabled()}
+          onPress={() => {
+            if (!addEnabled()) return
+            menu.toggle()
+          }}
+        />
       }
     >
       <StyledButton
@@ -669,6 +776,7 @@ function Composer(props: {
               }}
               style={{
                 width: "100%",
+                backgroundColor: T.surface,
                 fontSize: 15.5 * fontScale(),
                 lineHeight: 22 * fontScale(),
                 textAlignVertical: "center",
@@ -769,7 +877,7 @@ function Composer(props: {
         <StyledButton
           label={() => SEND_LABEL[mode()]}
           icon={() => SEND_ICON[mode()]}
-          variant={7}
+          variant={0}
           iconOnly
           size="lg"
           onPress={() => {
@@ -866,105 +974,274 @@ function Composer(props: {
           onClose={() => clearWorkspaceError(props.bot().id)}
         />
       </BannerSlot>
-      {/* 已绑定自定义项目文件夹时在输入框上方展示紧凑芯片，方便直接切换或恢复默认。 */}
-      <If when={!!workspaceOf(props.bot().id)?.is_custom}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {/* 统一输入框：锚定与输入框等宽的「+」能力浮层；选中的项目文件夹与能力以小标签挂在输入框顶部。 */}
+      <View
+        ref={(node) => composerAnchor.set(node)}
+        onLayout={({ bounds }) => composerW.set(Math.round(bounds.size.width))}
+        style={{ width: "100%" }}
+      >
+        <VoiceBeam
+          level={voice.level}
+          processing={voice.processing}
+          active={voice.beamOpacity}
+          paused={() => !recording()}
+          radius={28}
+          style={{
+            borderWidth: 1,
+            borderColor: recording() ? "rgba(4,133,247,0.22)" : "rgba(0,0,0,0.08)",
+            backgroundColor: T.surface,
+            padding: 8,
+            boxShadow: COMPOSER_PANEL_SHADOW,
+          }}
+        >
+          {/* 已选项目文件夹与能力小标签：项目芯片不带「项目：」前缀、颜色随目录名稳定
+              取色，视觉与能力标签同级地排在输入文字上方；随时点 × 移除。 */}
+          <If when={hasComposerTags()}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 6,
+                paddingTop: 2,
+                paddingBottom: 6,
+              }}
+            >
+              <If when={!!workspaceOf(props.bot().id)?.is_custom}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    paddingLeft: 8,
+                    paddingRight: 4,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: workspaceChipColor(),
+                    backgroundColor: workspaceChipBg(),
+                    maxWidth: "100%",
+                  }}
+                >
+                  <View
+                    role="button"
+                    accessibilityLabel={`项目文件夹：${workspaceFolderName(workspaceOf(props.bot().id))}，点击切换`}
+                    onPress={() => void pickWorkspace(props.bot().id)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      minWidth: 0,
+                      flexShrink: 1,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Icons name="folder-open" size={12} color={workspaceChipColor()} />
+                    <Text style={{ fontSize: 12, fontWeight: "500", color: workspaceChipColor(), numberOfLines: 1 }}>
+                      {workspaceFolderName(workspaceOf(props.bot().id))}
+                    </Text>
+                  </View>
+                  <View
+                    role="button"
+                    accessibilityLabel="恢复默认工作区"
+                    onPress={() => void setWorkspace(props.bot().id, null)}
+                    style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
+                    hoverStyle={{ backgroundColor: workspaceChipHoverBg() }}
+                  >
+                    <Icons name="x" size={11} color={workspaceChipColor()} />
+                  </View>
+                </View>
+              </If>
+              <Each of={activeTags()} key={(id) => id}>
+                {(id) => (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      paddingLeft: 9,
+                      paddingRight: 5,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: T.border,
+                      backgroundColor: T.surfaceSecondary,
+                    }}
+                  >
+                    <Icons
+                      name={COMPOSER_CAPABILITY_MAP[id()].icon}
+                      size={12}
+                      color={COMPOSER_CAPABILITY_MAP[id()].color}
+                    />
+                    <Text style={{ fontSize: 12, fontWeight: "500", color: T.foreground }}>
+                      {COMPOSER_CAPABILITY_MAP[id()].label}
+                    </Text>
+                    <View
+                      role="button"
+                      accessibilityLabel={`移除 ${COMPOSER_CAPABILITY_MAP[id()].label}`}
+                      onPress={() => removeTag(id())}
+                      style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
+                      hoverStyle={{ backgroundColor: T.defaultHover }}
+                    >
+                      <Icons name="x" size={11} color={T.muted} />
+                    </View>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
+          {/* 文字 ≥3 行：整宽输入在上，按钮行在下（添加左下、发送右下）。
+              短文本：保持原单行胶囊（添加 | 输入 | 发送）。两分支只挂其中一个，
+              Input / 语音态不重建，切换布局不丢焦点。 */}
+          <If
+            when={multiline()}
+            else={
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: text().includes("\n") ? "flex-end" : "center",
+                  gap: 8,
+                }}
+              >
+                {addButton}
+                {inputArea}
+                {sendButton}
+              </View>
+            }
+          >
+            <View style={{ flexDirection: "column", gap: 8 }}>
+              {inputArea}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 8,
+                }}
+              >
+                {addButton}
+                {sendButton}
+              </View>
+            </View>
+          </If>
+        </VoiceBeam>
+      </View>
+      <KitPopover
+        open={menu.open}
+        anchor={composerAnchor}
+        width={() => (composerW() > 0 ? composerW() : undefined)}
+        placement="top"
+        align="start"
+        offset={8}
+        onClose={() => menu.setOpen(false)}
+      >
+        <View
+          style={{
+            width: "100%",
+            borderRadius: 20,
+            borderWidth: 1,
+            borderColor: T.border,
+            backgroundColor: T.surface,
+            padding: 6,
+            gap: 2,
+            boxShadow: COMPOSER_PANEL_SHADOW,
+          }}
+        >
+          {/* 项目文件夹：直接唤起本机目录选择器，选中后以小标签挂入输入框。 */}
           <View
+            role="button"
+            accessibilityLabel="选择项目文件夹"
+            onPress={() => {
+              menu.setOpen(false)
+              void pickWorkspace(props.bot().id)
+            }}
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
-              paddingLeft: 10,
-              paddingRight: 6,
-              paddingVertical: 4,
-              borderRadius: 999,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.08)",
-              backgroundColor: "rgba(0,0,0,0.03)",
-              maxWidth: "100%",
+              gap: 10,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderRadius: 12,
+              cursor: "pointer",
+              ...MOTION_FEEDBACK,
             }}
+            hoverStyle={{ backgroundColor: T.surfaceSecondary }}
+            activeStyle={{ backgroundColor: T.defaultBg, transform: [{ scale: 0.995 }] }}
+            focusStyle={{ boxShadow: FOCUS_RING }}
           >
-            <View
-              role="button"
-              accessibilityLabel={`项目文件夹：${workspaceFolderName(workspaceOf(props.bot().id))}，点击切换`}
-              onPress={() => void pickWorkspace(props.bot().id)}
+            <View style={{ width: 20, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <Icons
+                name={workspaceOf(props.bot().id)?.is_custom ? "folder-open" : "folder"}
+                size={17}
+                color={T.foreground}
+              />
+            </View>
+            <Text style={{ fontSize: 14, fontWeight: "500", color: T.foreground, flexShrink: 0 }}>
+              {"选择项目文件夹"}
+            </Text>
+            <Text
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
+                flex: 1,
                 minWidth: 0,
-                flexShrink: 1,
-                cursor: "pointer",
+                fontSize: 13.5,
+                color: T.muted,
+                numberOfLines: 1,
               }}
             >
-              <Icons name="folder-open" size={12} color="rgba(0,0,0,0.55)" />
-              <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.72)", numberOfLines: 1 }}>
-                {`项目：${workspaceFolderName(workspaceOf(props.bot().id))}`}
-              </Text>
-            </View>
-            <View
-              role="button"
-              accessibilityLabel="恢复默认工作区"
-              onPress={() => void setWorkspace(props.bot().id, null)}
-              style={{ padding: 2, borderRadius: 999, cursor: "pointer" }}
-              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
-            >
-              <Icons name="x" size={11} color="rgba(0,0,0,0.45)" />
-            </View>
+              {workspaceOf(props.bot().id)?.is_custom
+                ? `当前：${workspaceFolderName(workspaceOf(props.bot().id))} · 点击切换目录`
+                : "绑定本地目录，在项目中开始工作"}
+            </Text>
+            <If when={!!workspaceOf(props.bot().id)?.is_custom}>
+              <Icons name="check" size={14} color={T.accent} />
+            </If>
           </View>
+          <Each of={COMPOSER_CAPABILITIES} key={(item) => item.id}>
+            {(item) => (
+              <View
+                role="button"
+                accessibilityLabel={`${item().label} ${item().desc}`}
+                onPress={() => toggleTag(item().id)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  cursor: "pointer",
+                  ...MOTION_FEEDBACK,
+                }}
+                hoverStyle={{ backgroundColor: T.surfaceSecondary }}
+                activeStyle={{ backgroundColor: T.defaultBg, transform: [{ scale: 0.995 }] }}
+                focusStyle={{ boxShadow: FOCUS_RING }}
+              >
+                <View style={{ width: 20, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <Icons name={item().icon} size={17} color={item().color} />
+                </View>
+                <Text style={{ fontSize: 14, fontWeight: "500", color: T.foreground, flexShrink: 0 }}>
+                  {item().label}
+                </Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: 13.5,
+                    color: T.muted,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {item().desc}
+                </Text>
+                <If when={hasTag(item().id)}>
+                  <Icons name="check" size={14} color={item().color} />
+                </If>
+              </View>
+            )}
+          </Each>
         </View>
-      </If>
-      {/* 统一输入框：语音输入直接在同一胶囊内点亮 VoiceBeam 底部光晕、逐字流式转写与 5 根声波按钮，不切换成独立弹窗卡片。 */}
-      <VoiceBeam
-        level={voice.level}
-        processing={voice.processing}
-        active={voice.beamOpacity}
-        paused={() => !recording()}
-        radius={28}
-        style={{
-          borderWidth: 1,
-          borderColor: recording() ? "rgba(4,133,247,0.22)" : "rgba(0,0,0,0.08)",
-          backgroundColor: T.surface,
-          padding: 8,
-          boxShadow:
-            "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
-        }}
-      >
-        {/* 文字 ≥3 行：整宽输入在上，按钮行在下（添加左下、发送右下）。
-            短文本：保持原单行胶囊（添加 | 输入 | 发送）。两分支只挂其中一个，
-            Input / 语音态不重建，切换布局不丢焦点。 */}
-        <If
-          when={multiline()}
-          else={
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: text().includes("\n") ? "flex-end" : "center",
-                gap: 8,
-              }}
-            >
-              {addButton}
-              {inputArea}
-              {sendButton}
-            </View>
-          }
-        >
-          <View style={{ flexDirection: "column", gap: 8 }}>
-            {inputArea}
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingHorizontal: 8,
-              }}
-            >
-              {addButton}
-              {sendButton}
-            </View>
-          </View>
-        </If>
-      </VoiceBeam>
+      </KitPopover>
     </View>
   )
 }
@@ -1683,7 +1960,7 @@ export default function Chat(props: {
     return () => clearTimeout(t)
   })
 
-  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成操作确认 + 上下文。
+  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成项目文件夹与上下文入口之外的其余设置。
   //（任务行在右侧工作台；执行记录在任务详情页里看。）
   /** 灵动岛展开归 uisdk 的 popup（窄屏 / 切助理会收起）。 */
   const island = createPopup()
@@ -1692,11 +1969,10 @@ export default function Chat(props: {
     const d = usageDaily()
     return d && d.botId === bot().id ? d.context : null
   }
-  // 展开岛时按需拉一次用量：ContextMeter 只用其中的 context 段。
+  // 展开态 ContextMeter 按当前助理拉用量，提前热身一次。
   effect(() => {
-    if (!island.open()) return
     const id = bot().id
-    if (id) requestUsageDaily(id, 15 * 7)
+    if (id && bridgeStatus() === "online") requestUsageDaily(id, 15 * 7)
   })
   /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。
    *  `computed` 缓存：此前每条消息的 `<Avatar>` 都会重新 filter+sort 全部任务。 */
@@ -1836,6 +2112,27 @@ export default function Chat(props: {
   const islandLabel = () =>
     bridgeStatus() === "online" && botActivity() ? "任务" : bot().name
 
+  /** 当前助理的待确认数（审批卡与任务行也读同一份桥快照）。 */
+  const islandPending = computed(() => {
+    const ids = new Set(
+      liveTasks()
+        .filter((task) => task.state === "waiting_approval")
+        .map((task) => task.id),
+    )
+    return liveApprovals().filter((a) => ids.size === 0 || ids.has(a.task_id)).length
+  })
+  /** 紧凑态的第二行摘要：仅在离线 / 待确认 / 进行中时展示；空闲态靠状态灯表达，不占文案。 */
+  const islandPulse = () => {
+    if (bridgeStatus() === "offline") return "离线"
+    if (islandPending() > 0) return `${islandPending()} 项待确认`
+    const active = botActivity()
+    if (active) {
+      const label = workingStatusLabel(active)
+      return label || "等待确认"
+    }
+    return ""
+  }
+
   // 离线优先于 typing：桥掉线后 typing 是冻结的旧值，不可信。
   // 活动任务也算「工作中」：等审批时 typing 已收，但助理并没有停工。
   const st = () =>
@@ -1850,17 +2147,21 @@ export default function Chat(props: {
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
      这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
   const still = reduceMotion()
-  const ISLAND_COMPACT_H = 36
-  const ISLAND_COMPACT_R = 18
+  const ISLAND_COMPACT_H = 46
+  const ISLAND_COMPACT_R = 23
   const ISLAND_OPEN_R = 26
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
   /** 该助理绑定的 IM 通道（微信 / 飞书 / 钉钉徽标，im-providers 共享信号）。 */
   const imBadges = () => imProvidersForBot(bot().id)
+  /** 紧凑态状态胶囊算进岛宽，避免「N 项待确认」这类长文案被裁。 */
   const compactW = () =>
-    Math.min(264, Math.max(164, 92 + textW(islandLabel()) + imBadges().length * 23))
+    Math.min(
+      300,
+      Math.max(164, 92 + textW(islandLabel()) + textW(islandPulse()) * 0.62 + imBadges().length * 23),
+    )
   const openW = () => Math.min(380, windowSize().width - 24)
-  const openH = () => Math.min(400, windowSize().height * 0.65)
+  const openH = () => Math.min(430, windowSize().height * 0.72)
   /** 岛的三个尺寸用信号表达：状态一变就重绘一次（宽度/高度/圆角）。
    *  尺寸过渡交给宿主原生布局动画（animateLayout），UI 线程插值，
    *  不再逐帧从 JS 写这三个数。 */
@@ -1918,24 +2219,43 @@ export default function Chat(props: {
       void refreshWorkspace(id)
     }
   })
-  /** 紧凑态：头像 + 名字（跑任务时是「任务」）+ 状态灯。 */
+  /** 紧凑态：头像 + 名字（跑任务时是「任务」，非空闲时附第二行状态）+ IM 徽标 + 状态灯。 */
   const islandCompact = () => (
     <View
       style={{
         position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
         flexDirection: "row", alignItems: "center", justifyContent: "center",
-        gap: 7, paddingHorizontal: 12, pointerEvents: "none",
+        gap: 7, paddingHorizontal: 14, pointerEvents: "none",
       }}
     >
-      <Avatar look={bot()} size={22} state={botState} />
-      <Text
-        style={{
-          numberOfLines: 1, flexShrink: 1,
-          fontSize: 14, fontWeight: "600", letterSpacing: -0.14, color: "#050505",
-        }}
-      >
-        {islandLabel()}
-      </Text>
+      <Avatar look={bot()} size={24} state={botState} />
+      <View style={{ minWidth: 0, flexShrink: 1, gap: 1 }}>
+        <Text
+          style={{
+            numberOfLines: 1,
+            flexShrink: 1,
+            fontSize: 14,
+            fontWeight: "600",
+            letterSpacing: -0.14,
+            color: "#050505",
+          }}
+        >
+          {islandLabel()}
+        </Text>
+        <If when={!!islandPulse()}>
+          <Text
+            style={{
+              numberOfLines: 1,
+              flexShrink: 1,
+              fontSize: 10,
+              fontWeight: "500",
+              color: "rgba(0,0,0,0.46)",
+            }}
+          >
+            {islandPulse()}
+          </Text>
+        </If>
+      </View>
       {/* 绑定的 IM 通道徽标（优先真实品牌图标；未绑定不画，胶囊宽度已计入）。 */}
       <Each of={imBadges()} key={(p) => p}>
         {(p) => (
@@ -1968,12 +2288,12 @@ export default function Chat(props: {
     </View>
   )
 
-  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 操作确认 + 上下文（不再放模型选择）。 */
+  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 上下文点阵组件（ContextMeter）+ 当前工作项目文件夹。 */
   const islandExpanded = () => (
     <View
       style={{
         position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
-        flexDirection: "column", padding: 14, gap: 10,
+        flexDirection: "column", padding: 14, gap: 12,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -2001,14 +2321,23 @@ export default function Chat(props: {
         style={{ flex: 1, minHeight: 0 }}
         edge="#FFFFFF"
         scrollbar={false}
-        contentStyle={{ gap: 10, paddingBottom: 4 }}
+        contentStyle={{ gap: 12, paddingBottom: 4 }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-            操作确认
+            上下文占用
           </Text>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <ApprovalModePicker active={() => island.open()} />
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.06)",
+              backgroundColor: "rgba(0,0,0,0.02)",
+            }}
+          >
+            <ContextMeter context={islandContext} />
           </View>
         </View>
         <View style={{ gap: 6 }}>
@@ -2016,12 +2345,6 @@ export default function Chat(props: {
             项目文件夹
           </Text>
           <WorkspacePicker botId={() => bot().id} active={() => island.open()} />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-            上下文
-          </Text>
-          <ContextMeter context={islandContext} />
         </View>
       </ScrollShadow>
     </View>
@@ -2104,7 +2427,7 @@ export default function Chat(props: {
             </View>
           </If>
 
-          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开操作确认与上下文；
+          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开上下文占用与项目文件夹等设置；
               展开时由全屏透明层负责收起。 */}
           <View
             style={{
@@ -2123,10 +2446,18 @@ export default function Chat(props: {
                 island.open()
                   ? `${bot().name} 的动态`
                   : bridgeStatus() === "online" && botActivity()
-                    ? `${bot().name}，任务执行中，点击查看操作确认与上下文`
-                    : `${bot().name}，当前状态：${st().label}，点击查看操作确认与上下文`
+                    ? `${bot().name}，任务执行中，点击查看项目文件夹等设置`
+                    : `${bot().name}，当前状态：${st().label}，点击查看项目文件夹等设置`
               }
-              onPress={island.open() || props.onboarding?.() ? undefined : () => island.setOpen(true)}
+              onPress={
+                island.open() || props.onboarding?.()
+                  ? undefined
+                  : () => {
+                      const id = bot().id
+                      if (id && bridgeStatus() === "online") requestUsageDaily(id, 15 * 7)
+                      island.setOpen(true)
+                    }
+              }
               style={{
                 width: islandSize().w,
                 height: islandSize().h,

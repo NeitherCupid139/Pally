@@ -12,6 +12,7 @@ import { Text, View, effect, signal } from "nsh"
 import { Input } from "nsh/base"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { approvalIntent } from "./trace-rows"
 import {
   approvalDecision,
   bridgeReady,
@@ -61,17 +62,10 @@ export default function ApprovalDialog(props: {
     decideApproval(props.approval().id, approved, approved ? factor() || undefined : undefined)
   }
 
-  const heading = () => `批准风险 ${props.approval().risk} 的动作？`
+  const heading = () => "确认执行？"
   const body = () => {
     const a = props.approval()
-    const lines = [
-      `${a.action} · ${a.resource}`,
-      `过期 ${msgTime(a.expires_at) || "—"}${a.requires_second_factor ? " · 需二次认证" : ""}`,
-    ]
-    if (a.normalized_parameters_hash) {
-      lines.push(`参数哈希 ${a.normalized_parameters_hash.slice(0, 24)}`)
-    }
-    return lines.join("\n")
+    return `${approvalIntent(a.action, a.resource)}\n过期 ${msgTime(a.expires_at) || "—"}${a.requires_second_factor ? " · 需二次认证" : ""}`
   }
 
   return (

@@ -222,7 +222,7 @@ Scrollbar.setTheme({
   },
 })
 
-export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
+export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JSX.Element {
 
   // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
   // 免得已完成的用户每次启动都闪一下引导页）。与 `pally.bots` 合并读取，
@@ -1910,7 +1910,9 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
                 }
               : {
                   textEnabled: true,
-                  voiceEnabled: true,
+                  // `nsh run ui` 的开发宿主 Info.plist 没有语音识别用途描述，
+                  // 调原生 Speech 会被 TCC 直接 SIGABRT；正式壳已声明。
+                  voiceEnabled: !props.dev,
                   addEnabled: true,
                   lockedPlaceholder: null,
                 }
@@ -1953,7 +1955,6 @@ export function AppView(props: { bots?: Signal<Bot[]> } = {}): JSX.Element {
           onClose={closeSidePanel}
           desktop={desktop}
           bot={() => bot()}
-          bots={bots}
           connections={realConnections}
           setConnection={setConnection}
           navigation={() => sideNavigation()}

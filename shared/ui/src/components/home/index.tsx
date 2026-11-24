@@ -31,7 +31,6 @@ export default function Home(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。
    *  `tasks` 由 App 的 computed 算好（deriveTasks 全仓只跑一次，C-47）。 */
   tasks: () => Task[]
-  userName: () => string
   connections: () => Record<AppId, boolean>
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
@@ -277,10 +276,18 @@ export default function Home(props: {
                   letterSpacing: -0.68,
                 }}
               >
-                {editing()
-                  ? "自定义主页"
-                  : `${greet(now.getHours())}！${props.userName()}`}
+                {editing() ? "自定义主页" : `${greet(now.getHours())}！`}
               </Text>
+              <If when={compact() && !editing()}>
+                <StyledButton
+                  label="自定义主页"
+                  icon="sliders-horizontal"
+                  iconOnly
+                  variant={2}
+                  size="sm"
+                  onPress={() => editing.set(true)}
+                />
+              </If>
             </View>
           </View>
         </View>
@@ -324,33 +331,33 @@ export default function Home(props: {
           </View>
         )}
 
-        {/* 添加组件 / 完成：人工指示「设置按钮应该在这个卡片的最底部」——
-            2026-10-28 从页头右上角那块挪到内容最底下，单独一行居中。编辑态在
-            「完成」旁加一枚带文案的「添加组件」钮（点开画廊 Modal 选择，可连着加），
-            浏览态仍是那枚 Kit「自定义主页」玻璃档钮。 */}
-        <View style={{ marginTop: 28, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }}>
-          {editing() ? (
-            <>
+        {/* 添加组件 / 完成：全宽主页仍在内容最底部单独一行居中；负一屏（compact）
+            的浏览态入口已挪到问候语右侧的小图标钮，只有编辑态才在底部露出这两枚。 */}
+        <If when={!compact() || editing()}>
+          <View style={{ marginTop: 28, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }}>
+            {editing() ? (
+              <>
+                <StyledButton
+                  label="添加组件"
+                  icon="plus"
+                  variant={1}
+                  size="lg"
+                  onPress={() => pickerOpen.set(true)}
+                />
+                <StyledButton label="完成" icon="check" size="lg" onPress={() => editing.set(false)} />
+              </>
+            ) : (
               <StyledButton
-                label="添加组件"
-                icon="plus"
+                label="自定义主页"
+                icon="sliders-horizontal"
+                iconOnly
                 variant={1}
                 size="lg"
-                onPress={() => pickerOpen.set(true)}
+                onPress={() => editing.set(true)}
               />
-              <StyledButton label="完成" icon="check" size="lg" onPress={() => editing.set(false)} />
-            </>
-          ) : (
-            <StyledButton
-              label="自定义主页"
-              icon="sliders-horizontal"
-              iconOnly
-              variant={1}
-              size="lg"
-              onPress={() => editing.set(true)}
-            />
-          )}
-        </View>
+            )}
+          </View>
+        </If>
 
         {/* 添加组件弹窗（画廊 Modal 挂在根 surface 顶层）：列出未上主页的组件，
             点一下就追加到布局末尾、弹窗不关，可以连着加多个；底部带「恢复默认」。 */}

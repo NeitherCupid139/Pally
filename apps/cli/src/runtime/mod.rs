@@ -3318,6 +3318,7 @@ mod approval_resume_tests {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-g13-{}", uuid::Uuid::now_v7().simple())),
             model_provider: "faux".into(),
+            approval_mode: "ask".into(), // 显式要求审批，不依赖全局默认值
             ..Config::default()
         };
         Arc::new(Runtime::open(cfg).expect("runtime"))

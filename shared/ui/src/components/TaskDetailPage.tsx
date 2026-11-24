@@ -37,22 +37,10 @@ import {
 } from "../bridge"
 import ThoughtTrace from "./ThoughtTrace"
 import ApprovalDialog from "./ApprovalDialog"
-import { cardToolRows } from "./trace-rows"
+import { approvalIntent, cardToolRows } from "./trace-rows"
 import { planCardReply, type CardPlan } from "../card-directive"
-import { cardToText, weatherToText } from "../card-text"
 import { msgTime, uid } from "../lib"
 import type { Message } from "../data"
-
-/** 任务结果 → 可粘贴文本：正文 + 卡片确定性转写（与会话「导出对话」同一口径）。 */
-function resultTranscript(plan: CardPlan): string {
-  const parts: string[] = []
-  if (plan.text.trim() !== "") parts.push(plan.text)
-  for (const m of plan.messages) {
-    if (m.kind === "card") parts.push(cardToText(m.card))
-    else if (m.kind === "weather" && m.state === "ready" && m.data) parts.push(weatherToText(m.data))
-  }
-  return parts.join("\n\n")
-}
 
 /** 结果 → 卡片计划的内容缓存：同一段结果正文只拆一次。 */
 const PLAN_CACHE = new Map<string, CardPlan>()
@@ -308,7 +296,7 @@ export default function TaskDetailPage(props: {
                   <If when={clearable()}>
                     <StyledButton
                       label="清除会话"
-                      variant={4}
+                      variant={5}
                       size="sm"
                       onPress={() => clearTaskSession(task()?.id ?? "")}
                     />
@@ -357,8 +345,8 @@ export default function TaskDetailPage(props: {
               <If when={!!approval()}>
                 <Alert
                   status="warning"
-                  title={`等待你确认 · 风险 ${approval()!.risk}`}
-                  description={`${approval()!.action} · ${approval()!.resource}`}
+                  title="等待你确认"
+                  description={approvalIntent(approval()!.action, approval()!.resource)}
                   width="100%"
                   action={
                     <StyledButton
@@ -400,7 +388,7 @@ export default function TaskDetailPage(props: {
                 />
               </If>
 
-              {/* 5. 最终写出来的正文结果（放在步骤之后，按自然顺序收尾） */}
+              {/* 5. 最终写出来的正文结果（只留正文，不加标题与复制按钮） */}
               <If when={hasResultText()}>
                 <View
                   style={{
@@ -410,24 +398,8 @@ export default function TaskDetailPage(props: {
                     backgroundColor: T.surface,
                     boxShadow: TShadow.surface,
                     padding: 14,
-                    gap: 10,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: T.muted, flex: 1 }}>
-                      最终结果
-                    </Text>
-                    <StyledButton
-                      label="复制"
-                      variant={4}
-                      size="sm"
-                      onPress={() =>
-                        void Clipboard.writeText(resultTranscript(resultPlan())).then(() =>
-                          announce("已复制结果"),
-                        )
-                      }
-                    />
-                  </View>
                   <Markdown
                     markdown={resultPlan().text}
                     selectable

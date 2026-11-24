@@ -113,8 +113,6 @@ export default function SidePanel(props: {
   desktop: boolean | (() => boolean)
   /** 当前助理（工作台的屏幕与当前任务作用对象；通讯页绑定的落点）。 */
   bot?: () => Bot | undefined
-  /** 全量助理列表（通讯页平台卡上解析绑定归属的名字）。 */
-  bots?: () => Bot[]
   /** 与设置 → 连接器同一份真源。 */
   connections: () => Record<AppId, boolean>
   setConnection: (app: AppId, on: boolean) => void
@@ -363,7 +361,7 @@ export default function SidePanel(props: {
           </If>
           <If when={!!visited().comms}>
             <PanelPage id="comms" page={page} dir={slideDir}>
-              <CommsPage bot={props.bot} bots={props.bots} />
+              <CommsPage bot={props.bot} />
             </PanelPage>
           </If>
 

@@ -3,11 +3,8 @@
 // 视觉规格（复刻参考图）：
 // - 两行两列（2×2 共 4 张），随当前所选分类（全部 / 本机与邮件 / 国内生活 /
 //   文档协作 / 研发工具 / 商业与全球）切换不同的推荐组合；
-// - 单卡：纯白圆角外框（borderRadius 16、内边距 5、柔和浅影）+ 顶部浅灰凹陷舞台
-//   （#F6F6F7、borderRadius 12、高 96）；舞台中央由 92×92 <Canvas> 绘制两道同心
-//   圆角方框光环、底部彩色柔光、52×52 斜向三色渐变主圆角方块、36×36 内嵌深色凹槽
-//   以及带立体投影的纯白 3D 矢量图标（含折角文档 doc-fold 与双人菱形合作 partnership）；
-// - 底部：单行加粗标题 + 18×18 圆形肖像头像徽章 + 作者/来源名 +「·」+ 时间或「已连接」状态。
+// - 单卡：纯白圆角外框 + 浅灰舞台 + <Canvas> 3D 图标；
+// - 底部：黑色应用名 + 一行介绍 + 整宽「连接」按钮，不再显示助理头像、作者或时间。
 
 import {
   Canvas,
@@ -17,11 +14,9 @@ import {
   type CanvasRenderingContext2D,
   type CanvasSize,
 } from "nsh"
-import { Button } from "nsh/base"
+import { StyledButton } from "../../../components/src/kit/kit"
 import type { FaceId } from "../../../components/src/kit/agent-face-portraits"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
-import type { AppCategory, AppId } from "../data"
-import Avatar from "./Avatar"
+import { APPS, type AppCategory, type AppId } from "../data"
 
 export type FeaturedGlyphKind =
   | "doc-fold"
@@ -662,26 +657,14 @@ function FeaturedAppCard(props: {
   item: () => FeaturedAppItem
   connected: () => boolean
   pending: () => boolean
-  onPress: () => void
+  onConnect: () => void
 }) {
-  const statusText = () =>
-    props.pending()
-      ? "授权中…"
-      : props.connected()
-        ? "已连接"
-        : props.item().meta
-
-  const statusColor = () =>
-    props.pending()
-      ? "#0485F7"
-      : props.connected()
-        ? "#1F8A47"
-        : "rgba(20, 20, 22, 0.45)"
+  const appName = () => APPS[props.item().appId].name
+  const buttonLabel = () =>
+    props.pending() ? "授权中…" : props.connected() ? "已连接" : "连接"
 
   return (
-    <Button
-      accessibilityLabel={`${props.item().title} · ${props.item().author}`}
-      onPress={props.onPress}
+    <View
       style={{
         flex: 1,
         minWidth: 0,
@@ -695,18 +678,8 @@ function FeaturedAppCard(props: {
         paddingBottom: 11,
         gap: 9,
         alignItems: "stretch",
-        ...MOTION_FEEDBACK,
       }}
-      hoverStyle={{
-        borderColor: "rgba(0, 0, 0, 0.13)",
-        boxShadow: "0 6px 16px -6px rgba(0, 0, 0, 0.09), 0 2px 4px rgba(0, 0, 0, 0.04)",
-      }}
-      activeStyle={{
-        transform: [{ scale: 0.985 }],
-      }}
-      focusStyle={{ boxShadow: FOCUS_RING }}
     >
-      {/* 顶部浅灰凹陷舞台 */}
       <View
         style={{
           width: "100%",
@@ -724,72 +697,39 @@ function FeaturedAppCard(props: {
         />
       </View>
 
-      {/* 底部标题 + 圆形肖像头像 + 作者与时间/状态 */}
-      <View style={{ paddingHorizontal: 6, gap: 5 }}>
+      <View style={{ paddingHorizontal: 6, gap: 6 }}>
         <Text
           style={{
             numberOfLines: 1,
-            fontSize: 12.5,
-            lineHeight: 16.5,
+            fontSize: 13,
+            lineHeight: 17,
             fontWeight: "600",
             letterSpacing: -0.15,
             color: "#141416",
           }}
         >
+          {appName()}
+        </Text>
+        <Text
+          style={{
+            numberOfLines: 2,
+            fontSize: 11.5,
+            lineHeight: 15,
+            color: "rgba(20, 20, 22, 0.52)",
+          }}
+        >
           {props.item().title}
         </Text>
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <View
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: 9,
-              overflow: "hidden",
-              backgroundColor: props.item().avatarBg,
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <Avatar
-              look={{ face: props.item().face, expression: props.item().expression }}
-              size={18}
-            />
-          </View>
-
-          <Text
-            style={{
-              flexShrink: 1,
-              numberOfLines: 1,
-              fontSize: 11,
-              lineHeight: 14.5,
-              fontWeight: "500",
-              color: "rgba(20, 20, 22, 0.66)",
-            }}
-          >
-            {props.item().author}
-          </Text>
-
-          <Text style={{ fontSize: 11, lineHeight: 14.5, color: "rgba(20, 20, 22, 0.30)" }}>
-            ·
-          </Text>
-
-          <Text
-            style={{
-              flexShrink: 0,
-              numberOfLines: 1,
-              fontSize: 11,
-              lineHeight: 14.5,
-              fontWeight: props.connected() ? "600" : "400",
-              color: statusColor(),
-            }}
-          >
-            {statusText()}
-          </Text>
-        </View>
+        <StyledButton
+          label={buttonLabel}
+          variant={0}
+          size="sm"
+          stretch
+          disabled={() => props.pending() || props.connected()}
+          onPress={props.onConnect}
+        />
       </View>
-    </Button>
+    </View>
   )
 }
 
@@ -798,7 +738,7 @@ export function FeaturedAppsGrid(props: {
   category: () => AppCategory | "all"
   connections: () => Record<AppId, boolean>
   pending: (app: AppId) => boolean
-  onToggle: (app: AppId) => void
+  onConnect: (app: AppId) => void
 }) {
   const items = () => FEATURED_APPS_BY_CATEGORY[props.category()] ?? FEATURED_APPS_BY_CATEGORY.all
   const row1 = () => [items()[0], items()[1]] as const
@@ -809,7 +749,7 @@ export function FeaturedAppsGrid(props: {
       item={slot}
       connected={() => !!props.connections()[slot().appId]}
       pending={() => props.pending(slot().appId)}
-      onPress={() => props.onToggle(slot().appId)}
+      onConnect={() => props.onConnect(slot().appId)}
     />
   )
 

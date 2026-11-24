@@ -13,6 +13,7 @@ import { Clipboard, Text, View, announce, computed, createAnimatedValue, createM
 import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
+import { approvalIntent } from "./trace-rows"
 import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { KitPopover, T, TShadow } from "../../../components/src/kit/kit"
@@ -602,19 +603,13 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
   })
 
   const optionOf = (a: LiveApproval): ChoiceRecommendation => {
-    const detail = `${a.action} · ${a.resource}`
+    const detail = approvalIntent(a.action, a.resource)
     return {
       key: a.id,
       body: (
-        <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: 13, lineHeight: 21, color: T.foreground, opacity: 0.75 }}>
-            {detail}
-          </Text>
-          <Text style={{ fontSize: 12, lineHeight: 17, color: T.foreground, opacity: 0.55 }}>
-            {`过期 ${msgTime(a.expires_at) || "—"}`}
-            {a.requires_second_factor ? " · 需二次认证" : ""}
-          </Text>
-        </View>
+        <Text style={{ fontSize: 13, lineHeight: 21, color: T.foreground, opacity: 0.78 }}>
+          {detail}
+        </Text>
       ),
       short: detail,
       cta: "去审批",
@@ -645,7 +640,7 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
         }
       >
         <ChoiceCard
-          title={`需要你确认 · 风险 ${approval()!.risk}`}
+          title="需要你确认"
           options={[optionOf(approval()!)]}
           onAccept={() => {
             const a = approval()

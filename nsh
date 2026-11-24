@@ -270,7 +270,22 @@ EOF
       gallery)
         shift
         echo "🎨 启动 apps/gallery 组件画廊..."
-        exec "$REAL_NSH" run "$REPO_ROOT/apps/gallery" "$@"
+        # 同 ui：0.6.0 开发宿主单帧上限 16 MiB，gallery debug 包（16.0 MB bytecode
+        # + bundle.js.map）超限后宿主连上即断、无限重连。默认走 `--release`
+        # 去掉行表与 source map，需要错误栈行号时显式传 `--debug`。
+        gallery_args=()
+        gallery_release=1
+        for gallery_arg in "$@"; do
+          case "$gallery_arg" in
+            --debug) gallery_release=0 ;;
+            --release) gallery_release=0; gallery_args+=("$gallery_arg") ;;
+            *) gallery_args+=("$gallery_arg") ;;
+          esac
+        done
+        if [ "$gallery_release" = 1 ]; then
+          gallery_args+=(--release)
+        fi
+        exec "$REAL_NSH" run "$REPO_ROOT/apps/gallery" "${gallery_args[@]}"
         ;;
 
       *)

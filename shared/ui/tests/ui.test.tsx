@@ -97,6 +97,17 @@ import { deficitReport } from "../../components/src/kit/kit-deficit"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { CARD_MEDIUM_MIN_WIDTH, canFitMediumCard, dayDividerLabel, messageRowLayout, resolveWidgetCardSize, sameLocalDay } from "../src/message-layout"
 import { previousUserPrompt, quotePrefix, stripQuotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
+import {
+  SPREAD_BREAKPOINT,
+  durationFor,
+  easeInOut,
+  easeOut,
+  isCompactStage,
+  poseFor,
+  settle,
+  spreadDimensions,
+} from "../src/components/JournalSpreadCarousel"
+import { journalBookSize } from "../src/components/JournalBook"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const DEV_ENTRY = new URL("../DevApp.tsx", import.meta.url).pathname
@@ -308,21 +319,25 @@ test("连接器名单只在 iOS 追加 Apple 健康", () => {
   expect(connectorApps("ios").length).toBe(connectorApps("macos").length + 1)
 })
 
-test("对话页灵动岛展开是操作确认 + 上下文（不再有模型选择 / Token / 活跃度热力图）", async () => {
+test("对话页灵动岛展开是上下文组件 + 项目文件夹（不再有今日用量 / 模型选择 / 审批模式）", async () => {
   // passOnboarding 已建好助理并停在它的会话页（桌面尺寸）。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passOnboarding(app)
 
-  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 模型
-  // 选择 + 上下文计量；任务行在右侧工作台，执行记录在任务详情页里）。
+  // 紧凑态灵动岛不再展示「上下文 XX%」和「空闲」文字，也无外圈进度条（空闲只看状态灯）。
+  expect(app.texts().some((t) => /^上下文\s+\d+%$/.test(t))).toBe(false)
+  expect(app.texts().includes("空闲")).toBe(false)
+
+  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛。
   await app.press("Alex >> nth=1")
-  // 没有用量数据时 ContextMeter 是空态。
-  await app.waitFor("暂无上下文数据")
+  await app.waitFor("上下文占用")
   const texts = app.texts().join(" ")
   expect(texts.includes("模型")).toBe(false)
-  expect(texts.includes("上下文")).toBe(true)
-  expect(texts.includes("操作确认")).toBe(true)
-  expect(texts.includes("操作前询问")).toBe(true)
+  expect(texts.includes("上下文占用")).toBe(true)
+  expect(texts.includes("项目文件夹")).toBe(true)
+  expect(texts.includes("今日用量")).toBe(false)
+  expect(texts.includes("对话次数")).toBe(false)
+  expect(texts.includes("操作前询问")).toBe(false)
   expect(texts.includes("Token")).toBe(false)
   expect(texts.includes("活跃度")).toBe(false)
   expect(texts.includes("时间线")).toBe(false)
@@ -3376,17 +3391,21 @@ test("账户菜单点击查看额度展示当前套餐、任务配额与模型�
   await app.waitFor("升级订阅计划")
 })
 
-test("任务页上方展示可编辑定时任务，记忆页不显示新建和刷新", async () => {
+test("任务页通过 Tab 切换普通任务与定时任务，记忆页不显示新建和刷新", async () => {
   const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passDevOnboarding(app)
 
   await app.press("打开右侧面板")
   await app.waitFor("工作台")
 
-  // 任务页上方展示定时任务，支持编辑与新建。
+  // 默认是普通任务页；切到「定时任务」Tab 后才出现定时任务，支持编辑与新建。
   await app.press("任务")
+  await app.waitFor("全部任务 · 2")
+  expect(app.shows("定时任务 · 2")).toBe(false)
+  await app.press("定时任务")
   await app.waitFor("定时任务 · 2")
   await app.waitFor("每日晨报摘要")
+  expect(app.shows("全部任务 · 2")).toBe(false)
 
   await app.press("每日晨报摘要")
   await app.waitFor("编辑定时任务")
@@ -3402,6 +3421,11 @@ test("任务页上方展示可编辑定时任务，记忆页不显示新建和�
   await app.press("保存")
   await app.waitFor("定时任务 · 3")
   await app.waitFor("每日站会纪要")
+
+  // 切回「普通任务」Tab：定时任务列表不再显示。
+  await app.press("普通任务")
+  await app.waitFor("全部任务 · 2")
+  expect(app.shows("每日站会纪要")).toBe(false)
 
   // 记忆页长期记忆与人格底稿不再显示「新建」与「刷新」。
   await app.press("记忆")
@@ -3988,14 +4012,15 @@ test("对话 + 菜单与灵动岛支持选择并重置项目文件夹", async ()
   const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passDevOnboarding(app)
 
-  // 从输入框左侧 + 菜单选择项目文件夹：输入框上方出现项目芯片，点 × 可恢复默认工作区。
+  // 从输入框左侧 + 菜单选择项目文件夹：输入框文字上方出现彩色项目芯片
+  //（只显示目录名，不带「项目：」前缀），点 × 可恢复默认工作区。
   await app.press("添加")
   await app.waitFor("选择项目文件夹")
   await app.press("选择项目文件夹")
-  await app.waitFor("项目：pally-demo", { timeout: 3000 })
+  await app.waitFor("pally-demo", { timeout: 3000 })
 
   await app.press("恢复默认工作区")
-  await app.waitUntil(() => !app.shows("项目：pally-demo"))
+  await app.waitUntil(() => !app.shows("pally-demo"))
 
   // 灵动岛展开态展示项目文件夹并支持选择与恢复默认。
   await app.press("Alex >> nth=1")
@@ -4005,4 +4030,96 @@ test("对话 + 菜单与灵动岛支持选择并重置项目文件夹", async ()
   await app.waitFor("pally-demo", { timeout: 3000 })
   await app.press("恢复默认")
   await app.waitUntil(() => app.texts().includes("默认工作区"))
+})
+
+test("JournalSpreadCarousel 几何与物理辅助函数：宽屏双页展开与窄屏单页自适应", () => {
+  expect(SPREAD_BREAKPOINT).toBe(520)
+  expect(isCompactStage(680)).toBe(false)
+  expect(isCompactStage(396)).toBe(true)
+  expect(isCompactStage(300)).toBe(true)
+
+  const wide = spreadDimensions(680, 560)
+  expect(wide.compact).toBe(false)
+  expect(wide.width).toBeGreaterThan(0)
+  expect(wide.height).toBeGreaterThan(0)
+
+  const narrow396 = spreadDimensions(396, 560)
+  expect(narrow396.compact).toBe(true)
+  expect(narrow396.width).toBeGreaterThanOrEqual(210)
+  expect(narrow396.width).toBeLessThanOrEqual(396 - 40)
+  expect(narrow396.height).toBeGreaterThanOrEqual(220)
+
+  const narrow300 = spreadDimensions(300, 500)
+  expect(narrow300.compact).toBe(true)
+  expect(narrow300.width).toBeGreaterThanOrEqual(210)
+  expect(narrow300.width).toBeLessThanOrEqual(300 - 40)
+  expect(narrow300.height).toBeGreaterThanOrEqual(220)
+
+  const centerWide = poseFor(0, 480, false)
+  expect(centerWide.x).toBe(0)
+  expect(centerWide.zIndex).toBe(100)
+  expect(centerWide.hidden).toBe(false)
+  expect(centerWide.scale).toBe(1)
+
+  const sideWide = poseFor(1, 480, false)
+  expect(sideWide.x).toBeGreaterThan(0)
+  expect(sideWide.scale).toBeLessThan(1)
+  expect(poseFor(8, 480, false).hidden).toBe(true)
+
+  const sideCompact = poseFor(-1, 320, true)
+  expect(sideCompact.x).toBeLessThan(0)
+  expect(sideCompact.scale).toBeLessThan(1)
+  expect(sideCompact.singleAngle).toBeGreaterThan(0)
+
+  expect(settle(1.2, 0, 5)).toBe(1)
+  expect(settle(1.2, 5, 5)).toBe(2)
+  expect(settle(0.1, -5, 5)).toBe(0)
+  expect(durationFor(0)).toBe(0)
+  expect(durationFor(1)).toBe(560)
+  expect(easeInOut(0)).toBe(0)
+  expect(easeInOut(1)).toBe(1)
+  expect(easeOut(0)).toBe(0)
+  expect(easeOut(1)).toBe(1)
+
+  const narrowBook = journalBookSize(300)
+  expect(narrowBook.height).toBe(Math.round((narrowBook.width * 60) / 49))
+  expect(narrowBook.width * 2 + narrowBook.gap).toBeLessThanOrEqual(280)
+
+  const wideBook = journalBookSize(420)
+  expect(wideBook.height).toBe(Math.round((wideBook.width * 60) / 49))
+  expect(wideBook.width).toBeGreaterThan(narrowBook.width)
+})
+
+test("记忆翻页手帐：打开长期记忆与人格底稿可切换翻页与瀑布流视图并支持搜索和返回书架", async () => {
+  const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passDevOnboarding(app)
+
+  await app.press("打开右侧面板")
+  await app.waitFor("工作台")
+  await app.press("记忆")
+
+  await app.waitFor("打开长期记忆")
+  await app.press("打开长期记忆")
+  await app.waitFor("书架")
+  await app.waitFor("翻页视图")
+  await app.waitFor("瀑布流视图")
+  expect(app.texts().includes("新建")).toBe(false)
+  expect(app.texts().includes("刷新")).toBe(false)
+
+  await app.press("搜索")
+  await app.waitFor("text:搜索记忆…")
+
+  await app.press("瀑布流视图")
+  await app.press("翻页视图")
+
+  await app.press("书架")
+  await app.waitFor("打开人格底稿")
+  await app.press("打开人格底稿")
+  await app.waitFor("书架")
+  await app.waitFor("翻页视图")
+  await app.waitFor("瀑布流视图")
+  expect(app.texts().includes("刷新")).toBe(false)
+
+  await app.press("瀑布流视图")
+  await app.press("翻页视图")
 })

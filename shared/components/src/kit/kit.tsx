@@ -180,27 +180,9 @@ export interface ButtonVariant {
 	border?: boolean;
 	/** 覆盖默认胶囊圆角（999）。 */
 	radius?: number;
-	/** 渐变背景（优先于 bg，bg 作为兜底色）。 */
-	bgImage?: string;
-	/** 悬停态渐变背景（缺省沿用 bgImage）。 */
-	hoverBgImage?: string;
-	/** 按压态渐变背景（缺省沿用 bgImage）。 */
-	pressedBgImage?: string;
-	/** 按钮外阴影。 */
-	shadow?: string;
-	/** 悬停态外阴影（缺省沿用 shadow）。 */
-	hoverShadow?: string;
-	/** 按压态外阴影（缺省沿用 shadow）。 */
-	pressedShadow?: string;
-	/** 内发光层（叠加在按钮顶层的 inset 阴影）。 */
-	innerGlow?: string;
-	/** 内发光层混合模式（默认 plus-lighter）。 */
-	innerGlowBlend?: "normal" | "plus-lighter" | "screen" | "overlay";
-	/** 顶部光泽高光渐变层（叠加在按钮顶层）。 */
-	topSheen?: string;
 }
 
-/** Button 的八档变体（bg / hover / pressed / 前景，outline 另有 1px 边框，光泽档带立体渐变与多层内外阴影）。
+/** Button 的七档变体（bg / hover / pressed / 前景，描边档另有 1px 边框）。
  * 每次读取按当前主题重算，避免在切主题时留下旧色。 */
 const buttonVariants = (): ButtonVariant[] => [
 	{ name: "主要", fg: T.accentFg, bg: T.accent, hover: T.accentHover, pressed: T.accentHover },
@@ -210,24 +192,6 @@ const buttonVariants = (): ButtonVariant[] => [
 	{ name: "幽灵", fg: T.foreground, bg: "transparent", hover: T.defaultBg, pressed: T.defaultBg },
 	{ name: "危险", fg: T.dangerFg, bg: T.danger, hover: T.dangerHover, pressed: T.dangerHover },
 	{ name: "柔和危险", fg: T.dangerSoftFg, bg: T.dangerSoft, hover: T.dangerSoftHover, pressed: T.dangerSoftHover },
-	{
-		name: "光泽",
-		fg: "#ffffff",
-		bg: "#128dff",
-		hover: "#2496ff",
-		pressed: "#0b7ee8",
-		bgImage: "linear-gradient(180deg, #3ba3ff 0%, #128dff 58%, #0a78e6 100%)",
-		hoverBgImage: "linear-gradient(180deg, #4fb0ff 0%, #2496ff 58%, #1084f2 100%)",
-		pressedBgImage: "linear-gradient(180deg, #248ff2 0%, #0b7ee8 58%, #0868cc 100%)",
-		shadow: "0 4px 12px -2px rgba(18,141,255,0.36), 0 1px 3px 0 rgba(0,0,0,0.14)",
-		hoverShadow: "0 6px 16px -2px rgba(18,141,255,0.44), 0 2px 5px 0 rgba(0,0,0,0.16)",
-		pressedShadow: "0 2px 6px -1px rgba(18,141,255,0.28), 0 1px 2px 0 rgba(0,0,0,0.14)",
-		innerGlow:
-			"inset 0 1.5px 2px 0 rgba(255,255,255,0.72), inset 0 -6px 12px 0 rgba(255,255,255,0.32), inset 0 0 6px 0 rgba(0,0,0,0.08)",
-		innerGlowBlend: "plus-lighter",
-		topSheen:
-			"linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 70%)",
-	},
 ];
 
 export const BUTTON_VARIANTS: ButtonVariant[] = new Proxy(
@@ -275,7 +239,7 @@ export function StyledButton(props: {
 	stretch?: boolean;
 	/** 强制前景色（个别组件要 currentColor 语义时用）。 */
 	fg?: string;
-	/** 覆盖档位色（success 等不在七档里的语义色；只给要换的键）。 */
+	/** 覆盖档位色（success 等不在这些档位里的语义色；只给要换的键）。 */
 	override?: Partial<ButtonVariant>;
 }) {
 	const variantOf = () => {
@@ -305,38 +269,19 @@ export function StyledButton(props: {
 			// 反馈先于结果：底色、按压缩放、禁用透明度同走 140ms（C-2 三层）。
 			...MOTION_FEEDBACK,
 		};
-		if (variant.bgImage) next.backgroundImage = variant.bgImage;
 		if (variant.border) {
 			next.borderWidth = 1;
 			next.borderColor = T.border;
 		}
-		if (variant.shadow) next.boxShadow = variant.shadow;
 		if (props.stretch) next.alignSelf = "stretch";
 		return next;
 	};
-	const hoverStyle = (): ViewStyle => {
-		const variant = variantOf();
-		const next: ViewStyle = { backgroundColor: variant.hover };
-		if (variant.hoverBgImage ?? variant.bgImage) next.backgroundImage = variant.hoverBgImage ?? variant.bgImage;
-		if (variant.hoverShadow ?? variant.shadow) next.boxShadow = variant.hoverShadow ?? variant.shadow;
-		return next;
-	};
-	const activeStyle = (): ViewStyle => {
-		const variant = variantOf();
-		const next: ViewStyle = {
-			backgroundColor: variant.pressed,
-			transform: [{ scale: dims.scale }],
-		};
-		if (variant.pressedBgImage ?? variant.bgImage) next.backgroundImage = variant.pressedBgImage ?? variant.bgImage;
-		if (variant.pressedShadow ?? variant.shadow) next.boxShadow = variant.pressedShadow ?? variant.shadow;
-		return next;
-	};
-	const focusStyle = (): ViewStyle => {
-		const variant = variantOf();
-		return {
-			boxShadow: variant.shadow ? `${variant.shadow}, ${FOCUS_RING}` : FOCUS_RING,
-		};
-	};
+	const hoverStyle = (): ViewStyle => ({ backgroundColor: variantOf().hover });
+	const activeStyle = (): ViewStyle => ({
+		backgroundColor: variantOf().pressed,
+		transform: [{ scale: dims.scale }],
+	});
+	const focusStyle = (): ViewStyle => ({ boxShadow: FOCUS_RING });
 	return (
 		<Button
 			onPress={() => {
@@ -348,36 +293,6 @@ export function StyledButton(props: {
 			activeStyle={off() ? {} : activeStyle()}
 			focusStyle={off() ? {} : focusStyle()}
 		>
-			<If when={!!variantOf().topSheen}>
-				<View
-					style={{
-						position: "absolute",
-						top: 0,
-						right: 0,
-						bottom: 0,
-						left: 0,
-						borderRadius: variantOf().radius ?? 999,
-						backgroundImage: variantOf().topSheen,
-						mixBlendMode: variantOf().innerGlowBlend ?? "plus-lighter",
-						pointerEvents: "none",
-					}}
-				/>
-			</If>
-			<If when={!!variantOf().innerGlow}>
-				<View
-					style={{
-						position: "absolute",
-						top: 0,
-						right: 0,
-						bottom: 0,
-						left: 0,
-						borderRadius: variantOf().radius ?? 999,
-						boxShadow: variantOf().innerGlow,
-						mixBlendMode: variantOf().innerGlowBlend ?? "plus-lighter",
-						pointerEvents: "none",
-					}}
-				/>
-			</If>
 			<View
 				style={{
 					flexDirection: "row",
@@ -496,8 +411,8 @@ function PopoverSurface(props: {
 export function KitPopover(props: {
 	open: () => boolean;
 	anchor: () => ViewRef | null;
-	/** 面板宽；不传按内容收缩。 */
-	width?: number;
+	/** 面板宽；不传按内容收缩。支持响应式访问器（例如与输入框等宽）。 */
+	width?: number | (() => number | undefined);
 	placement?: Placement;
 	align?: Align;
 	offset?: number;
@@ -527,7 +442,7 @@ export function KitPopover(props: {
 				margin={8}
 				onPressOutside={props.onClose}
 				onCancel={props.onClose}
-				style={{ width: props.width }}
+				style={{ width: typeof props.width === "function" ? props.width() : props.width }}
 			>
 				<PopoverSurface placement={placement} style={props.style} exiting={presence.exiting}>
 					{props.children}

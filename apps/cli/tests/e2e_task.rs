@@ -33,6 +33,7 @@ fn runtime() -> (Arc<Runtime>, tempfile::TempDir) {
         data_dir: tmp.path().join("data"),
         work_dir: tmp.path().join("work"),
         model_provider: "faux".into(),
+        approval_mode: "ask".into(), // 闸门用例显式要求审批，不依赖全局默认值
         ..Config::default()
     };
     std::fs::create_dir_all(&cfg.work_dir).expect("work dir");

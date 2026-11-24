@@ -10,9 +10,11 @@ import {
   createAnimatedValue,
   effect,
   reduceMotion,
+  signal,
 } from "nsh"
 import { Button } from "nsh/base"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
+import JournalBook, { journalBookSize } from "./JournalBook"
 
 export type MemoryBookKind = "memory" | "soul"
 
@@ -408,7 +410,7 @@ export function BookOpenStage(props: {
             borderBottomLeftRadius: 4,
             borderTopRightRadius: 12,
             borderBottomRightRadius: 12,
-            backgroundColor: isMemory ? "#F5F4F0" : "#3A3632",
+            backgroundColor: isMemory ? "#FAF8F4" : "#528A8A",
             overflow: "hidden",
             opacity: coverOpacity,
             backfaceVisibility: "hidden",
@@ -439,174 +441,7 @@ export function BookOpenStage(props: {
   )
 }
 
-/** Geist 风格 3D 精装书：书脊光泽 + 右缘纸页厚度 + 悬停 3D 倾角。 */
-function GeistBook(props: {
-  title: string
-  subtitle?: string
-  footer: string
-  bg: string
-  stripeColor?: string
-  dark?: boolean
-  label: string
-  onPress: () => void
-}) {
-  const fg = props.dark ? "#FAFAFA" : "#18181B"
-  const muted = props.dark ? "rgba(255,255,255,0.48)" : "rgba(0,0,0,0.46)"
-  return (
-    <Button
-      onPress={props.onPress}
-      accessibilityLabel={props.label}
-      style={{
-        position: "relative",
-        width: 138,
-        height: 168,
-        borderTopLeftRadius: 3,
-        borderBottomLeftRadius: 3,
-        borderTopRightRadius: 7,
-        borderBottomRightRadius: 7,
-        backgroundColor: props.bg,
-        overflow: "hidden",
-        borderWidth: 1,
-        borderColor: props.dark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)",
-        boxShadow:
-          "0 1px 2px rgba(0,0,0,0.06), 0 8px 20px -6px rgba(0,0,0,0.16), 0 18px 34px -12px rgba(0,0,0,0.14), inset 0 1px 0 rgba(255,255,255,0.24)",
-        transform: [{ perspective: 900 }, { rotateY: "0deg" }, { translateY: 0 }],
-        transitionProperty: "transform, shadow",
-        transitionDuration: 260,
-        transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-      }}
-      hoverStyle={{
-        transform: [{ perspective: 900 }, { rotateY: "-16deg" }, { translateY: -4 }],
-        boxShadow:
-          "8px 14px 28px -10px rgba(0,0,0,0.26), 2px 4px 10px rgba(0,0,0,0.10), inset 0 1px 0 rgba(255,255,255,0.32)",
-      }}
-      activeStyle={{
-        transform: [{ perspective: 900 }, { rotateY: "-8deg" }, { scale: 0.98 }],
-      }}
-      focusStyle={{ boxShadow: FOCUS_RING }}
-    >
-      {/* 顶部彩色条纹（Geist Book 经典色带） */}
-      <If when={!!props.stripeColor}>
-        <View
-          accessibilityElementsHidden
-          style={{
-            position: "absolute",
-            top: 0,
-            right: 0,
-            left: 0,
-            height: 44,
-            backgroundColor: props.stripeColor,
-            pointerEvents: "none",
-          }}
-        />
-      </If>
-
-      {/* 左侧书脊光泽与折痕（Geist bind gradient） */}
-      <View
-        accessibilityElementsHidden
-        style={{
-          position: "absolute",
-          top: 0,
-          bottom: 0,
-          left: 0,
-          width: 18,
-          backgroundImage: props.dark
-            ? "linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.16) 28%, rgba(255,255,255,0) 48%, rgba(0,0,0,0.35) 64%, rgba(255,255,255,0.08) 80%, rgba(255,255,255,0) 100%)"
-            : "linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 26%, rgba(255,255,255,0) 48%, rgba(0,0,0,0.07) 64%, rgba(255,255,255,0.22) 82%, rgba(255,255,255,0) 100%)",
-          pointerEvents: "none",
-        }}
-      />
-
-      {/* 右缘纸页切口 */}
-      <View
-        accessibilityElementsHidden
-        style={{
-          position: "absolute",
-          top: 4,
-          bottom: 4,
-          right: 0,
-          width: 5,
-          backgroundImage: "linear-gradient(90deg, #E4E4E7 0%, #FAF9F6 50%, #ECE9E2 100%)",
-          borderLeftWidth: 0.5,
-          borderLeftColor: "rgba(0,0,0,0.10)",
-          pointerEvents: "none",
-        }}
-      />
-
-      {/* 封面排版：标题 + 角标 */}
-      <View
-        style={{
-          flex: 1,
-          paddingTop: props.stripeColor ? 56 : 22,
-          paddingLeft: 22,
-          paddingRight: 16,
-          paddingBottom: 14,
-          justifyContent: "space-between",
-        }}
-      >
-        <View style={{ gap: 5 }}>
-          <If when={!!props.subtitle}>
-            <Text
-              style={{
-                fontSize: 9.5,
-                fontWeight: "600",
-                letterSpacing: 1.1,
-                color: muted,
-              }}
-            >
-              {props.subtitle}
-            </Text>
-          </If>
-          <Text
-            style={{
-              fontSize: 15,
-              lineHeight: 20,
-              fontWeight: "600",
-              letterSpacing: -0.3,
-              color: fg,
-            }}
-          >
-            {props.title}
-          </Text>
-        </View>
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <View
-            style={{
-              width: 14,
-              height: 14,
-              borderRadius: 999,
-              borderWidth: 1,
-              borderColor: props.dark ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.18)",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <View
-              style={{
-                width: 4,
-                height: 4,
-                borderRadius: 999,
-                backgroundColor: props.dark ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.38)",
-              }}
-            />
-          </View>
-          <Text style={{ fontSize: 10, fontWeight: "500", color: muted }}>
-            {props.footer}
-          </Text>
-        </View>
-      </View>
-    </Button>
-  )
-}
-
-/** 记忆书架：两本 Geist 风格 3D 精装书（长期记忆 / 人格底稿），无底座支架。 */
+/** 记忆书架：两本手账风 3D 精装本（长期记忆 / 人格底稿），支持宽窄自适应。 */
 export function MemoryBookshelf(props: {
   botName: () => string
   memoryCount: () => number
@@ -617,8 +452,14 @@ export function MemoryBookshelf(props: {
   soulLoading: () => boolean
   onSelect: (book: MemoryBookKind) => void
 }) {
+  const shelfW = signal(396)
+  const bookSize = () => journalBookSize(shelfW())
+
   return (
     <View
+      onLayout={({ bounds }) => {
+        if (bounds.size.width > 0) shelfW.set(bounds.size.width)
+      }}
       style={{
         flex: 1,
         minHeight: 0,
@@ -626,7 +467,7 @@ export function MemoryBookshelf(props: {
         justifyContent: "center",
         paddingHorizontal: 16,
         paddingVertical: 16,
-        gap: 22,
+        gap: 20,
       }}
     >
       <View style={{ alignItems: "center", gap: 3 }}>
@@ -643,26 +484,39 @@ export function MemoryBookshelf(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
-          gap: 18,
+          gap: bookSize().gap,
         }}
       >
-        <GeistBook
+        <JournalBook
+          variant="stripe"
+          width={bookSize().width}
           title="长期记忆"
-          subtitle="ARCHIVE 01"
+          subtitle="VOL. 01"
+          washiLabel="MEMORY"
           footer={props.memoryLoading() ? "…" : `${props.memoryCount()} 条`}
-          bg="#FAFAFA"
-          stripeColor="#FFDF7D"
-          label="打开长期记忆"
+          color="#F4C95D"
+          paperColor="#FAF8F4"
+          backColor="#D9D2C4"
+          textColor="#18181B"
+          bandColor="#3B6688"
+          ribbonColor="#C85A47"
+          accessibilityLabel="打开长期记忆"
           onPress={() => props.onSelect("memory")}
         />
 
-        <GeistBook
+        <JournalBook
+          variant="simple"
+          width={bookSize().width}
           title="人格底稿"
-          subtitle="ARCHIVE 02"
+          subtitle="VOL. 02"
           footer={props.soulLoading() ? "…" : props.soulChars() > 0 ? `${props.soulChars()} 字` : "空白"}
-          bg="#18181B"
+          color="#528A8A"
+          backColor="#3C6868"
+          textColor="#FFFFFF"
+          bandColor="#C28448"
+          ribbonColor="#E6B24C"
           dark
-          label="打开人格底稿"
+          accessibilityLabel="打开人格底稿"
           onPress={() => props.onSelect("soul")}
         />
       </View>

@@ -92,6 +92,37 @@ export function toolMeta(tool: string): { title: string; sub?: string; icon: Ico
 	return { title: "调用工具", icon: "wrench", mcp: false }
 }
 
+/** 审批卡的用户视角文案：告诉用户助理要做什么，不暴露 action / risk 编码。 */
+export function approvalIntent(action: string, resource: string): string {
+  const key = action.trim().toLowerCase()
+  const labels: Record<string, string> = {
+    "fs.write": "写入文件",
+    "fs.edit": "编辑文件",
+    "shell.exec": "运行命令",
+    "web.fetch": "联网获取信息",
+    "connector.write": "修改连接应用",
+    "mcp.call": "调用外部工具",
+    "agent.delegate": "委派子任务",
+    "net.share": "对外分享",
+    "federation.send": "向其他 Bot 发送消息",
+    "calendar.write": "修改日程",
+    "mail.send": "发送邮件",
+    "memory.write": "更新记忆",
+    "soul.write": "更新人格底稿",
+    "project.write": "更新项目上下文",
+    "key.set": "修改本机密钥",
+    "key.clear": "清除本机密钥",
+    "device.register": "注册设备",
+    "device.revoke": "撤销设备",
+    "approval.decide": "处理审批",
+    "grant.upsert": "授予权限",
+    "payment.checkout": "发起支付",
+    "federation.grant": "授权跨 Bot 共享",
+  }
+  const label = labels[key] ?? toolMeta(action).title
+  return `助理要${label}${resource ? `：${resource}` : ""}`
+}
+
 /** 清理助理过程消息中的代码/卡片围栏与内部前缀，仅保留可读自然语言。 */
 function sanitizePreview(raw: string): string {
 	const cleaned = raw

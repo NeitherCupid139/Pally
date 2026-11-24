@@ -110,7 +110,7 @@ pub fn is_expired(&self, now: i64) -> bool {
   `expired_grant_does_not_allow`、`params_hash_is_order_insensitive`）。
 - **没有** `grants` 表、没有持久化、没有 `grant.*` 端点、没有 CLI 授权命令；`Runtime` 使用
   `Engine::permissive_local()`，其 `grants` 为空。因此**策略层无法创建一条真实授权**。
-- 结果：**经 `Executor` 的** R1 靠 `auto_r1` 白名单自动执行并留审计；R2 默认逐次确认（安全默认），`allow_all` 模式下自动执行；R3 恒为强确认（不受模式影响）。
+- 结果：**经 `Executor` 的** R1 靠 `auto_r1` 白名单自动执行并留审计；R2 默认在 `allow_all` 下自动执行，仅手填 `ask` 时逐次确认；R3 恒为强确认（不受模式影响）。
 - 助理间共享不产生授权对象，因此 `Grant` 不承载共享授权（§9）。
 - 表结构层面的同一事实见 [`DATA_MODEL.md` §2](DATA_MODEL.md)（`Policy` / `Grant` 行为「无表」）。
 
@@ -126,7 +126,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | --- | --- | --- | --- | --- |
 | R0 | 只读低风险 | 直接放行，不看授权 | 否 | 否 |
 | R1 | 可逆本地操作 | 命中授权 **或** 动作在 `auto_r1` 白名单 → 自动执行；否则需确认 | 视配置 | 否 |
-| R2 | 对外披露 / 通信 | 仅当命中 `mode == "rule"` 且 `scope != "*"` 的未过期授权才自动；`allow_all` 模式下自动；否则逐次确认 | 默认是 | 否 |
+| R2 | 对外披露 / 通信 | 仅当命中 `mode == "rule"` 且 `scope != "*"` 的未过期授权才自动；默认 `allow_all` 模式下自动；手填 `ask` 时逐次确认 | 默认是 | 否 |
 | R3 | 高影响副作用 | 一律进入强确认；**忽略任何授权**（有 `rule` 也不能自动） | 是 | 是 |
 
 补充事实：
@@ -137,7 +137,7 @@ pub fn is_expired(&self, now: i64) -> bool {
   `auto_r1`，所以 **R1 默认自动执行并留审计**；`Engine::new(grants)` 的 `auto_r1` 为空，
   同样动作会变成「需确认」。这是「按配置自动执行」的两种形态。
 - R0 不看授权：只要没被上调，只读就是放行。
-- **审批模式**（`GET/POST /v1/policy/mode`，config `approval_mode`）：`ask`（默认）保持上面的逐次确认；`allow_all` 把 R2 改为自动执行并留审计。R3 不受模式影响，仍逐次强确认；`fs.*` 越界路径仍直接拒绝（不可审批）。模式由 CLI 持久化并注入 Policy Engine 的共享句柄，切换免重启。
+- **审批模式**（`GET/POST /v1/policy/mode`，config `approval_mode`）：默认 `allow_all`，R2 自动执行并留审计；手填 `ask` 才回到上面的逐次确认。R3 不受模式影响，仍逐次强确认；`fs.*` 越界路径仍直接拒绝（不可审批）。模式由 CLI 持久化并注入 Policy Engine 的共享句柄；界面不提供切换入口。
 
 ### 4.2 基础分级表（`BASE_RULES`）
 

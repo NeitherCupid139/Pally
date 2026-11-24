@@ -566,25 +566,51 @@ export function CategoryVeil<T extends string = string>(props: {
 						right: 0,
 						left: 0,
 						paddingHorizontal: 16,
-						paddingTop: 10,
-						paddingBottom: 18,
-						borderBottomLeftRadius: 18,
-						borderBottomRightRadius: 18,
-						backgroundImage:
-							"linear-gradient(to bottom, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.92) 78%, rgba(255,255,255,0.84) 100%)",
-						boxShadow: "0 12px 28px -10px rgba(0,0,0,0.12)",
+						maskImage:
+							"linear-gradient(to right, transparent 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 90%, transparent 100%)",
 					},
 					panelMotion.style,
 				]}
 			>
-				<CategoryCloud
-					options={props.options}
-					value={props.value}
-					onSelect={(id) => {
-						props.onChange(id);
-						props.onClose();
+				<View
+					style={{
+						width: "100%",
+						borderBottomLeftRadius: 18,
+						borderBottomRightRadius: 18,
+						overflow: "hidden",
 					}}
-				/>
+				>
+					{/* 上下渐变只铺在空白带里，分类胶囊本身保持清晰不被遮掉。 */}
+					<View
+						style={{
+							height: 16,
+							backgroundImage:
+								"linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.97) 100%)",
+						}}
+					/>
+					<View
+						style={{
+							backgroundImage:
+								"linear-gradient(to bottom, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.92) 72%, rgba(255,255,255,0.84) 100%)",
+						}}
+					>
+						<CategoryCloud
+							options={props.options}
+							value={props.value}
+							onSelect={(id) => {
+								props.onChange(id);
+								props.onClose();
+							}}
+						/>
+					</View>
+					<View
+						style={{
+							height: 24,
+							backgroundImage:
+								"linear-gradient(to bottom, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0) 100%)",
+						}}
+					/>
+				</View>
 			</View>
 		</View>
 	);

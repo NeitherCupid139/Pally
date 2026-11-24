@@ -34,18 +34,19 @@ import {
   taskResumeRouteCompatible,
   taskStatus,
 } from "../task-inbox"
-import { Image, List, Scroll, Text, View, computed, effect, keymap, platform, signal } from "nsh"
+import { Image, Text, View, computed, createMotion, effect, keymap, platform, signal } from "nsh"
 import { Input as NshInput } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
-import { createExitPresence } from "../../../components/src/kit/motion"
+import { TEase, TDuration, createExitPresence } from "../../../components/src/kit/motion"
 import { createPopup } from "../../../uisdk/src"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
-import { Modal } from "../../../components/src/kit/kit-overlays"
+import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 import { Input as KitInput, Switch } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard } from "../../../components/src/kit/kit-display"
+import { Tabs } from "../../../components/src/kit/kit-navigation"
 import {
   APP_CATEGORIES,
   APP_CATEGORY,
@@ -234,7 +235,8 @@ function taskDisplayTitle(task: LiveTask): string {
   return parseCliTaskTitle(task.title).text.trim() || "未命名任务"
 }
 
-/** 定时任务位于上方（支持新建、启停与编辑）；Run 收件箱只读 task.inbox v3；旧 task/list 仅展示清理后的任务名称。 */
+/** 顶部 Tabs 在「普通任务」与「定时任务」间切换：定时任务页支持新建、启停与编辑；
+ *  普通任务页是 Run 收件箱（只读 task.inbox v3）+ 旧 task/list（仅展示清理后的任务名称）。 */
 export function TasksPage(props: {
   bot?: () => Bot | undefined
   onOpen: (t: LiveTask) => void
@@ -242,6 +244,7 @@ export function TasksPage(props: {
   onResume: (id: string) => void
   resumeResult: () => TaskResumeResult | null
 }) {
+  const activeTab = signal<"normal" | "scheduled">("normal")
   const schedules = signal<ScheduledTaskView[]>([])
   const schedulesLoading = signal(false)
   const scheduleError = signal("")
@@ -424,116 +427,150 @@ export function TasksPage(props: {
   }
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10 }}>
+        <Tabs
+          size="sm"
+          width="100%"
+          label="任务类型"
+          tabs={["普通任务", "定时任务"]}
+          active={() => (activeTab() === "normal" ? 0 : 1)}
+          onChange={(index) => activeTab.set(index === 0 ? "normal" : "scheduled")}
+        />
+      </View>
       <If
-        when={bridgeOnline() || tasks().length > 0 || liveTaskInbox().length > 0 || schedules().length > 0}
+        when={activeTab() === "normal"}
         else={
-          <EmptyBlock
-            icon="list-checks"
-            title="还没有任务"
-            body={
-              bridgeOnline()
-                ? "助理开始执行任务后，会按最近更新出现在这里。"
-                : "连接 pally 后，任务会出现在这里。"
+          <If
+            when={bridgeOnline() || schedules().length > 0}
+            else={
+              <EmptyBlock
+                icon="clock"
+                title="还没有定时任务"
+                body="连接 pally 后，可在此管理定时任务。"
+              />
             }
-          />
+          >
+          <ScrollShadow
+            style={{ flex: 1, minHeight: 0 }}
+            edge={PANEL}
+            scrollbar={false}
+            contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 2 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+                定时任务 · {schedules().length}
+              </Text>
+              <If when={bridgeOnline()}>
+                <StyledButton label="新建" icon="plus" variant={2} size="sm" onPress={openNewSchedule} />
+              </If>
+            </View>
+            <If when={scheduleError() !== ""}>
+              <Text style={{ fontSize: 12, color: T.danger }}>
+                {scheduleError()}
+              </Text>
+            </If>
+            <If when={schedules().length === 0}>
+              <Text style={{ paddingVertical: 6, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
+                {schedulesLoading() ? "正在读取定时任务…" : "还没有定时任务，点「新建」添加。"}
+              </Text>
+            </If>
+            <Each of={schedules()} key={(s) => s.id}>
+              {(s) => (
+                <KitCard
+                  style={{
+                    width: "100%",
+                    gap: 6,
+                    padding: 12,
+                    borderRadius: 12,
+                    opacity: s().enabled ? 1 : 0.72,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <View
+                      onPress={() => openEditSchedule(s())}
+                      role="button"
+                      accessibilityLabel={`${s().title} · ${describeCron(s().cron_expr)}`}
+                      style={{ flex: 1, minWidth: 0, gap: 2 }}
+                    >
+                      <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#111" }}>
+                        {s().title}
+                      </Text>
+                      <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>
+                        {describeCron(s().cron_expr)} · {s().cron_expr}
+                      </Text>
+                    </View>
+                    <Switch
+                      size="sm"
+                      checked={() => s().enabled}
+                      onChange={(next) => void toggleSchedule(s(), next)}
+                    />
+                    <StyledButton
+                      label="编辑"
+                      variant={4}
+                      size="sm"
+                      onPress={() => openEditSchedule(s())}
+                    />
+                  </View>
+                  <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.55)" }}>
+                    {s().prompt}
+                  </Text>
+                </KitCard>
+              )}
+            </Each>
+            </ScrollShadow>
+          </If>
         }
       >
-        <ScrollShadow
-          style={{ flex: 1, minHeight: 0 }}
-          edge={PANEL}
-          scrollbar={false}
-          contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
+        <If
+          when={bridgeOnline() || tasks().length > 0 || liveTaskInbox().length > 0}
+          else={
+            <EmptyBlock
+              icon="list-checks"
+              title="还没有任务"
+              body={
+                bridgeOnline()
+                  ? "助理开始执行任务后，会按最近更新出现在这里。"
+                  : "连接 pally 后，任务会出现在这里。"
+              }
+            />
+          }
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 2 }}>
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-              定时任务 · {schedules().length}
+          <ScrollShadow
+            style={{ flex: 1, minHeight: 0 }}
+            edge={PANEL}
+            scrollbar={false}
+            contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
+              待办收件箱 · {inbox().length}
             </Text>
-            <If when={bridgeOnline()}>
-              <StyledButton label="新建" icon="plus" variant={2} size="sm" onPress={openNewSchedule} />
+            <If when={inbox().length === 0}>
+              <Text style={{ paddingVertical: 8, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
+                当前没有待处理项
+              </Text>
             </If>
-          </View>
-          <If when={scheduleError() !== ""}>
-            <Text style={{ fontSize: 12, color: T.danger }}>
-              {scheduleError()}
+            <Each of={inbox()} key={(item) => item.key}>
+              {(item) => (
+                <InboxRowView
+                  row={item}
+                  resolveTask={resolveTask}
+                  onOpen={props.onOpen}
+                  onContinue={props.onContinue}
+                  onResume={props.onResume}
+                  resumeResult={props.resumeResult}
+                />
+              )}
+            </Each>
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
+              全部任务 · {tasks().length}
             </Text>
-          </If>
-          <If when={schedules().length === 0}>
-            <Text style={{ paddingVertical: 6, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-              {schedulesLoading() ? "正在读取定时任务…" : "还没有定时任务，点「新建」添加。"}
-            </Text>
-          </If>
-          <Each of={schedules()} key={(s) => s.id}>
-            {(s) => (
-              <KitCard
-                style={{
-                  width: "100%",
-                  gap: 6,
-                  padding: 12,
-                  borderRadius: 12,
-                  opacity: s().enabled ? 1 : 0.72,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <View
-                    onPress={() => openEditSchedule(s())}
-                    role="button"
-                    accessibilityLabel={`${s().title} · ${describeCron(s().cron_expr)}`}
-                    style={{ flex: 1, minWidth: 0, gap: 2 }}
-                  >
-                    <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#111" }}>
-                      {s().title}
-                    </Text>
-                    <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>
-                      {describeCron(s().cron_expr)} · {s().cron_expr}
-                    </Text>
-                  </View>
-                  <Switch
-                    size="sm"
-                    checked={() => s().enabled}
-                    onChange={(next) => void toggleSchedule(s(), next)}
-                  />
-                  <StyledButton
-                    label="编辑"
-                    variant={4}
-                    size="sm"
-                    onPress={() => openEditSchedule(s())}
-                  />
-                </View>
-                <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.55)" }}>
-                  {s().prompt}
-                </Text>
-              </KitCard>
-            )}
-          </Each>
-          <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
-            待办收件箱 · {inbox().length}
-          </Text>
-          <If when={inbox().length === 0}>
-            <Text style={{ paddingVertical: 8, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-              当前没有待处理项
-            </Text>
-          </If>
-          <Each of={inbox()} key={(item) => item.key}>
-            {(item) => (
-              <InboxRowView
-                row={item}
-                resolveTask={resolveTask}
-                onOpen={props.onOpen}
-                onContinue={props.onContinue}
-                onResume={props.onResume}
-                resumeResult={props.resumeResult}
-              />
-            )}
-          </Each>
-          <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
-            全部任务 · {tasks().length}
-          </Text>
-          <TaskList
-            tasks={tasks}
-            title={taskDisplayTitle}
-            onOpen={props.onOpen}
-          />
-        </ScrollShadow>
+            <TaskList
+              tasks={tasks}
+              title={taskDisplayTitle}
+              onOpen={props.onOpen}
+            />
+          </ScrollShadow>
+        </If>
       </If>
       <Modal
         open={() => editingSchedule() !== null}
@@ -760,6 +797,32 @@ export function AppsPage(props: {
   const pending = (a: AppId) => connectorPending() === a
   const query = signal("")
   const searchOpen = signal(false)
+  const searchPresence = createExitPresence(() => searchOpen(), { duration: 150 })
+  const searchMotion = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], translateX: [10, 0] },
+      duration: TDuration.fast,
+      easing: TEase.smoothOut,
+    },
+  })
+  let searchWasExiting = false
+  effect(() => {
+    if (searchPresence.exiting()) {
+      searchWasExiting = true
+      void searchMotion.play({
+        keyframes: { opacity: [1, 0], translateX: [0, 10] },
+        duration: TDuration.quick,
+        easing: TEase.smoothOut,
+      })
+    } else if (searchWasExiting) {
+      searchWasExiting = false
+      void searchMotion.play({
+        keyframes: { opacity: [0, 1], translateX: [10, 0] },
+        duration: TDuration.fast,
+        easing: TEase.smoothOut,
+      })
+    }
+  })
   const category = signal<AppCategory | "all">("all")
   /** 分类浮层开合归 uisdk 的 popup 行为。 */
   const categoryPopup = createPopup()
@@ -807,73 +870,71 @@ export function AppsPage(props: {
     if (query().trim() !== "" || rows.length === 0) return rows
     return ["__featured__", ...rows]
   })
-  const toggleAppConnection = (app: AppId) => {
-    if (pending(app)) return
-    const on = !!props.connections()[app]
-    if (on) {
-      props.setConnection(app, false)
-    } else if (remote(app)) {
-      connectConnectorViaBrowser(app)
-    } else {
-      props.setConnection(app, true)
-    }
+  /** 连接统一先过确认弹窗；确认后才走浏览器授权或本机连接。 */
+  const connectTarget = signal<AppId | null>(null)
+  const confirmConnect = () => {
+    const app = connectTarget()
+    if (!app || pending(app) || props.connections()[app]) return
+    if (remote(app)) connectConnectorViaBrowser(app)
+    else props.setConnection(app, true)
   }
   return (
     <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
+      {/* 分类 / 搜索栏固定在滚动区上方，列表滚动时不动。 */}
       <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-          }}
-        >
+        <View style={{ position: "relative", height: 32 }}>
           <View style={{ flexShrink: 0 }}>
             <CategoryTriggerButton
               options={chips}
               value={category}
-              buttonPrefix="分类"
               open={categoryPopup.open}
               onPress={categoryPopup.toggle}
             />
           </View>
           <If
-            when={searchOpen()}
+            when={searchPresence.mounted()}
             else={
-              <StyledButton
-                label="搜索"
-                icon="search"
-                iconOnly
-                variant={2}
-                size="sm"
-                onPress={() => {
-                  categoryPopup.setOpen(false)
-                  searchOpen.set(true)
-                }}
-              />
+              <View style={{ position: "absolute", right: 0, top: 0 }}>
+                <StyledButton
+                  label="搜索"
+                  icon="search"
+                  iconOnly
+                  variant={2}
+                  size="sm"
+                  onPress={() => {
+                    categoryPopup.setOpen(false)
+                    searchOpen.set(true)
+                  }}
+                />
+              </View>
             }
           >
             <View
-              style={{
-                flex: 1,
-                minWidth: 0,
-                height: 32,
-                borderRadius: 999,
-                flexDirection: "row",
-                alignItems: "center",
-                paddingLeft: 10,
-                paddingRight: 4,
-                gap: 6,
-                backgroundColor: T.surface,
-                boxShadow: TShadow.field,
-              }}
+              style={[
+                {
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  borderRadius: 999,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingLeft: 10,
+                  paddingRight: 4,
+                  gap: 6,
+                  backgroundColor: T.surface,
+                  boxShadow: TShadow.field,
+                },
+                searchMotion.style,
+              ]}
             >
               <Icons name="search" size={14} color={T.muted} />
               <NshInput
+                autoFocus
                 value={query()}
                 onChange={({ value }: { value: string }) => query.set(value)}
-                placeholder="搜索应用、MCP 或技能…"
+                placeholder="搜索应用或技能…"
                 style={{
                   flex: 1,
                   minWidth: 0,
@@ -894,8 +955,16 @@ export function AppsPage(props: {
           </If>
         </View>
       </View>
+      <ScrollShadow
+        edge={PANEL}
+        edgeTop={PANEL}
+        edgeBottom={PANEL}
+        scrollbar={false}
+        style={{ flex: 1, minHeight: 0 }}
+        contentStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 26, gap: 8 }}
+      >
       <If when={!!connectorError()}>
-        <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
+        <View style={{ paddingBottom: 8 }}>
 
           <View
             style={{
@@ -922,14 +991,7 @@ export function AppsPage(props: {
           body="试试换个关键词或切换分类。"
         />
       </If>
-      <List
-        each={listRows()}
-        keyExtractor={(r) => r}
-        estimatedItemSize={64}
-        scrollbar={false}
-        style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
-      >
+      <Each of={listRows()} key={(r) => r}>
         {(row) => (
           <If
             when={row() !== "__featured__" ? (row() as AppId) : null}
@@ -938,7 +1000,7 @@ export function AppsPage(props: {
                 category={category}
                 connections={props.connections}
                 pending={pending}
-                onToggle={toggleAppConnection}
+                onConnect={(id) => connectTarget.set(id)}
               />
             }
           >
@@ -979,10 +1041,7 @@ export function AppsPage(props: {
                         variant={0}
                         size="sm"
                         disabled={() => pending(a())}
-                        onPress={() => {
-                          if (remote(a())) connectConnectorViaBrowser(a())
-                          else props.setConnection(a(), true)
-                        }}
+                        onPress={() => connectTarget.set(a())}
                       />
                     }
                   >
@@ -999,7 +1058,8 @@ export function AppsPage(props: {
             }}
           </If>
         )}
-      </List>
+      </Each>
+      </ScrollShadow>
       <If when={categoryPresence.mounted()}>
         <CategoryVeil
           options={chips}
@@ -1012,6 +1072,24 @@ export function AppsPage(props: {
             categoryPopup.setOpen(false)
           }}
         />
+      </If>
+      <If when={connectTarget()}>
+        {(id) => (
+          <AlertDialog
+            open={() => connectTarget() === id()}
+            onOpenChange={(open) => {
+              if (!open) connectTarget.set(null)
+            }}
+            heading={`连接 ${APPS[id()].name}？`}
+            body={`连接后，助理可以使用：${APP_SCOPES[id()]}`}
+            cancel="取消"
+            confirm="连接"
+            confirmVariant={0}
+            status="accent"
+            icon="plug"
+            onConfirm={confirmConnect}
+          />
+        )}
       </If>
     </View>
   )
@@ -1067,10 +1145,8 @@ function ImProviderIcon(props: { provider: () => ImProviderId; size?: number; ra
  *  凭据只发一次给本机 CLI（进 Keychain）；列表 / 消息 / 发送都走 CLI，
  *  模块不直连任何 IM 平台、也拿不到 Secret。扫码与手填凭据均在弹窗中完成。 */
 export function CommsPage(props: {
-  /** 当前选中的助理：绑定动作落它身上（2026-11-15 人工指示）。 */
+  /** 当前选中的助理：连接成功后自动绑定它（2026-11-15 人工指示）。 */
   bot?: () => Bot | undefined
-  /** 全量助理列表：平台卡上解析绑定归属的名字。 */
-  bots?: () => Bot[]
 }) {
   const status = signal<ImStatus | null>(null)
   const statusError = signal("")
@@ -1087,22 +1163,6 @@ export function CommsPage(props: {
   const provider = signal<ImProviderId>("feishu")
   const meta = () => IM_PROVIDERS[provider()]
 
-  /** 绑定动作：把通道落到当前助理（CLI 的 bindings 表；灵动岛 / 侧栏徽标
-   *  随共享信号亮起）。 */
-  const bindCurrent = (p: ImProviderId) => {
-    const botId = props.bot?.()?.id
-    if (!botId) return
-    void settingsCall("im.bind", { provider: p, bot_id: botId }).then((r) => {
-      if (r.ok) void refreshImStatus()
-    })
-  }
-  /** 绑定归属的展示名：助理列表里有就给名字，否则给 id。 */
-  const boundBotLabel = (botId: string | null | undefined) => {
-    if (!botId) return ""
-    const hit = props.bots?.().find((b) => b.id === botId)
-    return hit?.name || botId
-  }
-
   // 扫码弹窗与手填凭据弹窗：统一以 Modal 承接连接流程，不把表单铺在列表下方。
   const scanOpen = signal(false)
   const scanPhase = signal<ImScanPhase | null>(null)
@@ -1111,12 +1171,16 @@ export function CommsPage(props: {
   const manualOpen = signal(false)
   // 微信 need_verifycode：手机上显示的数字回填给 CLI 的登录任务。
   const verifyCode = signal("")
+  const helpOpen = signal(false)
+  const helpText = () =>
+    `${meta().supportsScan ? meta().scanHint : meta().manualHint}\n连接成功后自动绑定当前助理，来信由它直接回复；换助理先断开再重连。`
 
   const openScan = () => {
     manualOpen.set(false)
     error.set("")
     scanPhase.set(null)
     verifyCode.set("")
+    helpOpen.set(false)
     scanRun.update((n) => n + 1)
     scanOpen.set(true)
   }
@@ -1124,6 +1188,7 @@ export function CommsPage(props: {
     scanOpen.set(false)
     scanPhase.set(null)
     verifyCode.set("")
+    helpOpen.set(false)
     void settingsCall("im.scan.cancel", { provider: provider() })
   }
   const openManual = () => {
@@ -1132,6 +1197,7 @@ export function CommsPage(props: {
     appId.set("")
     appSecret.set("")
     appSecret2.set("")
+    helpOpen.set(false)
     manualOpen.set(true)
   }
   const closeManual = () => {
@@ -1139,6 +1205,7 @@ export function CommsPage(props: {
     error.set("")
     appSecret.set("")
     appSecret2.set("")
+    helpOpen.set(false)
   }
   const regenerateScan = () => {
     scanPhase.set(null)
@@ -1207,6 +1274,7 @@ export function CommsPage(props: {
     error.set("")
     statusError.set("")
     manualOpen.set(false)
+    helpOpen.set(false)
     appId.set("")
     appSecret.set("")
     appSecret2.set("")
@@ -1339,52 +1407,10 @@ export function CommsPage(props: {
               }}
             >
               <ImProviderIcon provider={p} size={30} radius={8} />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
                   {pm().label}
                 </Text>
-                <Text
-                  style={{
-                    numberOfLines: 2,
-                    fontSize: 11.5,
-                    lineHeight: 16,
-                    color: "rgba(0,0,0,0.45)",
-                  }}
-                >
-                  {connected() ? `已连接 · ${st().account?.app_id ?? ""}` : pm().subtitle}
-                </Text>
-                <If when={connected()}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <Text
-                      style={{
-                        numberOfLines: 1,
-                        fontSize: 11,
-                        color: "rgba(0,0,0,0.5)",
-                        flex: 1,
-                        minWidth: 0,
-                      }}
-                    >
-                      {st().bot_id
-                        ? `绑定到 ${boundBotLabel(st().bot_id)} · 来信自动回复`
-                        : "未绑定助理：暂不自动回复来信"}
-                    </Text>
-                    <If
-                      when={!!props.bot?.()?.id && st().bot_id !== props.bot?.()!.id}
-                      else={
-                        <Text style={{ flexShrink: 0, fontSize: 11, color: "#1F8A47" }}>
-                          当前助理
-                        </Text>
-                      }
-                    >
-                      <StyledButton
-                        label="绑定当前助理"
-                        variant={3}
-                        size="sm"
-                        onPress={() => bindCurrent(p())}
-                      />
-                    </If>
-                  </View>
-                </If>
               </View>
               <If when={connected()}>
                 <StyledButton
@@ -1444,9 +1470,6 @@ export function CommsPage(props: {
                 <Text style={{ fontSize: 13.5, fontWeight: "600" }}>通讯</Text>
               </View>
             </View>
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-              连接 pally 后，接入真实的 IM 会话：飞书 / 钉钉 / 微信（扫码或手填）、Telegram / Slack（手填 token）。
-            </Text>
           </View>
           <Each of={IM_PROVIDER_ORDER} key={(p) => p}>
             {(p) => {
@@ -1466,12 +1489,9 @@ export function CommsPage(props: {
                   }}
                 >
                   <ImProviderIcon provider={p} size={28} radius={8} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
                       {meta().label}
-                    </Text>
-                    <Text style={{ numberOfLines: 2, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                      {meta().subtitle}
                     </Text>
                   </View>
                   <Text style={{ flexShrink: 0, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
@@ -1481,9 +1501,6 @@ export function CommsPage(props: {
               )
             }}
           </Each>
-          <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-            WhatsApp 暂未接入（个人号协议受限）；iMessage 走系统分享，不在本页。
-          </Text>
         </ScrollShadow>
       </If>
 
@@ -1502,12 +1519,6 @@ export function CommsPage(props: {
           scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
-          <View style={{ width: "100%", gap: 2, paddingTop: 2 }}>
-            <Text style={{ fontSize: 15, fontWeight: "600" }}>通讯平台</Text>
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-              点「连接」在弹窗中扫码或填写凭据接入，连接后可绑定当前助理自动回复消息。
-            </Text>
-          </View>
           <ProviderCards />
           <If when={statusError() !== "" || (!manualOpen() && error() !== "")}>
             <View
@@ -1524,9 +1535,6 @@ export function CommsPage(props: {
               </Text>
             </View>
           </If>
-          <Text style={{ fontSize: 11.5, lineHeight: 17, color: "rgba(0,0,0,0.4)" }}>
-            凭据只写入本机 OS Keychain；不会进日志、不会回显。
-          </Text>
         </ScrollShadow>
       </If>
 
@@ -1536,16 +1544,19 @@ export function CommsPage(props: {
         <View style={{ width: "100%", alignItems: "center", gap: 10 }}>
           <ImProviderIcon provider={provider} size={36} radius={10} />
           <Text style={{ fontSize: 14, fontWeight: "600" }}>{meta().scanTitle}</Text>
-          <Text
-            style={{
-              fontSize: 11.5,
-              lineHeight: 16,
-              color: "rgba(0,0,0,0.45)",
-              textAlign: "center",
-            }}
-          >
-            {meta().scanHint}
-          </Text>
+          <If when={helpOpen()}>
+            <View
+              style={{
+                width: "100%",
+                borderRadius: 12,
+                backgroundColor: T.surfaceSecondary,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 11.5, lineHeight: 17, color: T.foreground }}>{helpText()}</Text>
+            </View>
+          </If>
           <If when={scanPhase()?.phase === "failed"}>
             <View
               style={{
@@ -1612,7 +1623,15 @@ export function CommsPage(props: {
             />
           </If>
         </View>
-        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
+        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10, flexDirection: "row", gap: 6 }}>
+          <StyledButton
+            label="用法"
+            icon="circle-question-mark"
+            iconOnly
+            variant={2}
+            size="sm"
+            onPress={() => helpOpen.set(!helpOpen())}
+          />
           <CloseButton label="关闭" onPress={closeScan} />
         </View>
       </Modal>
@@ -1624,16 +1643,19 @@ export function CommsPage(props: {
           <View style={{ width: "100%", alignItems: "center", gap: 8, paddingTop: 2 }}>
             <ImProviderIcon provider={provider} size={38} radius={10} />
             <Text style={{ fontSize: 15, fontWeight: "600" }}>{`连接${meta().label}`}</Text>
-            <Text
-              style={{
-                fontSize: 11.5,
-                lineHeight: 16,
-                color: "rgba(0,0,0,0.45)",
-                textAlign: "center",
-              }}
-            >
-              {meta().manualHint}
-            </Text>
+            <If when={helpOpen()}>
+              <View
+                style={{
+                  width: "100%",
+                  borderRadius: 12,
+                  backgroundColor: T.surfaceSecondary,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                }}
+              >
+                <Text style={{ fontSize: 11.5, lineHeight: 17, color: T.foreground }}>{helpText()}</Text>
+              </View>
+            </If>
           </View>
           <If when={!meta().idAuto}>
             <View style={{ width: "100%", gap: 4 }}>
@@ -1654,7 +1676,7 @@ export function CommsPage(props: {
             <KitInput
               value={() => appSecret()}
               onChange={(v) => appSecret.set(v)}
-              placeholder="只保存到本机 Keychain，保存后不再回显"
+              placeholder="请输入凭据"
             />
           </View>
           <If when={!!meta().secret2Label}>
@@ -1665,7 +1687,7 @@ export function CommsPage(props: {
               <KitInput
                 value={() => appSecret2()}
                 onChange={(v) => appSecret2.set(v)}
-                placeholder="只保存到本机 Keychain，保存后不再回显"
+                placeholder="请输入凭据"
               />
             </View>
           </If>
@@ -1701,18 +1723,16 @@ export function CommsPage(props: {
               />
             </If>
           </View>
-          <Text
-            style={{
-              fontSize: 11,
-              lineHeight: 15,
-              color: "rgba(0,0,0,0.4)",
-              textAlign: "center",
-            }}
-          >
-            凭据只写入本机 OS Keychain；不会进日志、不会回显。
-          </Text>
         </View>
-        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
+        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10, flexDirection: "row", gap: 6 }}>
+          <StyledButton
+            label="用法"
+            icon="circle-question-mark"
+            iconOnly
+            variant={2}
+            size="sm"
+            onPress={() => helpOpen.set(!helpOpen())}
+          />
           <CloseButton label="关闭" onPress={closeManual} />
         </View>
       </Modal>
