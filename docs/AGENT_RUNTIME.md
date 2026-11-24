@@ -199,6 +199,7 @@ flowchart TB
 | 工具执行 | octet `Tool` trait（`definition` / `effect` / `execute`） | `engine` 的 `ToolBridge` 把 Pally `ToolRunner` 包成 octet 工具 | hook 放行后经 `Executor::execute_admitted` 记账执行（见下） |
 | **准入钩子** | octet `ToolCallHook::before_tool_call`（effect 准入后 / 执行前，Err 即拒） | `engine::PolicyHook`（每 run 一个；ADR-0047）：`policy::Engine` 确定性判定 + in-flight 审批等待 | 判定**内容**仍是 Pally 规则；octet 只提供执行点与原生拒绝路径 |
 | 内建工具 | Pally 自研（`tools/builtin.rs`）：`read` / `write` / `edit` / `bash` / `grep` / `find` / `ls` | `engine::builtin_toolset` → `tools::builtin::toolset` | 不直接对外暴露：全部经 hook 准入 + `Executor::execute_admitted` |
+| 技能说明 | Pally 自研（`tools/skill.rs`）：`skill_read`，按名称读取本机 `SKILL.md` 正文 | 与内建工具同管线注册；目录技能只在系统提示词里列名称 + description，命中任务后才按需读取 | 只读 R0（`skill.read`），不把技能命令无条件塞进提示词、不执行技能里的命令 |
 | Pally Kit | Pally 自研（`loop/kit.rs`）：`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` | 与内建同管线注册（hook + `execute_admitted`）；状态落 `agent_todos` / `agent_goals`（v36），问答走 `runtime::ask::AskHub` | 不开子进程、不绕记账；`agent.state` 动作（R1 自动放行留审计） |
 | 原生委派 | octet V2 协作运行时（`enable_v2_delegation`）：`spawn_agent` 等六协作工具 | `engine::enable_delegation`（目录 `<data_dir>/delegation`，`[delegation] enabled`）；子代理模型 = 父任务模型（`ParentModelResolver`） | 派发类动作映射 `agent.delegate`（R2 逐次确认）；子代理工具调用继承父 hook，审计记父任务 |
 | 会话持久化 | octet `Session`（JSONL、崩溃语义由运行时保证） | `session/mod.rs` 的 `Sessions` / `TaskSession`；实际读写由 `loop/` 打开的 `Session` 持有 | 不代替任务状态机、不自动重放副作用 |
@@ -219,7 +220,7 @@ MCP 客户端是 Pally 自己的实现（stdio / Streamable HTTP，`mcp/mod.rs`�
 - `RunAdmission`：一次运行的准入上下文（task_id + `Executor`）；`PolicyHook` 判定与 `ToolBridge` 记账共用。
 - `ModelProvider`：`Arc<Provider>`（octet `AiClient` + 已解析模型）；`ModelDescriptor`：octet `Model` 的别名，`Provider::model()` 取用。
 - `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed` / `Note`；UI 与审计只认这个枚举。
-- `RunConfig` / `ContinueConfig`：模型、provider、系统提示词、工具、观察者、取消 token、admission、委派目录、AskHub、工作区与 octet 会话路径。
+- `RunConfig` / `ContinueConfig`：模型、provider、系统提示词、工具、观察者、取消 token、admission、委派目录、AskHub、`include_kit`、工作区与 octet 会话路径；前台短回合不挂 Kit / 委派 / AskHub，避免持 turn_lock 阻塞。
 - `run`、`run_continue`、`complete_once`、`builtin_toolset`、`provider_from_spec`、`offline_provider`、`context_window_of`、`estimate_history_tokens`、`compact_history_if_needed`。
 
 ### 5.3 事件翻译
@@ -249,7 +250,7 @@ ADR-0046 要求：`octet-*` 只出现在 `loop/`，其余模块只看见我方�
 
 ### 5.5 系统提示词的运行时拼装与任务后反思
 
-`system_prompt(data_dir)` = `AGENT_RULES`（`runtime/mod.rs`，全局一份）+ 已启用技能块（`skills::enabled_prompt`，16KB 上限）。`system_prompt_for(title, query, project_id)` 在其上追加三段，**首跑（`RunConfig`）与续跑（`ContinueConfig`）两条路径同口径**（续跑漏接 = 续跑丢人格/记忆/项目上下文）：
+`system_prompt(data_dir)` = `AGENT_RULES`（`runtime/mod.rs`，全局一份）+ 已启用技能块（`skills::enabled_prompt`，16KB 上限）。`skills.json` 手动启用的技能写入指令片段；`<data_dir>/skills/` 与 `~/.agents/skills/` 的目录技能只注入「名称 + description」目录，模型判定任务明确匹配后用 `skill_read` 按需读正文，避免查本地文件时误触发无关技能的命令。`system_prompt_for(title, query, project_id, work_dir)` 在其上追加当前工作目录与以下几段，**首跑（`RunConfig`）与续跑（`ContinueConfig`）两条路径同口径**（续跑漏接 = 续跑丢人格/记忆/项目上下文）：
 
 1. **项目共享上下文**（ADR-0034，按任务行钉扎的 `project_id`）：`project::block_for_task` 拼「## 项目：<名字>（共享上下文）」段 = 项目名 + 工作目录 + 各 `project_docs` 全文（按 `updated_at` 倒序，总量截 12 000 字，超出部分不注入并在段内说明）。没有项目 / 项目已删 → 不加段；项目没有文档也照样加段（模型要知道自己在哪个项目、结论写哪儿）。**只拼提示词**（同技能）：不授予工具；写入走 `project_note`（动作 `project.write`，R1）。
 2. **相关长期记忆**（自动注入）：`memory_terms(query)` 按字母数字连续段抽取查询词（>8 字取前 4 字，最多 8 个）→ `memory_scan_terms_for_agent` 只扫描当前助理与 `legacy_shared`，子串命中取 top 3、总量截 1200 字；正文标记 `[当前助理]` / `[历史共享]`，不读取其他助理的私有记忆。无助理前缀的任务只看 `legacy_shared`；零命中不加段。只读 R1，模型不可用/空库静默无段。
@@ -270,7 +271,7 @@ ADR-0046 要求：`octet-*` 只出现在 `loop/`，其余模块只看见我方�
 - **消息双写**（`chat_send_inner`）：user 行落 `chat_messages` → `dispatch_chat` 归类（`classify_message`）→ 续跑（忙则 `queue_message` 入 Queue，当前轮结束串行消化）/ 新建并开跑（标题兜底 `bot:<id>:` 前缀）→ `mark_dual` 登记 dual → 通知泵（per-request `tokio::mpsc`）接住每轮汇报 → 前台回合至多等 8s（壳 IPC 读超时 10s）。`edit_seq` 编辑重发 = 原地更新既有 user 行并以它为锚重跑。
 - **每轮汇报**：`run_task` / `continue_task` 收 `round_tx: Option<Arc<ChatTx>>`；dual 任务成功收尾 `fill_card_fences` → `set_result` → `ChatNotice::Round{body}`。通知泵 `handle_notice` 落 `[后台汇报 task=…]` event 行并触发汇报回合；`[无需汇报]` / 空汇报静默丢弃。非成功终态（failed / timed_out / cancelled / rejected）由 `dispatch_chat` 的 `report_terminal` 包装发 `Terminal`；中断（uncertain steps）不报（人工恢复通道）。汇报回合失败回落 `fallback_report`（原文直达）。dual 任务的系统提示词追加 `REPORT_ADDENDUM`（回复是给前台的汇报）。审批通过后的续跑发生在另一次 IPC 调用里，`continue_after_approval` 按 `bot:` 标题前缀补开 `notice_channel`（serve 重启后 dual 标记丢失也能恢复汇报）。
 - **`{{report}}` 原文转发**：前台在回复里写占位符，运行时经 `Store::chat_event_undelivered`（最新一条其后尚无 assistant 行的 event 行）展开为汇报全文——卡片围栏不经模型重写；找不到就替换成说明文案，绝不漏占位符给用户。
-- **前台控制工具（任务级注册，同 `soul_note`）**：焦点任务存活（Queued/Running）才挂 `AgentSteerTool` / `AgentCancelTool`，经 hook 准入 + `ToolBridge` 记账（策略 / 幂等 / 审计管线，ADR-0047），审计落在目标任务。`agent_steer` = `ChatHub::promote_queued`（排队消息捞成 steering 注入，通道不在的消息**原样放回队首**——晋升只改时机，绝不丢消息）；`agent_cancel` 终态与闸门态直接拒。`tool_action` 映射 `agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`（漏映射 = 停审批风暴）。
+- **前台控制工具（任务级注册，同 `soul_note`）**：焦点任务存活（Queued/Running）才挂 `AgentSteerTool`；存在 Queued/Running 或 WaitingApproval 任务时挂 `AgentCancelTool`（默认任务可传 `task_id` 覆盖），经 hook 准入 + `ToolBridge` 记账（策略 / 幂等 / 审计管线，ADR-0047），审计落在目标任务。`agent_steer` = `ChatHub::promote_queued`（排队消息捞成 steering 注入，通道不在的消息**原样放回队首**——晋升只改时机，绝不丢消息）；`agent_cancel` 可取消待审批任务并同步拒绝其未决审批以关闭界面卡片（绝不代替用户批准），终态直接拒。`tool_action` 映射 `agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`（漏映射 = 停审批风暴）。
 - **真 steering 通道不变**：`register_signal` 时同步开 `ChatHub::steer_senders`（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留）；`RunCleanup` 守卫统一清理 signal / steering。
 - **派发边界**：确定性直派（`dispatch_chat` + `classify_message`，无通知通道）服务 iOS `/v1/task/chat` 与无通知的调用方——产出只进任务表，不镜像进桌面会话。A2UI 流式端点保留（帧由前台回合写），回执 owner 生产绑 `chat:<bot>` 伪任务；桌面壳的发送走阻塞 `chat.send` 通道，不依赖流式。
 - **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat.send` 响应带前台当场回复 + 本条派发到的任务 + `user_seq`（本轮 user 行 seq，壳回填本地消息的编辑锚点）。前台 User 回合失败（取消除外）在 `chat_turn` 外层落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误）；Report 回合失败由 `fallback_report` 原文直达兜底；A2UI 流另有 error 帧路径。

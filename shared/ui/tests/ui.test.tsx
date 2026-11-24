@@ -3951,3 +3951,58 @@ test("对话卡片响应式尺寸：宽屏支持中卡、窄屏自动降小卡�
   expect(isResizableCardMessage({ id: "w1", kind: "weather", city: "上海", days: 1, state: "ready", data: WEATHER_VIEW as unknown as WeatherView })).toBe(true)
   expect(isResizableCardMessage({ id: "w2", kind: "weather", city: "上海", days: 1, state: "loading" })).toBe(false)
 })
+
+const REUSE_FIXTURE = new URL("./MessageReuseFixture.tsx", import.meta.url).pathname
+
+test("MessageView 在 List 复用同一 cell 且消息 kind 改变时切换气泡归属，不把用户消息留在助理气泡", async () => {
+  const app = await open(REUSE_FIXTURE, {
+    width: 900,
+    height: 700,
+    platform: "macos",
+    reducedMotion: true,
+  })
+
+  await app.waitFor("这是助理回复")
+  expect(app.shows("贴贴纸")).toBe(true)
+  expect(app.shows("编辑")).toBe(false)
+  expect(app.spanStyle("text:这是助理回复").color).not.toBe("#fcfcfcff")
+
+  // 同一 cell 复用成用户消息：旧 BotView 卸载、UserView 挂载（用户文字用 onAccent #fcfcfc 且带编辑扇钮、无贴纸钮）。
+  await app.press("切换成用户消息")
+  await app.waitFor("这是用户发送的内容")
+  expect(app.shows("贴贴纸")).toBe(false)
+  expect(app.shows("编辑")).toBe(true)
+  expect(app.spanStyle("text:这是用户发送的内容").color).toBe("#fcfcfcff")
+
+  // 再复用成卡片消息与另一条助理消息，各自视图正确切换。
+  await app.press("切换成卡片消息")
+  await app.waitFor("「知行合一」")
+  expect(app.shows("编辑")).toBe(false)
+
+  await app.press("切换回助理消息")
+  await app.waitFor("这是第二条助理回复")
+  expect(app.shows("贴贴纸")).toBe(true)
+})
+
+test("对话 + 菜单与灵动岛支持选择并重置项目文件夹", async () => {
+  const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
+  await passDevOnboarding(app)
+
+  // 从输入框左侧 + 菜单选择项目文件夹：输入框上方出现项目芯片，点 × 可恢复默认工作区。
+  await app.press("添加")
+  await app.waitFor("选择项目文件夹")
+  await app.press("选择项目文件夹")
+  await app.waitFor("项目：pally-demo", { timeout: 3000 })
+
+  await app.press("恢复默认工作区")
+  await app.waitUntil(() => !app.shows("项目：pally-demo"))
+
+  // 灵动岛展开态展示项目文件夹并支持选择与恢复默认。
+  await app.press("Alex >> nth=1")
+  await app.waitFor("项目文件夹")
+  await app.waitFor("默认工作区")
+  await app.press("选择文件夹")
+  await app.waitFor("pally-demo", { timeout: 3000 })
+  await app.press("恢复默认")
+  await app.waitUntil(() => app.texts().includes("默认工作区"))
+})

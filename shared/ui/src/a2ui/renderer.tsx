@@ -27,32 +27,43 @@ export interface A2UIRendererEventPayload {
   a2uiRendererDataModel?: { version: "1.0"; surfaces: Record<string, unknown> }
 }
 
+function resolveStr(v: string | (() => string)): string {
+  return typeof v === "function" ? v() : v
+}
+
+function resolveOptStr(v?: string | (() => string | undefined)): string | undefined {
+  return typeof v === "function" ? v() : v
+}
+
 export function A2UISurfacesForMessage(props: {
-  botId: string
-  sourceMessageId: string
-  taskId?: string
+  botId: string | (() => string)
+  sourceMessageId: string | (() => string)
+  taskId?: string | (() => string | undefined)
   onRendererEvent: (payload: A2UIRendererEventPayload) => void
   onOpenExternal: (url: string) => void
 }): JSX.Element {
-  const sessions = () => surfacesForMessage(props.botId, props.sourceMessageId, props.taskId)
+  const botId = () => resolveStr(props.botId)
+  const sourceMessageId = () => resolveStr(props.sourceMessageId)
+  const taskId = () => resolveOptStr(props.taskId)
+  const sessions = () => surfacesForMessage(botId(), sourceMessageId(), taskId())
   a2uiRevision()
   return <View style={{ width: "100%", maxWidth: A2UI_SURFACE_MAX_WIDTH, minWidth: 0, alignSelf: "flex-start", gap: 10, marginTop: 4 }}>
-    <Each of={sessions()} key={(surface) => `${surface.streamId}:${surface.surfaceId}`}>
+    <Each of={sessions()} key={(surface) => `${botId()}:${surface.streamId}:${surface.surfaceId}`}>
       {(surface) => <A2UISurface
-        botId={props.botId}
+        botId={botId()}
         surface={surface()}
         onRendererEvent={props.onRendererEvent}
         onOpenExternal={props.onOpenExternal}
       />}
     </Each>
-    <Each of={noticesForMessage(props.botId, props.sourceMessageId, props.taskId)} key={(notice) => `${notice.streamId}:${notice.message}`}>
+    <Each of={noticesForMessage(botId(), sourceMessageId(), taskId())} key={(notice) => `${notice.streamId}:${notice.message}`}>
       {(notice) => <View role="alert" style={{ width: "100%", padding: 12, borderRadius: 10, borderWidth: 1, borderColor: "#DCA6A2", backgroundColor: "#FFF5F4", gap: 4 }}>
         <Text android={{ accessibilityLiveRegion: "polite" }} style={{ color: "#8F1D18", fontWeight: "600", fontSize: 13 }}>A2UI 协议错误</Text>
         <Text style={{ color: "#7D2925", fontSize: 13, lineHeight: 18 }}>{notice().message}</Text>
         {notice().path ? <Text style={{ color: "#80524E", fontSize: 11 }}>{notice().path}</Text> : null}
       </View>}
     </Each>
-    <StreamStatus botId={props.botId} sourceMessageId={props.sourceMessageId} taskId={props.taskId} />
+    <StreamStatus botId={botId} sourceMessageId={sourceMessageId} taskId={taskId} />
   </View>
 }
 
@@ -123,8 +134,8 @@ function A2UISurface(props: {
   </View>
 }
 
-function StreamStatus(props: { botId: string; sourceMessageId: string; taskId?: string }) {
-  const state = () => a2uiStreamForMessage(props.botId, props.sourceMessageId, props.taskId)
+function StreamStatus(props: { botId: string | (() => string); sourceMessageId: string | (() => string); taskId?: string | (() => string | undefined) }) {
+  const state = () => a2uiStreamForMessage(resolveStr(props.botId), resolveStr(props.sourceMessageId), resolveOptStr(props.taskId))
   return <If when={state()?.status === "error" && !!state()?.error}>
     <View role="alert" style={{ padding: 10, borderRadius: 9, backgroundColor: "#FFF6E5", borderWidth: 1, borderColor: "#E7D4A5" }}>
       <Text android={{ accessibilityLiveRegion: "polite" }} style={{ color: "#684D10", fontSize: 13 }}>{state()?.error?.message ?? "连接中断"}</Text>

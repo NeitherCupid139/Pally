@@ -148,6 +148,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `fs.read` / `fs.list` / `fs.grep` / `fs.find` | R0 | 只读 |
 | `audit.` | R0 | 审计查询（按命名假定只读） |
 | `echo` | R0 | 原样回显（离线冒烟用，无副作用） |
+| `skill.read` | R0 | 本机技能说明只读查询（`skill_read`）：按名称读 `<data_dir>/skills/` 或 `~/.agents/skills/` 下的 `SKILL.md` 正文，校验技能名并限制目录穿越；不联网、无副作用 |
 | `meme.read` | R0 | 本机网络梗库只读查询（`meme_lookup`）：读 `<data_dir>/memes.db` 与内置种子，不联网、无副作用。匹配大小写不敏感，支持标题括号剥离与前缀 / 反向 / 包含四档；日常常用词（如 `房间` / `nice`）要求消息在问梗或本身就是裸词。注意：查询文本会进入策略求值的 `resource`，含「token / secret / password」等敏感词时会按通用规则上调 R3，属预期行为 |
 | `fs.write` / `fs.edit` | R2 | 可逆本地写，逐次确认（审批卡；`allow_all` 模式下自动）——沿用 bash/write/edit 逐次确认语义 |
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
@@ -157,7 +158,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
 | `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
 | `craft.build` | R1 | Craft 应用落盘（模型现写的网页写进 `craft/<id>/`；ADR-0037）。**编译链路已取消**：该动作随 TSX 链路一起待清理移除 |
-| `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对后台任务的控制（双 Agent，ADR-0033/0045）：`agent_steer` 把排队消息捞成 steering 注入（失败原样回队首，绝不丢消息），`agent_cancel` 取消。都是**任务级工具**（构造时钉住焦点任务，经准入钩子 + 记账管线，ADR-0047），审计落在目标任务的事件流；R1 自动放行留审计。后台任务侧的真实审批闸门照常生效 |
+| `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对后台任务的控制（双 Agent，ADR-0033/0045）：`agent_steer` 把排队消息捞成 steering 注入（失败原样回队首，绝不丢消息），`agent_cancel` 取消任务；可对 `waiting_approval` 任务调用，取消时同步拒绝其名下未决审批以关闭界面审批卡（绝不代替用户批准）。都是**任务级工具**（构造时钉住默认任务，可传 `task_id` 指定，经准入钩子 + 记账管线，ADR-0047），审计落在目标任务的事件流；R1 自动放行留审计。后台任务侧的真实审批闸门照常生效 |
 | `agent.state` | R1 | Pally Kit（ADR-0047）：`todo` / `goal` / `plan_mode_*` / `ask_user` 与 octet 协作工具的 `wait_agent` / `list_agents`——本地会话状态与观察面，自动放行留审计 |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
@@ -173,13 +174,13 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`location_current`→`location.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`todo`/`goal`/`plan_mode_start`/`plan_mode_complete`/`ask_user`/`wait_agent`/`list_agents`→`agent.state`、`spawn_agent`/`followup_task`/`send_message`/`interrupt_agent`→`agent.delegate`、`mcp__*`→`mcp.call`，其余工具名即动作类别（`web.fetch` 槽位仍留在 `BASE_RULES`，暂无工具产出）。`soul_note` / `project_note` 是**任务级**工具（构造时钉住当前助理 / 项目，不在全局 `Registry`），与内建工具同管线（准入钩子判定 + `Executor::execute_admitted` 记账）。`agent_steer` / `agent_cancel` 是**任务级工具**（ADR-0033/0045）：构造时钉住焦点任务（不在全局 `Registry`），同管线过校验 → 策略 R1 下限 → 幂等 → 审计，审计落目标任务。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`location_current`→`location.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`skill_read`→`skill.read`、`todo`/`goal`/`plan_mode_start`/`plan_mode_complete`/`ask_user`/`wait_agent`/`list_agents`→`agent.state`、`spawn_agent`/`followup_task`/`send_message`/`interrupt_agent`→`agent.delegate`、`mcp__*`→`mcp.call`，其余工具名即动作类别（`web.fetch` 槽位仍留在 `BASE_RULES`，暂无工具产出）。`soul_note` / `project_note` 是**任务级**工具（构造时钉住当前助理 / 项目，不在全局 `Registry`），与内建工具同管线（准入钩子判定 + `Executor::execute_admitted` 记账）。`agent_steer` / `agent_cancel` 是**任务级工具**（ADR-0033/0045）：`agent_steer` 钉住焦点任务，`agent_cancel` 钉住默认任务且接受 `task_id` 指定（不在全局 `Registry`），同管线过校验 → 策略 R1 下限 → 幂等 → 审计，审计落目标任务。
 
 三个必须知道的口径问题：
 
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
-2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
+2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read`/`meme_lookup`/`skill_read` = R0，
    `photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`location_current`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`agent_steer`/`agent_cancel` = R1，`write`/`edit`/`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。

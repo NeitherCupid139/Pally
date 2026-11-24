@@ -453,6 +453,18 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
     ],
   ])
   const imScanTick = new Map<string, number>()
+  const agentWorkspaces = new Map<string, string | null>()
+  const DEFAULT_MOCK_WORKSPACE = "pally-preview/workspace"
+  const workspacePayload = (botId: string) => {
+    const custom = agentWorkspaces.get(botId) ?? null
+    return {
+      bot: botId,
+      work_dir: custom,
+      effective_work_dir: custom ?? DEFAULT_MOCK_WORKSPACE,
+      default_work_dir: DEFAULT_MOCK_WORKSPACE,
+      is_custom: custom !== null,
+    }
+  }
   const collabGroups: CollaborationGroup[] = []
   let collabPreviewSeq = 1
   let mockSchedules: ScheduledTaskView[] = [
@@ -562,6 +574,25 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
       case "agent.register":
         reply(true, { ok: true })
         return
+      case "agent.workspace.get": {
+        const bot = typeof b.bot === "string" && b.bot.trim() ? b.bot.trim() : "default"
+        reply(true, workspacePayload(bot))
+        return
+      }
+      case "agent.workspace.set": {
+        const bot = typeof b.bot === "string" && b.bot.trim() ? b.bot.trim() : "default"
+        const next = typeof b.work_dir === "string" && b.work_dir.trim() ? b.work_dir.trim() : null
+        agentWorkspaces.set(bot, next)
+        reply(true, workspacePayload(bot))
+        return
+      }
+      case "agent.workspace.pick": {
+        const bot = typeof b.bot === "string" && b.bot.trim() ? b.bot.trim() : "default"
+        const next = "/Users/demo/Projects/pally-demo"
+        agentWorkspaces.set(bot, next)
+        reply(true, workspacePayload(bot))
+        return
+      }
       case "memory.list": {
         const agentId = String(b.agent_id ?? "")
         reply(true, { memories: [...ensureBotMemories(agentId), ...legacySharedMemories] })

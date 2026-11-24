@@ -221,6 +221,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("audit.", Risk::R0),
     ("echo", Risk::R0), // 原样回显（离线冒烟用，无副作用）；漏判会落 R1 兜底每调必确认
     ("meme.read", Risk::R0), // 本机只读梗库：查词不联网、无副作用
+    ("skill.read", Risk::R0), // 按需读取可用技能正文：本机只读、无副作用
     // 可逆本地写：沿用逐次确认语义（write/edit 同
     // bash 一档）；审批卡确认、落审计，allow_all 模式下自动。
     ("fs.write", Risk::R2),
@@ -813,11 +814,25 @@ mod boundary_tests {
     fn per_call_work_dir_overrides_engine_default() {
         let e = engine();
         let custom = std::path::Path::new("/custom/proj");
-        let inside = e.evaluate_with_floor_in(&fs("fs.read", "/custom/proj/a.txt"), Risk::R0, 0, Some(custom));
-        assert!(inside.allowed && !inside.needs_approval, "{}", inside.reason);
+        let inside = e.evaluate_with_floor_in(
+            &fs("fs.read", "/custom/proj/a.txt"),
+            Risk::R0,
+            0,
+            Some(custom),
+        );
+        assert!(
+            inside.allowed && !inside.needs_approval,
+            "{}",
+            inside.reason
+        );
 
-        let outside = e.evaluate_with_floor_in(&fs("fs.read", "/work/dir/a.txt"), Risk::R0, 0, Some(custom));
-        assert!(!outside.allowed && !outside.needs_approval, "{}", outside.reason);
+        let outside =
+            e.evaluate_with_floor_in(&fs("fs.read", "/work/dir/a.txt"), Risk::R0, 0, Some(custom));
+        assert!(
+            !outside.allowed && !outside.needs_approval,
+            "{}",
+            outside.reason
+        );
         assert!(outside.reason.contains("越界"), "{}", outside.reason);
     }
 }
@@ -895,5 +910,22 @@ mod sensitive_marker_tests {
         let engine = Engine::permissive_local();
         let decision = engine.evaluate(&shell("ls ~/notes"), 0);
         assert_ne!(decision.risk, Risk::R3, "{}", decision.reason);
+    }
+
+    /// `skill.read` 为 R0 只读并自动放行，不会弹审批。
+    #[test]
+    fn skill_read_is_r0_and_auto_allowed() {
+        let engine = Engine::permissive_local();
+        let decision = engine.evaluate(
+            &Action::new(
+                "skill.read",
+                "ego-browser",
+                serde_json::json!({ "name": "ego-browser" }),
+            ),
+            0,
+        );
+        assert_eq!(decision.risk, Risk::R0);
+        assert!(decision.allowed);
+        assert!(!decision.needs_approval);
     }
 }

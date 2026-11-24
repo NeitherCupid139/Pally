@@ -817,6 +817,9 @@ export type SettingsOp =
   | "skills.remove"
   | "skills.toggle"
   | "agent.register"
+  | "agent.workspace.get"
+  | "agent.workspace.set"
+  | "agent.workspace.pick"
   | "memory.list"
   | "memory.create"
   | "memory.update"
@@ -954,15 +957,16 @@ export function settingsApi(op: SettingsOp, body?: unknown): string {
 
 const settingsWaiters = new Map<string, (r: SettingsResult) => void>()
 
-/** 设置类请求的 Promise 版：回执到达即 resolve；桥没接通时 12s 后如实报错。 */
+/** 设置类请求的 Promise 版：回执到达即 resolve；交互式文件夹选择给足等待窗，其余 12s 超时。 */
 export function settingsCall(op: SettingsOp, body?: unknown): Promise<SettingsResult> {
   const id = settingsApi(op, body)
+  const timeoutMs = op === "agent.workspace.pick" ? 300_000 : 12_000
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (settingsWaiters.delete(id)) {
         resolve({ ok: false, requestId: id, error: "本机 pally 未连接或没有响应" })
       }
-    }, 12000)
+    }, timeoutMs)
     settingsWaiters.set(id, (r) => {
       clearTimeout(timer)
       resolve(r)

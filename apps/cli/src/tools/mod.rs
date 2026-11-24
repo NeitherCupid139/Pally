@@ -40,6 +40,7 @@ pub mod notes;
 pub mod photos;
 pub mod project;
 pub mod reminders;
+pub mod skill;
 pub mod soul;
 pub mod spend;
 
@@ -173,7 +174,7 @@ impl Registry {
     pub fn declared_risk_for_name(name: &str) -> Risk {
         match name {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" | "echo"
-            | "meme_lookup" => Risk::R0, // 本机只读梗库查询
+            | "meme_lookup" | "skill_read" => Risk::R0, // 本机只读梗库与技能说明读取
             // 可逆本地写也沿用逐次确认语义（R2，
             // 与 BASE_RULES fs.write / fs.edit 同级）；allow_all 下自动。
             "write" | "edit" => Risk::R2,
@@ -844,7 +845,7 @@ fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
         "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read" | "mood_check"
         | "heart_rate_check" | "sleep_check" | "spend_summary" | "memory_search"
         | "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
-        | "calendar_today" | "location_current" | "webfetch" | "meme_lookup" => {
+        | "calendar_today" | "location_current" | "webfetch" | "meme_lookup" | "skill_read" => {
             ActionType::ReadOnly
         }
         // memory_save installs a guarded local compensation before returning success.
@@ -888,6 +889,7 @@ pub fn tool_action(tool: &str) -> String {
         "memory_save" | "memory_delete" => "memory.write",
         "memory_search" => "memory.read",
         "meme_lookup" => "meme.read", // 本机只读梗库：与 fs.read 同级，自动放行留审计
+        "skill_read" => "skill.read", // 按需读取可用技能正文：与 fs.read 同级，自动放行留审计
         // Soul 自我追加（P1.26）：本库人格底稿，R1 自动放行留审计。
         "soul_note" => "soul.write",
         // 项目共享上下文（P1.29）：本库项目文档，R1 自动放行留审计。
@@ -992,6 +994,11 @@ pub fn extract_resource(tool: &str, params: &Value) -> String {
             .to_string(),
         "meme_lookup" => params
             .get("query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        "skill_read" => params
+            .get("name")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
@@ -1431,5 +1438,19 @@ mod idempotency_tests {
         }
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
         let _ = Action::new("fs.read", "a.txt", serde_json::json!({})); // 保持 import 使用
+    }
+
+    #[test]
+    fn skill_read_tool_metadata_is_readonly_r0() {
+        assert_eq!(Registry::declared_risk_for_name("skill_read"), Risk::R0);
+        assert_eq!(tool_action("skill_read"), "skill.read");
+        assert_eq!(
+            action_type_for("skill_read"),
+            crate::runtime::run::ActionType::ReadOnly
+        );
+        assert_eq!(
+            extract_resource("skill_read", &serde_json::json!({ "name": "ego-browser" })),
+            "ego-browser"
+        );
     }
 }

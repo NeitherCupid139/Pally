@@ -91,7 +91,9 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 工具（先回复用户，再动工具）：\n\
 - agent_steer：把用户排队中的消息立刻注入后台当前执行。用户改主意 / 纠错 / \
 催进度而后台还在按旧指令跑时用。\n\
-- agent_cancel：取消后台任务。只在用户明确说「停 / 不用了 / 算了」时用。\n\n\
+- agent_cancel：取消后台任务并关闭其挂起的审批卡片。当用户明确说「停 / 不用了 / 算了」，\
+或「后台状态」里有 waiting_approval 待确认任务而用户指出刚才方向错了 / 拒绝执行 / 要求换方法时使用，\
+传入对应任务的 task_id 取消它（绝不要替用户批准）。\n\n\
 说话方式：口语、短句、像同一个真人（与 Soul 一致）。句句有回响：\
 用户的每条消息都要有回应，但回应要自然直接、不要模板化复读。\
 系统提示末尾带「相关网络梗」段时，按里面的「接法」自然接住，别解释梗、别反问。\n\n\
@@ -176,6 +178,8 @@ pub struct ChatHub {
     pub sessions: Sessions,
     /// 运行中任务的取消令牌表（与 `Runtime::signals` 同一份 Arc）。
     pub signals: Arc<super::SignalMap>,
+    /// 审批服务句柄（取消待审批任务时同步拒绝并关闭其未决审批）。
+    pub approvals: crate::approval::Service,
     /// 运行中任务收到的后续消息（Queue 模式的队列本体）。
     pending_messages: std::sync::Mutex<HashMap<String, Vec<String>>>,
     /// 运行中任务的 steering 注入通道发送端（与信号同生命周期）。
@@ -195,11 +199,17 @@ pub struct ChatHub {
 }
 
 impl ChatHub {
-    pub fn new(store: &Store, sessions: &Sessions, signals: &Arc<super::SignalMap>) -> Self {
+    pub fn new(
+        store: &Store,
+        sessions: &Sessions,
+        signals: &Arc<super::SignalMap>,
+        approvals: &crate::approval::Service,
+    ) -> Self {
         Self {
             store: store.clone(),
             sessions: sessions.clone(),
             signals: Arc::clone(signals),
+            approvals: approvals.clone(),
             pending_messages: std::sync::Mutex::new(HashMap::new()),
             steer_senders: std::sync::Mutex::new(HashMap::new()),
             turn_locks: std::sync::Mutex::new(HashMap::new()),
@@ -414,10 +424,14 @@ impl ChatHub {
 
     // ---- 后台控制（工具的动作）----
 
-    /// 取消后台任务：信号唤醒 engine 的取消分支，再转 cancelled（与
-    /// `Runtime::cancel_task` 同口径）。终态 event 行与汇报由 `report_terminal`
-    /// 的 Terminal 通知统一落（取消即非成功终态）。
+    /// 取消后台任务：先转 `cancelled`，再发信号中止运行中的 loop，并把名下仍为
+    /// `pending` 的审批同步拒绝（使对话里的审批卡立刻关闭为「已取消」）。
     pub fn cancel_task_now(&self, task_id: &str) -> Result<Task> {
+        self.cancel_task_now_with_reason(task_id, None)
+    }
+
+    pub fn cancel_task_now_with_reason(&self, task_id: &str, reason: Option<&str>) -> Result<Task> {
+        let task = self.store.transition(task_id, TaskState::Cancelled)?;
         if let Some(sig) = self
             .signals
             .lock()
@@ -426,7 +440,16 @@ impl ChatHub {
         {
             sig.cancel();
         }
-        let task = self.store.transition(task_id, TaskState::Cancelled)?;
+        let deny_reason = reason
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("任务已取消");
+        if let Ok(pending) = self.approvals.pending(task_id) {
+            let now = now_ms();
+            for ap in pending {
+                let _ = self.approvals.deny(&ap.id, Some(deny_reason), now);
+            }
+        }
         // 任务已经不会跑了：排队消息、steering 通道、进度检查代数都失去意义。
         self.forget_task(task_id);
         Ok(task)
@@ -545,8 +568,10 @@ async fn chat_send_inner(
             }
             if let Ok(tasks) = rt.store.list_tasks(Some(20)) {
                 for t in tasks {
-                    if matches!(t.state, TaskState::Queued | TaskState::Running)
-                        && same_bot(&t.title, &bot)
+                    if matches!(
+                        t.state,
+                        TaskState::Queued | TaskState::Running | TaskState::WaitingApproval
+                    ) && same_bot(&t.title, &bot)
                     {
                         let _ = rt.cancel_task(&t.id);
                     }
@@ -1074,7 +1099,8 @@ async fn chat_turn_inner(
             .map_err(|error| Error::store(error.message))?;
     }
 
-    // 焦点任务必须活着才给控制工具（终态任务的 steer / cancel 都没有意义）。
+    // 焦点任务活着才给 steer；存在任一进行中或待审批任务时都挂 agent_cancel，
+    // 方便用户在审批卡弹出后直接纠偏并让前台关闭旧审批卡换方向。
     let focus_alive = match &focus_task {
         Some(tid) => matches!(
             rt.store.get_task(tid).ok().flatten().map(|t| t.state),
@@ -1082,6 +1108,26 @@ async fn chat_turn_inner(
         ),
         None => false,
     };
+    let waiting_tasks: Vec<Task> = rt
+        .store
+        .list_tasks(Some(20))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| t.state == TaskState::WaitingApproval && same_bot(&t.title, bot))
+        .collect();
+    let default_cancel_task = if !focus_alive {
+        waiting_tasks
+            .first()
+            .map(|t| t.id.clone())
+            .or_else(|| focus_task.clone())
+    } else {
+        focus_task
+            .clone()
+            .or_else(|| waiting_tasks.first().map(|t| t.id.clone()))
+    };
+    let admission_task = focus_task
+        .clone()
+        .or_else(|| waiting_tasks.first().map(|t| t.id.clone()));
 
     let message = match &trigger {
         ChatTrigger::User { text, .. } => text.clone(),
@@ -1099,7 +1145,14 @@ async fn chat_turn_inner(
         _ => None,
     };
     let history = build_history(rt, bot, history_filter)?;
-    let mut system = build_system(rt, bot, &focus_task, current_user_task, &message);
+    let mut system = build_system(
+        rt,
+        bot,
+        &focus_task,
+        current_user_task,
+        &waiting_tasks,
+        &message,
+    );
     if stream_context.is_some() {
         system.push_str(A2UI_STREAM_RULES);
     }
@@ -1138,18 +1191,20 @@ async fn chat_turn_inner(
     // 该次回合所用模型的真实上下文窗口：用量记账与点阵口径都按它算。
     let usage_window = crate::engine::context_window_of(&resolved.model);
 
-    // 焦点任务活着才挂控制工具（任务级注册，同 soul_note）：steer / cancel
-    // 经 hook 准入 + bridge 记账（策略 / 幂等 / 审计落在目标任务上，ADR-0047）。
+    // 焦点任务活着才挂 agent_steer；存在活着或待审批任务时挂 agent_cancel
+    // （任务级注册，同 soul_note）：经 hook 准入 + bridge 记账（ADR-0047）。
     let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = Vec::new();
     if focus_alive {
         if let Some(tid) = &focus_task {
             tools.push(Arc::new(crate::tools::chat_control::AgentSteerTool::new(
                 &rt.chat, tid,
             )));
+        }
+    }
+    if focus_alive || !waiting_tasks.is_empty() {
+        if let Some(tid) = &default_cancel_task {
             tools.push(Arc::new(crate::tools::chat_control::AgentCancelTool::new(
-                &rt.chat.signals,
-                &rt.store,
-                tid,
+                &rt.chat, bot, tid,
             )));
         }
     }
@@ -1272,18 +1327,18 @@ async fn chat_turn_inner(
         observer,
         signal,
         steer: None,
-        // 前台回合的控制工具（agent_steer / agent_cancel）审计落在焦点任务上
+        // 前台回合的控制工具（agent_steer / agent_cancel）审计落在目标任务上
         // （ADR-0047：判定在 octet 准入钩子，记账经同一 Executor）。
-        admission: focus_task.as_ref().map(|tid| crate::engine::RunAdmission {
-            task_id: tid.clone(),
-            executor: Arc::clone(&rt.executor),
-        }),
-        delegation_dir: rt
-            .config
-            .delegation
-            .enabled
-            .then(|| rt.config.data_dir.join("delegation")),
-        ask_hub: Some(Arc::clone(&rt.ask_hub)),
+        // 前台短回合绝不挂 delegation / ask_hub / kit 重工具，防止持 turn_lock 阻塞卡死。
+        admission: admission_task
+            .as_ref()
+            .map(|tid| crate::engine::RunAdmission {
+                task_id: tid.clone(),
+                executor: Arc::clone(&rt.executor),
+            }),
+        delegation_dir: None,
+        ask_hub: None,
+        include_kit: false,
         work_dir: focus_task
             .as_deref()
             .and_then(|tid| rt.store.get_task(tid).ok().flatten())
@@ -1637,10 +1692,7 @@ fn build_history(
     Ok(build_history_from_rows(rows, filter))
 }
 
-fn build_history_from_rows(
-    rows: Vec<ChatMessage>,
-    filter: HistoryFilter,
-) -> Vec<(String, String)> {
+fn build_history_from_rows(rows: Vec<ChatMessage>, filter: HistoryFilter) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for m in rows {
         match filter {
@@ -1658,12 +1710,13 @@ fn build_history_from_rows(
     out
 }
 
-/// 系统提示词：前台规则 + Soul（按 bot 归属，与后台任务同口径）+ 后台状态摘要。
+/// 系统提示词：前台规则 + Soul（按 bot 归属，与后台任务同口径）+ 后台状态摘要 + 当前工作目录。
 fn build_system(
     rt: &Arc<Runtime>,
     bot: &str,
     focus_task: &Option<String>,
     current_user_task: Option<&str>,
+    waiting_tasks: &[Task],
     query: &str,
 ) -> String {
     let mut sp = String::from(CHAT_RULES);
@@ -1674,13 +1727,27 @@ fn build_system(
             ));
         }
     }
+    let work_dir = rt.effective_work_dir_for_bot(bot);
+    sp.push_str(&format!(
+        "\n\n## 当前工作目录\n\n{}\n（若用户要查看其它本机项目目录，可提醒对方点输入框左侧「+ → 选择项目文件夹」或顶栏灵动岛 / 设置 → 助理切换工作目录。）",
+        work_dir.display()
+    ));
     sp.push_str(&format!(
         "\n\n## 后台状态（实时摘要，供判断与转述）\n\n{}",
         background_digest(rt, bot, current_user_task)
     ));
     if let Some(tid) = focus_task {
         sp.push_str(&format!(
-            "\n\n当前焦点后台任务：{tid}（agent_steer / agent_cancel 只作用于它）"
+            "\n\n当前焦点后台任务：{tid}（agent_steer 作用于它；agent_cancel 缺省或指定 task_id 均可取消）"
+        ));
+    }
+    if !waiting_tasks.is_empty() {
+        let ids: Vec<&str> = waiting_tasks.iter().map(|t| t.id.as_str()).collect();
+        sp.push_str(&format!(
+            "\n\n当前有待确认（waiting_approval）的后台任务：{}\n\
+             若用户指出刚才的做法不对、拒绝确认、要求停止或改用别的方案，先简短回应用户，再调用 \
+             agent_cancel（传对应的 task_id）取消旧任务并关闭界面上的审批卡片（绝不要替用户批准）。",
+            ids.join("、")
         ));
     }
     // 本机梗库按当前消息自动检索：前台直接接梗，不必等后台查词。
@@ -1726,6 +1793,18 @@ fn background_digest(rt: &Arc<Runtime>, bot: &str, current_user_task: Option<&st
             crate::util::truncate(&t.title, 60),
             t.state.as_str()
         ));
+        if t.state == TaskState::WaitingApproval {
+            if let Ok(pending) = rt.approvals.pending(&t.id) {
+                for ap in pending {
+                    s.push_str(&format!(
+                        "    · 待用户确认：{} · {}（风险 {}）\n",
+                        ap.action,
+                        crate::util::truncate(&ap.resource, 100),
+                        ap.risk.as_str()
+                    ));
+                }
+            }
+        }
         // 最近 6 条事件 = 后台在干什么的最小可读投影。
         if let Ok(evs) = rt.store.events(&t.id, None, Some(6)) {
             for e in evs {
@@ -1746,7 +1825,7 @@ fn background_digest(rt: &Arc<Runtime>, bot: &str, current_user_task: Option<&st
 }
 
 /// 任务标题是否属于该 bot（`bot:<id>:` 前缀；bot=default 匹配无前缀任务）。
-fn same_bot(title: &str, bot: &str) -> bool {
+pub(crate) fn same_bot(title: &str, bot: &str) -> bool {
     match super::bot_id_from_title(title) {
         Some(id) => id == bot,
         None => bot == "default",
@@ -1878,7 +1957,8 @@ mod tick_generation_tests {
         let store = Store::open(dir.join("pally.db")).expect("store");
         let sessions = Sessions::new(dir.join("sessions")).expect("sessions");
         let signals: Arc<super::super::SignalMap> = Arc::new(Mutex::new(HashMap::new()));
-        ChatHub::new(&store, &sessions, &signals)
+        let approvals = crate::approval::Service::new(store.clone());
+        ChatHub::new(&store, &sessions, &signals, &approvals)
     }
 
     /// 收摊要清表项（否则每个跑过的任务留一条，进程活得越久占得越多）；
@@ -2033,10 +2113,22 @@ mod report_tests {
             .insert_chat_message("b1", "user", "你好", None, now_ms())
             .unwrap();
         let ev_seq = store
-            .insert_chat_message("b1", "event", "[后台汇报 task=t1]\n你好呀", Some("t1"), now_ms())
+            .insert_chat_message(
+                "b1",
+                "event",
+                "[后台汇报 task=t1]\n你好呀",
+                Some("t1"),
+                now_ms(),
+            )
             .unwrap();
         let _fg = store
-            .insert_chat_message("b1", "assistant", "你好！有什么我可以帮你的？", None, now_ms())
+            .insert_chat_message(
+                "b1",
+                "assistant",
+                "你好！有什么我可以帮你的？",
+                None,
+                now_ms(),
+            )
             .unwrap();
 
         let rows = store.recent_chat_messages("b1", 20).unwrap();
@@ -2045,7 +2137,10 @@ mod report_tests {
             history,
             vec![
                 ("user".to_string(), "你好".to_string()),
-                ("assistant".to_string(), "你好！有什么我可以帮你的？".to_string()),
+                (
+                    "assistant".to_string(),
+                    "你好！有什么我可以帮你的？".to_string()
+                ),
             ]
         );
     }
@@ -2059,7 +2154,13 @@ mod report_tests {
             .insert_chat_message("b1", "user", "查一下进度", None, now_ms())
             .unwrap();
         let _ev = store
-            .insert_chat_message("b1", "event", "[后台汇报 task=t1]\n已完成 50%", Some("t1"), now_ms())
+            .insert_chat_message(
+                "b1",
+                "event",
+                "[后台汇报 task=t1]\n已完成 50%",
+                Some("t1"),
+                now_ms(),
+            )
             .unwrap();
         let _a = store
             .insert_chat_message("b1", "assistant", "目前已完成一半。", None, now_ms())
@@ -2070,7 +2171,10 @@ mod report_tests {
             history,
             vec![
                 ("user".to_string(), "查一下进度".to_string()),
-                ("event".to_string(), "[后台汇报 task=t1]\n已完成 50%".to_string()),
+                (
+                    "event".to_string(),
+                    "[后台汇报 task=t1]\n已完成 50%".to_string()
+                ),
                 ("assistant".to_string(), "目前已完成一半。".to_string()),
             ]
         );
@@ -2094,5 +2198,141 @@ mod report_tests {
             .insert_chat_message("b1", "user", "再说一次", None, now_ms())
             .unwrap();
         assert!(!is_duplicate_recent_assistant(&store, "b1", "2"));
+    }
+
+    #[tokio::test]
+    async fn agent_cancel_closes_waiting_approval_task_and_denies_pending_approvals() {
+        use crate::approval::ApprovalStatus;
+        use crate::engine::ToolRunner;
+        use crate::policy::{Action, Risk};
+
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
+        let dir =
+            std::env::temp_dir().join(format!("pally-cancel-ap-{}", uuid::Uuid::now_v7().simple()));
+        let store = Store::open(dir.join("pally.db")).expect("store");
+        let sessions = Sessions::new(dir.join("sessions")).expect("sessions");
+        let signals: Arc<super::super::SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let approvals = crate::approval::Service::new(store.clone());
+        let hub = Arc::new(ChatHub::new(&store, &sessions, &signals, &approvals));
+
+        let t1 = Task::new("bot:b1:查本地项目", "查本地项目");
+        store.insert_task(&t1).expect("insert t1");
+        store.transition(&t1.id, TaskState::Running).expect("run");
+        store
+            .transition(&t1.id, TaskState::WaitingApproval)
+            .expect("wait");
+        let ap = approvals
+            .request(
+                &t1.id,
+                &Action::new(
+                    "shell.exec",
+                    "ego-browser skill",
+                    serde_json::json!({ "command": "ego-browser skill" }),
+                ),
+                Risk::R2,
+                now_ms(),
+            )
+            .expect("approval");
+        let sig = CancellationToken::new();
+        signals.lock().unwrap().insert(t1.id.clone(), sig.clone());
+
+        let t2 = Task::new("bot:b2:别的助理任务", "别的助理任务");
+        store.insert_task(&t2).expect("insert t2");
+        store
+            .transition(&t2.id, TaskState::Running)
+            .expect("run t2");
+        store
+            .transition(&t2.id, TaskState::WaitingApproval)
+            .expect("wait t2");
+
+        let tool = crate::tools::chat_control::AgentCancelTool::new(&hub, "b1", &t1.id);
+        let noop_update: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_| {});
+
+        // 跨助理任务不得越权取消
+        let cross = tool
+            .run(
+                "c0",
+                serde_json::json!({ "task_id": t2.id }),
+                CancellationToken::new(),
+                Arc::clone(&noop_update),
+            )
+            .await
+            .expect("cross");
+        assert_eq!(cross.details["cancelled"], serde_json::json!(false));
+        assert_eq!(
+            store.get_task(&t2.id).unwrap().unwrap().state,
+            TaskState::WaitingApproval
+        );
+
+        // 取消自己的待审批任务：状态转 Cancelled，信号触发，pending 审批同步置 Denied
+        let res = tool
+            .run(
+                "c1",
+                serde_json::json!({ "task_id": t1.id, "reason": "用户已换方向" }),
+                CancellationToken::new(),
+                noop_update,
+            )
+            .await
+            .expect("cancel");
+        assert!(!res.is_error);
+        assert_eq!(res.details["cancelled"], serde_json::json!(true));
+        assert_eq!(res.details["was_waiting_approval"], serde_json::json!(true));
+        assert!(sig.is_cancelled());
+        assert_eq!(
+            store.get_task(&t1.id).unwrap().unwrap().state,
+            TaskState::Cancelled
+        );
+        assert!(approvals.pending(&t1.id).unwrap().is_empty());
+        let decided = approvals.get(&ap.id).unwrap().unwrap();
+        assert_eq!(decided.status, ApprovalStatus::Denied);
+        assert_eq!(decided.reason.as_deref(), Some("用户已换方向"));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn background_digest_includes_pending_approval_details() {
+        use crate::config::Config;
+        use crate::policy::{Action, Risk};
+
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
+        let dir =
+            std::env::temp_dir().join(format!("pally-digest-ap-{}", uuid::Uuid::now_v7().simple()));
+        let mut cfg = Config::load(Some(dir.clone())).expect("cfg");
+        cfg.model_provider = "faux".into();
+        cfg.model_id = "faux".into();
+        let rt = Arc::new(Runtime::open(cfg).expect("rt"));
+
+        let task = rt
+            .create_task("查项目", Some("bot:b1:查项目"))
+            .expect("task");
+        rt.store
+            .transition(&task.id, TaskState::Running)
+            .expect("run");
+        rt.store
+            .transition(&task.id, TaskState::WaitingApproval)
+            .expect("wait");
+        rt.approvals
+            .request(
+                &task.id,
+                &Action::new(
+                    "shell.exec",
+                    "ego-browser skill",
+                    serde_json::json!({ "command": "ego-browser skill" }),
+                ),
+                Risk::R2,
+                now_ms(),
+            )
+            .expect("approval");
+
+        let digest = background_digest(&rt, "b1", None);
+        assert!(digest.contains(&task.id));
+        assert!(digest.contains("waiting_approval"));
+        assert!(digest.contains("待用户确认"));
+        assert!(digest.contains("shell.exec"));
+        assert!(digest.contains("ego-browser skill"));
+        assert!(digest.contains("R2"));
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

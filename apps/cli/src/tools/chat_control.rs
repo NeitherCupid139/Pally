@@ -14,8 +14,6 @@ use crate::engine::{ToolOutcome, ToolRunner};
 use crate::error::Result;
 use crate::runtime::chat::ChatHub;
 use crate::runtime::task::TaskState;
-use crate::runtime::SignalMap;
-use crate::store::Store;
 
 /// `agent_steer`：把该任务排队中的用户消息立刻注入后台当前执行。
 pub struct AgentSteerTool {
@@ -69,19 +67,19 @@ impl ToolRunner for AgentSteerTool {
     }
 }
 
-/// `agent_cancel`：取消后台任务（真正中止运行中的 agent loop）。
+/// `agent_cancel`：取消后台任务（真正中止运行中的 agent loop，或关闭正在等待确认的任务及其审批卡片）。
 pub struct AgentCancelTool {
-    signals: Arc<SignalMap>,
-    store: Store,
-    task_id: String,
+    hub: Arc<ChatHub>,
+    bot: String,
+    default_task_id: String,
 }
 
 impl AgentCancelTool {
-    pub fn new(signals: &Arc<SignalMap>, store: &Store, task_id: &str) -> Self {
+    pub fn new(hub: &Arc<ChatHub>, bot: &str, default_task_id: &str) -> Self {
         Self {
-            signals: Arc::clone(signals),
-            store: store.clone(),
-            task_id: task_id.to_string(),
+            hub: Arc::clone(hub),
+            bot: bot.to_string(),
+            default_task_id: default_task_id.to_string(),
         }
     }
 }
@@ -93,48 +91,92 @@ impl ToolRunner for AgentCancelTool {
     }
 
     fn description(&self) -> &str {
-        "取消后台任务。只在用户明确说「停 / 不用了 / 算了」时用。\
-         先回复用户，再调用本工具。"
+        "取消当前助理的后台任务并关闭它挂起的审批卡片。当用户说「停 / 不用了 / 算了」，\
+         或指出刚才的命令/方向不对、要取消旧操作改走新方向时使用。\
+         先回复用户，再调用本工具；可用 task_id 指定要取消的任务（缺省取消当前焦点/待审批任务）。"
     }
 
     fn schema(&self) -> Value {
-        json!({ "type": "object", "properties": {} })
+        json!({
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "string",
+                    "description": "要取消的任务 id；缺省使用当前焦点或待审批任务"
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "取消原因（可选）"
+                }
+            }
+        })
     }
 
     async fn run(
         &self,
         _call_id: &str,
-        _params: Value,
+        params: Value,
         _signal: CancellationToken,
         _on_update: Arc<dyn Fn(String) + Send + Sync>,
     ) -> Result<ToolOutcome> {
-        let state = self
-            .store
-            .get_task(&self.task_id)?
-            .map(|t| t.state)
-            .unwrap_or(TaskState::Cancelled);
-        if state.is_terminal() || matches!(state, TaskState::WaitingApproval) {
-            // 已终态 / 停在审批闸门的任务不归这里管（审批要走原生审批面板）。
+        let tid = params
+            .get("task_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(self.default_task_id.as_str())
+            .to_string();
+        let reason = params
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let Some(task) = self.hub.store.get_task(&tid)? else {
             return Ok(ToolOutcome {
-                text: "后台任务不在执行中，无需取消".to_string(),
-                details: json!({ "task": self.task_id, "state": state.as_str() }),
+                text: format!("找不到任务 {tid}，无需取消"),
+                details: json!({ "task": tid, "cancelled": false }),
+                is_error: false,
+            });
+        };
+        if !crate::runtime::chat::same_bot(&task.title, &self.bot) {
+            return Ok(ToolOutcome {
+                text: format!("任务 {tid} 不属于当前助理，已拒绝取消"),
+                details: json!({ "task": tid, "cancelled": false }),
                 is_error: false,
             });
         }
-        // 与 `Runtime::cancel_task` 同口径：信号唤醒 engine 的取消分支，再转 cancelled。
-        // 终态 event 行与汇报回合由 report_terminal 的 Terminal 通知统一落。
-        if let Some(sig) = self
-            .signals
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&self.task_id).cloned())
-        {
-            sig.cancel();
+        if task.state.is_terminal() {
+            return Ok(ToolOutcome {
+                text: format!("后台任务已结束（{}），无需取消", task.state.as_str()),
+                details: json!({ "task": tid, "state": task.state.as_str(), "cancelled": false }),
+                is_error: false,
+            });
         }
-        let task = self.store.transition(&self.task_id, TaskState::Cancelled)?;
+        if !matches!(
+            task.state,
+            TaskState::Queued | TaskState::Running | TaskState::WaitingApproval
+        ) {
+            return Ok(ToolOutcome {
+                text: format!("后台任务处于 {}，当前不可直接取消", task.state.as_str()),
+                details: json!({ "task": tid, "state": task.state.as_str(), "cancelled": false }),
+                is_error: false,
+            });
+        }
+
+        let was_waiting = task.state == TaskState::WaitingApproval;
+        let cancelled = self.hub.cancel_task_now_with_reason(&tid, reason)?;
+        let text = if was_waiting {
+            format!(
+                "已取消待审批任务并关闭审批卡片（{}）",
+                cancelled.state.as_str()
+            )
+        } else {
+            format!("后台任务已取消（{}）", cancelled.state.as_str())
+        };
         Ok(ToolOutcome {
-            text: format!("后台任务已取消（{}）", task.state.as_str()),
-            details: json!({ "task": self.task_id, "cancelled": true }),
+            text,
+            details: json!({ "task": tid, "cancelled": true, "was_waiting_approval": was_waiting }),
             is_error: false,
         })
     }

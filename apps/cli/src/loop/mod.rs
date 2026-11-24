@@ -249,6 +249,7 @@ fn plan_mode_allows(name: &str) -> bool {
             | "grep"
             | "find"
             | "ls"
+            | "skill_read"
             | "todo"
             | "goal"
             | "plan_mode_start"
@@ -483,6 +484,7 @@ pub struct ContinueConfig {
     pub admission: Option<RunAdmission>,
     pub delegation_dir: Option<PathBuf>,
     pub ask_hub: Option<Arc<crate::runtime::ask::AskHub>>,
+    pub include_kit: bool,
     pub work_dir: PathBuf,
     pub session_path: Option<PathBuf>,
 }
@@ -903,6 +905,7 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         config.admission,
         config.delegation_dir,
         config.ask_hub,
+        true,
     )
     .await
 }
@@ -930,6 +933,7 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
         config.admission,
         config.delegation_dir,
         config.ask_hub,
+        config.include_kit,
     )
     .await
 }
@@ -949,30 +953,38 @@ async fn drive(
     admission: Option<RunAdmission>,
     delegation_dir: Option<PathBuf>,
     ask_hub: Option<Arc<crate::runtime::ask::AskHub>>,
+    include_kit: bool,
 ) -> Result<Vec<(String, String)>> {
     // Pally Kit（ADR-0047）：todo / goal / plan_mode / ask_user 经同一
     // ToolBridge 管线注册（准入钩子判定 + Executor 记账）。规划模式标志
     // 与准入钩子共享：kit 的 plan_mode_* 翻转，钩子据此拦截非只读工具。
+    // 前台 Chat 短回合不挂这套重工具（include_kit = false），避免持锁等待 ask_user 等阻塞。
     let plan_mode = Arc::new(AtomicBool::new(false));
     let mut run_tools = tools;
-    if let Some(adm) = &admission {
-        run_tools.push(
-            Arc::new(kit::TodoTool::new(&adm.executor.store, &adm.task_id)) as Arc<dyn ToolRunner>,
-        );
-        run_tools.push(
-            Arc::new(kit::GoalTool::new(&adm.executor.store, &adm.task_id)) as Arc<dyn ToolRunner>,
-        );
-        run_tools.push(
-            Arc::new(kit::PlanModeStartTool::new(Arc::clone(&plan_mode))) as Arc<dyn ToolRunner>,
-        );
-        run_tools.push(
-            Arc::new(kit::PlanModeCompleteTool::new(Arc::clone(&plan_mode))) as Arc<dyn ToolRunner>,
-        );
-        if let Some(hub) = &ask_hub {
+    if include_kit {
+        if let Some(adm) = &admission {
             run_tools.push(
-                Arc::new(kit::AskUserTool::new(Arc::clone(hub), &adm.task_id))
+                Arc::new(kit::TodoTool::new(&adm.executor.store, &adm.task_id))
                     as Arc<dyn ToolRunner>,
             );
+            run_tools.push(
+                Arc::new(kit::GoalTool::new(&adm.executor.store, &adm.task_id))
+                    as Arc<dyn ToolRunner>,
+            );
+            run_tools.push(
+                Arc::new(kit::PlanModeStartTool::new(Arc::clone(&plan_mode)))
+                    as Arc<dyn ToolRunner>,
+            );
+            run_tools.push(
+                Arc::new(kit::PlanModeCompleteTool::new(Arc::clone(&plan_mode)))
+                    as Arc<dyn ToolRunner>,
+            );
+            if let Some(hub) = &ask_hub {
+                run_tools.push(
+                    Arc::new(kit::AskUserTool::new(Arc::clone(hub), &adm.task_id))
+                        as Arc<dyn ToolRunner>,
+                );
+            }
         }
     }
     let mut agent = new_agent(
@@ -1003,9 +1015,11 @@ async fn drive(
     });
 
     let mut pump = EventPump::new(Arc::clone(&observer));
+    let mut aborted = false;
     loop {
         tokio::select! {
-            _ = signal.cancelled() => {
+            _ = signal.cancelled(), if !aborted => {
+                aborted = true;
                 control.abort();
             }
             event = run.next() => match event {
@@ -1363,7 +1377,10 @@ mod compaction_tests {
             strip_thinking("<think:6124c78e>想一下</think:6124c78e>好的，这就办"),
             "好的，这就办"
         );
-        assert_eq!(strip_thinking("<think>内部推理</think>\n正式回答"), "正式回答");
+        assert_eq!(
+            strip_thinking("<think>内部推理</think>\n正式回答"),
+            "正式回答"
+        );
         // 未闭合标签
         assert_eq!(strip_thinking("前面<thinking>未闭合的推理"), "前面");
         // 普通尖括号不受影响
@@ -1382,7 +1399,8 @@ mod compaction_tests {
             "明天呢",
         );
         assert!(prompt.contains("<turn role=\"user\">\n查一下天气\n</turn>"));
-        assert!(prompt.contains("<turn role=\"background_event\">\n[后台汇报 task=t1]\n晴 22℃\n</turn>"));
+        assert!(prompt
+            .contains("<turn role=\"background_event\">\n[后台汇报 task=t1]\n晴 22℃\n</turn>"));
         assert!(prompt.contains("<turn role=\"assistant\">\n今天晴，22℃\n</turn>"));
         assert!(prompt.contains("<current_turn>\n明天呢\n</current_turn>"));
     }

@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly};
-use nsh_platform_macos::objc2_app_kit::NSView;
-use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
+use nsh_platform_macos::objc2_app_kit::{NSModalResponseOK, NSOpenPanel, NSSavePanel, NSView};
+use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURL};
 use nsh_platform_macos::{ComponentContext, NativeComponent};
 use serde_json::json;
 
@@ -600,16 +600,7 @@ impl NativeComponent for PallyBridge {
                         );
                         return;
                     };
-                    let encoded: String = bot_id
-                        .bytes()
-                        .map(|b| {
-                            if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
-                                char::from(b).to_string()
-                            } else {
-                                format!("%{b:02X}")
-                            }
-                        })
-                        .collect();
+                    let encoded = percent_encode(&bot_id);
                     if is_set {
                         let body = json!({ "bot": bot_id, "content": content });
                         match ipc::request(&ep, "POST", "/v1/soul/set", Some(&body), false) {
@@ -1151,6 +1142,67 @@ impl NativeComponent for PallyBridge {
                 };
                 let body = args.get("body").cloned().unwrap_or(serde_json::Value::Null);
                 let ctx = self.ctx.clone();
+                if op == "agent.workspace.pick" {
+                    let bot = body["bot"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("default")
+                        .to_string();
+                    let current_dir = body["current_dir"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        let picked = MainThreadMarker::new().and_then(|mtm| {
+                            pick_workspace_folder(mtm, current_dir.as_deref())
+                        });
+                        let Some(path) = picked else {
+                            let payload = json!({
+                                "ok": true,
+                                "requestId": request_id,
+                                "data": { "cancelled": true },
+                            });
+                            ctx.emit(
+                                "settingsResult",
+                                serde_json::Value::String(payload.to_string()),
+                            );
+                            return;
+                        };
+                        std::thread::spawn(move || {
+                            let payload = match ipc::Endpoint::discover() {
+                                Ok(ep) => {
+                                    let req_body = json!({ "bot": bot, "work_dir": path });
+                                    match ipc::request(
+                                        &ep,
+                                        "POST",
+                                        "/v1/agent/workspace",
+                                        Some(&req_body),
+                                        true,
+                                    ) {
+                                        Ok(resp) => {
+                                            json!({ "ok": true, "requestId": request_id, "data": resp["data"].clone() })
+                                        }
+                                        Err(e) => {
+                                            json!({ "ok": false, "requestId": request_id, "error": e })
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    json!({ "ok": false, "requestId": request_id, "error": e })
+                                }
+                            };
+                            dispatch2::DispatchQueue::main().exec_async(move || {
+                                ctx.emit(
+                                    "settingsResult",
+                                    serde_json::Value::String(payload.to_string()),
+                                );
+                            });
+                        });
+                    });
+                    return;
+                }
                 let (method, path): (&str, String) = match op.as_str() {
                     // 审批模式（灵动岛「操作确认」）：CLI 校验 + 落 config.toml；
                     // 真正放行仍由 Policy Engine 按风险判定。
@@ -1176,6 +1228,18 @@ impl NativeComponent for PallyBridge {
                     "skills.remove" => ("POST", "/v1/skills/remove".into()),
                     "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
                     "agent.register" => ("POST", "/v1/agents/register".into()),
+                    "agent.workspace.get" => {
+                        let bot = body["bot"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("default");
+                        (
+                            "GET",
+                            format!("/v1/agent/workspace?bot={}", percent_encode(bot)),
+                        )
+                    }
+                    "agent.workspace.set" => ("POST", "/v1/agent/workspace".into()),
                     "memory.list" => ("GET", "/v1/memory/list".into()),
                     "memory.create" => ("POST", "/v1/memory/create".into()),
                     "memory.update" => ("POST", "/v1/memory/update".into()),
@@ -1318,6 +1382,43 @@ fn safe_collaboration_id(args: &serde_json::Value, key: &str) -> Option<String> 
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
     .then(|| value.to_string())
+}
+
+fn percent_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn pick_workspace_folder(mtm: MainThreadMarker, current_dir: Option<&str>) -> Option<String> {
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(false);
+    panel.setCanChooseDirectories(true);
+    panel.setAllowsMultipleSelection(false);
+    panel.setCanCreateDirectories(true);
+    NSSavePanel::setTitle(&panel, Some(&NSString::from_str("选择项目文件夹")));
+    panel.setPrompt(Some(&NSString::from_str("选择")));
+    if let Some(dir) = current_dir {
+        let p = std::path::Path::new(dir);
+        if p.is_dir() {
+            let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(dir), true);
+            panel.setDirectoryURL(Some(&url));
+        }
+    }
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    panel
+        .URL()
+        .and_then(|u| u.path())
+        .map(|p| p.to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn copy_collaboration_fields(args: &serde_json::Value, keys: &[&str]) -> serde_json::Value {

@@ -61,6 +61,15 @@ import { Icons } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
 import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
+import WorkspacePicker, {
+  clearWorkspaceError,
+  pickWorkspace,
+  refreshWorkspace,
+  setWorkspace,
+  workspaceErrorOf,
+  workspaceFolderName,
+  workspaceOf,
+} from "./WorkspacePicker"
 import { Spinner } from "./Spinner"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
 import { appIcon } from "../asset-registry"
@@ -576,11 +585,19 @@ function Composer(props: {
           >
             <MenuBody
               items={[
+                { label: "选择项目文件夹", icon: "folder" },
                 { label: "连接应用", icon: "plug" },
                 { label: "定时运行", icon: "calendar" },
               ]}
               picked={() => ""}
-              onPick={(label) => pick(label === "连接应用" ? "app" : "schedule")}
+              onPick={(label) => {
+                if (label === "选择项目文件夹") {
+                  menu.setOpen(false)
+                  void pickWorkspace(props.bot().id)
+                  return
+                }
+                pick(label === "连接应用" ? "app" : "schedule")
+              }}
             />
           </KitPopover>
         </View>
@@ -838,6 +855,65 @@ function Composer(props: {
           onClose={() => voice.clearError()}
         />
       </BannerSlot>
+      {/* 切换项目文件夹出错时就地提示，不静默吞掉 CLI 路径安全校验拒绝原因。 */}
+      <BannerSlot open={() => workspaceErrorOf(props.bot().id) !== ""}>
+        <Alert
+          status="warning"
+          title="无法切换项目文件夹"
+          description={workspaceErrorOf(props.bot().id)}
+          width="100%"
+          closable
+          onClose={() => clearWorkspaceError(props.bot().id)}
+        />
+      </BannerSlot>
+      {/* 已绑定自定义项目文件夹时在输入框上方展示紧凑芯片，方便直接切换或恢复默认。 */}
+      <If when={!!workspaceOf(props.bot().id)?.is_custom}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingLeft: 10,
+              paddingRight: 6,
+              paddingVertical: 4,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.08)",
+              backgroundColor: "rgba(0,0,0,0.03)",
+              maxWidth: "100%",
+            }}
+          >
+            <View
+              role="button"
+              accessibilityLabel={`项目文件夹：${workspaceFolderName(workspaceOf(props.bot().id))}，点击切换`}
+              onPress={() => void pickWorkspace(props.bot().id)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                minWidth: 0,
+                flexShrink: 1,
+                cursor: "pointer",
+              }}
+            >
+              <Icons name="folder-open" size={12} color="rgba(0,0,0,0.55)" />
+              <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.72)", numberOfLines: 1 }}>
+                {`项目：${workspaceFolderName(workspaceOf(props.bot().id))}`}
+              </Text>
+            </View>
+            <View
+              role="button"
+              accessibilityLabel="恢复默认工作区"
+              onPress={() => void setWorkspace(props.bot().id, null)}
+              style={{ padding: 2, borderRadius: 999, cursor: "pointer" }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+            >
+              <Icons name="x" size={11} color="rgba(0,0,0,0.45)" />
+            </View>
+          </View>
+        </View>
+      </If>
       {/* 统一输入框：语音输入直接在同一胶囊内点亮 VoiceBeam 底部光晕、逐字流式转写与 5 根声波按钮，不切换成独立弹窗卡片。 */}
       <VoiceBeam
         level={voice.level}
@@ -1784,7 +1860,7 @@ export default function Chat(props: {
   const compactW = () =>
     Math.min(264, Math.max(164, 92 + textW(islandLabel()) + imBadges().length * 23))
   const openW = () => Math.min(380, windowSize().width - 24)
-  const openH = () => Math.min(340, windowSize().height * 0.6)
+  const openH = () => Math.min(400, windowSize().height * 0.65)
   /** 岛的三个尺寸用信号表达：状态一变就重绘一次（宽度/高度/圆角）。
    *  尺寸过渡交给宿主原生布局动画（animateLayout），UI 线程插值，
    *  不再逐帧从 JS 写这三个数。 */
@@ -1832,8 +1908,15 @@ export default function Chat(props: {
   const closeIsland = () => island.setOpen(false)
   // 换助理时收起，并把紧凑态宽度重新对准新名字。
   effect(() => {
-    void bot().id
+    bot().id
     island.setOpen(false)
+  })
+  // 桥在线时同步一次当前助理的项目文件夹（单独 effect，避免 workspace 信号变化误触发收起灵动岛）。
+  effect(() => {
+    const id = bot().id
+    if (bridgeStatus() === "online" && !props.onboarding?.() && !props.noBots?.()) {
+      void refreshWorkspace(id)
+    }
   })
   /** 紧凑态：头像 + 名字（跑任务时是「任务」）+ 状态灯。 */
   const islandCompact = () => (
@@ -1927,6 +2010,12 @@ export default function Chat(props: {
           <View style={{ flex: 1, minWidth: 0 }}>
             <ApprovalModePicker active={() => island.open()} />
           </View>
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+            项目文件夹
+          </Text>
+          <WorkspacePicker botId={() => bot().id} active={() => island.open()} />
         </View>
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
@@ -2156,7 +2245,7 @@ export default function Chat(props: {
               r().kind === "msg" ? (
                 <MessageView
                   m={() => (r() as { m: Message }).m}
-                  bot={bot()}
+                  bot={() => bot()}
                   a={props.actions}
                   flash={() => flashId()}
                   onJumpQuote={jumpToMessage}
@@ -2169,7 +2258,7 @@ export default function Chat(props: {
           <If when={typingPresence.mounted()}>
             <TypingBubble label={workLabel} exiting={typingPresence.exiting} />
           </If>
-          <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+          <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={() => bot()} actions={props.actions} />
         </ScrollShadow>
       </If>
       <If when={!props.onboarding?.()}>
@@ -2254,7 +2343,7 @@ export default function Chat(props: {
             <If when={typingPresence.mounted()}>
               <TypingBubble label={workLabel} exiting={typingPresence.exiting} />
             </If>
-            <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+            <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={() => bot()} actions={props.actions} />
           </View>
         )}
       >
@@ -2264,7 +2353,7 @@ export default function Chat(props: {
             else={
               <MessageView
                 m={() => (r() as { kind: "msg"; m: Message }).m}
-                bot={bot()}
+                bot={() => bot()}
                 a={chatActions}
                 flash={() => flashId()}
                 onJumpQuote={jumpToMessage}

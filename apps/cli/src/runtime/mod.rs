@@ -198,8 +198,8 @@ impl Runtime {
             config.log_body,
         ));
 
-        // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
-        let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
+        // 双 Agent 前台枢纽（ADR-0033）：与 signals / approvals 共享。
+        let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals, &approvals));
         let dual_tasks = std::sync::Mutex::new(std::collections::HashSet::new());
         let ask_hub = Arc::new(ask::AskHub::new());
         let runtime = Self {
@@ -423,10 +423,10 @@ impl Runtime {
         rows[..cutoff]
             .iter()
             .map(|m| {
-                let role = if m.role == "assistant" {
-                    "assistant"
-                } else {
-                    "user"
+                let role = match m.role.as_str() {
+                    "assistant" => "assistant",
+                    "event" => "event",
+                    _ => "user",
                 };
                 (role.to_string(), m.text.clone())
             })
@@ -642,6 +642,13 @@ impl Runtime {
             )),
             true,
         );
+        // 技能说明按需读取（只读 R0）：目录只列名称与适用场景，需要时再读完整正文。
+        reg.register(
+            Arc::new(crate::tools::skill::SkillReadTool::new(
+                config.data_dir.clone(),
+            )),
+            true,
+        );
         // Craft（ADR-0037）：把工作区里的 TSX 界面编成宿主可**原地加载**的产物。
         // 只读 `craft/<id>/` 源、只写同目录 `build/`，风险 R1（`craft.build`）。
         reg.register(
@@ -835,8 +842,7 @@ impl Runtime {
         work_dir: Option<&str>,
     ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
         let scoped = self.task_scoped_tools(task_id, title, project_id, work_dir);
-        let overridden: std::collections::HashSet<&str> =
-            scoped.iter().map(|r| r.name()).collect();
+        let overridden: std::collections::HashSet<&str> = scoped.iter().map(|r| r.name()).collect();
         let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = self
             .registry
             .all()
@@ -851,8 +857,22 @@ impl Runtime {
     /// `project_id` 拼（ADR-0034）；Soul 按标题前缀归属助理（有底稿才拼
     /// 「## 你的 Soul」段）；记忆只扫描当前助理 + legacy_shared，取 top 3、总量截 1200 字，
     /// 零命中不加段。首跑与续跑两条路径都要传查询文本（同 Soul 的坑）。
-    fn system_prompt_for(&self, title: &str, query: &str, project_id: Option<&str>) -> String {
+    fn system_prompt_for(
+        &self,
+        title: &str,
+        query: &str,
+        project_id: Option<&str>,
+        work_dir: &std::path::Path,
+    ) -> String {
         let mut sp = system_prompt(&self.config.data_dir);
+        sp.push_str(&format!(
+            "\n\n## 当前工作目录\n\n{}\n\
+             查看本地项目文件优先用只读内建工具（ls / find / grep / read，自动放行不弹窗），\
+             不要为了看文件盲目运行 bash 或调用与当前任务无关的外部技能。\
+             如果用户说的项目不在这个目录里，直接告诉对方当前工作目录，并提醒对方在对话中\
+             （「+ → 选择项目文件夹」或顶栏灵动岛）或设置页切换项目文件夹。",
+            work_dir.display()
+        ));
         if let Some(block) = crate::project::block_for_task(&self.store, project_id) {
             sp.push_str(&block);
         }
@@ -1282,8 +1302,13 @@ impl Runtime {
 
         // 墙钟上限：到时丢弃 run future（连带中止 agent 与在跑的工具），
         // 任务转 `timed_out`。配置为 0 = 不限时。
-        let mut system_prompt =
-            self.system_prompt_for(&task.title, &task.prompt, task.project_id.as_deref());
+        let work_dir = self.effective_work_dir(&task);
+        let mut system_prompt = self.system_prompt_for(
+            &task.title,
+            &task.prompt,
+            task.project_id.as_deref(),
+            &work_dir,
+        );
         // 双 Agent（ADR-0033）：dual 任务的回复是「给前台对话助理的汇报」，
         // 追加汇报口径段（`[无需汇报]` 哨兵由通知泵过滤），并注入近期聊天上下文，
         // 防止追问已完成任务时后台断层。
@@ -1341,6 +1366,16 @@ impl Runtime {
             run.await
         };
         cleanup.dismiss();
+
+        if !step_limit_hit.load(std::sync::atomic::Ordering::SeqCst) && signal.is_cancelled() {
+            let _ =
+                self.store
+                    .set_run_state(&run_id, crate::runtime::run::RunState::Cancelled, None);
+            return match self.store.get_task(task_id)? {
+                Some(t) => Ok(t),
+                None => Err(Error::store(format!("任务不存在：{task_id}"))),
+            };
+        }
 
         // 若任务在执行过程中进入了审批闸门，保持 waiting_approval 并不覆盖为失败/成功
         if let Ok(Some(cur)) = self.store.get_task(task_id) {
@@ -2273,8 +2308,9 @@ impl Runtime {
         };
 
         // 提示词与 run_task 同源（任务标题 / 项目归属决定 Soul 与工具集）。
+        let work_dir = self.effective_work_dir(&task);
         let mut system_prompt =
-            self.system_prompt_for(&task.title, message, task.project_id.as_deref());
+            self.system_prompt_for(&task.title, message, task.project_id.as_deref(), &work_dir);
         // 双 Agent（ADR-0033）：dual 任务的回复是「给前台对话助理的汇报」。
         if self.is_dual(task_id) {
             system_prompt.push_str(chat::REPORT_ADDENDUM);
@@ -2303,6 +2339,7 @@ impl Runtime {
                 .enabled
                 .then(|| self.config.data_dir.join("delegation")),
             ask_hub: Some(Arc::clone(&self.ask_hub)),
+            include_kit: true,
             work_dir: self.effective_work_dir(&task),
             session_path: Some(session.path().to_path_buf()),
         });
@@ -2343,6 +2380,15 @@ impl Runtime {
                 .store
                 .set_run_state(&run_id, crate::runtime::run::RunState::Failed, None);
             return self.store.transition(task_id, TaskState::Failed);
+        }
+        if signal.is_cancelled() {
+            let _ =
+                self.store
+                    .set_run_state(&run_id, crate::runtime::run::RunState::Cancelled, None);
+            return match self.store.get_task(task_id)? {
+                Some(t) => Ok(t),
+                None => Err(Error::store(format!("任务不存在：{task_id}"))),
+            };
         }
         match result {
             Ok(transcript) => {
@@ -3132,18 +3178,25 @@ mod memory_inject_tests {
         rt.store.memory_save("用户偏好红茶").unwrap();
 
         // A 可见自己的记忆；B 的私有记忆不泄露；旧共享数据必须显式标成历史共享。
-        let sp_a = rt.system_prompt_for("bot:assistantA:当前任务", "偏好", None);
+        let sp_a =
+            rt.system_prompt_for("bot:assistantA:当前任务", "偏好", None, &rt.config.work_dir);
         assert!(sp_a.contains("## 相关长期记忆"));
         assert!(sp_a.contains("[当前助理] 用户偏好花生味道"));
         assert!(!sp_a.contains("蓝莓味道"));
         assert!(sp_a.contains("[历史共享] 用户偏好红茶"));
 
-        let sp_b = rt.system_prompt_for("bot:assistantB:当前任务", "偏好", None);
+        let sp_b =
+            rt.system_prompt_for("bot:assistantB:当前任务", "偏好", None, &rt.config.work_dir);
         assert!(sp_b.contains("[当前助理] 用户偏好蓝莓味道"));
         assert!(!sp_b.contains("花生味道"));
         assert!(sp_b.contains("[历史共享] 用户偏好红茶"));
 
-        let sp_unrelated = rt.system_prompt_for("bot:assistantA:当前任务", "今天天气怎么样", None);
+        let sp_unrelated = rt.system_prompt_for(
+            "bot:assistantA:当前任务",
+            "今天天气怎么样",
+            None,
+            &rt.config.work_dir,
+        );
         assert!(!sp_unrelated.contains("## 相关长期记忆"));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -3579,7 +3632,7 @@ mod task_continuation_tests {
             vec![
                 ("user".to_string(), "美元兑人民币汇率".to_string()),
                 (
-                    "user".to_string(),
+                    "event".to_string(),
                     "[后台汇报 task=t1]\n1 USD = 7.23 CNY".to_string()
                 ),
                 (
@@ -3612,13 +3665,18 @@ mod workspace_tests {
     #[test]
     fn agent_workspace_binding_pins_new_tasks_and_isolates_existing() {
         let (rt, data_dir) = open_rt("pin");
-        let ws_a = std::env::temp_dir().join(format!("pally-wsa-{}", uuid::Uuid::now_v7().simple()));
-        let ws_b = std::env::temp_dir().join(format!("pally-wsb-{}", uuid::Uuid::now_v7().simple()));
+        let ws_a =
+            std::env::temp_dir().join(format!("pally-wsa-{}", uuid::Uuid::now_v7().simple()));
+        let ws_b =
+            std::env::temp_dir().join(format!("pally-wsb-{}", uuid::Uuid::now_v7().simple()));
         std::fs::create_dir_all(&ws_a).expect("mkdir a");
         std::fs::create_dir_all(&ws_b).expect("mkdir b");
 
         assert_eq!(rt.agent_work_dir("assistantA").expect("get"), None);
-        assert_eq!(rt.effective_work_dir_for_bot("assistantA"), rt.config.work_dir);
+        assert_eq!(
+            rt.effective_work_dir_for_bot("assistantA"),
+            rt.config.work_dir
+        );
 
         let canon_a = rt
             .set_agent_work_dir("assistantA", Some(ws_a.to_str().unwrap()))
@@ -3628,7 +3686,10 @@ mod workspace_tests {
             .create_task("任务一", Some("bot:assistantA:任务一"))
             .expect("t1");
         assert_eq!(t1.work_dir.as_deref(), Some(canon_a.as_str()));
-        assert_eq!(rt.effective_work_dir(&t1), std::path::PathBuf::from(&canon_a));
+        assert_eq!(
+            rt.effective_work_dir(&t1),
+            std::path::PathBuf::from(&canon_a)
+        );
 
         // 切换助理工作区只影响新任务，不改旧任务钉扎的 work_dir。
         let canon_b = rt
@@ -3643,7 +3704,10 @@ mod workspace_tests {
         assert_eq!(t1_reloaded.work_dir.as_deref(), Some(canon_a.as_str()));
 
         // 传 None 重置回默认工作区。
-        assert_eq!(rt.set_agent_work_dir("assistantA", None).expect("reset"), None);
+        assert_eq!(
+            rt.set_agent_work_dir("assistantA", None).expect("reset"),
+            None
+        );
         let t3 = rt
             .create_task("任务三", Some("bot:assistantA:任务三"))
             .expect("t3");
@@ -3658,12 +3722,15 @@ mod workspace_tests {
     #[test]
     fn set_agent_work_dir_rejects_unsafe_or_missing_paths() {
         let (rt, data_dir) = open_rt("validate");
-        assert!(rt.set_agent_work_dir("assistantA", Some("relative/dir")).is_err());
+        assert!(rt
+            .set_agent_work_dir("assistantA", Some("relative/dir"))
+            .is_err());
         assert!(rt.set_agent_work_dir("assistantA", Some("/etc")).is_err());
         assert!(rt
             .set_agent_work_dir("assistantA", Some(data_dir.to_str().unwrap()))
             .is_err());
-        let missing = std::env::temp_dir().join(format!("pally-missing-{}", uuid::Uuid::now_v7().simple()));
+        let missing =
+            std::env::temp_dir().join(format!("pally-missing-{}", uuid::Uuid::now_v7().simple()));
         assert!(rt
             .set_agent_work_dir("assistantA", Some(missing.to_str().unwrap()))
             .is_err());
@@ -3677,11 +3744,15 @@ mod workspace_tests {
     #[test]
     fn toolset_for_deduplicates_overridden_workspace_tools() {
         let (rt, data_dir) = open_rt("dedup");
-        let ws = std::env::temp_dir().join(format!("pally-ws-dedup-{}", uuid::Uuid::now_v7().simple()));
+        let ws =
+            std::env::temp_dir().join(format!("pally-ws-dedup-{}", uuid::Uuid::now_v7().simple()));
         std::fs::create_dir_all(&ws).expect("mkdir");
         let tools = rt.toolset_for("t1", "bot:assistantA:x", None, ws.to_str());
         let read_count = tools.iter().filter(|t| t.name() == "read").count();
-        assert_eq!(read_count, 1, "任务级目录工具必须覆盖全局默认，不能重复注册 read");
+        assert_eq!(
+            read_count, 1,
+            "任务级目录工具必须覆盖全局默认，不能重复注册 read"
+        );
         let _ = std::fs::remove_dir_all(ws);
         let _ = std::fs::remove_dir_all(data_dir);
     }

@@ -31,6 +31,7 @@ import Avatar, { AppTile } from "./Avatar"
 import { FONT_SCALE_ORDER } from "../theme"
 import { DiagnosticsSection, PermissionsCenter } from "./AccessDiagnostics"
 import SidebarBgPicker from "./SidebarBgPicker"
+import WorkspacePicker from "./WorkspacePicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import {
   bridgeCommand,
@@ -1039,6 +1040,7 @@ function BotsSection(props: SettingsProps) {
     const soulingId = signal<string | null>(null)
     const soulDraft = signal("")
     const savingBotId = signal<string | null>(null)
+    const workdirId = signal<string | null>(null)
     effect(() => {
       const r = soulResult()
       if (!r || !r.ok) {
@@ -1103,6 +1105,12 @@ function BotsSection(props: SettingsProps) {
                         />
                       </View>
                     </Below>
+                  ) : workdirId() === b.id ? (
+                    <Below>
+                      <BelowReveal>
+                        <WorkspacePicker botId={() => b.id} />
+                      </BelowReveal>
+                    </Below>
                   ) : soulingId() === b.id ? (
                     <Below>
                       <BelowReveal>
@@ -1149,6 +1157,8 @@ function BotsSection(props: SettingsProps) {
                       variant={4}
                       size="sm"
                       onPress={() => {
+                        soulingId.set(null)
+                        workdirId.set(null)
                         draft.set(b.name)
                         smoothNextLayout()
                         renamingId.set(b.id)
@@ -1160,10 +1170,22 @@ function BotsSection(props: SettingsProps) {
                       size="sm"
                       onPress={() => {
                         renamingId.set(null)
+                        workdirId.set(null)
                         soulDraft.set(b.soul ?? "")
                         smoothNextLayout()
                         soulingId.set(b.id)
                         requestSoul(b.id)
+                      }}
+                    />
+                    <StyledButton
+                      label="工作目录"
+                      variant={4}
+                      size="sm"
+                      onPress={() => {
+                        renamingId.set(null)
+                        soulingId.set(null)
+                        smoothNextLayout()
+                        workdirId.set(workdirId() === b.id ? null : b.id)
                       }}
                     />
                     <StyledButton

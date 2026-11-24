@@ -254,9 +254,8 @@ impl CronSchedule {
                 4 | 6 | 9 | 11 => 30,
                 _ => 31,
             };
-            let any_valid = (1..=12).any(|m| {
-                month.contains(m) && (1..=max_days(m)).any(|d| dom.contains(d))
-            });
+            let any_valid =
+                (1..=12).any(|m| month.contains(m) && (1..=max_days(m)).any(|d| dom.contains(d)));
             if !any_valid {
                 return Err(Error::config("Cron 指定的月份与日期组合在日历上不存在"));
             }
@@ -280,7 +279,9 @@ impl CronSchedule {
             return false;
         }
         let dom_ok = self.dom.contains(dt.day() as usize);
-        let dow_ok = self.dow.contains(dt.weekday().num_days_from_sunday() as usize);
+        let dow_ok = self
+            .dow
+            .contains(dt.weekday().num_days_from_sunday() as usize);
         if self.dom.restricted && self.dow.restricted {
             dom_ok || dow_ok
         } else {
@@ -336,12 +337,10 @@ pub fn spawn_cron_ticker(rt: std::sync::Arc<crate::runtime::Runtime>) {
                 };
                 match rt.create_task(&job.prompt, Some(&title)) {
                     Ok(task) => {
-                        if let Err(e) = rt.store.mark_scheduled_task_fired(
-                            &job.id,
-                            now_ms,
-                            next_run,
-                            &task.id,
-                        ) {
+                        if let Err(e) = rt
+                            .store
+                            .mark_scheduled_task_fired(&job.id, now_ms, next_run, &task.id)
+                        {
                             tracing::warn!(target: "pally::cron", schedule = %job.id, "记录定时触发失败：{e}");
                         }
                         let rt2 = std::sync::Arc::clone(&rt);
