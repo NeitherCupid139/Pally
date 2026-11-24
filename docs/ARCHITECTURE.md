@@ -89,6 +89,7 @@ Android、Windows、Linux、Web 端尚未建壳（六端范围见 ADR-0038）。
 | `apps/web` | NSH 宿主壳（HTML） | ☆ | 同上（HTML 后端）；目录未建，仓库中无此目录 |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面两个宿主共享 |
 | `shared/components` | Layer 3 组件库 | ☆ | 液态玻璃外壳（工具栏 / 玻璃条 / 按钮 / 面板 / 侧栏 / 浮层），原生优先；另有**图标**（lucide 1.62.0 全量数据 + `Icons` 组件，苹果平台按白名单走 SF Symbol）；供画廊与 `shared/ui` 共用 |
+| `shared/uisdk` | UI 行为层（NSH nshm） | ☆ | [UI SDK](https://ui-sdk.dev)（Vercel Labs）行为原语的 NSH 移植：选择 / 漫游焦点 / 前缀查找 / 浮层 / 排序 / 调整尺寸 + `definePrimitive`；只产出元素属性与状态，**不含样式**；供 `shared/ui` 与画廊共用 |
 | `apps/gallery` | 组件画廊（开发用） | ☆ | 独立 app（`nsh run` 可开，desktop / mobile 编进二进制供开发菜单打开），版式 1:1 对照 Fumadocs 文档站（侧栏 / 文档面板）；图标苹果平台走 SF Symbol、其它平台画 lucide；不进生产路径 |
 | `apps/server` | **中转** | ☆ | 控制面（D1：设备 / 票据）+ 数据面（TunnelDO），转发加密帧，不做业务决策、不存正文 |
 
@@ -106,6 +107,7 @@ Pally/
 │   └── server/     # 仅中转：控制面（D1）+ 数据面（TunnelDO）
 ├── shared/
 │   ├── components/ # Layer 3 组件库：液态玻璃外壳 + Kit 组件套件（kit/）+ 图标
+│   ├── uisdk/      # UI 行为层（NSH nshm）：UI SDK 行为原语的移植，无样式
 │   ├── host-capabilities.json # 宿主授予模块的能力清单（单一真源，两端同读）
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）
 └── docs/

@@ -17,6 +17,7 @@ import {
   createMotion,
 } from "nsh"
 import { StyledButton, T } from "../../../components/src/kit/kit"
+import { createResize } from "../../../uisdk/src"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import {
   SPRING_PANEL,
@@ -170,7 +171,6 @@ export default function SidePanel(props: {
 
   /** 桌面停靠列宽度（移动端整行，不参与）。 */
   const width = signal(DEFAULT_PANEL_WIDTH)
-  const isDragging = signal(false)
   const isHoveringHandle = signal(false)
 
   // 跨启动持久化面板宽度（与左侧栏的 `pally.sidebar_width` 同款）。
@@ -187,42 +187,28 @@ export default function SidePanel(props: {
       .catch(() => {})
   })
 
-  let startWidth = DEFAULT_PANEL_WIDTH
-  // 拖拽时宽度逐帧跟手（2026-11-23 人工指示：不再走参考线预览）；rAF 合并
-  // 高频移动事件，松手才落盘。
-  let dragFrame = 0
-  let dragTarget = DEFAULT_PANEL_WIDTH
-  const applyDragWidth = () => {
-    dragFrame = 0
-    width.set(dragTarget)
-  }
-  const cancelDragFrame = () => {
-    if (dragFrame) {
-      cancelAnimationFrame(dragFrame)
-      dragFrame = 0
-    }
-  }
-  const commitDrag = () => {
-    cancelDragFrame()
-    width.set(dragTarget)
-    isDragging.set(false)
-    void setItem("pally.panel_width", String(width())).catch(() => {})
-  }
+  /** 拖拽改宽走 uisdk 的 resize 行为：区间夹取、逐帧跟手、松手才落盘。 */
+  const resize = createResize({
+    value: width,
+    min: MIN_PANEL_WIDTH,
+    max: maxPanelWidth,
+    onChange: (next) => {
+      width.set(next)
+      void setItem("pally.panel_width", String(next)).catch(() => {})
+    },
+  })
+  effect(() => {
+    if (resize.dragging()) width.set(resize.value())
+  })
+  const isDragging = resize.dragging
   // 面板贴窗口右缘：向左拖（dx 为负）变宽。
   const resizePan = PanResponder.create({
     onStartShouldSetPanResponder: () => isDesk() && !presence.exiting(),
     onMoveShouldSetPanResponder: () => isDesk() && !presence.exiting(),
-    onPanResponderGrant: () => {
-      isDragging.set(true)
-      startWidth = width()
-      dragTarget = startWidth
-    },
-    onPanResponderMove: (_e, gs) => {
-      dragTarget = clampWidth(startWidth - gs.dx)
-      if (!dragFrame) dragFrame = requestAnimationFrame(applyDragWidth)
-    },
-    onPanResponderRelease: commitDrag,
-    onPanResponderTerminate: commitDrag,
+    onPanResponderGrant: () => resize.begin(),
+    onPanResponderMove: (_e, gs) => resize.drag(-gs.dx),
+    onPanResponderRelease: () => resize.commit(),
+    onPanResponderTerminate: () => resize.commit(),
   })
   /** null = 工作台；其余 = 栈里推入的一页。 */
   const page = signal<SidePanelPage | null>(null)

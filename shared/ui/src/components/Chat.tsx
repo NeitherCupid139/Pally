@@ -30,6 +30,7 @@ import {
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { surfacesForMessage } from "../a2ui/store"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { createPopup } from "../../../uisdk/src"
 import { Alert } from "../../../components/src/kit/kit-feedback"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -404,7 +405,8 @@ function Composer(props: {
   const inputContentH = signal(0)
   const lineH = () => 22 * fontScale()
   const multiline = () => text().includes("\n") || inputContentH() > lineH() * 2.5
-  const menu = signal(false)
+  /** 添加菜单开合走 uisdk 的 popup 行为。 */
+  const menu = createPopup()
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<ViewRef | null>(null)
   /** 输入框文字的唯一写入口：同步进按助理的草稿（空串清除）。
@@ -485,13 +487,13 @@ function Composer(props: {
   }
   const onPressVoice = () => {
     if (!voiceEnabled() && !recording()) return
-    menu.set(false)
+    menu.setOpen(false)
     voice.tapMic()
   }
   // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
   const pick = (k: "app" | "schedule") => {
-    menu.set(false)
+    menu.setOpen(false)
     // 追加到现有草稿后面，不覆盖：用户已经打了一半的字不该被模板清空
     // （2026-11-17 修）。
     if (k === "app") setText(text() ? `${text()}帮我把 Notion 连上，这样你就能 ` : "帮我把 Notion 连上，这样你就能 ")
@@ -560,17 +562,17 @@ function Composer(props: {
               disabled={() => !addEnabled()}
               onPress={() => {
                 if (!addEnabled()) return
-                menu.update((m) => !m)
+                menu.toggle()
               }}
             />
           </View>
           <KitPopover
-            open={menu}
+            open={menu.open}
             anchor={anchor}
             width={224}
             placement="top"
             align="start"
-            onClose={() => menu.set(false)}
+            onClose={() => menu.setOpen(false)}
           >
             <MenuBody
               items={[
@@ -1419,10 +1421,10 @@ export default function Chat(props: {
   // 消息流尾部窗口化（默认 ~80 条，切会话重置；防长时间对话 DOM/渲染爆炸）。
   const CHAT_WINDOW_SIZE = 80
   const windowLimit = signal(CHAT_WINDOW_SIZE)
-  /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿。 */
-  const historyOpen = signal(false)
+  /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿；开合归 uisdk 的 popup。 */
+  const history = createPopup()
   /** 离场存在性：收起时先播 150ms 淡出再卸载（不再一帧闪没）。 */
-  const historyPresence = createExitPresence(() => historyOpen())
+  const historyPresence = createExitPresence(() => history.open())
   const historyPick = signal<{ text: string; nonce: number } | null>(null)
   /** 多选删除模式状态与待确认删除的消息 id 列表。 */
   const selectMode = signal(false)
@@ -1433,8 +1435,8 @@ export default function Chat(props: {
     selectedIds.set(new Set())
   }
   const enterSelectMode = (initialId?: string) => {
-    historyOpen.set(false)
-    islandOpen.set(false)
+    history.setOpen(false)
+    island.setOpen(false)
     clearFlash()
     selectMode.set(true)
     selectedIds.set(initialId ? new Set([initialId]) : new Set())
@@ -1481,8 +1483,8 @@ export default function Chat(props: {
     startSelect: props.onDeleteMessages ? (id) => enterSelectMode(id) : undefined,
   }
   effect(() => {
-    if (!historyOpen()) return
-    return keymap.bind("escape", () => historyOpen.set(false), { when: "always" })
+    if (!history.open()) return
+    return keymap.bind("escape", () => history.setOpen(false), { when: "always" })
   })
   effect(() => {
     if (!selectMode()) return
@@ -1510,7 +1512,7 @@ export default function Chat(props: {
     return out
   })
   const jumpToHistoryMessage = async (id: string) => {
-    historyOpen.set(false)
+    history.setOpen(false)
     const all = bot().messages
     const at = all.findIndex((m) => m.id === id)
     if (at >= 0 && all.length - at > windowLimit()) windowLimit.set(all.length)
@@ -1522,7 +1524,7 @@ export default function Chat(props: {
     if (currentId !== lastBotId) {
       lastBotId = currentId
       windowLimit.set(CHAT_WINDOW_SIZE)
-      historyOpen.set(false)
+      history.setOpen(false)
       exitSelectMode()
       confirmDeleteIds.set(null)
       clearFlash()
@@ -1607,7 +1609,8 @@ export default function Chat(props: {
 
   // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成操作确认 + 上下文。
   //（任务行在右侧工作台；执行记录在任务详情页里看。）
-  const islandOpen = signal(false)
+  /** 灵动岛展开归 uisdk 的 popup（窄屏 / 切助理会收起）。 */
+  const island = createPopup()
   /** 上下文只认当前助理的回包（切助理后丢弃旧包）。 */
   const islandContext = () => {
     const d = usageDaily()
@@ -1615,7 +1618,7 @@ export default function Chat(props: {
   }
   // 展开岛时按需拉一次用量：ContextMeter 只用其中的 context 段。
   effect(() => {
-    if (!islandOpen()) return
+    if (!island.open()) return
     const id = bot().id
     if (id) requestUsageDaily(id, 15 * 7)
   })
@@ -1790,7 +1793,7 @@ export default function Chat(props: {
   const islandR = signal(ISLAND_COMPACT_R)
   const islandRef = signal<ViewRef | null>(null)
   const islandTarget = () =>
-    islandOpen()
+    island.open()
       ? { w: openW(), h: openH(), r: ISLAND_OPEN_R }
       : { w: compactW(), h: ISLAND_COMPACT_H, r: ISLAND_COMPACT_R }
   // 单个 effect 统一计算目标尺寸，且仅在 w/h/r 真正变化时才触发一次原生
@@ -1816,7 +1819,7 @@ export default function Chat(props: {
   const compactFade = createAnimatedValue(1)
   const openFade = createAnimatedValue(0)
   effect(() => {
-    const o = islandOpen()
+    const o = island.open()
     if (still) {
       compactFade.set(o ? 0 : 1)
       openFade.set(o ? 1 : 0)
@@ -1826,11 +1829,11 @@ export default function Chat(props: {
     void openFade.timing(o ? 1 : 0, { duration: 220, easing: "easeOut" })
   })
   const islandSize = () => ({ w: islandW(), h: islandH(), r: islandR() })
-  const closeIsland = () => islandOpen.set(false)
+  const closeIsland = () => island.setOpen(false)
   // 换助理时收起，并把紧凑态宽度重新对准新名字。
   effect(() => {
     void bot().id
-    islandOpen.set(false)
+    island.setOpen(false)
   })
   /** 紧凑态：头像 + 名字（跑任务时是「任务」）+ 状态灯。 */
   const islandCompact = () => (
@@ -1922,7 +1925,7 @@ export default function Chat(props: {
             操作确认
           </Text>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <ApprovalModePicker active={() => islandOpen()} />
+            <ApprovalModePicker active={() => island.open()} />
           </View>
         </View>
         <View style={{ gap: 6 }}>
@@ -1951,7 +1954,7 @@ export default function Chat(props: {
       }}
     >
       {/* 岛展开时的透明收起层：点在岛外任意处即收回。 */}
-      <If when={islandOpen()}>
+      <If when={island.open()}>
         <View
           role="button"
           accessibilityLabel="收起助理动态"
@@ -1997,16 +2000,16 @@ export default function Chat(props: {
                 label="发送历史"
                 icon="clock"
                 iconOnly
-                variant={historyOpen() ? 1 : 3}
+                variant={history.open() ? 1 : 3}
                 size="lg"
                 onPress={() => {
-                  const next = !historyOpen()
+                  const next = !history.open()
                   if (next) {
-                    islandOpen.set(false)
+                    island.setOpen(false)
                     exitSelectMode()
                     clearFlash()
                   }
-                  historyOpen.set(next)
+                  history.setOpen(next)
                 }}
               />
             </View>
@@ -2026,15 +2029,15 @@ export default function Chat(props: {
           >
             <View
               ref={(node) => islandRef.set(node)}
-              role={islandOpen() || props.onboarding?.() ? undefined : "button"}
+              role={island.open() || props.onboarding?.() ? undefined : "button"}
               accessibilityLabel={
-                islandOpen()
+                island.open()
                   ? `${bot().name} 的动态`
                   : bridgeStatus() === "online" && botActivity()
                     ? `${bot().name}，任务执行中，点击查看操作确认与上下文`
                     : `${bot().name}，当前状态：${st().label}，点击查看操作确认与上下文`
               }
-              onPress={islandOpen() || props.onboarding?.() ? undefined : () => islandOpen.set(true)}
+              onPress={island.open() || props.onboarding?.() ? undefined : () => island.setOpen(true)}
               style={{
                 width: islandSize().w,
                 height: islandSize().h,
@@ -2047,9 +2050,9 @@ export default function Chat(props: {
                 position: "relative",
                 ...MOTION_FEEDBACK,
               }}
-              hoverStyle={islandOpen() || props.onboarding?.() ? {} : { backgroundColor: "#FCFCFC" }}
-              activeStyle={islandOpen() || props.onboarding?.() ? {} : { transform: [{ scale: 0.98 }] }}
-              focusStyle={islandOpen() || props.onboarding?.() ? {} : { boxShadow: FOCUS_RING }}
+              hoverStyle={island.open() || props.onboarding?.() ? {} : { backgroundColor: "#FCFCFC" }}
+              activeStyle={island.open() || props.onboarding?.() ? {} : { transform: [{ scale: 0.98 }] }}
+              focusStyle={island.open() || props.onboarding?.() ? {} : { boxShadow: FOCUS_RING }}
             >
               <View
                 style={{
@@ -2063,7 +2066,7 @@ export default function Chat(props: {
                 style={{
                   position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
                   opacity: openFade,
-                  pointerEvents: islandOpen() ? "auto" : "none",
+                  pointerEvents: island.open() ? "auto" : "none",
                 }}
               >
                 {islandExpanded()}
@@ -2091,7 +2094,7 @@ export default function Chat(props: {
       </View>
 
       {/* 顶部渐隐层：滚动区通顶延伸到顶栏按钮与灵动岛背后，由顶向下柔和淡出。 */}
-      <If when={!historyOpen()}>
+      <If when={!history.open()}>
         <View
           style={{
             position: "absolute",
@@ -2283,10 +2286,10 @@ export default function Chat(props: {
         <HistoryVeil
           entries={historyEntries}
           exiting={historyPresence.exiting}
-          onClose={() => historyOpen.set(false)}
+          onClose={() => history.setOpen(false)}
           onJump={(id) => void jumpToHistoryMessage(id)}
           onFill={(text) => {
-            historyOpen.set(false)
+            history.setOpen(false)
             historyPick.set({ text, nonce: Date.now() })
           }}
         />

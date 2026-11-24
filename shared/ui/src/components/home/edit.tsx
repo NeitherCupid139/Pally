@@ -1,11 +1,36 @@
 // home/edit.tsx —— 主页编辑模式的卡壳 / 拖拽改宽手柄 / 添加弹窗（自 Home.tsx 拆出，纯搬移）。
 
 import { PanResponder, Text, View, signal, type JSX } from "nsh"
+import { definePrimitive } from "../../../../uisdk/src"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { glass } from "../../theme"
 import { FOCUS_RING } from "../../../../components/src/kit/motion"
 import { Icons } from "../../../../components/src/Icons"
 import { WIDGETS, type Size, type Slot } from "./widgets"
+
+/**
+ * 改宽手柄的行为（uisdk 的 `definePrimitive`）：拖拽会话与 1/4 卡宽吸附阈值
+ * 归行为层，手势源仍是 NSH 的 PanResponder；视觉样式在本文件。
+ */
+const frameResize = definePrimitive({
+  name: "frame-resize-handle",
+  state: (options: {
+    width: () => number
+    onResize: (s: Size) => void
+    desktop: boolean
+  }) => ({ ...options, dragging: false, base: 0 }),
+  api: (context) => ({
+    begin: () => context.patch({ dragging: true, base: context.get().width() }),
+    drag: (dx: number) => {
+      const state = context.get()
+      if (state.base <= 0) return
+      // 往右拖过 1/4 卡宽 → 满行（m）；往左拖过 1/4 → 半行（s）。
+      if (dx > state.base * 0.25) state.onResize("m")
+      else if (dx < -state.base * 0.25) state.onResize("s")
+    },
+    end: () => context.patch({ dragging: false }),
+  }),
+});
 
 export function FrameResizeHandle(props: {
   desktop: boolean
@@ -13,23 +38,19 @@ export function FrameResizeHandle(props: {
   name: string
   onResize: (s: Size) => void
 }) {
-  const dragging = signal(false)
-  let baseWidth = 0
+  const resize = frameResize({
+    width: props.width,
+    onResize: props.onResize,
+    desktop: props.desktop,
+  })
+  const dragging = () => resize.state().dragging
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => props.desktop,
     onMoveShouldSetPanResponder: () => props.desktop,
-    onPanResponderGrant: () => {
-      dragging.set(true)
-      baseWidth = props.width()
-    },
-    onPanResponderMove: (_e, gs) => {
-      if (baseWidth <= 0) return
-      // 往右拖过 1/4 卡宽 → 满行（m）；往左拖过 1/4 → 半行（s）。
-      if (gs.dx > baseWidth * 0.25) props.onResize("m")
-      else if (gs.dx < -baseWidth * 0.25) props.onResize("s")
-    },
-    onPanResponderRelease: () => dragging.set(false),
-    onPanResponderTerminate: () => dragging.set(false),
+    onPanResponderGrant: () => resize.api.begin(),
+    onPanResponderMove: (_e, gs) => resize.api.drag(gs.dx),
+    onPanResponderRelease: () => resize.api.end(),
+    onPanResponderTerminate: () => resize.api.end(),
   })
 
   return (

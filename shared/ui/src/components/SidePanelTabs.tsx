@@ -39,6 +39,7 @@ import { Input as NshInput } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { createExitPresence } from "../../../components/src/kit/motion"
+import { createPopup } from "../../../uisdk/src"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
@@ -760,11 +761,12 @@ export function AppsPage(props: {
   const query = signal("")
   const searchOpen = signal(false)
   const category = signal<AppCategory | "all">("all")
-  const categoryOpen = signal(false)
-  const categoryPresence = createExitPresence(() => categoryOpen())
+  /** 分类浮层开合归 uisdk 的 popup 行为。 */
+  const categoryPopup = createPopup()
+  const categoryPresence = createExitPresence(() => categoryPopup.open())
   effect(() => {
-    if (categoryOpen()) {
-      return keymap.bind("escape", () => categoryOpen.set(false), { when: "always" })
+    if (categoryPopup.open()) {
+      return keymap.bind("escape", () => categoryPopup.setOpen(false), { when: "always" })
     }
     if (searchOpen()) {
       return keymap.bind(
@@ -831,8 +833,9 @@ export function AppsPage(props: {
             <CategoryTriggerButton
               options={chips}
               value={category}
-              open={() => categoryOpen()}
-              onPress={() => categoryOpen.update((v) => !v)}
+              buttonPrefix="分类"
+              open={categoryPopup.open}
+              onPress={categoryPopup.toggle}
             />
           </View>
           <If
@@ -845,7 +848,7 @@ export function AppsPage(props: {
                 variant={2}
                 size="sm"
                 onPress={() => {
-                  categoryOpen.set(false)
+                  categoryPopup.setOpen(false)
                   searchOpen.set(true)
                 }}
               />
@@ -1003,10 +1006,10 @@ export function AppsPage(props: {
           value={category}
           exiting={categoryPresence.exiting}
           topOffset={40}
-          onClose={() => categoryOpen.set(false)}
+          onClose={() => categoryPopup.setOpen(false)}
           onChange={(next) => {
             category.set(next)
-            categoryOpen.set(false)
+            categoryPopup.setOpen(false)
           }}
         />
       </If>

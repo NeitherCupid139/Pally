@@ -2,7 +2,11 @@ import { open, test } from "nsh/test"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const VIEW = { network: {}, width: 1280, height: 800 }
-test("视觉冒烟：引导页 → 主界面", async () => {
+// 截图与真实引导流程要真机渲染：`NSH_VISUAL=1 nsh test shared/ui --target`。
+// headless 不画窗口，截不了图也走不完整引导，整组跳过而不是假装通过。
+const visual = process.env.NSH_VISUAL === "1" ? test : test.skip
+
+visual("视觉冒烟：引导页 → 主界面", async () => {
   const app = await open(ENTRY, VIEW)
   await app.waitFor("创建助理")
   await app.screenshot("/tmp/pally-onboarding.png")
@@ -11,7 +15,7 @@ test("视觉冒烟：引导页 → 主界面", async () => {
   await app.screenshot("/tmp/pally-home.png")
 })
 
-test("视觉冒烟：会话页", async () => {
+visual("视觉冒烟：会话页", async () => {
   const app = await open(ENTRY, VIEW)
   await app.waitFor("创建助理")
   await app.press("跳过")

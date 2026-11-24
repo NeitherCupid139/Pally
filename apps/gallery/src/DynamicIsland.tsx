@@ -50,11 +50,9 @@ const DEMO_CONTEXT: UsageContextData = {
 	tokens: 64_200,
 	window: 200_000,
 	model: "claude-sonnet-4",
-	recent: [
-		{ input: 42_000, output: 1_200, cache_read: 18_000, cache_write: 4_200 },
-		{ input: 36_000, output: 980, cache_read: 14_000, cache_write: 2_100 },
-		{ input: 28_000, output: 860, cache_read: 11_000, cache_write: 1_400 },
-	],
+	// 最近 12 次调用的 prompt 侧 token 走势（旧 → 新）。
+	recent: [42_000, 36_000, 28_000],
+	updated_at: 0,
 };
 
 const ISLAND_COMPACT_H = 36;

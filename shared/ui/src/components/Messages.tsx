@@ -16,6 +16,7 @@ import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { KitPopover, T, TShadow } from "../../../components/src/kit/kit"
+import { createPopup } from "../../../uisdk/src"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import { Markdown } from "../../../components/src/kit/kit-markdown"
 import {
@@ -2480,12 +2481,9 @@ function MoreMenuButton(props: {
   actions: () => MessageMenuAction[]
   onOpenChange?: (open: boolean) => void
 }) {
-  const open = signal(false)
+  /** 菜单开合走 uisdk 的 popup 行为。 */
+  const popup = createPopup({ onOpenChange: (next) => props.onOpenChange?.(next) })
   const anchor = signal<ViewRef | null>(null)
-  const setOpenState = (next: boolean) => {
-    open.set(next)
-    props.onOpenChange?.(next)
-  }
   const entries = (): MenuEntry[] =>
     props.actions().flatMap((a) => [
       ...(a.separated ? [{ label: "", separator: true } as MenuEntry] : []),
@@ -2496,16 +2494,16 @@ function MoreMenuButton(props: {
       <ActionFanButton
         label="更多"
         icon="ellipsis"
-        onPress={() => setOpenState(!open())}
+        onPress={popup.toggle}
       />
       <KitPopover
-        open={() => open()}
+        open={popup.open}
         anchor={() => anchor()}
         width={176}
         placement="bottom"
         align="end"
         offset={6}
-        onClose={() => setOpenState(false)}
+        onClose={() => popup.setOpen(false)}
       >
         <MenuBody
           width={176}
@@ -2513,7 +2511,7 @@ function MoreMenuButton(props: {
           picked={() => ""}
           onPick={(label) => {
             const act = props.actions().find((a) => a.label === label)
-            setOpenState(false)
+            popup.setOpen(false)
             act?.onSelect()
           }}
         />

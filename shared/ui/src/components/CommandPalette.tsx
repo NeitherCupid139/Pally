@@ -7,6 +7,7 @@
 // - 键盘上下箭头选择、回车确认执行、esc 退出。
 
 import { Scroll, Text, View, computed, effect, keymap, signal, windowSize, type JSX } from "nsh"
+import { createRovingFocus } from "../../../uisdk/src"
 import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
@@ -81,10 +82,8 @@ export interface CommandPaletteProps {
 
 export default function CommandPalette(props: CommandPaletteProps) {
   const q = signal("")
-  const highlight = signal(0)
-  /** 指针停在某一行时由它领选，键盘一动就交回 highlight。 */
+  /** 指针停在某一行时由它领选，键盘一动就交回漫游焦点。 */
   const pointer = signal(-1)
-  const selected = () => (pointer() >= 0 ? pointer() : highlight())
 
   let handledResume = ""
   effect(() => {
@@ -105,7 +104,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
       props.onClose()
     } else {
       q.set("")
-      highlight.set(0)
+      pointer.set(-1)
+      roving.first()
       props.onOpen()
     }
   })
@@ -117,14 +117,13 @@ export default function CommandPalette(props: CommandPaletteProps) {
   keymap.bind("up", () => {
     if (!props.open()) return
     pointer.set(-1)
-    highlight.update((i) => Math.max(0, i - 1))
+    roving.move(-1)
   })
 
   keymap.bind("down", () => {
     if (!props.open()) return
     pointer.set(-1)
-    const max = Math.max(0, filtered().length - 1)
-    highlight.update((i) => Math.min(max, i + 1))
+    roving.move(1)
   })
 
   keymap.bind("enter", () => {
@@ -318,6 +317,22 @@ export default function CommandPalette(props: CommandPaletteProps) {
     })
   })
 
+  /**
+   * 列表导航交给 uisdk 的 roving focus（对齐 ui-sdk.dev 的 `createRovingFocus`）：
+   * 方向键 / Home / End 在过滤后的条目间移动，禁用项自动跳过。
+   * `filtered` 是 eager computed，必须先于本行为创建。
+   */
+  const roving = createRovingFocus({
+    items: () => filtered().map((item) => ({ id: item.id, disabled: item.disabled })),
+    orientation: "vertical",
+    loop: false,
+  })
+  const selected = () => {
+    const max = Math.max(0, filtered().length - 1)
+    const raw = pointer() >= 0 ? pointer() : roving.activeIndex()
+    return Math.min(Math.max(0, raw), max)
+  }
+
   return (
     <Dialog
       open={props.open()}
@@ -332,8 +347,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
         marginTop: Math.min(72, Math.max(16, Math.round(windowSize().height * 0.08))),
         alignSelf: "center",
         backgroundColor: "#FFFFFF",
-        borderRadius: 20,
-        boxShadow: "0 24px 64px -16px rgba(0,0,0,0.35), 0 0 0 1px rgba(0,0,0,0.06)",
+        borderRadius: 22,
+        boxShadow: "0 28px 72px -20px rgba(0,0,0,0.4), 0 0 0 1px rgba(0,0,0,0.06)",
         overflow: "hidden",
       }}
     >
@@ -354,8 +369,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
           value={q()}
           onChange={({ value }: { value: string }) => {
             q.set(value)
-            highlight.set(0)
             pointer.set(-1)
+            roving.first()
           }}
           autoFocus
           placeholder="搜索助理、任务、消息或操作…"
@@ -413,31 +428,48 @@ export default function CommandPalette(props: CommandPaletteProps) {
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 12,
-                    paddingHorizontal: 12,
+                    paddingHorizontal: 10,
                     paddingVertical: 10,
-                    borderRadius: 14,
-                    backgroundColor: isHighlighted() ? "rgba(0,0,0,0.05)" : "transparent",
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: isHighlighted() ? "rgba(10,132,255,0.22)" : "transparent",
+                    backgroundColor: isHighlighted() ? "rgba(10,132,255,0.07)" : "transparent",
+                    transitionProperty: "colors",
+                    transitionDuration: 150,
                     ...MOTION_FEEDBACK,
                   }}
-                  hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
-                  activeStyle={{ backgroundColor: "rgba(0,0,0,0.09)", transform: [{ scale: 0.99 }] }}
+                  hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+                  activeStyle={{ backgroundColor: "rgba(0,0,0,0.08)", transform: [{ scale: 0.99 }] }}
                   focusStyle={{ boxShadow: FOCUS_RING }}
                 >
+                  {/* 选中指示条：常占位（透明 / accent），高亮切换时行内容不跳。 */}
+                  <View
+                    style={{
+                      width: 3,
+                      height: 22,
+                      borderRadius: 2,
+                      backgroundColor: isHighlighted() ? "#0A84FF" : "transparent",
+                      transitionProperty: "colors",
+                      transitionDuration: 150,
+                    }}
+                  />
                   <If when={item().kind === "bot" && !!item().bot}>
                     <Avatar look={item().bot!} size={30} />
                   </If>
                   <If when={item().kind === "action" || item().kind === "task" || item().kind === "message"}>
                     <View
                       style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: 8,
-                        backgroundColor: "rgba(0,0,0,0.05)",
+                        width: 32,
+                        height: 32,
+                        borderRadius: 9,
+                        backgroundColor: "#F7F7F6",
+                        borderWidth: 1,
+                        borderColor: "rgba(0,0,0,0.05)",
                         alignItems: "center",
                         justifyContent: "center",
                       }}
                     >
-                      <Icons name={item().icon ?? "zap"} size={16} color="rgba(0,0,0,0.6)" />
+                      <Icons name={item().icon ?? "zap"} size={16} color="rgba(0,0,0,0.62)" />
                     </View>
                   </If>
 
@@ -491,15 +523,48 @@ export default function CommandPalette(props: CommandPaletteProps) {
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>↑↓</Text>
+            <View
+              style={{
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.08)",
+                backgroundColor: "#FFFFFF",
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>↑↓</Text>
+            </View>
             <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>导航</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>↵</Text>
+            <View
+              style={{
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.08)",
+                backgroundColor: "#FFFFFF",
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>↵</Text>
+            </View>
             <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>执行</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>esc</Text>
+            <View
+              style={{
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.08)",
+                backgroundColor: "#FFFFFF",
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>esc</Text>
+            </View>
             <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>关闭</Text>
           </View>
         </View>

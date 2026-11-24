@@ -23,6 +23,7 @@ import { Icons } from "../Icons";
 import { StyledButton, T } from "./kit";
 import { Input as KitInput } from "./kit-forms";
 import { EASE_TRAVEL, FOCUS_RING, MOTION_COLOR, MOTION_FEEDBACK, enterMotion } from "./motion";
+import { createSelection } from "../../../uisdk/src";
 
 /** 推荐 / 审批模式的候选项。 */
 export interface ChoiceRecommendation {
@@ -344,27 +345,34 @@ function QuestionChoiceCard(props: {
 		else goTo(qi() + 1);
 	};
 
-	const toggleOption = (index: number) => {
-		const question = currentQuestion();
-		const current = answers()[qi()] ?? [];
-		const next =
-			question.type === "radio"
-				? [index]
-				: current.includes(index)
-					? current.filter((item) => item !== index)
-					: [...current, index];
-		answers.update((all) => ({ ...all, [qi()]: next }));
-		props.onAnswerChange?.(qi(), next);
-		if (question.type === "radio") {
-			custom.update((all) => ({ ...all, [qi()]: "" }));
-			clearTimer();
-			timer = setTimeout(() => {
-				timer = undefined;
-				if (last()) submitAll();
-				else goTo(qi() + 1);
-			}, CC_MOTION.autoAdvance);
-		}
-	};
+	/**
+	 * 选项选择交给 uisdk 的 selection（对齐 ui-sdk.dev 的 `createSelection`）：
+	 * `mode` 是访问器，同一张卡里 radio / check 题各自生效；答案是选中下标的
+	 * 映射，单选自动前进与自定义输入的清空仍留在这层。
+	 */
+	const selection = createSelection({
+		items: () => (currentQuestion().options ?? []).map((_, index) => ({ id: String(index) })),
+		mode: () => (currentQuestion().type === "check" ? "multiple" : "single"),
+		onSelectionChange: (ids) => {
+			const question = currentQuestion();
+			const next = ids.map((id) => Number(id)).filter((index) => Number.isFinite(index));
+			answers.update((all) => ({ ...all, [qi()]: next }));
+			props.onAnswerChange?.(qi(), next);
+			if (question.type === "radio") {
+				custom.update((all) => ({ ...all, [qi()]: "" }));
+				clearTimer();
+				timer = setTimeout(() => {
+					timer = undefined;
+					if (last()) submitAll();
+					else goTo(qi() + 1);
+				}, CC_MOTION.autoAdvance);
+			}
+		},
+	});
+	// 切题 / 重填 / 外部答案变化：把答案同步进选中态，不回调 `onSelectionChange`。
+	effect(() => selection.setSelected((answers()[qi()] ?? []).map(String)));
+
+	const toggleOption = (index: number) => selection.select(String(index));
 
 	const skip = () => {
 		if (last()) submitAll();
@@ -420,7 +428,7 @@ function QuestionChoiceCard(props: {
 													<Each of={opts} key="index">
 														{(option, index) => {
 															const i = index();
-															const on = () => picked().includes(i);
+															const on = () => selection.isSelected(String(i));
 															return (
 																<Button
 																	onPress={() => toggleOption(i)}

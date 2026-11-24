@@ -24,6 +24,13 @@ import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
+import {
+	createPopup,
+	createRovingFocus,
+	createSelection,
+	createToggle,
+	createTypeahead,
+} from "../../../uisdk/src";
 import { TDuration, TEase } from "./motion";
 
 // focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框
@@ -1246,8 +1253,15 @@ function Checkbox(props: {
 	const activeFg = () => (props.invalid ? T.dangerFg : T.accentFg);
 	// invalid 选中悬停不换色（css 里 invalid+selected 的 ::before 压过 hover 档）。
 	const hoverBg = () => (props.invalid ? activeBg() : T.accentHover);
+	// 开 / 关由 uisdk 的 toggle 行为管（受控 `selected` 或自持），这里只读它的结果。
+	const toggle = createToggle({
+		checked: props.selected,
+		disabled: () => props.disabled === true,
+		onChange: () => props.onToggle?.(),
+	});
+	const on = () => (props.selected?.() ?? toggle.checked()) || props.indeterminate === true;
 	// 0=未选中 1=选中/半选；初值按当次落位（组件体只跑一次）。
-	const initOn = (props.selected?.() ?? false) || props.indeterminate === true;
+	const initOn = on();
 	const bloomOpa = createAnimatedValue(initOn ? 1 : 0);
 	const bloomScale = createAnimatedValue(initOn ? 1 : 0);
 	const hoverTint = createAnimatedValue(0);
@@ -1256,7 +1270,7 @@ function Checkbox(props: {
 	const markOpa = createAnimatedValue(initOn ? 1 : 0);
 	// selected / 半选 / 悬停任一变化 → 各通道重定目标（快速连点即中途折返）。
 	effect(() => {
-		const on = (props.selected?.() ?? false) || props.indeterminate === true;
+		const on = (props.selected?.() ?? toggle.checked()) || props.indeterminate === true;
 		const over = props.disabled !== true && hovered();
 		if (reduceMotion()) {
 			bloomOpa.set(on ? 1 : 0);
@@ -1284,7 +1298,7 @@ function Checkbox(props: {
 			onMouseLeave={props.disabled ? undefined : () => hovered.set(false)}
 		>
 			<Button
-				onPress={props.disabled ? () => {} : props.onToggle}
+				onPress={props.disabled ? () => {} : toggle.toggle}
 				accessibilityLabel={props.children ?? "checkbox"}
 				style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}
 				hoverStyle={{}}
@@ -1898,13 +1912,36 @@ function Select(props: {
 	indicator?: IconsName;
 	indicatorSize?: number;
 }) {
-	const ownOpen = signal(false);
 	const anchorNode = signal<ViewRef | null>(null);
-	const isOpen = () => (props.open ? props.open() : ownOpen());
-	const setOpen = (next: boolean) => {
-		ownOpen.set(next);
-		props.onOpenChange?.(next);
-	};
+	/** 面板开合归 uisdk 的 popup 行为；受控时以 `props.open` 为准。 */
+	const popup = createPopup({ open: props.open, onOpenChange: props.onOpenChange });
+	const isOpen = popup.open;
+	const flatItems = () =>
+		props.sections.flatMap((section) => (section.kind === "section" ? section.items : []));
+	/** 选项选择归 uisdk 的 selection：单选替换、多选增删；外部 `selected` 变化时同步。 */
+	const selection = createSelection({
+		items: flatItems,
+		mode: () => (props.multiple ? "multiple" : "single"),
+		defaultSelected: Array.from(props.selected()),
+		onSelectionChange: (_ids, change) => {
+			props.onToggle?.(change.id);
+			if (!props.multiple) popup.setOpen(false);
+		},
+	});
+	effect(() => selection.setSelected(Array.from(props.selected())));
+	/** 键盘：方向键 / Home / End 走 roving，可打印字符走 typeahead 前缀跳转，Enter 选中。 */
+	const roving = createRovingFocus({ items: flatItems, orientation: "vertical" });
+	const typeahead = createTypeahead({
+		items: flatItems,
+		getLabel: (entry) => flatItems().find((item) => item.id === entry.id)?.label,
+		onMatch: (id) => roving.setActive(id),
+	});
+	// 展开时活跃项对准已选项（没有就第一项）。
+	effect(() => {
+		if (!popup.open()) return;
+		const picked = flatItems().find((item) => props.selected().has(item.id));
+		roving.setActive(picked?.id ?? flatItems()[0]?.id ?? null);
+	});
 	const labels = () => {
 		const picked: string[] = [];
 		for (const section of props.sections) {
@@ -1924,8 +1961,8 @@ function Select(props: {
 				item.disabled
 					? () => {}
 					: () => {
-							props.onToggle?.(item.id);
-							if (!props.multiple) setOpen(false);
+							roving.setActive(item.id);
+							selection.select(item.id);
 						}
 			}
 			disabled={item.disabled}
@@ -1939,12 +1976,13 @@ function Select(props: {
 				paddingRight: 28,
 				paddingVertical: space.x1_5,
 				borderRadius: 16,
+				backgroundColor: roving.activeId() === item.id ? T.defaultBg : undefined,
 			}}
 			hoverStyle={item.disabled ? {} : { backgroundColor: T.defaultBg }}
 			activeStyle={item.disabled ? undefined : { transform: [{ scale: 0.98 }] }}
 		>
 			<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{item.label}</Text>
-			<If when={props.selected().has(item.id)}>
+			<If when={selection.isSelected(item.id)}>
 				<View
 					style={{
 						position: "absolute",
@@ -1967,7 +2005,7 @@ function Select(props: {
 			style={{ alignSelf: props.stretch ? "stretch" : "flex-start" }}
 		>
 			<Button
-				onPress={props.disabled ? () => {} : () => setOpen(!isOpen())}
+				onPress={props.disabled ? () => {} : popup.toggle}
 				disabled={props.disabled}
 				disabledStyle={{ opacity: 0.5 }}
 				accessibilityLabel="选择"
@@ -2049,7 +2087,7 @@ function Select(props: {
 				anchor={anchorNode}
 				width={props.panelWidth ?? props.width ?? 256}
 				align={props.align ?? "center"}
-				onClose={() => setOpen(false)}
+				onClose={() => popup.setOpen(false)}
 				style={{
 					borderRadius: 24,
 					backgroundColor: T.surface,
@@ -2057,7 +2095,23 @@ function Select(props: {
 					padding: space.x1_5,
 				}}
 			>
-				<View style={{ gap: space.x1 }}>
+				<View
+					focusable
+					onKeyDown={(event) => {
+						if (event.key === "Escape") {
+							popup.setOpen(false);
+							return;
+						}
+						if (event.key === "Enter" || event.key === " ") {
+							const id = roving.activeId();
+							if (id) selection.select(id);
+							return;
+						}
+						if (roving.handleKey(event.key)) return;
+						typeahead.type(event.key);
+					}}
+					style={{ gap: space.x1 }}
+				>
 					{props.sections.map((section) =>
 						section.kind === "separator" ? (
 							<View
@@ -2357,6 +2411,12 @@ function Switch(props: {
 }) {
 	const dims = SWITCH_SIZE[props.size ?? "md"];
 	const hasIcons = props.iconOn !== undefined && props.iconOff !== undefined;
+	/** 开 / 关走 uisdk 的 toggle 行为：受控 `checked` + `onChange`，禁用不翻转。 */
+	const toggle = createToggle({
+		checked: props.checked,
+		disabled: () => props.disabled === true,
+		onChange: props.onChange,
+	});
 	// 0=关 1=开；初值按当次 checked 落位（组件体只跑一次）。
 	const slide = createAnimatedValue(props.checked() ? 1 : 0);
 	const tint = createAnimatedValue(props.checked() ? 1 : 0);
@@ -2382,7 +2442,7 @@ function Switch(props: {
 	const track = (
 		<View onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
 			<Button
-				onPress={props.disabled ? () => {} : () => props.onChange(!props.checked())}
+				onPress={props.disabled ? () => {} : toggle.toggle}
 				accessibilityLabel={props.label ?? "switch"}
 				style={{
 					flexDirection: "row",
