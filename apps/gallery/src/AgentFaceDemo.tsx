@@ -94,7 +94,6 @@ export function AgentFaceDemo() {
 							sticker={sticker()}
 							character={character()}
 							animated={animated()}
-							interactive
 							blinkTrigger={() => blinks()}
 						/>
 					</View>
@@ -103,7 +102,7 @@ export function AgentFaceDemo() {
 							{`${activeCharacter().label} · ${activeSticker().label}`}
 						</Text>
 						<Text style={{ fontSize: 11, color: color.mutedForeground }}>
-							拖动旋转 · 松手回弹
+							固定立体视角 · 弹性表情
 						</Text>
 					</View>
 				</View>

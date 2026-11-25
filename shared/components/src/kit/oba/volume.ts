@@ -64,8 +64,25 @@ export interface VolumePart {
   axis?: number;
   zSlices: VolumeSlice[];
   xSlices: VolumeSlice[];
+  /** Lazily builds `xSlices` when `buildVolume` was called with `includeX: false`. */
+  ensureXSlices?: () => VolumeSlice[];
   /** Front surface height at a point, 0 outside the part. */
   height: (x: number, y: number) => number;
+}
+
+export interface BuildVolumeOptions {
+  /** Build side-facing x-slices eagerly (default true). Set false to defer via `part.ensureXSlices()`. */
+  includeX?: boolean;
+  /** Compute eyeScale / eyeZ / eyePlanes (default true). Set false when caller computes its own face plane. */
+  includeEyes?: boolean;
+  /** Multiplier on grid sampling step (default 1; >1 is coarser and faster). */
+  stepScale?: number;
+  /** Multiplier on Z-slice count (default 1; <1 generates fewer slices). */
+  sliceDensity?: number;
+  /** Force `inflate` (rounded slab/box) instead of `revolve-y` for boxy silhouettes like TV / gift box. */
+  forceInflate?: boolean;
+  /** Optional list of part indices forced to `inflate` while letting other parts revolve naturally. */
+  partForceInflate?: readonly number[];
 }
 
 export interface Volume {
@@ -191,8 +208,8 @@ interface Profile { start: number; step: number; r: Float64Array }
  * Half-widths about `center` along rows (or columns) if every line crosses the
  * part as one interval centered on it; otherwise null (not a solid of revolution).
  */
-function revolveProfile(polys: Point[][], rows: boolean, lo: number, hi: number, center: number): Profile | null {
-  const step = 0.2;
+function revolveProfile(polys: Point[][], rows: boolean, lo: number, hi: number, center: number, stepScale = 1): Profile | null {
+  const step = 0.2 * stepScale;
   const n = Math.max(2, Math.ceil((hi - lo) / step) + 1);
   const r = new Float64Array(n);
   let span = 0;
@@ -526,37 +543,60 @@ function rimPoint(g: Grid, c0: number, c1: number, surface: Surface, sd: Float64
   return n + 2;
 }
 
+/** Signed area of a closed polygon loop (used to drop degenerate marching-squares specks). */
+function loopArea(loop: Point[]): number {
+  let a = 0;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    a += loop[j][0] * loop[i][1] - loop[i][0] * loop[j][1];
+  }
+  return a * 0.5;
+}
+
 /** Depth levels in (flat, flat + round): even in angle over the rounded part of the profile. */
-function levels(flat: number, round: number, steps: number): number[] {
+function levels(flat: number, round: number, steps: number, maxAngleRatio = 1): number[] {
   const out: number[] = [];
-  for (let k = 1; k < steps; k++) out.push(flat + round * Math.sin((k / steps) * (Math.PI / 2)));
+  const cap = (Math.PI / 2) * maxAngleRatio;
+  for (let k = 1; k < steps; k++) out.push(flat + round * Math.sin((k / steps) * cap));
   return out;
 }
 
 /** Build the implied volume. `volume` scales every depth (0 = flat). Pass `body` to reuse an analysis. */
-export function buildVolume(def: AvatarDefinition, volume = 1, body: BodyAnalysis = analyzeBody(def.body.path)): Volume {
+export function buildVolume(
+  def: AvatarDefinition,
+  volume = 1,
+  body: BodyAnalysis = analyzeBody(def.body.path),
+  options?: BuildVolumeOptions,
+): Volume {
+  const includeX = options?.includeX ?? true;
+  const includeEyes = options?.includeEyes ?? true;
+  const stepScale = Math.max(0.5, options?.stepScale ?? 1);
+  const sliceDensity = Math.max(0.35, Math.min(1, options?.sliceDensity ?? 1));
+  const forceInflateSet = options?.partForceInflate ? new Set(options.partForceInflate) : null;
   const outlines = body.subpaths.filter((s) => !s.hole);
   const holes = body.subpaths.filter((s) => s.hole);
   const v = Number.isFinite(volume) ? Math.max(0, volume) : 1;
   const xAxis = revolveAxis(body);
 
-  const parts: VolumePart[] = outlines.map((o) => {
+  const parts: VolumePart[] = outlines.map((o, partIdx) => {
     const cuts = holes.filter((h) => h.probe && isInside(o.polys, h.probe[0], h.probe[1]));
     const polys = [...o.polys, ...cuts.flatMap((h) => h.polys)];
     const b = bounds(o.polys);
     const center: Point = [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
     const minDim = Math.min(b.maxX - b.minX, b.maxY - b.minY);
-    const step = Math.max(0.25, Math.min(0.45, minDim / 24));
+    const step = Math.max(0.25 * stepScale, Math.min(0.45 * stepScale, (minDim / 24) * stepScale));
 
     // Classify: shared horizontal axis, own vertical axis (multi-part bodies only), or inflated.
     let kind: PartKind = 'inflate';
     let profile: Profile | null = null;
-    if (xAxis !== null) {
-      profile = revolveProfile(polys, false, b.minX, b.maxX, xAxis);
-      if (profile) kind = 'revolve-x';
-    } else if (outlines.length > 1 && cuts.length === 0) {
-      profile = revolveProfile(polys, true, b.minY, b.maxY, center[0]);
-      if (profile) kind = 'revolve-y';
+    const forcedInflate = options?.forceInflate || (forceInflateSet?.has(partIdx) ?? false);
+    if (!forcedInflate) {
+      if (xAxis !== null) {
+        profile = revolveProfile(polys, false, b.minX, b.maxX, xAxis, stepScale);
+        if (profile) kind = 'revolve-x';
+      } else if (outlines.length > 1 && cuts.length === 0) {
+        profile = revolveProfile(polys, true, b.minY, b.maxY, center[0], stepScale);
+        if (profile) kind = 'revolve-y';
+      }
     }
 
     const index = new EdgeIndex(polys, b);
@@ -584,17 +624,32 @@ export function buildVolume(def: AvatarDefinition, volume = 1, body: BodyAnalysi
     const zSlices: VolumeSlice[] = [core];
     const xSlices: VolumeSlice[] = [];
     const half = depth / 2;
+    const buildXFromGrid = (g: Grid) => {
+      const width = b.maxX - b.minX;
+      const maxX = Math.max(12, Math.round(MAX_X_SLICES * sliceDensity));
+      const every = Math.max(1, Math.round(Math.max(1.1, width / maxX) / g.step));
+      // One plane per `every` grid columns, standing for the whole slab around it.
+      const before = Math.floor((every - 1) / 2);
+      for (let i = 1; i < g.nx - 1; i += every) {
+        const loops = columnLoops(g, Math.max(0, i - before), Math.min(g.nx - 1, i - before + every - 1), surface);
+        if (loops.length) xSlices.push({ axis: 'x', at: g.x0 + i * g.step, d: loopsToPath(loops), loops, evenOdd: true, box: loopBox(loops), inset: 0 });
+      }
+    };
+    let xBuilt = includeX || half <= 0.05;
     if (half > 0.05) {
       const g = sampleGrid(polys, b, step, index);
       sampleHeights(g, surface);
       const steps = kind === 'inflate'
-        ? Math.max(4, Math.min(14, Math.round(rz / 0.8)))
-        : Math.max(5, Math.min(18, Math.round(half / 1.1)));
-      // Inflated parts keep a straight wall up to half - rz; one slice at its end carries it.
-      const ls = kind === 'inflate' ? [half - rz, ...levels(half - rz, rz, steps)] : levels(0, half, steps);
+        ? Math.max(4, Math.min(14, Math.round((rz / 0.8) * sliceDensity)))
+        : Math.max(6, Math.min(18, Math.round((half / 1.0) * sliceDensity)));
+      // Cap revolved poles at ~94.5% angle so spheres/bulbs/pots never fracture into tiny marching-squares specks.
+      const ls = kind === 'inflate'
+        ? [half - rz, ...levels(half - rz, rz, steps, 0.96)]
+        : levels(0, half, steps, 0.945);
       const cut = kind === 'inflate' ? insetCuts(g, surface.fillet) : revolveCuts(g, surface);
       const addLevel = (level: number, box?: CellBox) => {
-        const loops = cut(level, box);
+        const rawLoops = cut(level, box);
+        const loops = box ? rawLoops : rawLoops.filter((lp) => Math.abs(loopArea(lp)) >= 1.8);
         if (!loops.length) return false;
         // Every third point of the loops, counted across them.
         let inset = Infinity, k = 0;
@@ -607,33 +662,36 @@ export function buildVolume(def: AvatarDefinition, volume = 1, body: BodyAnalysi
       for (const level of ls) if (level >= 0.02 && addLevel(level)) used.push(level);
       // Thin parts of an inflated outline (deep, narrow fins): more cross-sections between the levels,
       // the straight wall included, each clipped to its box. Revolved parts' slices span their thin side.
+      const fineZ = FINE_Z / sliceDensity;
       const thin = kind === 'inflate' ? thinBoxes(g) : [];
       for (const box of thin) {
         for (let k = 1; k < used.length && used[k - 1] < box.top; k++) {
-          const a = used[k - 1], gap = used[k] - a, m = Math.ceil(gap / FINE_Z - 1e-9);
+          const a = used[k - 1], gap = used[k] - a, m = Math.ceil(gap / fineZ - 1e-9);
           for (let q = 1; q < m && a + (gap * q) / m < box.top; q++) addLevel(a + (gap * q) / m, box);
         }
       }
       zSlices.sort((m, n) => m.at - n.at);
 
-      const width = b.maxX - b.minX;
-      const every = Math.max(1, Math.round(Math.max(1.1, width / MAX_X_SLICES) / g.step));
-      // One plane per `every` grid columns, standing for the whole slab around it.
-      const before = Math.floor((every - 1) / 2);
-      for (let i = 1; i < g.nx - 1; i += every) {
-        const loops = columnLoops(g, Math.max(0, i - before), Math.min(g.nx - 1, i - before + every - 1), surface);
-        if (loops.length) xSlices.push({ axis: 'x', at: g.x0 + i * g.step, d: loopsToPath(loops), loops, evenOdd: true, box: loopBox(loops), inset: 0 });
-      }
+      if (includeX) buildXFromGrid(g);
     }
+
+    const ensureXSlices = (): VolumeSlice[] => {
+      if (!xBuilt) {
+        xBuilt = true;
+        const g = sampleGrid(polys, b, step, index);
+        sampleHeights(g, surface);
+        buildXFromGrid(g);
+      }
+      return xSlices;
+    };
 
     return {
       kind, d: core.d, polys, bounds: b, center, thickness, depth, rxy, rz,
       axis: kind === 'revolve-x' ? (xAxis as number) : kind === 'revolve-y' ? center[0] : undefined,
-      zSlices, xSlices, height,
+      zSlices, xSlices, ensureXSlices, height,
     };
   });
 
-  const eyeScale = boostedEyeScale(body, def.eyes);
   // The eyes ride on whichever part is highest under their centers.
   const centers = eyeCenters(def.eyes);
   let eyePart = 0, bestZ = -Infinity;
@@ -643,6 +701,11 @@ export function buildVolume(def: AvatarDefinition, volume = 1, body: BodyAnalysi
     const z = Math.min(...zs);
     if (z > bestZ) { bestZ = z; eyePart = i; }
   });
+  if (!includeEyes) {
+    const zero: EyePlane = { x: def.eyes.x, y: def.eyes.y, z: 0, dzdx: 0, dzdy: 0 };
+    return { parts, bounds: body.bounds, eyePart, eyeZ: [0, 0], eyeScale: def.eyes.scale, eyePlanes: [zero, zero] };
+  }
+  const eyeScale = boostedEyeScale(body, def.eyes);
   const host = parts[eyePart];
   // Limit the socket to its host even when a taller part overlaps the face.
   const w = (EYE_W * eyeScale) / 2 + GAZE_X * eyeScale, hh = (EYE_H * eyeScale) / 2 + GAZE_Y * eyeScale;

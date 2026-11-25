@@ -20,7 +20,7 @@ export interface ViewBasis {
 }
 
 /** Closest on-screen spacing, px, between cross-sections a small live avatar keeps. */
-const SLICE_GAP_PX = 0.75;
+const SLICE_GAP_PX = 1.1;
 
 export function mul(m: Matrix, n: Matrix): Matrix {
 	return [
@@ -31,6 +31,19 @@ export function mul(m: Matrix, n: Matrix): Matrix {
 		m[0] * n[4] + m[2] * n[5] + m[4],
 		m[1] * n[4] + m[3] * n[5] + m[5],
 	];
+}
+
+/** In-place matrix multiply `out = m * n` (zero allocation in draw loops). */
+export function mulInto(m: Matrix, n: Matrix, out: Matrix): Matrix {
+	const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5];
+	const n0 = n[0], n1 = n[1], n2 = n[2], n3 = n[3], n4 = n[4], n5 = n[5];
+	out[0] = m0 * n0 + m2 * n1;
+	out[1] = m1 * n0 + m3 * n1;
+	out[2] = m0 * n2 + m2 * n3;
+	out[3] = m1 * n2 + m3 * n3;
+	out[4] = m0 * n4 + m2 * n5 + m4;
+	out[5] = m1 * n4 + m3 * n5 + m5;
+	return out;
 }
 
 export function translate(x: number, y: number): Matrix {
@@ -77,6 +90,19 @@ export function planeMatrix(v: ViewBasis, z: number, pivot: Point): Matrix {
 	];
 }
 
+/** In-place orthographic plane projection (zero allocation in draw loops). */
+export function planeMatrixInto(v: ViewBasis, z: number, pivot: Point, out: Matrix): Matrix {
+	const cx = pivot[0];
+	const cy = pivot[1];
+	out[0] = v.cY;
+	out[1] = v.sY * v.sP;
+	out[2] = 0;
+	out[3] = v.cP;
+	out[4] = cx - v.cY * cx + v.sY * z;
+	out[5] = cy - v.cP * cy - v.sY * v.sP * cx - v.cY * v.sP * z;
+	return out;
+}
+
 /** Projection of the side plane x = x0, whose local coordinates are (u = -z, y). */
 export function sidePlaneMatrix(v: ViewBasis, x0: number, pivot: Point): Matrix {
 	const [cx, cy] = pivot;
@@ -88,6 +114,19 @@ export function sidePlaneMatrix(v: ViewBasis, x0: number, pivot: Point): Matrix 
 		cx + v.cY * (x0 - cx),
 		cy - v.cP * cy + v.sY * v.sP * (x0 - cx),
 	];
+}
+
+/** In-place side-plane projection (zero allocation in draw loops). */
+export function sidePlaneMatrixInto(v: ViewBasis, x0: number, pivot: Point, out: Matrix): Matrix {
+	const cx = pivot[0];
+	const cy = pivot[1];
+	out[0] = -v.sY;
+	out[1] = v.cY * v.sP;
+	out[2] = 0;
+	out[3] = v.cP;
+	out[4] = cx + v.cY * (x0 - cx);
+	out[5] = cy - v.cP * cy + v.sY * v.sP * (x0 - cx);
+	return out;
 }
 
 /** Projection matrix for an eye resting on its host surface's tangent plane. */
@@ -113,9 +152,9 @@ export function sliceCull(v: ViewBasis): (s: Pick<VolumeSlice, "axis" | "at" | "
 }
 
 /** Per-slice keep mask at rendered `size` px so small avatars stay crisp and fast. */
-export function sliceDetail(vol: Volume, stack: "z" | "x", size: number): boolean[] {
+export function sliceDetail(vol: Volume, stack: "z" | "x", size: number, gapPx = SLICE_GAP_PX): boolean[] {
 	const px = Number.isFinite(size) && size > 0 ? Math.round(size) : 0;
-	const gap = px ? (SLICE_GAP_PX * 100) / px : 0;
+	const gap = px ? (gapPx * 100) / px : 0;
 	return vol.parts.flatMap((part) => {
 		const slices = stack === "z" ? part.zSlices : part.xSlices;
 		let last = -Infinity;

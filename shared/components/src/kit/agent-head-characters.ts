@@ -1,19 +1,18 @@
-// AgentHead3D 造型库：16 款基于 open-bot-avatar 真实体积切片的精致多色 2.5D 物件。
+// AgentHead3D 造型库：13 款基于 open-bot-avatar 真实体积切片的精致多色 2.5D/3D 物件。
 //
 // 每个造型遵循 open-bot-avatar 100×100 视框契约：
-// - 外轮廓顺时针绕行，镂空（杯耳、奖杯耳、提手等）逆时针绕行（nonzero 填充规则）；
-// - `oba/volume.ts` 由轮廓精确推演 3D 高度场（inflate / revolve-y / revolve-x）并生成 Z/X 两组截面；
-// - 每个独立部件配置 `partColors`（多色分体）+ `gloss`（材质光泽度），并挂载与宿主曲面刚体绑定的
-//   精致微细节 `details`（全部随宿主 3D 矩阵投影并严格裁切在宿主轮廓内，任何角度零错位、零溢出）。
+// - 外轮廓顺时针绕行，镂空（杯耳、奖杯耳等）逆时针绕行（nonzero 填充规则）；
+// - `oba/volume.ts` 由轮廓精确推演 3D 高度场（inflate / revolve-y）并生成平滑无碎片 Z 轴截面；
+// - 每个独立部件配置 `partColors`（多色分体）、可选 `partZOffsets`（真实 3D 前后错落）与 `gloss`（光泽度），
+//   中空容器通过 `topOpenings` 按真实 3D 水平圆面投影渲染立体开口与内容物（泥土/咖啡/杯腔）。
 //
-// 其中 plant / dumbbell / book / mug / bulb / camera / rocket / console 的基础轮廓来自
+// 其中 plant / mug / bulb / rocket / console 的基础轮廓源自
 // open-bot-avatar (MIT License, Dominik Scholz)。
 
 import type { AvatarDefinition, AvatarEyes } from "./oba/types";
 
 export type AgentCharacterId =
 	| "plant"
-	| "dumbbell"
 	| "book"
 	| "mug"
 	| "bulb"
@@ -22,10 +21,8 @@ export type AgentCharacterId =
 	| "alarm"
 	| "rocket"
 	| "headphones"
-	| "gift"
 	| "console"
 	| "trophy"
-	| "backpack"
 	| "apple"
 	| "tv";
 
@@ -41,11 +38,36 @@ export interface SurfaceDetailSpec {
 	/** 描边宽（100×100 视框单位）。 */
 	strokeWidth?: number;
 	/**
-	 * 投影方式：
-	 * - `"front"`（默认）：贴合宿主部件表面（按宿主切面投影并严格裁切在宿主投影轮廓内）；
-	 * - `"core"`：沿 z=0 核心截面投影并裁切（适合腰线、接缝阴影、环带等包裹细节）。
+	 * 投影与遮挡方式：
+	 * - `"front"`（默认）：贴合宿主部件前表面（在宿主最前切片后绘制，自动被前方其他部件遮挡）；
+	 * - `"wrap"`：包裹在宿主朝前切片上并裁切在切片轮廓内（腰线、螺口纹、棱纹等，零透视穿帮）。
 	 */
-	attach?: "front" | "core";
+	attach?: "front" | "wrap";
+	/** 可选：该细节在 100×100 视框中的采样锚点（用于曲面上的局部贴花获取真实表面深度）。 */
+	anchor?: readonly [number, number];
+}
+
+export interface TopOpeningSpec {
+	/** 所属容器部件索引（该开口紧跟该容器之后绘制）。 */
+	partIdx: number;
+	/** 3D 水平圆形开口中心 (cx, y) 与水平半径 rx, rz（100×100 视框单位）。 */
+	cx: number;
+	y: number;
+	rx: number;
+	rz: number;
+	/** 外壁厚度（同容器材质色，呈现真实壁厚）。 */
+	rimColor: string;
+	rimThickness: number;
+	/** 容器内壁阴影色。 */
+	innerWallColor: string;
+	/** 内部填充物主色（盆土、咖啡液面或杯腔深色）。 */
+	fillColor: string;
+	/** 内部填充物高光/奶泡/土层色。 */
+	fillHighlight?: string;
+	/** 内部填充物相对杯口/盆沿的下沉深度（viewBox Y 单位）。 */
+	recessY?: number;
+	/** 位于开口之上的部件索引（如盆栽的茎叶），这些部件将在开口之后绘制以形成真实遮挡。 */
+	aboveParts?: readonly number[];
 }
 
 export interface CharacterSpec {
@@ -55,11 +77,19 @@ export interface CharacterSpec {
 	color: string;
 	/** 按 `volume.parts` 顺序为每个 3D 部件指定专属配色。 */
 	partColors?: readonly string[];
+	/** 按 `volume.parts` 顺序为部件指定真实 3D Z 轴偏移（正值朝前突出，如相机镜头筒）。 */
+	partZOffsets?: readonly number[];
 	/** 表面高光强度（0–1，默认 0.55；金属/玻璃/陶瓷更高，磨砂黏土更柔和）。 */
 	gloss?: number;
 	/** 表情贴图缩放微调（默认 1）。 */
 	faceScale?: number;
-	/** 精致表面细节（接缝 AO、镜头环、缎带、书页、屏幕框、按键等，严格裁切在宿主内）。 */
+	/** 方正盒体或圆盘物件强制使用 inflate（圆角厚片/盒体）而非 revolve-y（圆柱/球体）。 */
+	forceInflate?: boolean;
+	/** 仅对指定部件强制使用 inflate，其余部件保留 revolve-y。 */
+	partForceInflate?: readonly number[];
+	/** 真实 3D 水平投影顶部开口（花盆泥土、咖啡杯液面、奖杯杯口）。 */
+	topOpenings?: readonly TopOpeningSpec[];
+	/** 精致表面细节（接缝 AO、镜头环、书脊压痕、屏幕框、按键等，严格按 3D 深度遮挡）。 */
 	details?: readonly SurfaceDetailSpec[];
 	/** open-bot-avatar 100×100 轮廓与脸部中心定义。 */
 	definition: AvatarDefinition;
@@ -78,13 +108,43 @@ function circlePath(cx: number, cy: number, r: number): string {
 	return `M${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}Z`;
 }
 
-function ellipsePath(cx: number, cy: number, rx: number, ry: number): string {
-	return `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
+/** 顺时针闭合圆（用于 open-bot-avatar 实体 3D 部件，避免被判为镂空孔洞）。 */
+function solidCirclePath(cx: number, cy: number, r: number): string {
+	return `M${cx - r} ${cy}A${r} ${r} 0 1 1 ${cx + r} ${cy}A${r} ${r} 0 1 1 ${cx - r} ${cy}Z`;
 }
 
 function rrectPath(x: number, y: number, w: number, h: number, r: number): string {
 	const rr = Math.min(r, w / 2, h / 2);
 	return `M${x + rr} ${y}H${x + w - rr}Q${x + w} ${y} ${x + w} ${y + rr}V${y + h - rr}Q${x + w} ${y + h} ${x + w - rr} ${y + h}H${x + rr}Q${x} ${y + h} ${x} ${y + h - rr}V${y + rr}Q${x} ${y} ${x + rr} ${y}Z`;
+}
+
+/** 生成 5 瓣饱满花朵闭合路径（用于仙人掌头顶立体 3D 花朵部件）。 */
+function fivePetalFlowerPath(cx: number, cy: number, outerR: number, innerR: number): string {
+	const pts: string[] = [];
+	const n = 5;
+	for (let i = 0; i < n; i++) {
+		const a0 = -Math.PI / 2 + (i * Math.PI * 2) / n;
+		const aMid = a0 + Math.PI / n;
+		const a1 = a0 + (Math.PI * 2) / n;
+		const x0 = cx + Math.cos(a0 - 0.34) * innerR;
+		const y0 = cy + Math.sin(a0 - 0.34) * innerR;
+		const cp1x = cx + Math.cos(a0 - 0.42) * outerR * 1.12;
+		const cp1y = cy + Math.sin(a0 - 0.42) * outerR * 1.12;
+		const cp2x = cx + Math.cos(a0 + 0.42) * outerR * 1.12;
+		const cp2y = cy + Math.sin(a0 + 0.42) * outerR * 1.12;
+		const x1 = cx + Math.cos(aMid) * innerR;
+		const y1 = cy + Math.sin(aMid) * innerR;
+		if (i === 0) pts.push(`M${x0.toFixed(2)} ${y0.toFixed(2)}`);
+		pts.push(
+			`C${cp1x.toFixed(2)} ${cp1y.toFixed(2)} ${cp2x.toFixed(2)} ${cp2y.toFixed(2)} ${x1.toFixed(2)} ${y1.toFixed(2)}`,
+		);
+		if (i === n - 1) {
+			const endX = cx + Math.cos(a1 - 0.34) * innerR;
+			const endY = cy + Math.sin(a1 - 0.34) * innerR;
+			pts.push(`L${endX.toFixed(2)} ${endY.toFixed(2)}Z`);
+		}
+	}
+	return pts.join("");
 }
 
 export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
@@ -96,15 +156,29 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		partColors: ["#2f9d55", "#43c46b", "#2fae5e", "#ee8b58", "#df6e3d"],
 		gloss: 0.48,
 		faceScale: 0.98,
+		topOpenings: [
+			{
+				partIdx: 3,
+				cx: 50,
+				y: 44.6,
+				rx: 26.8,
+				rz: 26.8,
+				rimColor: "#f39d6d",
+				rimThickness: 3.6,
+				innerWallColor: "#7c3214",
+				fillColor: "#54321c",
+				fillHighlight: "#7a4c2d",
+				recessY: 1.5,
+				aboveParts: [0, 1, 2],
+			},
+		],
 		details: [
 			// 叶片细腻主叶脉
 			{ partIdx: 1, d: "M47 35Q34 32 23 24", stroke: "rgba(18,92,42,0.45)", strokeWidth: 1.5, attach: "front" },
 			{ partIdx: 2, d: "M53 31Q67 25 78 15", stroke: "rgba(16,84,38,0.45)", strokeWidth: 1.5, attach: "front" },
-			// 盆沿下的柔和接触投影 + 奶油陶土装饰腰线
-			{ partIdx: 4, d: "M20 56H80V61H20Z", fill: "rgba(92,32,12,0.22)", attach: "core" },
-			{ partIdx: 4, d: "M20 60.5H80V64H20Z", fill: "rgba(255,232,202,0.55)", attach: "core" },
-			// 盆口顶部微露泥土
-			{ partIdx: 3, d: ellipsePath(50, 45.2, 23, 2.2), fill: "rgba(84,48,26,0.55)", attach: "core" },
+			// 盆沿下的柔和接触投影 + 奶油陶土装饰腰线（贴合盆身 3D 曲面包裹）
+			{ partIdx: 4, d: "M20 56H80V60.5H20Z", fill: "rgba(92,32,12,0.22)", attach: "wrap" },
+			{ partIdx: 4, d: "M20 60.5H80V63.8H20Z", fill: "rgba(255,232,202,0.52)", attach: "wrap" },
 		],
 		definition: def(
 			"plant",
@@ -118,85 +192,61 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		),
 	},
 	{
-		id: "dumbbell",
-		label: "哑铃",
-		color: "#f2384b",
-		// 0,6: outer caps, 1,5: mid plates, 2,4: main plates, 3: center bar
-		partColors: ["#f59e0b", "#f97316", "#ef4444", "#fbbf24", "#ef4444", "#f97316", "#f59e0b"],
-		gloss: 0.65,
-		faceScale: 0.96,
-		details: [
-			// 握柄两侧滚花细环
-			{ partIdx: 3, d: "M34 33V67M66 33V67", stroke: "rgba(146,64,14,0.28)", strokeWidth: 2, attach: "core" },
-			// 杠铃片柔和反光细边
-			{ partIdx: 2, d: "M24 24V76", stroke: "rgba(255,245,235,0.16)", strokeWidth: 1.4, attach: "core" },
-			{ partIdx: 4, d: "M72 24V76", stroke: "rgba(255,245,235,0.16)", strokeWidth: 1.4, attach: "core" },
-		],
-		definition: def(
-			"dumbbell",
-			"Dumbbell",
-			"M12 41H12A4 4 0 0 1 16 45V55A4 4 0 0 1 12 59H12A4 4 0 0 1 8 55V45A4 4 0 0 1 12 41Z" +
-				"M18 29H18A4 4 0 0 1 22 33V67A4 4 0 0 1 18 71H18A4 4 0 0 1 14 67V33A4 4 0 0 1 18 29Z" +
-				"M26 17H26A5 5 0 0 1 31 22V78A5 5 0 0 1 26 83H26A5 5 0 0 1 21 78V22A5 5 0 0 1 26 17Z" +
-				"M38 33H62A10 10 0 0 1 72 43V57A10 10 0 0 1 62 67H38A10 10 0 0 1 28 57V43A10 10 0 0 1 38 33Z" +
-				"M74 17H74A5 5 0 0 1 79 22V78A5 5 0 0 1 74 83H74A5 5 0 0 1 69 78V22A5 5 0 0 1 74 17Z" +
-				"M82 29H82A4 4 0 0 1 86 33V67A4 4 0 0 1 82 71H82A4 4 0 0 1 78 67V33A4 4 0 0 1 82 29Z" +
-				"M88 41H88A4 4 0 0 1 92 45V55A4 4 0 0 1 88 59H88A4 4 0 0 1 84 55V45A4 4 0 0 1 88 41Z",
-			{ x: 50, y: 50, spacing: 15, scale: 1.05 },
-		),
-	},
-	{
 		id: "book",
 		label: "书本",
 		color: "#c07a47",
-		partColors: ["#c07a47"],
-		gloss: 0.42,
+		// 0: closed hardcover body, 1: recessed cream page block on right edge, 2: ribbon bookmark
+		partColors: ["#c07a47", "#f8efdc", "#e11d48"],
+		partZOffsets: [0, -1.6, -1.2],
+		forceInflate: true,
+		gloss: 0.45,
 		faceScale: 1.02,
 		details: [
-			// 书页奶油底边与中缝折痕（紧贴核心裁切，边缘零溢出）
-			{
-				partIdx: 0,
-				d: "M12 64H88V76C76 74 60 75 50 82C40 75 24 74 12 76Z",
-				fill: "#fdf6e9",
-				attach: "core",
-			},
-			{ partIdx: 0, d: "M15 69.5C28 67.5 41 68.5 50 75C59 68.5 72 67.5 85 69.5", stroke: "rgba(160,120,82,0.35)", strokeWidth: 1.3, attach: "core" },
-			{ partIdx: 0, d: "M50 31V81", stroke: "rgba(86,42,16,0.2)", strokeWidth: 1.8, attach: "core" },
-			// 书页顶部奶油色内页
-			{
-				partIdx: 0,
-				d: "M16 33C28 28.5 40 29.5 49 36V64C39 60 27 59.5 16 63Z",
-				fill: "rgba(255,248,236,0.24)",
-				attach: "core",
-			},
-			{
-				partIdx: 0,
-				d: "M84 33C72 28.5 60 29.5 51 36V64C61 60 73 59.5 84 63Z",
-				fill: "rgba(255,248,236,0.16)",
-				attach: "core",
-			},
+			// 书脊压痕线 + 烫金封面边框装饰
+			{ partIdx: 0, d: "M30 16V84", stroke: "rgba(86,42,16,0.34)", strokeWidth: 2.0, attach: "front" },
+			{ partIdx: 0, d: "M32.5 16V84", stroke: "rgba(255,236,210,0.28)", strokeWidth: 1.0, attach: "front" },
+			{ partIdx: 0, d: rrectPath(36, 21, 35, 58, 3.5), stroke: "rgba(255,232,196,0.32)", strokeWidth: 1.3, attach: "front" },
+			// 右侧书页细密纸页纹理
+			{ partIdx: 1, d: "M77 25V75M80 25V75", stroke: "rgba(180,148,110,0.45)", strokeWidth: 1.0, attach: "front" },
 		],
 		definition: def(
 			"book",
 			"Book",
-			"M12 32C12 29 14 27 17 26C30 21.5 42 23 50 31C58 23 70 21.5 83 26C86 27 88 29 88 32V64H89C90.7 64 92 65.3 92 67V75C92 77 90.5 78 88.5 77.5C76 75 60 76 50 84C40 76 24 75 11.5 77.5C9.5 78 8 77 8 75V67C8 65.3 9.3 64 11 64H12Z",
-			{ x: 50, y: 50, spacing: 18, scale: 1.1 },
+			// 合上的立体精装书：左侧圆润书脊 + 饱满硬壳封面
+			"M26 14H72A6 6 0 0 1 78 20V80A6 6 0 0 1 72 86H26C21.5 86 18 82.5 18 78V22C18 17.5 21.5 14 26 14Z" +
+				// 右侧微微内嵌的奶油色书页切口块
+				"M73 18H80.5A3 3 0 0 1 83.5 21V79A3 3 0 0 1 80.5 82H73Z" +
+				// 底部垂出的酒红书签丝带
+				"M56 82H64V93.5L60 90L56 93.5Z",
+			{ x: 52, y: 50, spacing: 17, scale: 1.08 },
 		),
 	},
 	{
 		id: "mug",
 		label: "咖啡杯",
 		color: "#ea7b3c",
-		// 0: cup body, 1: handle
+		// 0: cup body (revolve-y), 1: handle (inflate)
 		partColors: ["#ea7b3c", "#f3a847"],
 		gloss: 0.72,
 		faceScale: 1.04,
+		topOpenings: [
+			{
+				partIdx: 0,
+				cx: 42,
+				y: 20.8,
+				rx: 27.2,
+				rz: 27.2,
+				rimColor: "#f7a46c",
+				rimThickness: 3.4,
+				innerWallColor: "#7c3214",
+				fillColor: "#4a220e",
+				fillHighlight: "#a86434",
+				recessY: 2.8,
+			},
+		],
 		details: [
-			// 陶瓷杯口浅色釉边 + 咖啡液面微影
-			{ partIdx: 0, d: ellipsePath(42, 22.5, 22, 3.2), fill: "rgba(90,42,16,0.42)", attach: "core" },
-			{ partIdx: 0, d: "M16 26H68", stroke: "rgba(255,244,230,0.38)", strokeWidth: 2, attach: "core" },
-			// 釉面柔和竖向反光条
-			{ partIdx: 0, d: rrectPath(21, 31, 5.5, 36, 2.75), fill: "rgba(255,250,242,0.2)", attach: "front" },
+			// 陶瓷杯口浅色釉边（包裹 3D 杯壁曲面）
+			{ partIdx: 0, d: "M15 26H69", stroke: "rgba(255,244,230,0.34)", strokeWidth: 1.8, attach: "wrap" },
 		],
 		definition: def(
 			"mug",
@@ -204,22 +254,20 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 			"M22 20H62C67 20 70 23 70 28V72C70 80 64 86 56 86H28C20 86 14 80 14 72V28C14 23 17 20 22 20Z" +
 				"M68 36C80 34 87 42 87 53C87 64 80 72 68 70Z" +
 				"M69 45L69 61C75.5 62 79 58.5 79 53C79 47.5 76 44 69 45Z",
-			{ x: 42, y: 53, spacing: 16, scale: 1.15 },
+			{ x: 42, y: 55, spacing: 16, scale: 1.14 },
 		),
 	},
 	{
 		id: "bulb",
 		label: "灯泡",
 		color: "#fbbf24",
-		// 0: glass globe, 1: screw base, 2: contact cap
+		// 0: glass globe (revolve-y), 1: screw base, 2: contact cap
 		partColors: ["#fbbf24", "#94a3b8", "#64748b"],
 		gloss: 0.78,
 		faceScale: 1.06,
 		details: [
-			// 玻璃球内暖光晕
-			{ partIdx: 0, d: circlePath(46, 36, 19), fill: "rgba(255,251,218,0.26)", attach: "front" },
-			// 金属螺口横纹
-			{ partIdx: 1, d: "M36 72H64M37 76H63", stroke: "rgba(51,65,85,0.34)", strokeWidth: 1.8, attach: "core" },
+			// 金属螺口横纹（包裹 3D 螺口圆柱面）
+			{ partIdx: 1, d: "M36 72H64M37 76H63", stroke: "rgba(51,65,85,0.38)", strokeWidth: 1.8, attach: "wrap" },
 		],
 		definition: def(
 			"bulb",
@@ -234,65 +282,82 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		id: "cactus",
 		label: "仙人掌",
 		color: "#22c55e",
-		// 0: main trunk, 1: left arm, 2: right arm
-		partColors: ["#22c55e", "#16a34a", "#16a34a"],
+		// 0: main trunk, 1: left arm, 2: right arm, 3: 3D five-petal flower on crown
+		partColors: ["#22c55e", "#16a34a", "#16a34a", "#f472b6"],
+		partZOffsets: [0, 0, 0, 2.5],
+		partForceInflate: [3],
 		gloss: 0.42,
 		faceScale: 0.94,
 		details: [
-			// 柔和竖向棱纹
-			{ partIdx: 0, d: "M40 20V84M60 20V84", stroke: "rgba(12,92,42,0.18)", strokeWidth: 2, attach: "core" },
-			// 顶部小花苞点缀
-			{ partIdx: 0, d: circlePath(50, 17.5, 3.6), fill: "#f472b6", attach: "front" },
-			{ partIdx: 0, d: circlePath(50, 17.5, 1.5), fill: "#fef08a", attach: "front" },
+			// 柔和竖向棱纹（随 3D 躯干曲面包裹）
+			{ partIdx: 0, d: "M40 22V84M60 22V84", stroke: "rgba(12,92,42,0.18)", strokeWidth: 2, attach: "wrap" },
+			// 顶部 3D 花朵金黄花蕊
+			{ partIdx: 3, d: circlePath(50, 12.5, 3.0), fill: "#fde047", attach: "front", anchor: [50, 12.5] },
+			{ partIdx: 3, d: circlePath(50, 12.5, 1.4), fill: "#f59e0b", attach: "front", anchor: [50, 12.5] },
 		],
 		definition: def(
 			"cactus",
 			"Cactus",
-			"M50 14C62 14 70 23 70 35V78C70 84 65 88 59 88H41C35 88 30 84 30 78V35C30 23 38 14 50 14Z" +
-				"M19 34C23.5 34 27 37.5 27 42V55H33V67H22C15.5 67 11 62.5 11 56V42C11 37.5 14.5 34 19 34Z" +
-				"M81 28C85.5 28 89 31.5 89 36V50C89 56.5 84.5 61 78 61H67V49H73V36C73 31.5 76.5 28 81 28Z",
-			{ x: 50, y: 52, spacing: 16, scale: 1.05 },
+			"M50 16C62 16 70 25 70 36V78C70 84 65 88 59 88H41C35 88 30 84 30 78V36C30 25 38 16 50 16Z" +
+				"M19 35C23.5 35 27 38.5 27 43V56H33V68H22C15.5 68 11 63.5 11 57V43C11 38.5 14.5 35 19 35Z" +
+				"M81 29C85.5 29 89 32.5 89 37V51C89 57.5 84.5 62 78 62H67V50H73V37C73 32.5 76.5 29 81 29Z" +
+				fivePetalFlowerPath(50, 12.5, 9.2, 4.4),
+			{ x: 50, y: 53, spacing: 16, scale: 1.05 },
 		),
 	},
 	{
 		id: "camera",
 		label: "相机",
-		color: "#5b6b82",
-		partColors: ["#5b6b82"],
-		gloss: 0.62,
+		color: "#475569",
+		// 0: main charcoal body, 1: brushed silver top deck + viewfinder, 2: shutter button, 3: 3D protruding lens barrel
+		partColors: ["#475569", "#cbd5e1", "#fb7185", "#1e293b"],
+		partZOffsets: [0, 0.2, 0.2, 6.5],
+		forceInflate: true,
+		gloss: 0.68,
 		faceScale: 0.96,
 		details: [
-			// 顶部银色机身装饰条 + 珊瑚红快门提示灯
-			{ partIdx: 0, d: "M9 34H91V41H9Z", fill: "rgba(241,245,249,0.22)", attach: "front" },
-			{ partIdx: 0, d: circlePath(76, 44, 3.2), fill: "#fb7185", attach: "front" },
-			// 精致双层镜头环（包裹表情作为镜头玻璃）
-			{ partIdx: 0, d: circlePath(50, 57, 21), fill: "#334155", attach: "front" },
-			{ partIdx: 0, d: circlePath(50, 57, 17.5), fill: "#1e293b", attach: "front" },
-			{ partIdx: 0, d: circlePath(50, 57, 21), stroke: "rgba(226,232,240,0.38)", strokeWidth: 1.4, attach: "front" },
+			// 机身手柄防滑皮革纹 + 指示灯 + 取景器小窗
+			{ partIdx: 0, d: rrectPath(12, 41, 13, 33, 4), fill: "rgba(15,23,42,0.28)", attach: "front" },
+			{ partIdx: 0, d: circlePath(79, 43, 3.0), fill: "#fb7185", attach: "front" },
+			{ partIdx: 1, d: rrectPath(44, 24, 12, 7.5, 2.2), fill: "#334155", attach: "front" },
+			{ partIdx: 1, d: rrectPath(66, 28, 12, 5, 1.8), fill: "#94a3b8", attach: "front" },
+			// 立体突出镜头筒：银色对焦环 + 深蓝镀膜镜片 + 镜片反光弧
+			{ partIdx: 3, d: circlePath(50, 57, 20.5), stroke: "rgba(226,232,240,0.52)", strokeWidth: 2.0, attach: "front" },
+			{ partIdx: 3, d: circlePath(50, 57, 17.2), fill: "#0f172a", attach: "front" },
+			{ partIdx: 3, d: circlePath(50, 57, 16.5), stroke: "rgba(56,189,248,0.32)", strokeWidth: 1.2, attach: "front" },
 		],
 		definition: def(
 			"camera",
 			"Camera",
-			"M17 34H20V31C20 29 21 28 23 28H27C29 28 30 29 30 31V34H36L40 23C41 21 42 20 44 20H56C58 20 59 21 60 23L64 34H83C87.5 34 91 37.5 91 42V72C91 76.5 87.5 80 83 80H17C12.5 80 9 76.5 9 72V42C9 37.5 12.5 34 17 34Z",
-			{ x: 50, y: 57, spacing: 16, scale: 1.05 },
+			// 0: 机身主体（厚实圆角矩形）
+			"M17 34H83C87.5 34 91 37.5 91 42V73C91 77.5 87.5 81 83 81H17C12.5 81 9 77.5 9 73V42C9 37.5 12.5 34 17 34Z" +
+				// 1: 顶部银色金属顶盖 + 五棱镜取景器
+				"M16 33H36L40 22.5C41 20.5 42.5 19.5 44.5 19.5H55.5C57.5 19.5 59 20.5 60 22.5L64 33H84C87.5 33 90 35.5 90 38.5V40.5H10V38.5C10 35.5 12.5 33 16 33Z" +
+				// 2: 顶部珊瑚红快门按钮
+				"M20 29.5C20 27.5 21.5 26.5 23.5 26.5H27.5C29.5 26.5 31 27.5 31 29.5V34H20Z" +
+				// 3: 独立向前凸出的 3D 圆柱镜头筒（顺时针绕行作为实体部件）
+				solidCirclePath(50, 57, 21.5),
+			{ x: 50, y: 57, spacing: 15.5, scale: 1.02 },
 		),
 	},
 	{
 		id: "alarm",
 		label: "闹钟",
 		color: "#ef4444",
-		// 0: clock body, 1,2: twin bells, 3: top knob, 4,5: feet
+		// 0: clock drum (inflate), 1,2: twin bells, 3: top knob, 4,5: feet
 		partColors: ["#ef4444", "#fbbf24", "#fbbf24", "#cbd5e1", "#f59e0b", "#f59e0b"],
+		partZOffsets: [0, -1.5, -1.5, -1.0, -1.0, -1.0],
+		forceInflate: true,
 		gloss: 0.68,
 		faceScale: 1.04,
 		details: [
 			// 奶油表盘面 + 极简刻度点
 			{ partIdx: 0, d: circlePath(50, 55, 24), fill: "#fff7ed", attach: "front" },
-			{ partIdx: 0, d: circlePath(50, 55, 24), stroke: "rgba(185,28,28,0.18)", strokeWidth: 1.6, attach: "front" },
+			{ partIdx: 0, d: circlePath(50, 55, 24), stroke: "rgba(185,28,28,0.22)", strokeWidth: 1.8, attach: "front" },
 			{
 				partIdx: 0,
-				d: circlePath(50, 35, 1.4) + circlePath(50, 75, 1.4) + circlePath(30, 55, 1.4) + circlePath(70, 55, 1.4),
-				fill: "rgba(120,53,15,0.32)",
+				d: circlePath(50, 35, 1.5) + circlePath(50, 75, 1.5) + circlePath(30, 55, 1.5) + circlePath(70, 55, 1.5),
+				fill: "rgba(120,53,15,0.36)",
 				attach: "front",
 			},
 		],
@@ -311,26 +376,32 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 	{
 		id: "rocket",
 		label: "火箭",
-		color: "#e2e8f0",
-		// 0: fuselage (crisp space silver-white), 1: right fin, 2: left fin, 3: flame
-		partColors: ["#dbe6f5", "#ef4444", "#ef4444", "#fb923c"],
+		color: "#dbe6f5",
+		// 0: silver-white fuselage, 1: red nose cone (separate 3D part!), 2: engine collar, 3: right fin, 4: left fin, 5: flame
+		partColors: ["#dbe6f5", "#ef4444", "#475569", "#ef4444", "#ef4444", "#fb923c"],
 		gloss: 0.72,
 		faceScale: 0.94,
 		details: [
-			// 红色鼻锥涂装 + 机身深蓝舷窗
-			{ partIdx: 0, d: "M24 8H76V26H24Z", fill: "#ef4444", attach: "core" },
-			{ partIdx: 0, d: "M26 68H74V77H26Z", fill: "#475569", attach: "core" },
-			{ partIdx: 0, d: circlePath(50, 47, 17.5), fill: "#38bdf8", attach: "front" },
-			{ partIdx: 0, d: circlePath(50, 47, 17.5), stroke: "#64748b", strokeWidth: 2.4, attach: "front" },
+			// 机身深蓝舷窗与金属窗框
+			{ partIdx: 0, d: circlePath(50, 48, 17.2), fill: "#38bdf8", attach: "front", anchor: [50, 48] },
+			{ partIdx: 0, d: circlePath(50, 48, 17.2), stroke: "#64748b", strokeWidth: 2.4, attach: "front", anchor: [50, 48] },
 		],
 		definition: def(
 			"rocket",
 			"Rocket",
-			"M46 10C48 8.5 52 8.5 54 10C64 17 71 29 71 44V69C71 74 68 77 63 77H37C32 77 29 74 29 69V44C29 29 36 17 46 10Z" +
+			// 0: 银白箭体中段
+			"M33.5 26H66.5C69.6 31.5 71 37.5 71 44V69H29V44C29 37.5 30.4 31.5 33.5 26Z" +
+				// 1: 独立 3D 红色尖鼻锥（消除平面贴花色块边界）
+				"M46 10C48 8.5 52 8.5 54 10C60.2 14.5 64.8 20.2 67.2 27.2H32.8C35.2 20.2 39.8 14.5 46 10Z" +
+				// 2: 独立 3D 深灰尾部推进环
+				"M29.5 68H70.5V71C70.5 74.8 67.5 77.5 63.5 77.5H36.5C32.5 77.5 29.5 74.8 29.5 71Z" +
+				// 3: 右尾翼
 				"M65 50L70.5 52C79 57 87 68 87 81C87 85.5 84 88 80.5 86.5L65 76Z" +
+				// 4: 左尾翼
 				"M35 76L19.5 86.5C16 88 13 85.5 13 81C13 68 21 57 29.5 52L35 50Z" +
-				"M41 74H59C60 82 56 88 50 91C44 88 40 82 41 74Z",
-			{ x: 50, y: 47, spacing: 15, scale: 1.05 },
+				// 5: 尾焰
+				"M41 75H59C60 83 56 89 50 92C44 89 40 83 41 75Z",
+			{ x: 50, y: 48, spacing: 15, scale: 1.05 },
 		),
 	},
 	{
@@ -356,30 +427,6 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				"M15 47H23A5 5 0 0 1 28 52V71A5 5 0 0 1 23 76H15A5 5 0 0 1 10 71V52A5 5 0 0 1 15 47Z" +
 				"M77 47H85A5 5 0 0 1 90 52V71A5 5 0 0 1 85 76H77A5 5 0 0 1 72 71V52A5 5 0 0 1 77 47Z",
 			{ x: 50, y: 60, spacing: 17, scale: 1.1 },
-		),
-	},
-	{
-		id: "gift",
-		label: "礼盒",
-		color: "#ec4899",
-		// 0: box body, 1: lid, 2,3: bow loops
-		partColors: ["#ec4899", "#f472b6", "#fbbf24", "#fbbf24"],
-		gloss: 0.56,
-		faceScale: 1.02,
-		details: [
-			// 盒盖下方接触阴影 + 顶部金色横带 + 盒盖中段丝带（正面留净给表情）
-			{ partIdx: 0, d: "M18 42H82V47.5H18Z", fill: "rgba(131,24,67,0.24)", attach: "core" },
-			{ partIdx: 0, d: "M18 47H82V52.5H18Z", fill: "rgba(251,191,36,0.92)", attach: "core" },
-			{ partIdx: 1, d: "M43 26H57V44H43Z", fill: "#fbbf24", attach: "front" },
-		],
-		definition: def(
-			"gift",
-			"Gift",
-			"M20 40H80V79C80 84.5 75.5 89 70 89H30C24.5 89 20 84.5 20 79Z" +
-				"M20 27H80A5 5 0 0 1 85 32V38A5 5 0 0 1 80 43H20A5 5 0 0 1 15 38V32A5 5 0 0 1 20 27Z" +
-				"M50 28C43 13 28 11 26 19C24 25 32 29 50 29Z" +
-				"M50 28C57 13 72 11 74 19C76 25 68 29 50 29Z",
-			{ x: 50, y: 69, spacing: 18, scale: 1.1 },
 		),
 	},
 	{
@@ -412,9 +459,24 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		partColors: ["#f59e0b", "#fbbf24", "#fbbf24", "#d97706", "#92400e"],
 		gloss: 0.82,
 		faceScale: 1.02,
+		topOpenings: [
+			{
+				partIdx: 0,
+				cx: 50,
+				y: 16.8,
+				rx: 28.2,
+				rz: 28.2,
+				rimColor: "#fde047",
+				rimThickness: 3.0,
+				innerWallColor: "#92400e",
+				fillColor: "#b45309",
+				fillHighlight: "#d97706",
+				recessY: 2.4,
+			},
+		],
 		details: [
 			// 杯口金色高光环 + 底座铭牌
-			{ partIdx: 0, d: "M21 20H79", stroke: "rgba(255,250,220,0.45)", strokeWidth: 2.2, attach: "core" },
+			{ partIdx: 0, d: "M21 21H79", stroke: "rgba(255,250,220,0.42)", strokeWidth: 2.0, attach: "wrap" },
 			{ partIdx: 4, d: rrectPath(39, 79.5, 22, 5.5, 2), fill: "#fbbf24", attach: "front" },
 		],
 		definition: def(
@@ -425,32 +487,7 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				"M77 23C88 23 92 30 91 39C90 47 84 52 76 52V45C81 45 84 42 84.5 38C85 33 82.5 30 77 30Z" +
 				"M44 63H56V78H44Z" +
 				"M32 76H68A5 5 0 0 1 73 81V84A4 4 0 0 1 69 88H31A4 4 0 0 1 27 84V81A5 5 0 0 1 32 76Z",
-			{ x: 50, y: 41, spacing: 17, scale: 1.1 },
-		),
-	},
-	{
-		id: "backpack",
-		label: "书包",
-		color: "#14b3a5",
-		// 0: top handle, 1: main bag, 2,3: side pockets
-		partColors: ["#0f766e", "#14b3a5", "#f59e0b", "#f59e0b"],
-		gloss: 0.44,
-		faceScale: 1.0,
-		details: [
-			// 前置拉链口袋 + 金色拉链条
-			{ partIdx: 1, d: rrectPath(28, 65, 44, 19, 6), fill: "rgba(15,118,110,0.42)", attach: "front" },
-			{ partIdx: 1, d: "M33 69H67", stroke: "#fcd34d", strokeWidth: 2, attach: "front" },
-			{ partIdx: 1, d: rrectPath(58, 68.5, 3.2, 5.5, 1.4), fill: "#fbbf24", attach: "front" },
-		],
-		definition: def(
-			"backpack",
-			"Backpack",
-			"M37 28C37 16 42 11 50 11C58 11 63 16 63 28Z" +
-				"M43 26L57 26C57 20 54.5 17 50 17C45.5 17 43 20 43 26Z" +
-				"M34 24H66C75 24 81 31 81 42V78C81 84.5 76 89 69.5 89H30.5C24 89 19 84.5 19 78V42C19 31 25 24 34 24Z" +
-				"M15 54H22V80H15A4 4 0 0 1 11 76V58A4 4 0 0 1 15 54Z" +
-				"M78 54H85A4 4 0 0 1 89 58V76A4 4 0 0 1 85 80H78Z",
-			{ x: 50, y: 47, spacing: 18, scale: 1.1 },
+			{ x: 50, y: 42, spacing: 17, scale: 1.1 },
 		),
 	},
 	{
@@ -462,8 +499,7 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		gloss: 0.76,
 		faceScale: 1.08,
 		details: [
-			// 顶部果蒂凹窝阴影 + 果皮润泽反光
-			{ partIdx: 0, d: ellipsePath(50, 31.5, 7, 2.4), fill: "rgba(136,19,55,0.28)", attach: "front" },
+			// 叶片主脉（已移除顶部暗色阴影块）
 			{ partIdx: 2, d: "M55 23Q63 18 71 14.5", stroke: "rgba(16,96,42,0.4)", strokeWidth: 1.3, attach: "front" },
 		],
 		definition: def(
@@ -483,13 +519,14 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		partColors: ["#6366f1", "#94a3b8", "#94a3b8", "#f59e0b", "#f59e0b"],
 		gloss: 0.64,
 		faceScale: 1.06,
+		forceInflate: true,
 		details: [
-			// 内嵌荧光屏框（稳稳落在机身前脸内）+ 侧边双旋钮
+			// 内嵌荧光屏框 + 侧边双旋钮与扬声器格栅（全部贴合电视机前平面）
 			{ partIdx: 0, d: rrectPath(24, 36, 46, 40, 9), fill: "#1e1b4b", attach: "front" },
 			{ partIdx: 0, d: rrectPath(26.5, 38.5, 41, 35, 7), fill: "#312e81", attach: "front" },
-			{ partIdx: 0, d: circlePath(78, 45, 3.4), fill: "#fbbf24", attach: "core" },
-			{ partIdx: 0, d: circlePath(78, 55.5, 3.4), fill: "#f472b6", attach: "core" },
-			{ partIdx: 0, d: "M75 64H81M75 68H81", stroke: "rgba(224,231,255,0.45)", strokeWidth: 1.5, attach: "core" },
+			{ partIdx: 0, d: circlePath(78, 45, 3.4), fill: "#fbbf24", attach: "front" },
+			{ partIdx: 0, d: circlePath(78, 55.5, 3.4), fill: "#f472b6", attach: "front" },
+			{ partIdx: 0, d: "M75 64H81M75 68H81", stroke: "rgba(224,231,255,0.45)", strokeWidth: 1.5, attach: "front" },
 		],
 		definition: def(
 			"tv",

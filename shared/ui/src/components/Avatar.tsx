@@ -35,16 +35,15 @@ export const FACE_TO_CHARACTER: Record<FaceId, AgentCharacterId> = {
   lincoln: "book",
   beethoven: "headphones",
   columbus: "alarm",
-  davinci: "dumbbell",
+  davinci: "console",
   descartes: "cactus",
-  joan: "gift",
+  joan: "apple",
   zeus: "trophy",
 }
 
-/** 16 款多色 3D 物件造型 → 对应主 FaceId（供 FacePicker 写回 Look.face）。 */
+/** 13 款多色 3D 物件造型 → 对应主 FaceId（供 FacePicker 写回 Look.face）。 */
 export const CHARACTER_TO_FACE: Record<AgentCharacterId, FaceId> = {
   plant: "monalisa",
-  dumbbell: "davinci",
   book: "lincoln",
   mug: "meisje",
   bulb: "einstein",
@@ -53,11 +52,9 @@ export const CHARACTER_TO_FACE: Record<AgentCharacterId, FaceId> = {
   alarm: "columbus",
   rocket: "napoleon",
   headphones: "beethoven",
-  gift: "joan",
-  console: "einstein",
+  console: "davinci",
   trophy: "zeus",
-  backpack: "monalisa",
-  apple: "descartes",
+  apple: "joan",
   tv: "columbus",
 }
 
