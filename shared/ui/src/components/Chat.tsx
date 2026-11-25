@@ -2646,6 +2646,8 @@ export default function Chat(props: {
         style={{
           flex: 1,
           minHeight: 0,
+          // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留 8pt。
+          maxWidth: 1200,
           width: "100%",
         }}
         contentStyle={{
