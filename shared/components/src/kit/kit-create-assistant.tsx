@@ -23,7 +23,7 @@ import {
 } from "nsh";
 import { Icons, type IconsName } from "../Icons";
 import type { AgentFacePortrait } from "./agent-face";
-import { AGENT_STICKERS, type AgentStickerId } from "./agent-face-stickers";
+import { AGENT_FACE_STATES, type AgentFaceMood, type AgentFaceState } from "./agent-face-eyes";
 import { AgentHead3D } from "./agent-head-3d";
 import { AGENT_CHARACTER_IDS } from "./agent-head-characters";
 import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";
@@ -59,7 +59,8 @@ interface BubbleSlot {
 
 interface BubbleState {
 	portraitIndex: number;
-	sticker: AgentStickerId;
+	state: AgentFaceState;
+	mood: AgentFaceMood;
 	tint: string;
 	badgeBg: string;
 	badgeIcon: IconsName;
@@ -145,9 +146,12 @@ function radialWavePhases(slots: readonly BubbleSlot[], originIdx: number): numb
 	return raw.map((d) => d / max);
 }
 
-const BUBBLE_STICKERS: readonly AgentStickerId[] = AGENT_STICKERS.map((s) => s.id);
-function pickSticker(seed: number): AgentStickerId {
-	return BUBBLE_STICKERS[seed % BUBBLE_STICKERS.length] ?? "smile";
+/** 气泡换装时的脸：六个上游状态轮转，完成那张带开心弧。 */
+const BUBBLE_FACES: readonly { state: AgentFaceState; mood: AgentFaceMood }[] = AGENT_FACE_STATES.map(
+	(state) => ({ state, mood: state === "done" ? "happy" : "neutral" }),
+);
+function pickFace(seed: number): { state: AgentFaceState; mood: AgentFaceMood } {
+	return BUBBLE_FACES[seed % BUBBLE_FACES.length] ?? BUBBLE_FACES[0]!;
 }
 
 function BubbleNode(props: {
@@ -193,7 +197,8 @@ function BubbleNode(props: {
 				<AgentHead3D
 					size={faceSize}
 					character={AGENT_CHARACTER_IDS[props.state().portraitIndex % AGENT_CHARACTER_IDS.length]}
-					sticker={props.state().sticker}
+					state={props.state().state}
+					mood={props.state().mood}
 					animated={false}
 					interactive={false}
 				/>
@@ -233,7 +238,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 	const slotStates = slots.map((_, i) =>
 		signal<BubbleState>({
 			portraitIndex: i % portraitCount,
-			sticker: pickSticker(i * 3),
+			...pickFace(i * 3),
 			tint: BUBBLE_TINTS[i % BUBBLE_TINTS.length]!,
 			badgeBg: BADGE_POOL[i % BADGE_POOL.length]!.bg,
 			badgeIcon: BADGE_POOL[i % BADGE_POOL.length]!.icon,
@@ -281,7 +286,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 			const badge = BADGE_POOL[(waveEpoch * 2 + i) % BADGE_POOL.length]!;
 			return {
 				portraitIndex: candidate,
-				sticker: pickSticker(waveEpoch * 7 + i * 3),
+				...pickFace(waveEpoch * 7 + i * 3),
 				tint: nextTint,
 				badgeBg: badge.bg,
 				badgeIcon: badge.icon,

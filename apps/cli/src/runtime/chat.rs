@@ -196,6 +196,16 @@ pub struct ChatHub {
     /// 每任务的进度检查代数（`spawn_tick_watcher` 每次登记新一代，旧 watcher
     /// 醒来发现代数不符即退出——同一条消息流只会保留最新一个 watcher）。
     tick_generations: std::sync::Mutex<HashMap<String, usize>>,
+    /// 每 bot 最近一次手动压缩记录：用于在新一次模型调用落库前，让灵动岛即时反映压缩后的占用。
+    last_compacted: std::sync::Mutex<HashMap<String, CompactState>>,
+}
+
+/// 最近一次手动上下文压缩的记录。
+#[derive(Debug, Clone, Copy)]
+pub struct CompactState {
+    pub at_ms: i64,
+    pub saved_tokens: i64,
+    pub after_tokens: i64,
 }
 
 impl ChatHub {
@@ -217,7 +227,21 @@ impl ChatHub {
             chat_profiles: std::sync::Mutex::new(HashMap::new()),
             chat_offline: std::sync::Mutex::new(HashMap::new()),
             tick_generations: std::sync::Mutex::new(HashMap::new()),
+            last_compacted: std::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn record_compaction(&self, bot_id: &str, state: CompactState) {
+        if let Ok(mut m) = self.last_compacted.lock() {
+            m.insert(bot_id.to_string(), state);
+        }
+    }
+
+    pub fn last_compacted(&self, bot_id: &str) -> Option<CompactState> {
+        self.last_compacted
+            .lock()
+            .ok()
+            .and_then(|m| m.get(bot_id).copied())
     }
 
     // ---- Queue（排队）----
@@ -1832,6 +1856,352 @@ pub(crate) fn same_bot(title: &str, bot: &str) -> bool {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 上下文五分类估算与手动压缩（灵动岛 ContextMeter 真源）
+// ---------------------------------------------------------------------------
+
+/// 上下文五分类占用（单位：token）：
+/// 系统（规则+技能+工作区）/ 工具（内建+MCP schema）/ 文件（项目共享文档+后台汇报）/ 对话 / 记忆（Soul+长期记忆）。
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct ContextBreakdown {
+    pub sys: i64,
+    pub tools: i64,
+    pub files: i64,
+    pub chat: i64,
+    pub mem: i64,
+}
+
+impl ContextBreakdown {
+    pub fn total(&self) -> i64 {
+        self.sys + self.tools + self.files + self.chat + self.mem
+    }
+
+    /// 按真实 prompt token 总量等比归一化，保证五项非负且总和严格等于 `target_total`。
+    pub fn normalized_to(self, target_total: i64) -> Self {
+        if target_total <= 0 {
+            return Self::default();
+        }
+        let raw = self.total();
+        if raw <= 0 {
+            return Self {
+                chat: target_total,
+                ..Self::default()
+            };
+        }
+        let scale = target_total as f64 / raw as f64;
+        let mut sys = (self.sys as f64 * scale).round() as i64;
+        let mut tools = (self.tools as f64 * scale).round() as i64;
+        let mut files = (self.files as f64 * scale).round() as i64;
+        let mut chat = (self.chat as f64 * scale).round() as i64;
+        let mut mem = (self.mem as f64 * scale).round() as i64;
+        let diff = target_total - (sys + tools + files + chat + mem);
+        if diff != 0 {
+            let max_val = sys.max(tools).max(files).max(chat).max(mem);
+            if chat == max_val {
+                chat = (chat + diff).max(0);
+            } else if sys == max_val {
+                sys = (sys + diff).max(0);
+            } else if tools == max_val {
+                tools = (tools + diff).max(0);
+            } else if files == max_val {
+                files = (files + diff).max(0);
+            } else {
+                mem = (mem + diff).max(0);
+            }
+        }
+        Self {
+            sys,
+            tools,
+            files,
+            chat,
+            mem,
+        }
+    }
+}
+
+/// 中英混排文本的保守 token 估算（ASCII 约 4 字/token，非 ASCII 约 1.5 字/token）。
+fn estimate_text_tokens(text: &str) -> i64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let mut ascii = 0i64;
+    let mut non_ascii = 0i64;
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii += 1;
+        } else {
+            non_ascii += 1;
+        }
+    }
+    ((ascii + 3) / 4) + ((non_ascii * 2 + 2) / 3)
+}
+
+/// 统计指定助理当前真实上下文的五分类原始估算 token。
+pub fn estimate_context_breakdown(rt: &Runtime, bot_id: &str) -> ContextBreakdown {
+    // 1. 系统：前台规则 + 已启用技能提示 + 工作目录段
+    let mut sys = estimate_text_tokens(CHAT_RULES) + 60;
+    let skills_prompt = crate::skills::enabled_prompt(&rt.config.data_dir);
+    sys += estimate_text_tokens(&skills_prompt);
+
+    // 2. 工具：已注册的内建 + MCP 工具定义与 schema
+    let mut tools = 0i64;
+    for runner in rt.registry.all() {
+        tools += 12
+            + estimate_text_tokens(runner.name())
+            + estimate_text_tokens(runner.description())
+            + estimate_text_tokens(&runner.schema().to_string());
+    }
+
+    // 3. 文件：工作区所属项目的共享文档 + 对话中注入的后台文件/工具汇报（event 行）
+    let mut files = 0i64;
+    let work_dir = rt.effective_work_dir_for_bot(bot_id);
+    if let Ok(Some(project)) = rt.store.project_by_dir(&work_dir) {
+        if let Ok(docs) = rt.store.project_doc_list(&project.id) {
+            for doc in docs {
+                files += 8 + estimate_text_tokens(&doc.title) + estimate_text_tokens(&doc.body);
+            }
+        }
+    }
+
+    // 4. 对话：近期 user / assistant 消息（event 归入文件/后台结果）
+    let mut chat = 0i64;
+    if let Ok(rows) = rt.store.recent_chat_messages(bot_id, CHAT_HISTORY_ROWS) {
+        for m in rows {
+            let t = 4 + estimate_text_tokens(&m.text);
+            if m.role == "event" {
+                files += t;
+            } else {
+                chat += t;
+            }
+        }
+    }
+
+    // 5. 记忆：助理 Soul 人格底稿 + 当前助理生效中的长期记忆
+    let mut mem = 0i64;
+    if let Ok(Some(soul)) = rt.store.soul_get(bot_id) {
+        if !soul.trim().is_empty() {
+            mem += 12 + estimate_text_tokens(&soul);
+        }
+    }
+    let now = now_ms();
+    if rt.store.agent_is_registered(bot_id).unwrap_or(false) {
+        if let Ok(memories) = rt.store.memory_manager_list(bot_id, 100) {
+            for row in memories {
+                if row.expires_at.map_or(true, |exp| exp > now) {
+                    mem += 6 + estimate_text_tokens(&row.content);
+                }
+            }
+        }
+    }
+
+    ContextBreakdown {
+        sys,
+        tools,
+        files,
+        chat,
+        mem,
+    }
+}
+
+/// 结合最近一次真实模型用量记录与实时五分类估算，生成 `usage/daily` 的 `context` 对象。
+pub fn build_context_snapshot(
+    rt: &Runtime,
+    bot_id: Option<&str>,
+    ctx_rows: &[crate::store::UsageContextRow],
+) -> Option<serde_json::Value> {
+    let latest = ctx_rows.first()?;
+    let bot = bot_id.unwrap_or("default");
+    let raw = estimate_context_breakdown(rt, bot);
+    let compacted = rt
+        .chat
+        .last_compacted(bot)
+        .filter(|st| st.at_ms >= latest.created_at);
+    let effective_tokens = match compacted {
+        Some(st) => st.after_tokens.min(latest.context_tokens).max(0),
+        None => latest.context_tokens,
+    };
+    let breakdown = raw.normalized_to(effective_tokens);
+    let mut recent: Vec<i64> = ctx_rows.iter().rev().map(|r| r.context_tokens).collect();
+    if let Some(st) = compacted {
+        recent.push(st.after_tokens);
+        if recent.len() > 12 {
+            recent.remove(0);
+        }
+    }
+    Some(serde_json::json!({
+        "tokens": effective_tokens,
+        "model": latest.model,
+        "window": latest.context_window,
+        "updated_at": compacted.map_or(latest.created_at, |st| st.at_ms),
+        "recent": recent,
+        "breakdown": breakdown,
+    }))
+}
+
+/// 手动上下文压缩的结果。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CompactContextOutcome {
+    pub bot_id: String,
+    pub compacted: bool,
+    pub message: String,
+    pub compacted_messages: usize,
+    pub kept_messages: usize,
+    pub before_tokens: i64,
+    pub after_tokens: i64,
+    pub saved_tokens: i64,
+    pub context: Option<serde_json::Value>,
+}
+
+/// 手动压缩指定助理的对话上下文：将较早消息归纳为摘要并保留最近几条原文，
+/// 返回压缩前后的真实 token 对比与刷新后的 `context` 快照。
+pub async fn compact_bot_context(
+    rt: &Arc<Runtime>,
+    bot_id: &str,
+    offline: bool,
+) -> Result<CompactContextOutcome> {
+    let bot = bot_id.trim();
+    let bot = if bot.is_empty() { "default" } else { bot };
+    let lock = rt.chat.turn_lock(bot);
+    let _guard = lock.lock().await;
+
+    let prefix = format!("bot:{bot}:");
+    let chat_task = format!("chat:{bot}");
+    let ctx_rows = rt
+        .store
+        .usage_context_recent(12, Some(&prefix), Some(&chat_task))?;
+    let before_raw = estimate_context_breakdown(rt, bot);
+    let before_tokens = match ctx_rows.first() {
+        Some(latest) => match rt
+            .chat
+            .last_compacted(bot)
+            .filter(|st| st.at_ms >= latest.created_at)
+        {
+            Some(st) => st.after_tokens.min(latest.context_tokens).max(0),
+            None => latest.context_tokens,
+        },
+        None => before_raw.total(),
+    };
+
+    let rows = rt.store.recent_chat_messages(bot, 200)?;
+    let keep = if rows.len() > 6 {
+        6
+    } else if rows.len() >= 3 && (before_raw.chat + before_raw.files) >= 1_200 {
+        2
+    } else {
+        let context = build_context_snapshot(rt, Some(bot), &ctx_rows);
+        return Ok(CompactContextOutcome {
+            bot_id: bot.to_string(),
+            compacted: false,
+            message: "当前对话较短，无需压缩".to_string(),
+            compacted_messages: 0,
+            kept_messages: rows.len(),
+            before_tokens,
+            after_tokens: before_tokens,
+            saved_tokens: 0,
+            context,
+        });
+    };
+
+    let cut = rows.len().saturating_sub(keep).max(1);
+    let to_compact = &rows[..cut];
+    let transcript = to_compact
+        .iter()
+        .map(|m| format!("{}: {}", m.role, crate::util::truncate(&m.text, 2000)))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+
+    let summary = if offline || rt.chat.chat_offline(bot) {
+        let preview = crate::util::truncate(&transcript, 400);
+        format!("已压缩早先 {cut} 条对话要点：{preview}")
+    } else {
+        let profile = rt
+            .chat
+            .chat_model_profile(&rt.config.chat.model_profile, bot);
+        let mut spec = ModelSpec::new("compact");
+        let source = match rt.model_source_for(profile.as_deref()) {
+            Ok(s) => s,
+            Err(e) if profile.is_some() => rt.model_source_for(None).map_err(|_| e)?,
+            Err(e) => return Err(e),
+        };
+        let (sel, key_store) = source;
+        spec.provider = sel.provider;
+        spec.id = sel.id;
+        spec.base_url = sel.base_url;
+        spec.context_window = sel.context_window;
+        let resolved = model::resolve(&spec, &key_store)?;
+        if resolved.offline {
+            let preview = crate::util::truncate(&transcript, 400);
+            format!("已压缩早先 {cut} 条对话要点：{preview}")
+        } else {
+            let prompt = format!(
+                "把下面这段与用户的对话历史压缩成要点摘要，供后续对话作为上下文。必须保留：\
+任务目标与背景、用户表达的偏好与决定、已完成与未完成的事项、关键参数（路径 / id / 数字）。\
+不要寒暄评论，直接输出摘要正文（500 字内）。\n\n{transcript}"
+            );
+            crate::engine::complete_once(&resolved.provider, &resolved.model, "", &prompt).await?
+        }
+    };
+
+    let summary_row = format!("（此前对话的压缩摘要）\n{}", summary.trim());
+    let seqs: Vec<i64> = to_compact.iter().map(|r| r.seq).collect();
+    let now = now_ms();
+    let deleted = rt
+        .store
+        .compact_chat_messages_into_summary(bot, &seqs, &summary_row, now)?;
+
+    let after_raw = estimate_context_breakdown(rt, bot);
+    let raw_saved = ((before_raw.chat + before_raw.files) - (after_raw.chat + after_raw.files)).max(0);
+    let after_tokens = if before_raw.total() > 0 && before_tokens > 0 {
+        let ratio = (after_raw.total() as f64 / before_raw.total() as f64).clamp(0.05, 1.0);
+        ((before_tokens as f64 * ratio).round() as i64)
+            .min(before_tokens.saturating_sub(raw_saved.min(before_tokens / 2)))
+            .max(after_raw.total().min(before_tokens))
+    } else {
+        after_raw.total()
+    };
+    let saved_tokens = (before_tokens - after_tokens).max(0);
+
+    rt.chat.record_compaction(
+        bot,
+        CompactState {
+            at_ms: now,
+            saved_tokens,
+            after_tokens,
+        },
+    );
+    let _ = rt.store.append_system_note(&format!(
+        "上下文已压缩（bot={bot}，压缩 {deleted} 条，保留 {keep} 条，约节省 {saved_tokens} tokens）"
+    ));
+
+    let context = build_context_snapshot(rt, Some(bot), &ctx_rows).or_else(|| {
+        let window = rt
+            .model_selection()
+            .context_window
+            .map(|w| w as i64)
+            .unwrap_or(crate::engine::DEFAULT_CONTEXT_WINDOW_TOKENS);
+        Some(serde_json::json!({
+            "tokens": after_tokens,
+            "model": rt.model_selection().id,
+            "window": window,
+            "updated_at": now,
+            "recent": [before_tokens, after_tokens],
+            "breakdown": after_raw.normalized_to(after_tokens),
+        }))
+    });
+
+    Ok(CompactContextOutcome {
+        bot_id: bot.to_string(),
+        compacted: true,
+        message: format!("已压缩 {deleted} 条早期对话"),
+        compacted_messages: deleted,
+        kept_messages: keep,
+        before_tokens,
+        after_tokens,
+        saved_tokens,
+        context,
+    })
+}
+
 /// 卡片围栏白名单与 `shared/ui/src/card-directive.ts` 的 LANGS 是同一个契约，
 /// 两份手写清单靠下面的测试钉住：一边加卡忘了另一边，`cargo test` 直接红。
 #[cfg(test)]
@@ -2332,6 +2702,109 @@ mod report_tests {
         assert!(digest.contains("shell.exec"));
         assert!(digest.contains("ego-browser skill"));
         assert!(digest.contains("R2"));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn context_breakdown_normalizes_conservatively() {
+        let raw = ContextBreakdown {
+            sys: 100,
+            tools: 200,
+            files: 300,
+            chat: 400,
+            mem: 0,
+        };
+        let norm = raw.normalized_to(10_000);
+        assert_eq!(norm.total(), 10_000);
+        assert_eq!(norm.sys, 1_000);
+        assert_eq!(norm.tools, 2_000);
+        assert_eq!(norm.files, 3_000);
+        assert_eq!(norm.chat, 4_000);
+        assert_eq!(norm.mem, 0);
+
+        let odd = ContextBreakdown {
+            sys: 1,
+            tools: 1,
+            files: 1,
+            chat: 1,
+            mem: 1,
+        }
+        .normalized_to(103);
+        assert_eq!(odd.total(), 103);
+    }
+
+    #[tokio::test]
+    async fn compact_bot_context_reduces_history_and_updates_snapshot() {
+        use crate::config::Config;
+
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
+        let dir = std::env::temp_dir().join(format!(
+            "pally-compact-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        let mut cfg = Config::load(Some(dir.clone())).expect("cfg");
+        cfg.model_provider = "faux".into();
+        cfg.model_id = "faux".into();
+        let rt = Arc::new(Runtime::open(cfg).expect("rt"));
+        rt.store.agent_register("b1", "测试助理").unwrap();
+        rt.store.soul_set("b1", "你是一个简洁直率的助理。").unwrap();
+        rt.store
+            .memory_create_for_agent("b1", "用户偏好 Rust 与 NSH", None)
+            .unwrap();
+
+        for i in 0..10 {
+            let role = if i % 2 == 0 { "user" } else { "assistant" };
+            let body = format!("第 {i} 轮讨论：{}", "上下文内容填充。".repeat(30));
+            rt.store
+                .insert_chat_message("b1", role, &body, None, 1_700_000_000_000 + i as i64 * 1000)
+                .unwrap();
+        }
+        rt.store
+            .record_usage(
+                "chat:b1",
+                "faux",
+                "faux",
+                20_000,
+                200,
+                0,
+                0,
+                20_200,
+                0.0,
+                128_000,
+                1_700_000_020_000,
+            )
+            .unwrap();
+
+        let before = estimate_context_breakdown(&rt, "b1");
+        assert!(before.sys > 0);
+        assert!(before.tools > 0);
+        assert!(before.chat > 0);
+        assert!(before.mem > 0);
+
+        let outcome = compact_bot_context(&rt, "b1", true)
+            .await
+            .expect("compact");
+        assert!(outcome.compacted);
+        assert_eq!(outcome.compacted_messages, 4);
+        assert_eq!(outcome.kept_messages, 6);
+        assert!(outcome.after_tokens < outcome.before_tokens);
+        assert!(outcome.saved_tokens > 0);
+
+        let rows_after = rt.store.recent_chat_messages("b1", 50).unwrap();
+        assert_eq!(rows_after.len(), 7);
+        assert_eq!(rows_after[0].role, "event");
+        assert!(rows_after[0].text.contains("此前对话的压缩摘要"));
+
+        let ctx = outcome.context.expect("context");
+        assert_eq!(ctx["tokens"].as_i64(), Some(outcome.after_tokens));
+        let bd = &ctx["breakdown"];
+        let sum = bd["sys"].as_i64().unwrap()
+            + bd["tools"].as_i64().unwrap()
+            + bd["files"].as_i64().unwrap()
+            + bd["chat"].as_i64().unwrap()
+            + bd["mem"].as_i64().unwrap();
+        assert_eq!(sum, outcome.after_tokens);
 
         let _ = std::fs::remove_dir_all(dir);
     }

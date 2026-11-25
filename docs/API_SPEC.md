@@ -148,7 +148,7 @@ sequenceDiagram
 | （无前缀） | `GET /v1/health`、`GET /v1/ws/echo` | 需鉴权；`ws` 为桥接样板端点（收到什么回什么，文本/二进制均可） |
 | `conversation.*` | —— | 无端点：会话正文默认本地、不上云（`ARCHITECTURE.md` §3.5） |
 | `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph`、`GET /v1/task/inbox` | 写操作带 `RequestMeta`；`create` / `run` / `chat` 支持可选 `model_profile`（创建时钉扎模型，见 `model.profiles` 行）与可选 `project`（创建时钉扎项目：给 id / 名字 / 唯一片段，缺省按工作目录归属、空串 = 不属于任何项目；ADR-0034）；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务；`inbox` 仅回脱敏待处理 Run 摘要，见 §6.3.2 |
-| `chat.*` | `POST /v1/chat/send`、`GET /v1/chat/messages` | 聊天入口（双 Agent，ADR-0033/0045）：每条消息双写——归类派发后台任务（忙则排队）+ 前台 Chat Agent 当场先回；后台每轮产出经汇报回合主动进对话（`{{report}}` 原文展开 / 转述 / 静默）。`send` 响应带前台**当场**回复（可能为空——回合超时或被更新的消息取代，稍后经 `messages` 到达）、本条派发到的 `task` 与 `user_seq`（v4 加法回填）。工具面见 `PERMISSIONS.md` §4 |
+| `chat.*` | `POST /v1/chat/send`、`GET /v1/chat/messages`、`POST /v1/chat/compact` | 聊天入口（双 Agent，ADR-0033/0045）：每条消息双写——归类派发后台任务（忙则排队）+ 前台 Chat Agent 当场先回；后台每轮产出经汇报回合主动进对话（`{{report}}` 原文展开 / 转述 / 静默）。`send` 响应带前台**当场**回复（可能为空——回合超时或被更新的消息取代，稍后经 `messages` 到达）、本条派发到的 `task` 与 `user_seq`（v4 加法回填）。`compact` 手动压缩早期对话并回真实 token 对比（v4 内加法）。工具面见 `PERMISSIONS.md` §4 |
 | `project.*` | `GET /v1/project/list` / `show` / `board`、`POST /v1/project/create` / `doc/save` / `doc/remove` / `archive` / `assign` | 项目（个人工作区，ADR-0034；v2 加法）：任务的作用域 + 共享上下文文档。项目只决定「哪些任务共享同一份上下文」与「看板看哪些任务」，**不改状态机、不改策略、不新增调度**；文档同标题覆盖（写是幂等的），注入项目内每个任务的系统提示词（与 skills / 记忆同路：只拼提示词、不授予工具）。`project` 参数缺省一律按工作目录归属，空串 = 显式不属于任何项目。无成员 / 无邀请 / 无远程同步（多人协同 P3.6 冻结） |
 | `collaboration.*` | `GET /v1/collaboration/assistants`、`GET /v1/collaboration/groups`、`POST /v1/collaboration/groups`、`GET /v1/collaboration/groups/{group_id}`、`GET /v1/collaboration/groups/{group_id}/messages`、`POST /v1/collaboration/groups/{group_id}/messages`、`GET /v1/collaboration/groups/{group_id}/tasks`、`POST /v1/collaboration/assignments` 与 `/{assignment_id}/accept` / `decline` / `cancel` / `delegate`、`POST /v1/collaboration/context/preview`、`GET /v1/collaboration/events` | owner 由服务端固定解析；preview 不创建授权 bundle，`preview_stale` 返回 409 且不可重试，必须刷新 preview 与幂等键；assignment cancel 映射到任务 / Run 取消。请求与响应细节见 §6.3.16 |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
@@ -331,6 +331,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 `seq` 的字符串别名，供流式回复按稳定 id 关联）。**无 `after` 时回最近 `limit` 条**（快照拉取）；带 `after` 时正序增量分页。
 A2UI 流回合的 assistant 行生命周期（回合开始空正文插入、正文随帧**原地 UPDATE**、`seq` 不变）的正源在
 `DATA_MODEL.md` §3.20；对端点的含义：消费方除按 `seq` 去重外，还要对 `seq ≤ 游标` 但正文有变化的行重放应用。
+
+`POST /v1/chat/compact`（需鉴权）——手动压缩指定助理的早期对话上下文。请求 `{ bot_id? }`（缺省 `default`）。CLI 在**同一事务**里删除较早消息并按其最大 `seq` 落一条 `role=event` 的摘要行，保留最近原文；响应 `CompactContextOutcome = { bot_id, compacted, message, compacted_messages, kept_messages, before_tokens, after_tokens, saved_tokens, context }`，`context` 与 `usage/daily` 同形且已刷新。对话较短无可压缩时 `compacted=false`，不写库；压缩只由 CLI 判定，UI 只展示按钮与结果。
 
 `GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`，最多 200 行（按 `created_at` 倒序）。
 可选查询参数 `?brief=1`：`result` 截为预览（`util::truncate(r, 160)`，超长补 `…`），
@@ -683,7 +685,7 @@ brief 时 CLI 不从库里读 `prompt` 与 `result` 全文（`result` 只取前 
                "updated_at": 1762700000000, "recent": [9100, 10400, 12345] } } }
 ```
 
-`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）、该次模型的真实上下文窗口（`window`，token；v27 起随用量行落库，来源为模型导入时迁来的窗口（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`，v28 落 `model_profiles`），老记录 / 未知 = `null`，消费方回落 128K）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。会话页灵动岛的用量与上下文（上下文 / Token / 活跃度三档，上下文档用点阵计量）吃这个端点（宿主桥按需拉取，不进周期快照）。
+`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）、该次模型的真实上下文窗口（`window`，token；v27 起随用量行落库，来源为模型导入时迁来的窗口（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`，v28 落 `model_profiles`），老记录 / 未知 = `null`，消费方回落 128K）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。`context.breakdown`（v4 内加法）= `{ sys, tools, files, chat, mem }`（系统 / 工具 / 文件 / 对话 / 记忆的真实占用估算，单位 token，五项之和严格等于 `context.tokens`；老记录缺字段 = `null`），灵动岛点阵五色分类吃这份。会话页灵动岛的用量与上下文（上下文 / Token / 活跃度三档，上下文档用点阵计量）吃这个端点（宿主桥按需拉取，不进周期快照）。
 
 `GET /v1/browser/status`（需鉴权）——本机是否装了 agent-browser（ADR-0029）：`{ "installed": true, "version": "…" }`（`--version` 探测，3s 超时；未装 `{ "installed": false, "version": null }`）。设置页「浏览器」启用块吃这份。
 

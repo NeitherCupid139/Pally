@@ -6,6 +6,7 @@
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
 //   POST /v1/chat/send | GET /v1/chat/messages | POST /v1/chat/messages/delete   （聊天入口，ADR-0040）
+//   POST /v1/chat/compact   （手动压缩早期对话上下文；v4 内加法）
 //   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
 //        （A2UI 流式聊天：start 回执 + 可续读增量帧）
 //   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
@@ -635,6 +636,13 @@ export interface SyncAcked {
  *        最近一次调用的上下文占用（input+cache_read+cache_write）与最近 12 次
  *        走势（旧 → 新，末位 = 当前值）；window 是该次模型的真实窗口（未知 = null）；
  *        没有调用记录 = null
+ *        context.breakdown（v4 加法）= { sys, tools, files, chat, mem } | null
+ *        五分类真实占用估算，五项之和 == context.tokens；老记录缺字段 = null
+ *   POST /v1/chat/compact { bot_id? }  -> CompactContextOutcome（v4 内加法）
+ *        CompactContextOutcome = { bot_id, compacted, message, compacted_messages,
+ *                                   kept_messages, before_tokens, after_tokens,
+ *                                   saved_tokens, context: UsageContextData | null }
+ *        较早对话归纳为一条 event 摘要后按原 seq 落库；bot_id 缺省 = default
  *
  * 审批模式（原生专用；CLI 决定并落 config.toml，切换免重启）：
  *   GET  /v1/policy/mode                 -> { mode: ApprovalMode }

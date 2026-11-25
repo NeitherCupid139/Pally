@@ -83,6 +83,10 @@ src/
     grok-face-data.ts       # GrokBot 20 套保留眼廓几何（署名与许可见产品「设置 → 关于」）
     grok-face-portraits.ts  # 12 张空白脸肖像的归一化脸框（底图由各 app 提供）
     grok-face.tsx           # GrokFace：肖像 + 眼廓 Canvas 渲染，表情 / 肖像 / 滚转药丸
+    agent-face-eyes.tsx     # 助理的脸（独立组件）：open-bot-avatar 原版眼睛 1:1（状态 / 心情 → 眼型、视线、眨眼；可单独平铺）
+    agent-head-3d.tsx       # 头像：官方造型在 Canvas 上平铺（填轮廓 + 画那张脸）；体积切片管线保留给非平铺造型
+    agent-head-characters.ts # open-bot-avatar 官方 7 款造型（单色平涂 + 主色 + 旧 id 回退）
+    oba/                    # open-bot-avatar（MIT，vendored）：examples（官方 7 款定义）/ eyes / volume / projection / validate
     tokens.ts               # 套件设计令牌（与 HeroUI v3 light 主题同值）
 ```
 

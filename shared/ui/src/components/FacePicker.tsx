@@ -1,4 +1,4 @@
-// FacePicker —— 助理头像的多色 3D 物件选择网格（10 款）：3D 缩略预览 + 选中环。
+// FacePicker —— 助理头像的 open-bot-avatar 官方造型选择网格（7 款）：3D 缩略预览 + 选中环。
 // NewBotDialog 与 Onboarding 共用；表情取默认微笑，创建时不选。
 //
 // 网格的选择与键盘漫游归 uisdk（`createSelection` + `createRovingFocus`），
@@ -21,7 +21,7 @@ export default function FacePicker(props: {
   center?: boolean
 }) {
   const size = () => props.size ?? 44
-  const currentChar = (): AgentCharacterId => FACE_TO_CHARACTER[props.face()] ?? "plant"
+  const currentChar = (): AgentCharacterId => FACE_TO_CHARACTER[props.face()] ?? "sprout"
   const items = () => AGENT_CHARACTERS.map((c) => ({ id: c.id }))
 
   /** 单选：点选即替换；外部 `face` 变化时同步回来，不回调 `onChange`。 */
@@ -90,7 +90,7 @@ export default function FacePicker(props: {
           <AgentHead3D
             size={Math.round(size() * 0.88)}
             character={c.id}
-            sticker="smile"
+            state="idle"
             animated={false}
             interactive={false}
           />

@@ -1246,6 +1246,7 @@ impl NativeComponent for PallyBridge {
                     "memory.delete" => ("POST", "/v1/memory/delete".into()),
                     "memory.migrate" => ("POST", "/v1/memory/migrate".into()),
                     "chat.messages.delete" => ("POST", "/v1/chat/messages/delete".into()),
+                    "chat.context.compact" => ("POST", "/v1/chat/compact".into()),
                     "permissions.devices" => ("GET", "/v1/device/list".into()),
                     "permissions.device.revoke" => ("POST", "/v1/device/revoke".into()),
                     // 配对弹窗：模块只发意图，IPC 与 `x-pally-native` 头仍由壳发起；
@@ -1284,7 +1285,19 @@ impl NativeComponent for PallyBridge {
                     let payload = match ipc::Endpoint::discover() {
                         Ok(ep) => {
                             let body_opt = if method == "POST" { Some(&body) } else { None };
-                            match ipc::request(&ep, method, &path, body_opt, true) {
+                            let res = if op == "chat.context.compact" {
+                                ipc::request_with_timeout(
+                                    &ep,
+                                    method,
+                                    &path,
+                                    body_opt,
+                                    true,
+                                    std::time::Duration::from_secs(45),
+                                )
+                            } else {
+                                ipc::request(&ep, method, &path, body_opt, true)
+                            };
+                            match res {
                                 Ok(resp) => {
                                     json!({ "ok": true, "requestId": request_id, "data": resp["data"].clone() })
                                 }

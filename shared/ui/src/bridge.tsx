@@ -488,6 +488,15 @@ export interface UsageDailyData {
   context: UsageContextData | null
 }
 
+/** 上下文五分类占用（单位：token，已按真实总 prompt token 归一）。 */
+export interface ContextBreakdown {
+  sys: number
+  tools: number
+  files: number
+  chat: number
+  mem: number
+}
+
 export interface UsageContextData {
   tokens: number
   model: string
@@ -495,6 +504,21 @@ export interface UsageContextData {
   window?: number | null
   updated_at: number
   recent: number[]
+  /** 五分类真实占用（系统 / 工具 / 文件 / 对话 / 记忆）；老记录 = null。 */
+  breakdown?: ContextBreakdown | null
+}
+
+/** `POST /v1/chat/compact` 返回结果。 */
+export interface CompactContextOutcome {
+  bot_id: string
+  compacted: boolean
+  message: string
+  compacted_messages: number
+  kept_messages: number
+  before_tokens: number
+  after_tokens: number
+  saved_tokens: number
+  context: UsageContextData | null
 }
 
 export const usageDaily = signal<(UsageDailyData & { botId: string }) | null>(null)
@@ -826,6 +850,7 @@ export type SettingsOp =
   | "memory.delete"
   | "memory.migrate"
   | "chat.messages.delete"
+  | "chat.context.compact"
   | "permissions.devices"
   | "permissions.device.revoke"
   | "permissions.rules"
@@ -957,10 +982,10 @@ export function settingsApi(op: SettingsOp, body?: unknown): string {
 
 const settingsWaiters = new Map<string, (r: SettingsResult) => void>()
 
-/** 设置类请求的 Promise 版：回执到达即 resolve；交互式文件夹选择给足等待窗，其余 12s 超时。 */
+/** 设置类请求的 Promise 版：回执到达即 resolve；交互式文件夹选择与上下文压缩给足等待窗，其余 12s 超时。 */
 export function settingsCall(op: SettingsOp, body?: unknown): Promise<SettingsResult> {
   const id = settingsApi(op, body)
-  const timeoutMs = op === "agent.workspace.pick" ? 300_000 : 12_000
+  const timeoutMs = op === "agent.workspace.pick" ? 300_000 : op === "chat.context.compact" ? 50_000 : 12_000
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (settingsWaiters.delete(id)) {
@@ -988,6 +1013,30 @@ export function settleSettingsResult(r: SettingsResult): boolean {
 /** 删除指定助理在 CLI 对话 feed 中的一条或多条消息（按 seq）。 */
 export function deleteChatMessages(botId: string, seqs: number[]): Promise<SettingsResult> {
   return settingsCall("chat.messages.delete", { bot_id: botId, seqs })
+}
+
+/** 手动压缩指定助理的对话上下文，并在成功时就地刷新 `usageDaily` 里的 `context` 快照。 */
+export async function compactChatContext(botId: string): Promise<{ ok: boolean; outcome?: CompactContextOutcome; error?: string }> {
+  const res = await settingsCall("chat.context.compact", { bot_id: botId })
+  if (!res.ok) {
+    return { ok: false, error: res.error || "压缩上下文失败" }
+  }
+  const outcome = res.data as CompactContextOutcome | undefined
+  if (outcome?.context) {
+    const cur = usageDaily()
+    if (cur && cur.botId === botId) {
+      usageDaily.set({ ...cur, context: outcome.context })
+    } else {
+      usageDaily.set({
+        botId,
+        days: 105,
+        bot: botId,
+        daily: [],
+        context: outcome.context,
+      })
+    }
+  }
+  return { ok: true, outcome }
 }
 
 // ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------

@@ -1,11 +1,19 @@
-// Live AgentFace demo in Gallery: multi-color 3D object avatar showcase
-// with interactive drag-to-rotate stage, elastic sticker expression controls, and full 10-object grid.
+// Live AgentFace demo in Gallery: 1:1 NSH port of open-bot-avatar (v0.5.1).
+// Showcases implied 3D volumetric cross-sections, drag-to-rotate inspection,
+// configurable depth (0..14), custom body color, all 6 states (including thinking
+// dots, working ribbons, blocked exclamation, and done celebration spin + ribbons),
+// neutral/happy moods, the standalone face component, and all 7 official avatars.
 
 import { Text, View, signal } from "nsh";
 import {
-	AGENT_STICKERS,
-	type AgentStickerId,
-} from "../../../shared/components/src/kit/agent-face-stickers";
+	AGENT_FACE_MOODS,
+	AGENT_FACE_MOOD_LABELS,
+	AGENT_FACE_STATES,
+	AGENT_FACE_STATE_LABELS,
+	AgentFaceEyes,
+	type AgentFaceMood,
+	type AgentFaceState,
+} from "../../../shared/components/src/kit/agent-face-eyes";
 import { AgentHead3D } from "../../../shared/components/src/kit/agent-head-3d";
 import {
 	AGENT_CHARACTERS,
@@ -13,20 +21,34 @@ import {
 } from "../../../shared/components/src/kit/agent-head-characters";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
 
+const DEPTH_STEPS = [0, 3, 6, 10, 14] as const;
+
+const COLOR_SWATCHES = [
+	{ label: "默认", value: "" },
+	{ label: "橘橙", value: "#ff6a1a" },
+	{ label: "翠绿", value: "#2fbf71" },
+	{ label: "湖蓝", value: "#1f7cf2" },
+	{ label: "紫罗兰", value: "#8c5cff" },
+	{ label: "琥珀", value: "#ffb70f" },
+	{ label: "青绿", value: "#12b3a6" },
+	{ label: "石墨", value: "#5b6470" },
+] as const;
+
 export function AgentFaceDemo() {
-	const character = signal<AgentCharacterId>("plant");
-	const sticker = signal<AgentStickerId>("smile");
+	const character = signal<AgentCharacterId>("controller");
+	const state = signal<AgentFaceState>("idle");
+	const mood = signal<AgentFaceMood>("neutral");
+	const depth = signal<number>(6);
+	const customColor = signal<string>("");
 	const animated = signal(true);
-	const blinks = signal(0);
 
-	const activeCharacter = () => AGENT_CHARACTERS.find((c) => c.id === character()) ?? AGENT_CHARACTERS[0]!;
-	const activeSticker = () => AGENT_STICKERS.find((s) => s.id === sticker()) ?? AGENT_STICKERS[0]!;
-
-	const randomSticker = () => {
-		const others = AGENT_STICKERS.filter((s) => s.id !== sticker());
-		const pick = others[Math.floor(Math.random() * others.length)];
-		if (pick) sticker.set(pick.id);
-	};
+	const activeCharacter = () =>
+		AGENT_CHARACTERS.find((c) => c.id === character()) ?? AGENT_CHARACTERS[0]!;
+	const resolvedColor = () => customColor() || activeCharacter().color;
+	const faceLabel = () =>
+		`${activeCharacter().label} · ${AGENT_FACE_STATE_LABELS[state()]}${
+			mood() === "happy" ? ` · ${AGENT_FACE_MOOD_LABELS.happy}` : ""
+		}`;
 
 	const nextCharacter = () => {
 		const idx = AGENT_CHARACTERS.findIndex((c) => c.id === character());
@@ -61,9 +83,22 @@ export function AgentFaceDemo() {
 		</View>
 	);
 
+	const sectionLabel = (label: string) => (
+		<Text
+			style={{
+				fontSize: text.xs.size,
+				fontWeight: "600",
+				color: color.mutedForeground,
+				letterSpacing: 0.6,
+			}}
+		>
+			{label}
+		</Text>
+	);
+
 	return (
 		<View style={{ gap: space.x6 }}>
-			{/* 主舞台：左侧交互式 3D 展示台 + 右侧表情与动效控制 */}
+			{/* 主舞台：左侧交互式 3D 展示台（支持拖拽旋转）+ 右侧状态、心情、厚度与配色控制 */}
 			<View
 				style={{
 					flexDirection: "row",
@@ -80,8 +115,8 @@ export function AgentFaceDemo() {
 				<View style={{ alignItems: "center", gap: 10 }}>
 					<View
 						style={{
-							width: 256,
-							height: 256,
+							width: 268,
+							height: 268,
 							borderRadius: 20,
 							backgroundColor: "#F6F4EE",
 							alignItems: "center",
@@ -90,81 +125,145 @@ export function AgentFaceDemo() {
 						}}
 					>
 						<AgentHead3D
-							size={236}
-							sticker={sticker()}
+							size={188}
+							state={state()}
+							mood={mood()}
 							character={character()}
+							color={resolvedColor()}
+							depth={depth()}
 							animated={animated()}
-							blinkTrigger={() => blinks()}
+							interactive={true}
 						/>
 					</View>
 					<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
 						<Text style={{ fontSize: 13, fontWeight: "600", color: color.foreground }}>
-							{`${activeCharacter().label} · ${activeSticker().label}`}
+							{faceLabel()}
 						</Text>
 						<Text style={{ fontSize: 11, color: color.mutedForeground }}>
-							固定立体视角 · 弹性表情
+							可拖拽旋转 3D 视角 · depth {depth()}
 						</Text>
 					</View>
 				</View>
 
-				<View style={{ flex: 1, minWidth: 260, gap: 18 }}>
+				<View style={{ flex: 1, minWidth: 260, gap: 16 }}>
 					<View style={{ gap: 8 }}>
-						<Text
-							style={{
-								fontSize: text.xs.size,
-								fontWeight: "600",
-								color: color.mutedForeground,
-								letterSpacing: 0.6,
-							}}
-						>
-							表情贴图 · 弹性切换
-						</Text>
+						{sectionLabel("状态 · 动效、标志与彩带")}
 						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-							{AGENT_STICKERS.map((st) =>
-								pill(st.label, sticker() === st.id, () => sticker.set(st.id)),
+							{AGENT_FACE_STATES.map((st) =>
+								pill(AGENT_FACE_STATE_LABELS[st], state() === st, () => state.set(st)),
 							)}
 						</View>
 					</View>
 
 					<View style={{ gap: 8 }}>
-						<Text
-							style={{
-								fontSize: text.xs.size,
-								fontWeight: "600",
-								color: color.mutedForeground,
-								letterSpacing: 0.6,
-							}}
-						>
-							动效与互动
-						</Text>
+						{sectionLabel("心情")}
+						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+							{AGENT_FACE_MOODS.map((m) =>
+								pill(AGENT_FACE_MOOD_LABELS[m], mood() === m, () => mood.set(m)),
+							)}
+						</View>
+					</View>
+
+					<View style={{ gap: 8 }}>
+						{sectionLabel("3D 体积厚度（depth）")}
+						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+							{DEPTH_STEPS.map((d) =>
+								pill(d === 0 ? "0（平面）" : d === 6 ? "6（默认）" : String(d), depth() === d, () =>
+									depth.set(d),
+								),
+							)}
+						</View>
+					</View>
+
+					<View style={{ gap: 8 }}>
+						{sectionLabel("配色")}
+						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+							{COLOR_SWATCHES.map((sw) => {
+								const active = () => customColor() === sw.value;
+								if (!sw.value) {
+									return pill(sw.label, active(), () => customColor.set(""));
+								}
+								return (
+									<View
+										role="button"
+										accessibilityLabel={sw.label}
+										onPress={() => customColor.set(sw.value)}
+										style={{
+											width: 24,
+											height: 24,
+											borderRadius: 999,
+											backgroundColor: sw.value,
+											cursor: "pointer",
+											boxShadow: active()
+												? `0 0 0 2px #fff, 0 0 0 3.5px ${color.primary}`
+												: "inset 0 0 0 1px rgba(0,0,0,0.12)",
+										}}
+									/>
+								);
+							})}
+						</View>
+					</View>
+
+					<View style={{ gap: 8 }}>
+						{sectionLabel("播放与切换")}
 						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
 							{pill("动态开启", animated(), () => animated.set(true))}
 							{pill("静止", !animated(), () => animated.set(false))}
-							{pill("眨眼", false, () => blinks.set(blinks() + 1))}
-							{pill("随机表情", false, randomSticker)}
 							{pill("下一个造型", false, nextCharacter)}
 						</View>
 					</View>
 
 					<Text style={{ fontSize: 12, color: color.mutedForeground, lineHeight: 18 }}>
-						多色水密 3D 小物件承载平面贴图表情，随表面曲率实时透视；切换表情带蓄力压扁、欠阻尼弹性过冲与眉嘴错峰。
+						1:1 复刻自 open-bot-avatar v0.5.1（MIT）：由单条 100×100 SVG 轮廓推演 3D 体积横截面（Z/X 双栈切换），
+						支持 6 种状态全身动效、思考/受阻 3D 标志、干活/完成 OKLCH 渐变彩带、420ms 眼型形变与拖拽 360° 视角查看。
 					</Text>
 				</View>
 			</View>
 
-			{/* 全系列 10 款多色 3D 物件网格 */}
+			{/* 独立脸部组件（只画两只眼睛，不牵 3D 体积管线） */}
+			<View
+				style={{
+					gap: 12,
+					padding: 20,
+					borderRadius: 20,
+					backgroundColor: color.card,
+					borderWidth: 1,
+					borderColor: color.border,
+				}}
+			>
+				{sectionLabel("脸 · 独立组件（AgentFaceEyes）· 六个状态")}
+				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
+					{AGENT_FACE_STATES.map((st) => (
+						<View style={{ alignItems: "center", gap: 6, width: 76 }}>
+							<View
+								style={{
+									width: 64,
+									height: 64,
+									borderRadius: 16,
+									backgroundColor: "#F6F4EE",
+									alignItems: "center",
+									justifyContent: "center",
+									boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.04)",
+								}}
+							>
+								<AgentFaceEyes
+									size={44}
+									state={st}
+									mood={st === "done" ? "happy" : "neutral"}
+								/>
+							</View>
+							<Text style={{ fontSize: 11, color: color.mutedForeground }}>
+								{AGENT_FACE_STATE_LABELS[st]}
+							</Text>
+						</View>
+					))}
+				</View>
+			</View>
+
+			{/* 全系列多色 3D 物件网格 */}
 			<View style={{ gap: space.x3 }}>
 				<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-					<Text
-						style={{
-							fontSize: text.xs.size,
-							fontWeight: "600",
-							color: color.mutedForeground,
-							letterSpacing: 0.6,
-						}}
-					>
-						{`全部 ${AGENT_CHARACTERS.length} 款多色 3D 物件 · 点击切换`}
-					</Text>
+					{sectionLabel(`open-bot-avatar 官方 ${AGENT_CHARACTERS.length} 款 · 点击切换`)}
 				</View>
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
 					{AGENT_CHARACTERS.map((c) => {
@@ -205,8 +304,10 @@ export function AgentFaceDemo() {
 								</If>
 								<AgentHead3D
 									size={76}
-									sticker={sticker()}
+									state={state()}
+									mood={mood()}
 									character={c.id}
+									depth={depth()}
 									animated={false}
 									interactive={false}
 								/>

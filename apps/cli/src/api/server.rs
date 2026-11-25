@@ -298,6 +298,7 @@ impl Server {
             )
             .route("/v1/chat/messages", get(chat_messages_handler))
             .route("/v1/chat/messages/delete", post(chat_messages_delete_handler))
+            .route("/v1/chat/compact", post(chat_compact_handler))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
             .route("/v1/task/dep", post(task_dep))
@@ -2534,6 +2535,31 @@ async fn chat_messages_delete_handler(
     api_ok(crate::api::ChatMessagesDeleted { bot_id, deleted })
 }
 
+#[derive(serde::Deserialize)]
+struct ChatCompactBody {
+    #[serde(default)]
+    bot_id: Option<String>,
+}
+
+/// `POST /v1/chat/compact`：手动压缩指定助理的对话上下文（把早期历史摘要后替换，保留近期原文）。
+async fn chat_compact_handler(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<ChatCompactBody>,
+) -> ApiResult {
+    let bot_id = req
+        .bot_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+        .to_string();
+    let outcome = crate::runtime::chat::compact_bot_context(&st.runtime, &bot_id, st.offline)
+        .await
+        .map_err(internal)?;
+    api_ok(outcome)
+}
+
 async fn task_list(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -3282,20 +3308,12 @@ async fn usage_daily(
         move || store.usage_context_recent(12, prefix.as_deref(), chat_task.as_deref())
     })
     .await?;
-    let context = ctx_rows.first().map(|latest| {
-        serde_json::json!({
-            "tokens": latest.context_tokens,
-            "model": latest.model,
-            "window": latest.context_window,
-            "updated_at": latest.created_at,
-            // 旧 → 新，末位即当前值（走势条直接按序画）。
-            "recent": ctx_rows
-                .iter()
-                .rev()
-                .map(|r| r.context_tokens)
-                .collect::<Vec<_>>(),
-        })
-    });
+    let context = db({
+        let rt = Arc::clone(&st.runtime);
+        let bot_for_ctx = bot.clone();
+        move || Ok(crate::runtime::chat::build_context_snapshot(&rt, bot_for_ctx.as_deref(), &ctx_rows))
+    })
+    .await?;
     api_ok(serde_json::json!({ "days": days, "bot": bot, "daily": rows, "context": context }))
 }
 
@@ -6176,6 +6194,7 @@ pub fn contract_skeleton() -> String {
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
 //   POST /v1/chat/send | GET /v1/chat/messages | POST /v1/chat/messages/delete   （聊天入口，ADR-0040）
+//   POST /v1/chat/compact   （手动压缩早期对话上下文；v4 内加法）
 //   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
 //        （A2UI 流式聊天：start 回执 + 可续读增量帧）
 //   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
@@ -6805,6 +6824,13 @@ export interface SyncAcked {
  *        最近一次调用的上下文占用（input+cache_read+cache_write）与最近 12 次
  *        走势（旧 → 新，末位 = 当前值）；window 是该次模型的真实窗口（未知 = null）；
  *        没有调用记录 = null
+ *        context.breakdown（v4 加法）= { sys, tools, files, chat, mem } | null
+ *        五分类真实占用估算，五项之和 == context.tokens；老记录缺字段 = null
+ *   POST /v1/chat/compact { bot_id? }  -> CompactContextOutcome（v4 内加法）
+ *        CompactContextOutcome = { bot_id, compacted, message, compacted_messages,
+ *                                   kept_messages, before_tokens, after_tokens,
+ *                                   saved_tokens, context: UsageContextData | null }
+ *        较早对话归纳为一条 event 摘要后按原 seq 落库；bot_id 缺省 = default
  *
  * 审批模式（原生专用；CLI 决定并落 config.toml，切换免重启）：
  *   GET  /v1/policy/mode                 -> { mode: ApprovalMode }

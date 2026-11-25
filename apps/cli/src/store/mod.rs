@@ -4947,6 +4947,41 @@ impl Store {
         })
     }
 
+    /// 原子压缩早期对话：在同一事务里按外键顺序删除 `seqs` 对应的旧消息行，
+    /// 并在其中最大 `seq` 位置落入一条 `role = 'event'` 的摘要行，保证按 `seq`
+    /// 升序回放时摘要严格位于保留的近期消息之前，且不向 UI 注入伪造的 assistant 气泡。
+    pub fn compact_chat_messages_into_summary(
+        &self,
+        bot_id: &str,
+        seqs: &[i64],
+        summary_text: &str,
+        now_ms: i64,
+    ) -> Result<usize> {
+        let bot_id = bot_id.trim();
+        if bot_id.is_empty() {
+            return Err(Error::store("bot_id 不能为空"));
+        }
+        let mut unique_seqs: Vec<i64> = seqs.iter().copied().filter(|&s| s > 0).collect();
+        unique_seqs.sort_unstable();
+        unique_seqs.dedup();
+        let Some(&anchor_seq) = unique_seqs.last() else {
+            return Ok(0);
+        };
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let deleted = Self::delete_chat_seqs_on_tx(&tx, bot_id, &unique_seqs)?;
+            if deleted > 0 {
+                tx.execute(
+                    "INSERT INTO chat_messages (seq, bot_id, role, text, task_id, created_at)
+                     VALUES (?1, ?2, 'event', ?3, NULL, ?4)",
+                    rusqlite::params![anchor_seq, bot_id, summary_text, now_ms],
+                )?;
+            }
+            tx.commit()?;
+            Ok(deleted)
+        })
+    }
+
     /// 删除指定助理在 `after_seq` 之后（严格大于）的所有对话消息（编辑重发截断用）。
     /// 同样按外键依赖顺序清理关联 A2UI 表，避免旧回复回流或重启复活。
     pub fn delete_chat_messages_after(&self, bot_id: &str, after_seq: i64) -> Result<usize> {

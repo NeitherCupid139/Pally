@@ -138,7 +138,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-map": "地图：OpenStreetMap 真实底图，可拖动与点选地点。",
 	"sticker": "模切贴纸：选一颗飞到气泡右下角贴上，拖拽边缘或轻点撕下，每消息一张。",
 	"kit-category-picker": "分类胶囊云选择器：默认显示普通按钮，点击展开多行带彩色矢量图标的纯白圆角分类胶囊（无关闭叉号、无新建分类）。",
-	"agent-face": "AgentHead3D: 16 multi-color smooth vector-3D object avatars with elastic sticker expression transitions, natural blinking, and drag-to-rotate.",
+	"agent-face": "AgentHead3D: multi-color vector-3D object avatars wearing open-bot-avatar's own face — two ink eyes that morph between the pill, the happy arc and the waiting slit, with state-driven gaze, blinking and squinting.",
 	"kit-typography": "排版：标题与正文的字阶。",
 	"markdown": "Markdown：TextView 能画的元素总表（标题、行内、列表、引用与告警、代码、表格、图片、公式、脚注与折叠）。",
 	"kit-kbd": "键帽：展示键盘快捷键。",

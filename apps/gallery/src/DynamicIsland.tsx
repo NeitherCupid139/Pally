@@ -47,18 +47,40 @@ const APPROVAL_OPTIONS = [
 ];
 
 const DEMO_CONTEXT: UsageContextData = {
-	tokens: 64_200,
+	tokens: 124_600,
 	window: 200_000,
 	model: "claude-sonnet-4",
 	// 最近 12 次调用的 prompt 侧 token 走势（旧 → 新）。
-	recent: [42_000, 36_000, 28_000],
+	recent: [42_000, 86_000, 124_600],
 	updated_at: 0,
+	breakdown: {
+		sys: 4_200,
+		tools: 12_800,
+		files: 28_100,
+		chat: 75_600,
+		mem: 3_900,
+	},
+};
+
+const DEMO_CONTEXT_COMPACT: UsageContextData = {
+	tokens: 68_400,
+	window: 200_000,
+	model: "claude-sonnet-4",
+	recent: [42_000, 86_000, 124_600, 68_400],
+	updated_at: 1,
+	breakdown: {
+		sys: 4_200,
+		tools: 12_800,
+		files: 24_100,
+		chat: 23_400,
+		mem: 3_900,
+	},
 };
 
 const ISLAND_COMPACT_H = 36;
 const ISLAND_COMPACT_R = 18;
 const ISLAND_OPEN_W = 316;
-const ISLAND_OPEN_H = 408;
+const ISLAND_OPEN_H = 472;
 const ISLAND_OPEN_R = 26;
 
 const textW = (s: string) =>
@@ -81,6 +103,7 @@ export function DynamicIsland(props: {
 	const open = signal(props.startOpen === true);
 	const model = signal("__default__");
 	const approval = signal<"ask" | "allow_all">("ask");
+	const demoCtx = signal(DEMO_CONTEXT);
 
 	const label = () => (modeOf() === "working" ? "任务" : name);
 	const statusInfo = () => {
@@ -322,11 +345,37 @@ export function DynamicIsland(props: {
 								</Text>
 							</View>
 						</View>
-						<View style={{ gap: 6 }}>
-							<Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-								上下文
-							</Text>
-							<ContextMeter context={() => (modeOf() === "offline" ? null : DEMO_CONTEXT)} />
+						<View
+							style={{
+								paddingHorizontal: 10,
+								paddingVertical: 10,
+								borderRadius: 12,
+								borderWidth: 1,
+								borderColor: "rgba(0,0,0,0.06)",
+								backgroundColor: "rgba(0,0,0,0.02)",
+							}}
+						>
+							<ContextMeter
+								context={() => (modeOf() === "offline" ? null : demoCtx())}
+								onCompact={async () => {
+									const compacted = demoCtx().tokens > DEMO_CONTEXT_COMPACT.tokens;
+									demoCtx.set(DEMO_CONTEXT_COMPACT);
+									return {
+										ok: true,
+										outcome: {
+											bot_id: "demo",
+											compacted,
+											message: compacted ? "已压缩 8 条早期对话" : "当前对话较短，无需压缩",
+											compacted_messages: compacted ? 8 : 0,
+											kept_messages: 6,
+											before_tokens: DEMO_CONTEXT.tokens,
+											after_tokens: DEMO_CONTEXT_COMPACT.tokens,
+											saved_tokens: compacted ? DEMO_CONTEXT.tokens - DEMO_CONTEXT_COMPACT.tokens : 0,
+											context: DEMO_CONTEXT_COMPACT,
+										},
+									};
+								}}
+							/>
 						</View>
 					</View>
 				</View>

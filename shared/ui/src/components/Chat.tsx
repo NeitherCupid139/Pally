@@ -37,6 +37,7 @@ import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import {
   bridgeStatus,
+  compactChatContext,
   liveApprovals,
   liveTasks,
   requestUsageDaily,
@@ -2204,7 +2205,7 @@ export default function Chat(props: {
       Math.max(164, 92 + textW(islandLabel()) + textW(islandPulse()) * 0.62 + imBadges().length * 23),
     )
   const openW = () => Math.min(380, windowSize().width - 24)
-  const openH = () => Math.min(430, windowSize().height * 0.72)
+  const openH = () => Math.min(500, windowSize().height * 0.78)
   /** 岛的三个尺寸用信号表达：状态一变就重绘一次（宽度/高度/圆角）。
    *  尺寸过渡交给宿主原生布局动画（animateLayout），UI 线程插值，
    *  不再逐帧从 JS 写这三个数。 */
@@ -2366,22 +2367,20 @@ export default function Chat(props: {
         scrollbar={false}
         contentStyle={{ gap: 12, paddingBottom: 4 }}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-            上下文占用
-          </Text>
-          <View
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 12,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.06)",
-              backgroundColor: "rgba(0,0,0,0.02)",
-            }}
-          >
-            <ContextMeter context={islandContext} />
-          </View>
+        <View
+          style={{
+            paddingHorizontal: 12,
+            paddingVertical: 12,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: "rgba(0,0,0,0.06)",
+            backgroundColor: "rgba(0,0,0,0.02)",
+          }}
+        >
+          <ContextMeter
+            context={islandContext}
+            onCompact={() => compactChatContext(bot().id)}
+          />
         </View>
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
