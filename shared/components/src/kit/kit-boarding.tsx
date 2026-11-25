@@ -353,13 +353,14 @@ function Digits(props: { value: () => string; style?: TextStyle }) {
 	const same = signal(0);
 	const gen = signal(0);
 
+	let genSeq = 0;
 	effect(() => {
 		const v = props.value();
 		if (prev === null) {
 			prev = v;
 			chars.set(v.split(""));
 			same.set(v.length);
-			gen.set(gen() + 1);
+			gen.set(++genSeq);
 			return;
 		}
 		if (prev === v) return;
@@ -369,7 +370,7 @@ function Digits(props: { value: () => string; style?: TextStyle }) {
 		while (n < old.length && n < v.length && old[n] === v[n]) n++;
 		chars.set(v.split(""));
 		same.set(n);
-		gen.set(gen() + 1);
+		gen.set(++genSeq);
 	});
 
 	return (

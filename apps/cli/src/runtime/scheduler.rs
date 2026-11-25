@@ -322,10 +322,19 @@ pub fn spawn_cron_ticker(rt: std::sync::Arc<crate::runtime::Runtime>) {
         loop {
             ticker.tick().await;
             let now_ms = crate::util::now_ms();
-            let due = match rt.store.list_due_scheduled_tasks(now_ms) {
-                Ok(rows) => rows,
-                Err(e) => {
+            let store = rt.store.clone();
+            let due = match tokio::task::spawn_blocking(move || {
+                store.list_due_scheduled_tasks(now_ms)
+            })
+            .await
+            {
+                Ok(Ok(rows)) => rows,
+                Ok(Err(e)) => {
                     tracing::warn!(target: "pally::cron", "读取到期定时任务失败：{e}");
+                    continue;
+                }
+                Err(e) => {
+                    tracing::warn!(target: "pally::cron", "定时任务后台读取异常：{e}");
                     continue;
                 }
             };
@@ -337,11 +346,26 @@ pub fn spawn_cron_ticker(rt: std::sync::Arc<crate::runtime::Runtime>) {
                 };
                 match rt.create_task(&job.prompt, Some(&title)) {
                     Ok(task) => {
-                        if let Err(e) = rt
-                            .store
-                            .mark_scheduled_task_fired(&job.id, now_ms, next_run, &task.id)
+                        let store = rt.store.clone();
+                        let job_id = job.id.clone();
+                        let fired_task_id = task.id.clone();
+                        match tokio::task::spawn_blocking(move || {
+                            store.mark_scheduled_task_fired(
+                                &job_id,
+                                now_ms,
+                                next_run,
+                                &fired_task_id,
+                            )
+                        })
+                        .await
                         {
-                            tracing::warn!(target: "pally::cron", schedule = %job.id, "记录定时触发失败：{e}");
+                            Ok(Ok(())) => {}
+                            Ok(Err(e)) => {
+                                tracing::warn!(target: "pally::cron", schedule = %job.id, "记录定时触发失败：{e}");
+                            }
+                            Err(e) => {
+                                tracing::warn!(target: "pally::cron", schedule = %job.id, "记录定时触发线程异常：{e}");
+                            }
                         }
                         let rt2 = std::sync::Arc::clone(&rt);
                         let task_id = task.id.clone();

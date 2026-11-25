@@ -90,8 +90,8 @@ export interface BlobSpec {
 	tilt?: number;
 	/** 绕 z 轴（屏幕内）旋转。 */
 	roll?: number;
-	/** 与头部的前后关系。 */
-	layer?: "auto" | "front" | "back";
+	/** 与头部的前后关系：`"wrap"` 自动按视空间深度拆成头后 / 头前两段，彻底防穿模。 */
+	layer?: "auto" | "front" | "back" | "wrap";
 	/** 同一层内的绘制优先级（大的后画，默认 0）。 */
 	order?: number;
 	/** 沿赤道描边色。 */
@@ -100,6 +100,8 @@ export interface BlobSpec {
 	pattern?: "straw";
 	/** 珠光高光点（珍珠耳环）。 */
 	glossy?: boolean;
+	/** 光滑软体：只画剪影 + 径向渐变（蓬松发团 / 珍珠等圆润体），不逐面着色，最省。 */
+	soft?: boolean;
 	/** 网格分辨率 [纬向行数, 经向列数]，默认 [12, 20]。 */
 	res?: readonly [number, number];
 }
@@ -116,7 +118,7 @@ export interface TubeSpec {
 	cap?: boolean;
 	/** 截面压扁方向参考向量（默认 [0, 0, 1]，朝镜头扁平）。 */
 	flatAxis?: Vec3;
-	layer?: "auto" | "front" | "back";
+	layer?: "auto" | "front" | "back" | "wrap";
 	order?: number;
 }
 
@@ -191,6 +193,29 @@ function mirrorNodes(pts: readonly TubeNode[], side: -1 | 1): TubeNode[] {
 	);
 }
 
+
+/** 蓬松软团（剪影 + 渐变）：中心在头部模型空间。 */
+function puff(color: string, c: Vec3, r: number, layer: BlobSpec["layer"] = "auto", order = 0): BlobSpec {
+	return { color, c, r: [r, r * 0.9, r * 0.86], soft: true, layer, order };
+}
+
+/** 贴在脸上的软团（胡子 / 卷须）：`at` = [经度, 纬度, 抬升]，r = [横, 纵, 厚]。
+ *  走 `"auto"` 层，转头到背面时自动退到头后，不会穿模浮在脸上。 */
+function puffAt(color: string, at: Vec3, r: Vec3, order = 1): BlobSpec {
+	return { color, at, r, soft: true, layer: "auto", order };
+}
+
+/** 左右对称的一组软团（x 取正值，自动镜像）。 */
+function puffPairs(
+	items: readonly (readonly [number, number, number, number, string])[],
+	layer: BlobSpec["layer"],
+	order = 0,
+): BlobSpec[] {
+	return items.flatMap(([x, y, z, r, col]) =>
+		SIDES.map((s) => puff(col, [s * x, y, z], r, layer, order)),
+	);
+}
+
 // ---------------------------------------------------------------------------
 // 调色板（取自 shared/ui/src/assets/portraits/*.webp）
 // ---------------------------------------------------------------------------
@@ -227,82 +252,76 @@ const LINCOLN_HAIR = "#2b2521";
 export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 	{ id: "none", label: "光头" },
 
-	// 1. 蒙娜丽莎：深棕中分波浪长发 + 额前浅棕纱带 + 两侧 S 形大卷垂落到下巴两侧
+	// 1. 蒙娜丽莎：深棕中分长发贴脸垂到肩 + 额前浅棕纱带；头顶饱满不露头皮，外轮廓柔和波浪
 	{
 		id: "monalisa",
 		label: "蒙娜丽莎",
 		portrait: "monalisa",
-		headScale: 0.96,
-		offsetY: 2,
+		headScale: 0.95,
+		offsetY: 5,
 		shell: {
 			color: MONA_HAIR,
-			front: 0.9,
-			temple: 0.32,
-			partV: 0.24,
-			thick: 0.14,
-			rim: 0.16,
+			front: 1.0,
+			temple: 0.3,
+			partV: 0.14,
+			thick: 0.16,
+			rim: 0.15,
 			long: {
 				w0: 0.78,
-				w1: 1.25,
-				latTurn: 0.32,
-				drop: 0.52,
-				backShort: 0.12,
-				flare: 0.08,
-				wave: [0.04, 7.5],
+				w1: 1.28,
+				latTurn: 0.28,
+				drop: 0.64,
+				backShort: 0.1,
+				flare: 0.14,
+				wave: [0.038, 7],
 			},
 			part: "#24130a",
-			partEnd: 0.44,
+			partEnd: 0.42,
 			band: {
 				color: MONA_BAND,
-				s0: 0.7,
-				sSide: 0.52,
-				halfWidth: 0.095,
+				s0: 0.62,
+				sSide: 0.46,
+				halfWidth: 0.068,
 				lift: 0.032,
 			},
 		},
 		blobs: [
-			// 背后和下巴底部的厚实长发底衬
-			{ color: MONA_HAIR_DARK, c: [0, 0.42, -0.42], r: [1.36, 1.02, 0.72], layer: "back", res: [16, 28] },
-			{ color: MONA_HAIR_DARK, c: [0, 0.88, -0.18], r: [1.15, 0.36, 0.55], layer: "back", res: [12, 24] },
+			// 头顶饱满圆润的深棕发顶底衬（保证任意抬头/低头角度顶轮廓绝对光滑不秃顶）
+			{ color: MONA_HAIR, c: [0, -0.34, -0.06], r: [1.06, 0.94, 1.02], soft: true, layer: "back", order: 0 },
+			// 背后厚实的长发底衬（钟形，下宽上窄）
+			{ color: MONA_HAIR_DARK, c: [0, 0.34, -0.44], r: [1.32, 1.08, 0.68], soft: true, layer: "back", order: 0 },
+			{ color: MONA_HAIR_DARK, c: [0, 0.96, -0.26], r: [1.26, 0.38, 0.52], soft: true, layer: "back", order: 0 },
+			// 两侧外轮廓的波浪卷（同色软团大幅重叠，外缘起伏、整体连成一片）
+			...puffPairs(
+				[
+					[0.98, -0.36, -0.12, 0.34, MONA_HAIR_DARK],
+					[1.12, 0.04, -0.14, 0.36, MONA_HAIR_DARK],
+					[1.16, 0.44, -0.14, 0.36, MONA_HAIR_DARK],
+					[1.12, 0.84, -0.16, 0.34, MONA_HAIR_DARK],
+					[0.82, 1.06, -0.2, 0.32, MONA_HAIR_DARK],
+				],
+				"back",
+				1,
+			),
 		],
 		tubes: [
-			// 两侧贴脸垂下的 S 形波浪长发主束（3 段明显波浪，发尾圆润微扣）
+			// 两侧贴脸垂下的波浪长发（紧贴脸颊外缘不穿模，发尾自然内扣；wrap 按深度分前后）
 			...SIDES.map(
 				(s): TubeSpec => ({
 					color: MONA_HAIR,
 					segs: 24,
 					ring: 12,
-					layer: "auto",
+					layer: "wrap",
 					order: 2,
 					pts: mirrorNodes(
 						[
-							[0.72, -0.68, 0.58, 0.15, 0.12],
-							[1.06, -0.32, 0.46, 0.24, 0.2],
-							[1.22, -0.02, 0.34, 0.25, 0.21],
-							[1.08, 0.28, 0.36, 0.25, 0.21],
-							[1.28, 0.62, 0.28, 0.27, 0.22],
-							[1.06, 0.94, 0.26, 0.25, 0.2],
-							[0.78, 1.06, 0.18, 0.2, 0.17],
-						],
-						s,
-					),
-				}),
-			),
-			// 外侧辅助波浪卷（增强肩部厚度与层叠卷曲剪影）
-			...SIDES.map(
-				(s): TubeSpec => ({
-					color: MONA_HAIR_DARK,
-					segs: 20,
-					ring: 10,
-					layer: "back",
-					order: 1,
-					pts: mirrorNodes(
-						[
-							[0.98, -0.45, 0.08, 0.22, 0.2],
-							[1.26, -0.08, -0.02, 0.28, 0.24],
-							[1.18, 0.28, -0.08, 0.28, 0.24],
-							[1.38, 0.68, -0.1, 0.3, 0.25],
-							[1.18, 1.02, -0.12, 0.26, 0.22],
+							[0.7, -0.74, 0.54, 0.14, 0.11],
+							[0.96, -0.38, 0.44, 0.21, 0.16],
+							[1.06, -0.02, 0.34, 0.23, 0.17],
+							[1.0, 0.34, 0.32, 0.23, 0.17],
+							[1.08, 0.68, 0.24, 0.23, 0.17],
+							[0.94, 0.98, 0.18, 0.2, 0.15],
+							[0.72, 1.1, 0.12, 0.14, 0.11],
 						],
 						s,
 					),
@@ -311,151 +330,89 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		],
 	},
 
-	// 2. 爱因斯坦：四周放射状火焰波浪白/灰炸毛发束 + 宽厚云朵状白胡子
+	// 2. 爱因斯坦：一圈云朵般蓬松的白 / 灰乱发（顶部与两侧向外炸开 + 外圈卷曲发梢）+ 云朵状白胡子
 	{
 		id: "einstein",
 		label: "爱因斯坦",
 		portrait: "einstein",
-		headScale: 0.88,
-		offsetY: 8,
-		shell: { color: EINSTEIN_MID, front: 0.62, temple: 0.72, thick: 0.09 },
+		headScale: 0.82,
+		offsetY: 14,
+		shell: { color: EINSTEIN_MID, front: 0.72, temple: 0.72, thick: 0.1 },
 		blobs: [
-			// 后脑蓬松发底，转头时不会露馅
-			{ color: EINSTEIN_BACK, c: [0, -0.3, -0.58], r: [1.18, 0.98, 0.7], layer: "back", res: [14, 24] },
+			// 后脑与头顶发底（转头时不露头皮）
+			{ color: EINSTEIN_BACK, c: [0, -0.44, -0.46], r: [1.18, 1.0, 0.76], soft: true, layer: "back" },
+			// 头后一整圈灰色蓬发（大团、互相重叠，融成云朵剪影）
+			...puffPairs(
+				[
+					[0.62, -1.24, -0.22, 0.42, EINSTEIN_BACK],
+					[1.08, -0.9, -0.2, 0.44, EINSTEIN_MID],
+					[1.46, -0.52, -0.26, 0.4, EINSTEIN_BACK],
+					[1.36, -0.08, -0.2, 0.42, EINSTEIN_MID],
+					[1.62, 0.2, -0.32, 0.32, EINSTEIN_BACK],
+					[1.12, 0.36, -0.2, 0.36, EINSTEIN_MID],
+					[0.96, 0.7, -0.3, 0.26, EINSTEIN_BACK],
+				],
+				"back",
+				0,
+			),
+			puff(EINSTEIN_BACK, [0, -1.48, -0.22], 0.42, "back", 0),
+			// 前排亮白蓬发：盖住发际线与头顶两侧（auto 防止转到侧面穿模）
+			puff(EINSTEIN_BRIGHT, [0, -1.16, 0.12], 0.44, "auto", 2),
+			...puffPairs(
+				[
+					[0.5, -1.08, 0.18, 0.38, EINSTEIN_BRIGHT],
+					[0.92, -0.86, 0.02, 0.36, EINSTEIN_BRIGHT],
+				],
+				"auto",
+				1,
+			),
+			...puffPairs(
+				[
+					[1.12, -0.46, -0.04, 0.36, EINSTEIN_BRIGHT],
+					[1.12, 0.02, -0.06, 0.32, EINSTEIN_BRIGHT],
+				],
+				"back",
+				1,
+			),
+			// 云朵状白胡子：一大团 + 两侧各一团，同色重叠
+			puffAt(EINSTEIN_BRIGHT, [0, 0.45, 1.01], [0.3, 0.11, 0.08], 2),
+			puffAt(EINSTEIN_BRIGHT, [-0.26, 0.49, 1.01], [0.16, 0.1, 0.07], 1),
+			puffAt(EINSTEIN_BRIGHT, [0.26, 0.49, 1.01], [0.16, 0.1, 0.07], 1),
 		],
 		tubes: [
-			// 头顶正中卷曲火焰发束（向左上甩尖）
-			{
-				color: EINSTEIN_MID,
-				segs: 18,
-				ring: 10,
-				layer: "auto",
-				order: 2,
-				pts: [
-					[-0.08, -0.95, 0.12, 0.3, 0.24],
-					[-0.02, -1.28, 0.05, 0.27, 0.2],
-					[0.08, -1.56, -0.02, 0.18, 0.14],
-					[-0.14, -1.68, -0.04, 0.05, 0.04],
-				],
-			},
-			// 左右对称：前排亮白波浪大发束（上、中、下三层向外 S 形甩尖）
-			...SIDES.flatMap((s): TubeSpec[] => [
-				// 上额角大波浪（白）
-				{
+			// 外圈向上与向两侧卷翘的标志性火焰状白发束（贴合 Einstein.webp 剪影）
+			...SIDES.map(
+				(s): TubeSpec => ({
 					color: EINSTEIN_BRIGHT,
-					segs: 18,
-					ring: 10,
-					layer: "auto",
-					order: 3,
-					pts: mirrorNodes(
-						[
-							[0.52, -0.78, 0.32, 0.26, 0.2],
-							[0.82, -1.08, 0.22, 0.25, 0.19],
-							[1.14, -1.24, 0.1, 0.18, 0.14],
-							[1.36, -1.46, 0.02, 0.05, 0.04],
-						],
-						s,
-					),
-				},
-				// 太阳穴中上大波浪（浅灰）
-				{
-					color: EINSTEIN_MID,
-					segs: 18,
-					ring: 10,
-					layer: "auto",
+					segs: 14,
+					layer: "back",
 					order: 2,
 					pts: mirrorNodes(
 						[
-							[0.86, -0.48, 0.18, 0.26, 0.2],
-							[1.24, -0.62, 0.08, 0.26, 0.2],
-							[1.56, -0.58, -0.02, 0.19, 0.15],
-							[1.76, -0.78, -0.08, 0.05, 0.04],
+							[0.96, -0.82, -0.1, 0.26, 0.2],
+							[1.34, -0.96, -0.16, 0.19, 0.15],
+							[1.58, -1.18, -0.22, 0.06, 0.05],
 						],
 						s,
 					),
-				},
-				// 耳侧横甩亮白波浪（最长最抢眼）
-				{
-					color: EINSTEIN_BRIGHT,
-					segs: 18,
-					ring: 10,
-					layer: "auto",
-					order: 3,
-					pts: mirrorNodes(
-						[
-							[0.96, -0.02, 0.18, 0.26, 0.2],
-							[1.34, -0.08, 0.1, 0.27, 0.2],
-							[1.68, 0.1, 0.0, 0.22, 0.16],
-							[1.92, 0.28, -0.08, 0.05, 0.04],
-						],
-						s,
-					),
-				},
-				// 耳下灰白外卷发束
-				{
+				}),
+			),
+			...SIDES.map(
+				(s): TubeSpec => ({
 					color: EINSTEIN_MID,
-					segs: 16,
-					ring: 10,
+					segs: 14,
 					layer: "back",
 					order: 1,
 					pts: mirrorNodes(
 						[
-							[0.92, 0.36, -0.05, 0.24, 0.19],
-							[1.28, 0.46, -0.14, 0.24, 0.18],
-							[1.56, 0.66, -0.2, 0.17, 0.13],
-							[1.64, 0.92, -0.24, 0.05, 0.04],
+							[1.16, -0.16, -0.14, 0.24, 0.19],
+							[1.56, -0.26, -0.2, 0.17, 0.13],
+							[1.82, -0.06, -0.24, 0.055, 0.045],
 						],
 						s,
 					),
-				},
-				// 后排上层浅灰炸毛（补足顶部丰满感）
-				{
-					color: EINSTEIN_BACK,
-					segs: 16,
-					ring: 10,
-					layer: "back",
-					order: 0,
-					pts: mirrorNodes(
-						[
-							[0.36, -0.96, -0.22, 0.28, 0.22],
-							[0.72, -1.28, -0.28, 0.26, 0.2],
-							[1.06, -1.44, -0.32, 0.17, 0.14],
-							[1.18, -1.62, -0.34, 0.05, 0.04],
-						],
-						s,
-					),
-				},
-				// 后排侧下灰毛
-				{
-					color: EINSTEIN_BACK,
-					segs: 16,
-					ring: 10,
-					layer: "back",
-					order: 0,
-					pts: mirrorNodes(
-						[
-							[0.86, 0.54, -0.34, 0.22, 0.18],
-							[1.16, 0.78, -0.38, 0.2, 0.16],
-							[1.28, 1.02, -0.4, 0.12, 0.1],
-							[1.14, 1.14, -0.4, 0.04, 0.04],
-						],
-						s,
-					),
-				},
-			]),
-		],
-		patches: [
-			// 宽厚、边缘云朵波浪状的白色大胡子
-			{
-				color: EINSTEIN_BRIGHT,
-				lon: 0.64,
-				top: [0.34, 0.08],
-				bottom: [0.64, -0.04],
-				thick: 0.15,
-				topScallop: [0.035, 3],
-				bottomScallop: [0.045, 5],
-				res: [12, 36],
-			},
+				}),
+			),
 		],
 	},
 
@@ -468,41 +425,41 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		offsetY: 4,
 		shell: {
 			color: TURBAN_BLUE_DARK,
-			front: 0.78,
+			front: 0.82,
 			temple: 0.85,
 			partV: 0.14,
-			thick: 0.15,
+			thick: 0.16,
 			rim: 0.14,
 		},
 		blobs: [
-			// 头巾顶部饱满圆润的包裹隆起
-			{ color: TURBAN_BLUE, c: [0.08, -0.58, -0.18], r: [1.14, 0.76, 1.08], layer: "auto", order: 0, res: [16, 32] },
-			// 标志性亮面大珍珠（带高光点！）
+			// 头巾顶部饱满圆润的包裹隆起（固定在头后层，低头时绝不压脸）
+			{ color: TURBAN_BLUE, c: [0.06, -0.62, -0.22], r: [1.14, 0.8, 1.06], soft: true, layer: "back", order: 0 },
+			// 标志性亮面大珍珠（带高光点！略外移避免转头贴进下颌）
 			{
 				color: "#e6e5df",
-				c: [0.96, 0.96, 0.24],
+				c: [1.0, 0.95, 0.22],
 				r: [0.165, 0.17, 0.165],
 				layer: "auto",
 				order: 6,
 				glossy: true,
-				res: [14, 20],
+				soft: true,
 			},
 		],
 		tubes: [
-			// 交叉缠绕布带 1：从左太阳穴斜向右上方，再绕到右耳侧下垂（最标志性的斜褶！）
+			// 交叉缠绕布带 1：从左太阳穴斜向右上方，再绕到右耳侧下垂（wrap 按深度防转头穿模）
 			{
 				color: TURBAN_BLUE,
 				segs: 24,
 				ring: 12,
-				layer: "front",
+				layer: "wrap",
 				order: 2,
 				pts: [
 					[-1.12, -0.05, 0.34, 0.2, 0.12],
-					[-0.78, -0.68, 0.74, 0.24, 0.13],
-					[-0.08, -0.88, 0.86, 0.26, 0.14],
-					[0.64, -0.64, 0.76, 0.26, 0.14],
-					[1.1, -0.14, 0.44, 0.24, 0.15],
-					[1.06, 0.44, 0.22, 0.2, 0.14],
+					[-0.78, -0.68, 0.76, 0.24, 0.13],
+					[-0.08, -0.88, 0.88, 0.26, 0.14],
+					[0.64, -0.64, 0.78, 0.26, 0.14],
+					[1.12, -0.14, 0.44, 0.24, 0.15],
+					[1.08, 0.44, 0.22, 0.2, 0.14],
 				],
 			},
 			// 交叉缠绕布带 2：从左额下沿斜向右上方交叉叠压
@@ -510,13 +467,13 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				color: "#3d7fc2",
 				segs: 22,
 				ring: 12,
-				layer: "front",
+				layer: "wrap",
 				order: 3,
 				pts: [
-					[-1.08, 0.22, 0.26, 0.19, 0.12],
-					[-0.64, -0.44, 0.82, 0.23, 0.13],
-					[0.14, -0.78, 0.84, 0.24, 0.13],
-					[0.86, -0.58, 0.58, 0.23, 0.13],
+					[-1.08, 0.22, 0.28, 0.19, 0.12],
+					[-0.64, -0.44, 0.84, 0.23, 0.13],
+					[0.14, -0.78, 0.86, 0.24, 0.13],
+					[0.86, -0.58, 0.6, 0.23, 0.13],
 					[1.18, -0.04, 0.16, 0.21, 0.14],
 				],
 			},
@@ -525,14 +482,14 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				color: TURBAN_BLUE_DARK,
 				segs: 22,
 				ring: 12,
-				layer: "front",
+				layer: "wrap",
 				order: 1,
 				pts: [
-					[-0.92, -0.66, 0.28, 0.24, 0.16],
-					[-0.26, -1.1, 0.42, 0.28, 0.18],
-					[0.48, -1.04, 0.36, 0.28, 0.18],
-					[1.06, -0.56, 0.12, 0.26, 0.17],
-					[1.16, 0.12, -0.06, 0.22, 0.16],
+					[-0.94, -0.66, 0.28, 0.24, 0.16],
+					[-0.26, -1.1, 0.44, 0.28, 0.18],
+					[0.48, -1.04, 0.38, 0.28, 0.18],
+					[1.08, -0.56, 0.12, 0.26, 0.17],
+					[1.18, 0.12, -0.06, 0.22, 0.16],
 				],
 			},
 			// 右侧垂下的宽大金黄色布巾（双褶并行，呈现自然垂坠布褶！）
@@ -572,9 +529,9 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				layer: "auto",
 				order: 5,
 				pts: [
-					[1.04, 0.56, 0.24, 0.028, 0.028],
-					[0.99, 0.76, 0.24, 0.026, 0.026],
-					[0.96, 0.88, 0.24, 0.024, 0.024],
+					[1.06, 0.56, 0.22, 0.028, 0.028],
+					[1.02, 0.76, 0.22, 0.026, 0.026],
+					[1.0, 0.88, 0.22, 0.024, 0.024],
 				],
 			},
 		],
@@ -590,8 +547,8 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		shell: { color: GINGER_MID, front: 0.98, temple: 0.72, thick: 0.1 },
 		blobs: [
 			// 背后橙红蓬松卷发底衬
-			{ color: GINGER_DARK, c: [0, 0.08, -0.48], r: [1.22, 0.92, 0.68], layer: "back", res: [14, 24] },
-			// 宽大柔和下垂的编织草帽帽檐
+			{ color: GINGER_DARK, c: [0, 0.08, -0.48], r: [1.22, 0.92, 0.68], soft: true, layer: "back" },
+			// 宽大柔和下垂的编织草帽帽檐（wrap：后半帽檐退到头后，前半盖在额前，绝不穿模）
 			{
 				color: STRAW,
 				c: [0, -0.62, 0.02],
@@ -599,7 +556,7 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				e: [0.36, 1],
 				droop: 0.24,
 				tilt: -0.05,
-				layer: "front",
+				layer: "wrap",
 				order: 10,
 				pattern: "straw",
 				res: [14, 56],
@@ -612,128 +569,97 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				e: [0.68, 1],
 				half: true,
 				tilt: -0.05,
-				layer: "front",
+				layer: "wrap",
 				order: 11,
 				pattern: "straw",
 				res: [16, 44],
 			},
+			// 两侧帽檐下蓬松外翻的火橙卷发（同色软团重叠成一簇）
+			...puffPairs(
+				[
+					[0.98, -0.44, 0.16, 0.3, GINGER_BRIGHT],
+					[1.14, -0.1, 0.02, 0.31, GINGER_BRIGHT],
+					[1.1, 0.26, -0.1, 0.28, GINGER_MID],
+					[0.98, 0.54, -0.18, 0.24, GINGER_MID],
+				],
+				"back",
+				1,
+			),
+			// 卷曲络腮胡：沿下颌一圈重叠的毛团
+			puffAt(GINGER_BRIGHT, [-1.26, 0.68, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [-1.01, 0.79, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [-0.76, 0.87, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [-0.50, 0.93, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [-0.25, 0.97, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [0.00, 0.98, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [0.25, 0.97, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [0.50, 0.93, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [0.76, 0.87, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [1.01, 0.79, 1.02], [0.2, 0.16, 0.09], 1),
+			puffAt(GINGER_BRIGHT, [1.26, 0.68, 1.02], [0.2, 0.16, 0.09], 1),
 		],
 		tubes: [
-			// 额前帽檐下探出的 4 缕卷曲火橙色刘海
+			// 额前帽檐下探出的 4 缕卷曲火橙色刘海（wrap 按深度防侧面穿模）
 			{
 				color: GINGER_BRIGHT,
 				segs: 14,
 				ring: 9,
-				layer: "front",
+				layer: "wrap",
 				order: 3,
 				pts: [
-					[-0.58, -0.64, 0.8, 0.16, 0.11],
-					[-0.74, -0.44, 0.86, 0.14, 0.1],
-					[-0.64, -0.26, 0.9, 0.05, 0.04],
+					[-0.58, -0.64, 0.82, 0.16, 0.11],
+					[-0.74, -0.44, 0.88, 0.14, 0.1],
+					[-0.64, -0.26, 0.92, 0.05, 0.04],
 				],
 			},
 			{
 				color: GINGER_BRIGHT,
 				segs: 14,
 				ring: 9,
-				layer: "front",
+				layer: "wrap",
 				order: 4,
 				pts: [
-					[-0.26, -0.68, 0.92, 0.17, 0.11],
-					[-0.38, -0.44, 0.97, 0.14, 0.09],
-					[-0.48, -0.28, 0.96, 0.045, 0.04],
+					[-0.26, -0.68, 0.94, 0.17, 0.11],
+					[-0.38, -0.44, 0.99, 0.14, 0.09],
+					[-0.48, -0.28, 0.98, 0.045, 0.04],
 				],
 			},
 			{
 				color: GINGER_MID,
 				segs: 14,
 				ring: 9,
-				layer: "front",
+				layer: "wrap",
 				order: 4,
 				pts: [
-					[0.06, -0.68, 0.94, 0.16, 0.11],
-					[-0.08, -0.46, 1.0, 0.13, 0.09],
-					[-0.22, -0.34, 1.0, 0.045, 0.04],
+					[0.06, -0.68, 0.96, 0.16, 0.11],
+					[-0.08, -0.46, 1.02, 0.13, 0.09],
+					[-0.22, -0.34, 1.02, 0.045, 0.04],
 				],
 			},
 			{
 				color: GINGER_BRIGHT,
 				segs: 14,
 				ring: 9,
-				layer: "front",
+				layer: "wrap",
 				order: 3,
 				pts: [
-					[0.44, -0.64, 0.84, 0.17, 0.11],
-					[0.64, -0.44, 0.86, 0.14, 0.1],
-					[0.48, -0.28, 0.92, 0.045, 0.04],
+					[0.44, -0.64, 0.86, 0.17, 0.11],
+					[0.64, -0.44, 0.88, 0.14, 0.1],
+					[0.48, -0.28, 0.94, 0.045, 0.04],
 				],
 			},
-			// 两侧帽檐下蓬松外翻的卷发簇（S 形波浪 + 外翘发梢，完全告别串珠！）
-			...SIDES.flatMap((s): TubeSpec[] => [
-				// 鬓角主卷发
-				{
-					color: GINGER_BRIGHT,
-					segs: 16,
-					ring: 10,
-					layer: "auto",
-					order: 3,
-					pts: mirrorNodes(
-						[
-							[0.86, -0.52, 0.42, 0.22, 0.18],
-							[1.16, -0.32, 0.34, 0.24, 0.19],
-							[1.36, -0.14, 0.22, 0.18, 0.14],
-							[1.46, -0.24, 0.16, 0.05, 0.04],
-						],
-						s,
-					),
-				},
-				// 中段大卷发
-				{
-					color: GINGER_MID,
-					segs: 16,
-					ring: 10,
-					layer: "auto",
-					order: 2,
-					pts: mirrorNodes(
-						[
-							[0.94, -0.24, 0.24, 0.24, 0.19],
-							[1.24, 0.02, 0.16, 0.25, 0.2],
-							[1.4, 0.24, 0.06, 0.19, 0.15],
-							[1.52, 0.18, 0.0, 0.05, 0.04],
-						],
-						s,
-					),
-				},
-				// 下段卷发（贴合下颌线与胡须自然衔接）
-				{
-					color: GINGER_DARK,
-					segs: 16,
-					ring: 10,
-					layer: "back",
-					order: 1,
-					pts: mirrorNodes(
-						[
-							[0.96, 0.06, -0.04, 0.24, 0.19],
-							[1.22, 0.36, -0.08, 0.24, 0.19],
-							[1.3, 0.64, -0.12, 0.17, 0.14],
-							[1.16, 0.78, -0.12, 0.05, 0.04],
-						],
-						s,
-					),
-				},
-			]),
 		],
 		patches: [
-			// 沿下颌线包裹下巴的毛绒锯齿状火橙络腮胡（与参考图一致，不画多余八字胡）
+			// 沿下颌线包裹下巴的火橙络腮胡底（边缘只轻微起伏，卷曲感交给上面的软团）
 			{
-				color: GINGER_BRIGHT,
-				lon: 1.48,
-				top: [0.58, -0.36],
-				bottom: [1.34, -0.42],
-				thick: 0.14,
-				topScallop: [0.075, 11],
-				bottomScallop: [0.05, 10],
-				res: [12, 44],
+				color: GINGER_MID,
+				lon: 1.46,
+				top: [0.6, -0.36],
+				bottom: [1.3, -0.4],
+				thick: 0.12,
+				topScallop: [0.03, 9],
+				bottomScallop: [0.03, 8],
+				res: [10, 36],
 			},
 		],
 	},
@@ -767,7 +693,7 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 		offsetY: 40,
 		shell: { color: LINCOLN_HAIR, front: 0.96, temple: 0.78, thick: 0.1 },
 		blobs: [
-			// 厚实微卷的高礼帽帽檐（高分段无棱面）
+			// 厚实微卷的高礼帽帽檐（wrap：后半帽檐退到头后，前半盖在额前，绝不穿模）
 			{
 				color: LINCOLN_HAT,
 				c: [0, -0.82, 0.02],
@@ -775,7 +701,7 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				e: [0.42, 1],
 				droop: 0.07,
 				tilt: -0.05,
-				layer: "front",
+				layer: "wrap",
 				order: 10,
 				res: [12, 48],
 			},
@@ -787,7 +713,7 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				e: [0.16, 1],
 				taper: -0.12,
 				tilt: -0.05,
-				layer: "front",
+				layer: "wrap",
 				order: 11,
 				res: [16, 48],
 			},
@@ -798,47 +724,20 @@ export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
 				r: [0.855, 0.17, 0.795],
 				e: [0.22, 1],
 				tilt: -0.05,
-				layer: "front",
+				layer: "wrap",
 				order: 12,
 				res: [10, 48],
 			},
-		],
-		tubes: [
-			// 两侧帽檐下探出的柔和鬓发，自然向下汇入络腮胡
-			...SIDES.flatMap((s): TubeSpec[] => [
-				{
-					color: LINCOLN_HAIR,
-					segs: 16,
-					ring: 10,
-					layer: "auto",
-					order: 3,
-					pts: mirrorNodes(
-						[
-							[0.86, -0.62, 0.36, 0.2, 0.14],
-							[1.1, -0.22, 0.28, 0.23, 0.16],
-							[1.14, 0.22, 0.2, 0.22, 0.16],
-							[1.04, 0.56, 0.16, 0.14, 0.11],
-						],
-						s,
-					),
-				},
-				{
-					color: "#221d1a",
-					segs: 14,
-					ring: 10,
-					layer: "back",
-					order: 2,
-					pts: mirrorNodes(
-						[
-							[0.94, -0.5, 0.06, 0.22, 0.16],
-							[1.18, -0.06, -0.02, 0.24, 0.17],
-							[1.22, 0.38, -0.06, 0.19, 0.14],
-							[1.1, 0.68, -0.08, 0.08, 0.07],
-						],
-						s,
-					),
-				},
-			]),
+			// 帽檐下两侧蓬松的鬓发（同色重叠），向下汇入络腮胡
+			...puffPairs(
+				[
+					[0.9, -0.56, 0.1, 0.3, LINCOLN_HAIR],
+					[1.02, -0.2, 0.0, 0.31, LINCOLN_HAIR],
+					[0.98, 0.16, -0.06, 0.28, LINCOLN_HAIR],
+				],
+				"back",
+				1,
+			),
 		],
 		patches: [
 			// 厚实、边缘柔和起伏的经典林肯络腮胡（无上唇胡，下唇处微凹）

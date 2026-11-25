@@ -19,7 +19,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private weak var presenter: UIViewController?
     private let container = UIView(frame: .zero)
     private var timer: Timer?
-    private var lastSnapshot = ""
+    private var lastSegmentBytes: [String: Data] = [:]
+    private var snapshotPrimed = false
     private var polling = false
     /// 本次登录的验证地址（浏览器关掉后「重新打开」用）。
     private var loginURL: URL?
@@ -919,18 +920,35 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     }
 
     private func fetchSnapshot() {
-        IPCClient.shared.snapshot { [weak self] result in
+        IPCClient.shared.snapshotDict { [weak self] result in
             guard let self else { return }
             self.polling = false
-            if case .success(let json) = result {
+            if case .success(var obj) = result {
                 self.deliverNotifications()
                 // health / location 不是 CLI 的数据源（HealthKit 与 CoreLocation
-                // 都在本壳），把它们的真实连接态（本壳的标记）注进快照的
-                // connectors 段，模块重启后也能看到正确状态。解析失败就原样透传。
-                let json = Self.injectHostConnectors(json)
-                if json != self.lastSnapshot {
-                    self.lastSnapshot = json
-                    self.ctx.emit("snapshot", json)
+                // 都在本壳），直接注入字典的 connectors 段，零额外 JSON 反序列化。
+                Self.injectHostConnectors(&obj)
+                var changed: [String: Any] = [:]
+                for (key, value) in obj {
+                    let segData = (try? JSONSerialization.data(
+                        withJSONObject: [key: value], options: [.sortedKeys]
+                    )) ?? Data()
+                    if self.lastSegmentBytes[key] != segData {
+                        self.lastSegmentBytes[key] = segData
+                        changed[key] = value
+                    }
+                }
+                if !self.snapshotPrimed {
+                    self.snapshotPrimed = true
+                    if let data = try? JSONSerialization.data(withJSONObject: obj),
+                       let json = String(data: data, encoding: .utf8) {
+                        self.ctx.emit("snapshot", json)
+                    }
+                } else if !changed.isEmpty {
+                    if let data = try? JSONSerialization.data(withJSONObject: changed),
+                       let json = String(data: data, encoding: .utf8) {
+                        self.ctx.emit("snapshotDelta", json)
+                    }
                 } else {
                     self.ctx.emit(
                         "heartbeat",
@@ -941,12 +959,9 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         }
     }
 
-    /// 快照 connectors 段注入/覆盖本壳持有的两项（连接态以本壳的标记为准）：
+    /// 快照 connectors 段原地注入/覆盖本壳持有的两项（连接态以本壳的标记为准）：
     /// `health`（P1.12）与 `location`（ADR-0043）。
-    private static func injectHostConnectors(_ json: String) -> String {
-        guard
-            var obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
-        else { return json }
+    private static func injectHostConnectors(_ obj: inout [String: Any]) {
         var connectors = (obj["connectors"] as? [String: Any]) ?? [:]
         var list = (connectors["connectors"] as? [[String: Any]]) ?? []
         let entries: [[String: Any]] = [
@@ -963,7 +978,5 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         }
         connectors["connectors"] = list
         obj["connectors"] = connectors
-        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return json }
-        return String(data: data, encoding: .utf8) ?? json
     }
 }

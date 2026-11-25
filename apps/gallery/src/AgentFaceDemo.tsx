@@ -23,7 +23,6 @@ export function AgentFaceDemo() {
 	const animated3d = signal(true);
 	const blinks = signal(0);
 	const character = signal<AgentCharacterId>("monalisa");
-	const face3d = signal<"sticker" | "contour">("sticker");
 	const sticker = signal<AgentStickerId>("neutral");
 
 	const pill = (label: string, active: boolean, onPress: () => void) => (
@@ -106,8 +105,6 @@ export function AgentFaceDemo() {
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x5, alignItems: "center" }}>
 					<AgentHead3D
 						size={220}
-						expression={expression()}
-						face={face3d()}
 						sticker={sticker()}
 						character={character()}
 						animated={animated3d()}
@@ -115,16 +112,10 @@ export function AgentFaceDemo() {
 					/>
 					<View style={{ gap: space.x2, maxWidth: 320 }}>
 						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-							{pill("贴纸五官", face3d() === "sticker", () => face3d.set("sticker"))}
-							{pill("2D 眼廓", face3d() === "contour", () => face3d.set("contour"))}
+							{AGENT_STICKERS.map((st) =>
+								pill(st.label, sticker() === st.id, () => sticker.set(st.id)),
+							)}
 						</View>
-						{face3d() === "sticker" ? (
-							<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-								{AGENT_STICKERS.map((st) =>
-									pill(st.label, sticker() === st.id, () => sticker.set(st.id)),
-								)}
-							</View>
-						) : null}
 						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
 							{AGENT_CHARACTERS.map((c) =>
 								pill(c.label, character() === c.id, () => character.set(c.id)),
@@ -136,7 +127,7 @@ export function AgentFaceDemo() {
 							{pill("眨眼", false, () => blinks.set(blinks() + 1))}
 						</View>
 						<Text style={{ fontSize: text.xs.size, color: color.mutedForeground }}>
-							贴纸逐点包裹在头部曲面上，转头会随角度畸变；拖动可旋转。「2D 眼廓」与上方 2D 面板同步。
+							表情是平面贴图，逐点包裹在头部曲面上，转头会随角度透视；拖动可旋转。
 						</Text>
 					</View>
 				</View>
@@ -144,8 +135,6 @@ export function AgentFaceDemo() {
 					{AGENT_CHARACTERS.filter((c) => c.id !== "none").map((c) => (
 						<AgentHead3D
 							size={72}
-							expression={expression()}
-							face={face3d()}
 							sticker={sticker()}
 							character={c.id}
 							animated={animated3d()}

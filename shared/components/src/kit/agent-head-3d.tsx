@@ -1,41 +1,33 @@
-// AgentHead3D — 2D `AgentFace` 空白脸的 3D 复刻：头、脸与可选人物造型（`character`）。
+// AgentHead3D — 2D `AgentFace` 空白脸的 3D 复刻：头、贴图表情与可选人物造型（`character`）。
 //
-// 头部是一张参数化网格（经纬 26×48）：单位球先做超椭球「软化」，再按高度塑形——
-// 额头略收、下脸颊鼓起、下巴平滑压扁、正脸微平，得到与肖像空白脸一致的「麻薯脸」轮廓。
-// 网格只在模块加载时生成一次；每帧只做旋转 + 透视投影 + 背面剔除 + 视空间打光，
-// 按量化后的明暗色阶把四边形合并进少量 Path2D 一次填充（每帧 ≤ SHADES 次 fill）。
+// 头部：参数化「麻薯脸」曲面（超椭球软化 + 下脸颊鼓起 + 下巴压扁），比例与 2D 肖像一致
+// （略高于宽）。皮肤不再逐面着色：每帧只把低分辨率顶点投影一遍，按角度分桶取外轮廓，
+// 用二次曲线连成光滑剪影，再用一次径向渐变填充——没有面片棱角、没有色阶断层，
+// 每帧只 1 次 fill。不画腮红、不画高光。
 //
-// 眼睛与 2D 版共用同一份表情数据（`agent-face-data`）：每套 2×48 点眼廓先按 2D 版的
-// 规则水平镜像（朝左看）、居中、去倾斜，再按经纬贴到同一个头部曲面上，所以转头时
-// 眼睛随脸面自然收窄、变形。
+// 表情：`agent-face-stickers` 的平面贴图（白眼白 + 黑瞳孔 + 眉 / 嘴）。贴图多边形逐点按
+// 「弧长」包裹到头部曲面再投影，转头时随曲率自然透视；静止部件的包裹结果按部件缓存，
+// 只有瞳孔（随视线平移）与眨眼 / 切换时的压扁需要逐帧重算。
 //
-// 人物造型（`character`，数据见 `agent-head-characters`）只用三种简单体素：贴头的发壳、
-// 超椭球（蓬发 / 帽子 / 耳环）、贴在脸上的胡子片，统一四阶卡通着色，不画细节，
-// 只抓「一眼认出」的特征。绘制顺序：发壳内壁 → 头后体素（远到近）→ 头 → 五官 →
-// 胡子片 → 发壳外壁 → 头前体素（远到近）。每个体素都是凸的或贴头的壳，按体素
-// 排序即可，无需逐面深度排序，仍按色阶合批。
-//
-// 五官有两套（`face`）：
-// - `"sticker"`（默认）：`agent-face-stickers` 的 10 套卡通贴纸。贴纸是平面 UV 多边形，
-//   按「弧长」逐点包裹到头部曲面（u, v → 经度, 纬度），再与头部同一套旋转 + 透视投影，
-//   所以侧转时近侧变宽、远侧被压扁，低头 / 抬头时上下也随之畸变——和真贴纸贴在球面上一致。
-//   切换贴纸走一次「闭眼 → 睁眼」过渡（旧贴纸纵向收拢、新贴纸展开）。
-// - `"contour"`：与 2D 版共用的 20 套眼廓，逐点插值变形。
+// 人物造型（数据见 `agent-head-characters`）：贴头的发壳、超椭球（帽子 / 发团 / 珍珠）、
+// 样条管道（发束 / 布褶 / 金边）与脸上的软垫（胡子）。`soft` 超椭球（蓬松发团、珍珠等）
+// 与皮肤一样走「剪影 + 径向渐变」；其余部件按哑光搪胶色阶合批填充。网格分辨率整体
+// 乘 `DETAIL`，小尺寸（< `LOD_SIZE`）再降一档。绘制顺序：发壳内壁 → 头后部件（远到近）→
+// 头 → 贴图表情 → 胡子 → 发壳外壁 → 头前部件（远到近）。
 //
 // 动效（`animated`，默认开；reduceMotion 下自动静止）：呼吸浮动、自主环视、自然眨眼、
-// 表情切换时的轻微点头；`interactive` 时可拖动旋转，松手弹回。
+// 切换贴图时的轻微点头；`interactive` 时可拖动旋转，松手弹回。物理每帧积分，重绘限制在
+// `FRAME_MS`（约 30 fps）。
 
 import {
 	Canvas,
 	PanResponder,
-	Path2D,
 	View,
 	effect,
 	reduceMotion,
 	signal,
 	type CanvasRenderingContext2D,
 } from "nsh";
-import { AGENT_EXPRESSIONS, AGENT_FACE_IDS, type AgentRing } from "./agent-face-data";
 import {
 	STICKER_EYE_LINE,
 	STICKER_GAZE_RANGE,
@@ -61,15 +53,6 @@ const HEAD_R = 80;
 /** 带人物造型时的头部半径。 */
 const DRESSED_HEAD_R = 72;
 const CAM = 4.2;
-const INK = "#2a1a12";
-
-/** 眼廓 229 视口里 1 弧度对应的像素数（与 2D 版 R 一致）。 */
-const EYE_R = 105;
-/** 眼廓整体缩放：对齐 2D 肖像里眼距 ≈ 脸宽 40% 的比例。 */
-const EYE_SCALE = 0.82;
-/** 眼线所在纬度（略高于脸中线，与 2D 版锚点 0.42 一致）。 */
-const EYE_LAT = -0.1;
-const MORPH_MS = 380;
 
 /** 贴纸 UV 半径 1 对应的曲面弧长（头部半径为 1）。 */
 const STICKER_SCALE = 0.74;
@@ -79,10 +62,6 @@ const STICKER_LAT = 0.14;
 const SWAP_MS = 260;
 const STICKER_WHITE = "#fffdf8";
 const STICKER_INK = "#221a16";
-/** 腮红：贴纸 UV 中心 [±u, v] 与半轴，叠加在脸上。 */
-const BLUSH_UV: readonly [number, number] = [0.58, 0.26];
-const BLUSH_R: readonly [number, number] = [0.15, 0.075];
-const BLUSH_COLOR = "rgba(240,140,130,0.35)";
 
 /**
  * 视线：黑眼珠领先于头部转向（眼睛先到、头后到），归一化到 -1..1 后乘
@@ -101,26 +80,65 @@ const BASE_YAW = -0.22;
 const BASE_PITCH = -0.03;
 const BASE_ROLL = 0.1;
 
-/** 头部横向加宽（Q 版公仔比例）。 */
-const HEAD_W = 1.06;
+/** 头部宽 / 高比例：2D 肖像里的脸略高于宽。 */
+const HEAD_W = 0.93;
+const HEAD_H = 1.08;
 
-const NLAT = 26;
-const NLON = 48;
-/** 量化色阶数：每帧最多这么多次 fill。 */
-const SHADES = 40;
+/** 头部剪影采样网格（只取顶点，不再逐面着色）。 */
+const NLAT = 22;
+const NLON = 32;
+/** 剪影角度分桶数（= 轮廓控制点数）。 */
+const BINS = 36;
 /** 四边形向中心外扩比例，盖住相邻面之间的抗锯齿细缝。 */
-const QUAD_GROW = 1.1;
+const QUAD_GROW = 1.08;
+
+/** 网格分辨率整体系数（相对造型数据里写的分辨率）。 */
+const DETAIL = 0.85;
+/** 小于这个尺寸（逻辑 px）再降一档细节。 */
+const LOD_SIZE = 120;
+const LOD_SMALL = 0.58;
+/** 动画重绘间隔（ms）：物理仍逐帧积分，画面约 24 fps（兼顾顺滑与低功耗）。 */
+const FRAME_MS = 1000 / 24;
+
+/** 全局共享 rAF 调度器：多个 3D 头像共用同一条动画帧回调，避免同时挂多条 rAF。 */
+const activeTickers = new Set<(now: number) => void>();
+let sharedRaf = 0;
+function runSharedRaf(now: number) {
+	sharedRaf = 0;
+	for (const fn of activeTickers) fn(now);
+	if (activeTickers.size > 0) sharedRaf = requestAnimationFrame(runSharedRaf);
+}
+function registerTicker(fn: (now: number) => void): () => void {
+	activeTickers.add(fn);
+	if (sharedRaf === 0) sharedRaf = requestAnimationFrame(runSharedRaf);
+	return () => {
+		activeTickers.delete(fn);
+		if (activeTickers.size === 0 && sharedRaf !== 0) {
+			cancelAnimationFrame(sharedRaf);
+			sharedRaf = 0;
+		}
+	};
+}
+
+/** 皮肤径向渐变：受光中心 → 边缘（哑光、低对比，无高光）。 */
+const SKIN_STOPS: readonly (readonly [number, string])[] = [
+	[0, "#ffe6b6"],
+	[0.42, "#fddaa2"],
+	[0.78, "#f6c891"],
+	[1, "#eab27f"],
+];
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 const spow = (v: number, p: number) => (v < 0 ? -Math.pow(-v, p) : Math.pow(v, p));
+/** 分辨率乘细节系数后取整（不低于 `min`）。 */
+const res = (n: number, lod: number, min = 3) => Math.max(min, Math.round(n * lod));
 
 // ---------------------------------------------------------------------------
 // 头部曲面（模型空间：x 向右、y 向下、z 朝镜头）
 // ---------------------------------------------------------------------------
 
 type Vec3 = [number, number, number];
-
 
 /** 经纬 → 头部曲面点。`lift` > 1 时沿径向略微抬起（贴眼睛用）。 */
 function headPoint(lon: number, lat: number, lift = 1): Vec3 {
@@ -138,7 +156,7 @@ function headPoint(lon: number, lat: number, lift = 1): Vec3 {
 	// 下巴平滑压扁（导数连续，无折痕）。
 	const t = y - 0.6;
 	if (t > 0) y -= (0.4 * t * t) / (t + 0.12);
-	y *= 1.04;
+	y *= HEAD_H;
 	// Q 版公仔头：整体略宽。
 	x *= HEAD_W;
 	return [x * lift, y * lift, z * lift];
@@ -155,6 +173,8 @@ interface Mesh {
 	/** 每个四边形的外法线与中心（模型空间），各 3 个分量平铺。 */
 	normals: Float64Array;
 	centers: Float64Array;
+	/** 顶点法线（相邻面法线平均，模型空间），用于平滑着色。 */
+	vnormals: Float64Array;
 }
 
 /** 规则网格：`rows × cols` 个四边形，顶点由 `at(row, col)` 给出（行 = 由上到下，列 = 由左到右）。 */
@@ -218,8 +238,25 @@ function buildMesh(
 			centers.push(qx, qy, qz);
 		}
 	}
+	// 顶点法线：把每个面的法线累加到它的 4 个顶点上再归一化（Gouraud 式平滑）。
+	const vnormals = new Float64Array(verts.length);
+	for (let q = 0; q < quads.length / 4; q++) {
+		for (let k = 0; k < 4; k++) {
+			const vi = quads[q * 4 + k]! * 3;
+			vnormals[vi] += normals[q * 3]!;
+			vnormals[vi + 1] += normals[q * 3 + 1]!;
+			vnormals[vi + 2] += normals[q * 3 + 2]!;
+		}
+	}
+	for (let i = 0; i < vnormals.length; i += 3) {
+		const l = Math.hypot(vnormals[i]!, vnormals[i + 1]!, vnormals[i + 2]!) || 1;
+		vnormals[i] /= l;
+		vnormals[i + 1] /= l;
+		vnormals[i + 2] /= l;
+	}
 	return {
 		verts,
+		vnormals,
 		quads: new Uint16Array(quads),
 		rows: new Uint16Array(qRows),
 		cols: new Uint16Array(qCols),
@@ -228,21 +265,55 @@ function buildMesh(
 	};
 }
 
-const MESH = buildMesh(NLAT, NLON, (i, j) =>
-	headPoint(-Math.PI + (2 * Math.PI * j) / NLON, -Math.PI / 2 + (Math.PI * i) / NLAT),
-);
+
+/** 头部剪影采样点（模型空间，按 [x,y,z] 平铺）。 */
+const HEAD_VERTS: Float64Array = (() => {
+	const out = new Float64Array((NLAT + 1) * NLON * 3);
+	let k = 0;
+	for (let i = 0; i <= NLAT; i++) {
+		const lat = -Math.PI / 2 + (Math.PI * i) / NLAT;
+		for (let j = 0; j < NLON; j++) {
+			const p = headPoint(-Math.PI + (2 * Math.PI * j) / NLON, lat);
+			out[k++] = p[0];
+			out[k++] = p[1];
+			out[k++] = p[2];
+		}
+	}
+	return out;
+})();
+
+/** 曲面 (lon, lat) 处的外法线（模型空间）。 */
+function surfaceNormal(lon: number, lat: number): Vec3 {
+	const p0 = headPoint(lon, lat);
+	const pl = headPoint(lon + 0.01, lat);
+	const pt = headPoint(lon, lat + 0.01);
+	const ux = pl[0] - p0[0];
+	const uy = pl[1] - p0[1];
+	const uz = pl[2] - p0[2];
+	const wx = pt[0] - p0[0];
+	const wy = pt[1] - p0[1];
+	const wz = pt[2] - p0[2];
+	// 外法线 = (∂/∂lon) × (∂/∂lat)（x 右 × y 下 = z 朝镜头）
+	const nx = uy * wz - uz * wy;
+	const ny = uz * wx - ux * wz;
+	const nz = ux * wy - uy * wx;
+	const l = Math.hypot(nx, ny, nz) || 1;
+	return [nx / l, ny / l, nz / l];
+}
 
 // ---------------------------------------------------------------------------
-// 人物造型：发壳 / 超椭球 / 脸部贴片 → 网格（数据见 `agent-head-characters`）
+// 人物造型：发壳 / 超椭球 / 管道 / 脸部软垫 → 网格（数据见 `agent-head-characters`）
 // ---------------------------------------------------------------------------
 
-const SHELL_NU = 64;
-const SHELL_NV = 24;
-const BLOB_RES: readonly [number, number] = [14, 24];
-const PATCH_NU = 36;
-const PATCH_NV = 10;
-/** 每个部件的搪胶色阶数。 */
-const VINYL_SHADES = 20;
+const SHELL_NU = 44;
+const SHELL_NV = 16;
+const BLOB_RES: readonly [number, number] = [10, 18];
+/** `soft` 超椭球只用来求剪影，分辨率可以很低。 */
+const SOFT_RES: readonly [number, number] = [7, 12];
+const PATCH_NU = 26;
+const PATCH_NV = 7;
+/** 每个部件的搪胶色阶数（高色阶避免低多边形色带）。 */
+const VINYL_SHADES = 36;
 
 const smooth = (a: number, b: number, x: number) => {
 	const t = clamp((x - a) / (b - a), 0, 1);
@@ -281,11 +352,10 @@ function shellPoint(h: ShellSpec, th: number, t: number): Vec3 {
 }
 
 /** 贴合发壳表面的发带网格（如蒙娜丽莎额前薄纱发带）。 */
-function buildShellBand(h: ShellSpec): Part | undefined {
+function buildShellBand(h: ShellSpec, cols: number): Part | undefined {
 	const b = h.band;
 	if (!b) return undefined;
-	const rows = 4;
-	const cols = SHELL_NU;
+	const rows = 3;
 	const mesh = buildMesh(rows, cols, (i, j) => {
 		const th = -Math.PI + (2 * Math.PI * j) / cols;
 		const a = Math.abs(th);
@@ -358,12 +428,49 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
 	);
 }
 
-/** 沿 3D 样条曲线扫掠变截面管道，用平行输运标架防扭转，保证外法线朝外。 */
-function buildTubeMesh(spec: TubeSpec): { mesh: Mesh; center: Vec3 } {
+/** 预计算纯椭球在模型空间中的三个正交半轴向量（用于解析投影，免建网格、绝对光滑）。 */
+function blobAxes(b: BlobSpec): [Vec3, Vec3, Vec3] {
+	const [rx, ry, rz] = b.r;
+	const xf = (x: number, y: number, z: number): Vec3 => {
+		if (b.tilt) {
+			const c = Math.cos(b.tilt);
+			const s = Math.sin(b.tilt);
+			const ny = y * c - z * s;
+			z = y * s + z * c;
+			y = ny;
+		}
+		if (b.roll) {
+			const c = Math.cos(b.roll);
+			const s = Math.sin(b.roll);
+			const nx = x * c - y * s;
+			y = x * s + y * c;
+			x = nx;
+		}
+		if (b.at) return surfaceFrame(b.at[0], b.at[1], x, y, z);
+		return [x, y, z];
+	};
+	return [xf(rx, 0, 0), xf(0, ry, 0), xf(0, 0, rz)];
+}
+
+/** 3D 样条丝带数据：只存脊线点与双截面轴向量，绘制时用二次贝塞尔直画光滑丝带（零低多边形棱角）。 */
+interface RibbonData {
+	/** 脊线点 [x,y,z] 平铺，长度 = n * 3。 */
+	pts: Float64Array;
+	/** 截面主轴 rx*B [x,y,z] 平铺，长度 = n * 3。 */
+	axisB: Float64Array;
+	/** 截面次轴 ry*N [x,y,z] 平铺，长度 = n * 3。 */
+	axisN: Float64Array;
+	/** 亮 / 本色 / 暗三色渐变。 */
+	colors: readonly [string, string, string];
+	/** 两端是否画圆头。 */
+	cap: boolean;
+}
+
+/** 沿 3D 样条曲线采样光滑丝带（仅 segs+1 个脊线点，零网格棱面、极省性能）。 */
+function buildTubeRibbon(spec: TubeSpec, lod: number): { ribbon: RibbonData; center: Vec3 } {
 	const pts = spec.pts;
 	const nCtrl = pts.length;
-	const segs = spec.segs ?? 16;
-	const ring = spec.ring ?? 10;
+	const segs = res(spec.segs ?? 18, lod, 6);
 	const cap = spec.cap !== false;
 
 	const sampleAt = (u: number): [number, number, number, number, number] => {
@@ -388,9 +495,10 @@ function buildTubeMesh(spec: TubeSpec): { mesh: Mesh; center: Vec3 } {
 		];
 	};
 
-	const samples = Array.from({ length: segs + 1 }, (_, i) => sampleAt(i / segs));
+	const n = segs + 1;
+	const samples = Array.from({ length: n }, (_, i) => sampleAt(i / segs));
 	const tangents: Vec3[] = [];
-	for (let i = 0; i <= segs; i++) {
+	for (let i = 0; i < n; i++) {
 		const a = samples[Math.max(0, i - 1)]!;
 		const b = samples[Math.min(segs, i + 1)]!;
 		const tx = b[0] - a[0];
@@ -400,11 +508,16 @@ function buildTubeMesh(spec: TubeSpec): { mesh: Mesh; center: Vec3 } {
 		tangents.push([tx / tl, ty / tl, tz / tl]);
 	}
 
-	// 右手系 (T, B, N)：B = normalize(T × ref), N = T × B，确保网格外法线严格朝外。
-	const framesB: Vec3[] = [];
-	const framesN: Vec3[] = [];
+	const outPts = new Float64Array(n * 3);
+	const axisB = new Float64Array(n * 3);
+	const axisN = new Float64Array(n * 3);
 	const ref0 = spec.flatAxis ?? [0, 0, 1];
-	for (let i = 0; i <= segs; i++) {
+	let prevB: Vec3 = [1, 0, 0];
+	let cx = 0;
+	let cy = 0;
+	let cz = 0;
+	for (let i = 0; i < n; i++) {
+		const s = samples[i]!;
 		const T = tangents[i]!;
 		let B: Vec3;
 		if (i === 0) {
@@ -416,64 +529,49 @@ function buildTubeMesh(spec: TubeSpec): { mesh: Mesh; center: Vec3 } {
 			const bl = Math.hypot(bx, by, bz) || 1;
 			B = [bx / bl, by / bl, bz / bl];
 		} else {
-			const prev = framesB[i - 1]!;
-			const d = prev[0] * T[0] + prev[1] * T[1] + prev[2] * T[2];
-			const bx = prev[0] - d * T[0];
-			const by = prev[1] - d * T[1];
-			const bz = prev[2] - d * T[2];
+			const d = prevB[0] * T[0] + prevB[1] * T[1] + prevB[2] * T[2];
+			const bx = prevB[0] - d * T[0];
+			const by = prevB[1] - d * T[1];
+			const bz = prevB[2] - d * T[2];
 			const bl = Math.hypot(bx, by, bz) || 1;
 			B = [bx / bl, by / bl, bz / bl];
 		}
+		prevB = B;
 		const nx = T[1] * B[2] - T[2] * B[1];
 		const ny = T[2] * B[0] - T[0] * B[2];
 		const nz = T[0] * B[1] - T[1] * B[0];
 		const nl = Math.hypot(nx, ny, nz) || 1;
-		framesB.push(B);
-		framesN.push([nx / nl, ny / nl, nz / nl]);
-	}
-
-	const totalRows = cap ? segs + 2 : segs;
-	const mesh = buildMesh(totalRows, ring, (row, col) => {
-		const ang = (2 * Math.PI * col) / ring;
-		const ca = Math.cos(ang);
-		const sa = Math.sin(ang);
-		if (cap && row === 0) {
-			const s = samples[0]!;
-			const T = tangents[0]!;
-			const ext = Math.min(s[3], s[4]) * 0.25;
-			return [s[0] - T[0] * ext, s[1] - T[1] * ext, s[2] - T[2] * ext];
-		}
-		if (cap && row === totalRows) {
-			const s = samples[segs]!;
-			const T = tangents[segs]!;
-			const ext = Math.min(s[3], s[4]) * 0.25;
-			return [s[0] + T[0] * ext, s[1] + T[1] * ext, s[2] + T[2] * ext];
-		}
-		const si = cap ? row - 1 : row;
-		const s = samples[si]!;
-		const B = framesB[si]!;
-		const N = framesN[si]!;
-		return [
-			s[0] + s[3] * ca * B[0] + s[4] * sa * N[0],
-			s[1] + s[3] * ca * B[1] + s[4] * sa * N[1],
-			s[2] + s[3] * ca * B[2] + s[4] * sa * N[2],
-		];
-	});
-
-	let cx = 0;
-	let cy = 0;
-	let cz = 0;
-	for (const s of samples) {
+		const N: Vec3 = [nx / nl, ny / nl, nz / nl];
+		const k = i * 3;
+		outPts[k] = s[0];
+		outPts[k + 1] = s[1];
+		outPts[k + 2] = s[2];
+		axisB[k] = B[0] * s[3];
+		axisB[k + 1] = B[1] * s[3];
+		axisB[k + 2] = B[2] * s[3];
+		axisN[k] = N[0] * s[4];
+		axisN[k + 1] = N[1] * s[4];
+		axisN[k + 2] = N[2] * s[4];
 		cx += s[0];
 		cy += s[1];
 		cz += s[2];
 	}
-	const inv = 1 / samples.length;
-	return { mesh, center: [cx * inv, cy * inv, cz * inv] };
+	const inv = 1 / n;
+	return {
+		ribbon: { pts: outPts, axisB, axisN, colors: ribbonColors(spec.color), cap },
+		center: [cx * inv, cy * inv, cz * inv],
+	};
+}
+
+/** 丝带渐变三色：受光侧提亮 20%，暗侧压暗至 0.68，营造圆润立体管感。 */
+function ribbonColors(hex: string): readonly [string, string, string] {
+	const base = hexRgb(hex);
+	const f = (c: readonly number[]) => `rgb(${Math.round(c[0]!)},${Math.round(c[1]!)},${Math.round(c[2]!)})`;
+	return [f(base.map((c) => c + (255 - c) * 0.2)), hex, f(base.map((c) => c * 0.68))];
 }
 
 /** 拿破仑双角帽：前后双钟形翼瓣 + 内衬帽顶 + 贯穿全上沿的立体编织金边。 */
-function buildBicorneParts(spec: BicorneSpec): LayerPart[] {
+function buildBicorneParts(spec: BicorneSpec, lod: number): LayerPart[] {
 	const order = spec.order ?? 10;
 	const tilt = spec.tilt ?? 0;
 	const ct = Math.cos(tilt);
@@ -490,8 +588,8 @@ function buildBicorneParts(spec: BicorneSpec): LayerPart[] {
 	};
 
 	const makeFlap = (side: 1 | -1, peakScale: number, xShift: number): LayerPart => {
-		const rows = 14;
-		const cols = 40;
+		const rows = res(12, lod, 5);
+		const cols = res(40, lod, 14);
 		const mesh = buildMesh(
 			rows,
 			cols,
@@ -514,14 +612,14 @@ function buildBicorneParts(spec: BicorneSpec): LayerPart[] {
 			mesh,
 			palette: vinylPalette(spec.color),
 			center: applyTilt(spec.c[0], spec.c[1] - 0.4, spec.c[2] + side * spec.depth * 0.5),
-			layer: "front",
+			layer: "wrap",
 			order: side > 0 ? order + 1 : order,
 			doubleSided: true,
 		};
 	};
 
 	const makeTrim = (side: 1 | -1, peakScale: number, xShift: number, radius: number, color: string): LayerPart => {
-		const n = 20;
+		const n = 16;
 		const pts: [number, number, number, number, number][] = [];
 		for (let k = 0; k <= n; k++) {
 			const u = -1 + (2 * k) / n;
@@ -531,15 +629,15 @@ function buildBicorneParts(spec: BicorneSpec): LayerPart[] {
 			const arch = Math.pow(Math.max(0, 1 - u * u), 0.65);
 			const z = spec.c[2] + side * spec.depth * 0.32 * arch;
 			const p = applyTilt(x, y, z);
-			const r = radius * (0.7 + 0.3 * b);
+			const r = radius * (0.72 + 0.28 * b);
 			pts.push([p[0], p[1], p[2], r, r]);
 		}
-		const built = buildTubeMesh({ color, pts, segs: 36, ring: 10, cap: true });
+		const built = buildTubeRibbon({ color, pts, segs: 28, cap: true }, lod);
 		return {
-			mesh: built.mesh,
+			ribbon: built.ribbon,
 			palette: vinylPalette(color),
 			center: built.center,
-			layer: "front",
+			layer: "wrap",
 			order: side > 0 ? order + 3 : order + 2,
 		};
 	};
@@ -553,16 +651,24 @@ function buildBicorneParts(spec: BicorneSpec): LayerPart[] {
 		half: true,
 		tilt,
 	};
+	const crownRows = res(10, lod, 4);
+	const crownCols = res(28, lod, 12);
 	const crown: LayerPart = {
 		mesh: buildMesh(
-			10,
-			28,
-			(i, j) => blobPoint(crownSpec, crownCenter, -Math.PI / 2 + ((Math.PI / 2) * i) / 10, -Math.PI + (2 * Math.PI * j) / 28),
+			crownRows,
+			crownCols,
+			(i, j) =>
+				blobPoint(
+					crownSpec,
+					crownCenter,
+					-Math.PI / 2 + ((Math.PI / 2) * i) / crownRows,
+					-Math.PI + (2 * Math.PI * j) / crownCols,
+				),
 			crownCenter,
 		),
 		palette: vinylPalette(spec.color),
 		center: crownCenter,
-		layer: "front",
+		layer: "wrap",
 		order: order - 1,
 		doubleSided: true,
 	};
@@ -619,13 +725,16 @@ const vinylShade = (diffuse: number, facing: number) => {
 const VINYL_INNER = Math.round(0.05 * (VINYL_SHADES - 1));
 const VINYL_UNDERSIDE = Math.round(0.15 * (VINYL_SHADES - 1));
 
+
 interface Part {
 	mesh: Mesh;
 	palette: string[];
 }
-interface LayerPart extends Part {
+interface LayerPart {
+	mesh?: Mesh;
+	palette: string[];
 	center: Vec3;
-	layer: "auto" | "front" | "back";
+	layer: "auto" | "front" | "back" | "wrap";
 	order: number;
 	doubleSided?: boolean;
 	rim?: string;
@@ -633,29 +742,66 @@ interface LayerPart extends Part {
 	pattern?: "straw";
 	patternHalf?: boolean;
 	glossy?: number;
+	/** 光滑软体（解析椭圆投影，零网格）：[亮, 本色, 暗]。 */
+	soft?: readonly [string, string, string];
+	/** 纯椭球三个正交半轴向量（模型空间），供解析椭圆投影用。 */
+	softAxes?: [Vec3, Vec3, Vec3];
+	/** 剪影近似半径（头部半径为 1），用于渐变尺寸。 */
+	softR?: number;
+	/** 光滑 3D 样条丝带（替代低多边形管网格）。 */
+	ribbon?: RibbonData;
 }
 interface CharacterModel {
 	spec: CharacterSpec;
-	shell?: Part & { part?: string; partRows: number; band?: Part };
+	shell?: Part & { part?: string; partRows: number; cols: number; band?: Part };
 	parts: LayerPart[];
 	patches: Part[];
 }
 
-const characterCache = new Map<AgentCharacterId, CharacterModel>();
-function characterModel(id: AgentCharacterId): CharacterModel {
-	const hit = characterCache.get(id);
+/**
+ * 软体渐变三色：亮部提白 16%，暗部 = 本色 × 0.8。对比刻意压低：相邻软团同色重叠时
+ * 融成一整团蓬松的发 / 胡子，而不是一颗颗分开的珠子。
+ */
+function softColors(hex: string): readonly [string, string, string] {
+	const base = hexRgb(hex);
+	const f = (c: readonly number[]) => `rgb(${Math.round(c[0]!)},${Math.round(c[1]!)},${Math.round(c[2]!)})`;
+	return [f(base.map((c) => c + (255 - c) * 0.16)), hex, f(base.map((c) => c * 0.8))];
+}
+
+const characterCache = new Map<string, CharacterModel>();
+function characterModel(id: AgentCharacterId, lodIn: number): CharacterModel {
+	const key = `${id}:${lodIn}`;
+	const hit = characterCache.get(key);
 	if (hit) return hit;
+	const lod = DETAIL * lodIn;
 	const spec = characterSpec(id);
 	const sh = spec.shell;
 	const parts: LayerPart[] = [];
 	for (const b of spec.blobs ?? []) {
 		const center = blobCenter(b);
+		const analyticSoft =
+			!!b.soft && !b.half && !b.taper && !b.bend && !b.droop && (!b.e || (b.e[0] === 1 && b.e[1] === 1));
+		if (analyticSoft) {
+			parts.push({
+				center,
+				layer: b.layer ?? "auto",
+				order: b.order ?? 0,
+				glossy: b.glossy ? b.r[0] : undefined,
+				soft: softColors(b.color),
+				softAxes: blobAxes(b),
+				softR: Math.max(b.r[0], b.r[1], b.r[2]),
+				palette: vinylPalette(b.color),
+			});
+			continue;
+		}
 		const u0 = -Math.PI / 2;
 		const u1 = b.half ? 0 : Math.PI / 2;
-		const [rows, cols] = b.res ?? BLOB_RES;
+		const [r0, c0] = b.soft ? SOFT_RES : (b.res ?? BLOB_RES);
+		const rows = b.soft ? r0 : res(r0, lod, 4);
+		const cols = b.soft ? c0 : res(c0, lod, 8);
 		let rimPts: Float64Array | undefined;
 		if (b.rim) {
-			const n = 48;
+			const n = 32;
 			rimPts = new Float64Array((n + 1) * 3);
 			for (let j = 0; j <= n; j++) {
 				const p = blobPoint(b, center, 0, -Math.PI + (2 * Math.PI * j) / n);
@@ -674,6 +820,8 @@ function characterModel(id: AgentCharacterId): CharacterModel {
 			pattern: b.pattern,
 			patternHalf: b.half,
 			glossy: b.glossy ? b.r[0] : undefined,
+			soft: b.soft ? softColors(b.color) : undefined,
+			softR: Math.max(b.r[0], b.r[1], b.r[2]),
 			palette: vinylPalette(b.color),
 			mesh: buildMesh(
 				rows,
@@ -684,9 +832,9 @@ function characterModel(id: AgentCharacterId): CharacterModel {
 		});
 	}
 	for (const tb of spec.tubes ?? []) {
-		const built = buildTubeMesh(tb);
+		const built = buildTubeRibbon(tb, lod);
 		parts.push({
-			mesh: built.mesh,
+			ribbon: built.ribbon,
 			palette: vinylPalette(tb.color),
 			center: built.center,
 			layer: tb.layer ?? "auto",
@@ -694,36 +842,42 @@ function characterModel(id: AgentCharacterId): CharacterModel {
 		});
 	}
 	if (spec.bicorne) {
-		parts.push(...buildBicorneParts(spec.bicorne));
+		parts.push(...buildBicorneParts(spec.bicorne, lod));
 	}
+	const shellRows = res(SHELL_NV, lod / DETAIL, 6);
+	// 列数取偶数：正中一列画中分发缝。
+	const shellCols = 2 * res(SHELL_NU / 2, lod / DETAIL, 8);
 	const model: CharacterModel = {
 		spec,
 		shell: sh
 			? {
-					mesh: buildMesh(SHELL_NV, SHELL_NU, (i, j) =>
-						shellPoint(sh, -Math.PI + (2 * Math.PI * j) / SHELL_NU, i / SHELL_NV),
+					mesh: buildMesh(shellRows, shellCols, (i, j) =>
+						shellPoint(sh, -Math.PI + (2 * Math.PI * j) / shellCols, i / shellRows),
 					),
 					palette: vinylPalette(sh.color),
 					part: sh.part,
-					partRows: Math.round((sh.partEnd ?? 0.45) * SHELL_NV),
-					band: buildShellBand(sh),
+					partRows: Math.round((sh.partEnd ?? 0.45) * shellRows),
+					cols: shellCols,
+					band: buildShellBand(sh, shellCols),
 				}
 			: undefined,
 		parts,
 		patches: (spec.patches ?? []).map((pt) => {
-			const [rows, cols] = pt.res ?? [PATCH_NV, PATCH_NU];
+			const [rows, cols] = pt.res ?? [PATCH_NV / DETAIL, PATCH_NU / DETAIL];
+			const r = res(rows, lod, 4);
+			const c = res(cols, lod, 10);
 			return {
 				palette: vinylPalette(pt.color),
-				mesh: buildMesh(rows, cols, (i, j) => patchPoint(pt, -1 + (2 * j) / cols, i / rows)),
+				mesh: buildMesh(r, c, (i, j) => patchPoint(pt, -1 + (2 * j) / c, i / r)),
 			};
 		}),
 	};
-	characterCache.set(id, model);
+	characterCache.set(key, model);
 	return model;
 }
 
 // ---------------------------------------------------------------------------
-// 打光：视空间固定主光（左上前），包裹漫反射 + 边缘压暗，映射到暖肤色色阶
+// 打光：视空间固定主光（左上前），包裹漫反射 + 边缘压暗
 // ---------------------------------------------------------------------------
 
 const LIGHT: Vec3 = (() => {
@@ -732,81 +886,11 @@ const LIGHT: Vec3 = (() => {
 	return [l[0] / n, l[1] / n, l[2] / n];
 })();
 
-/** 肤色色阶（取自肖像空白脸：亮部 #FFE8B2 → 中间 #FCD99E → 暗部 #F0B47C → 最暗 #D48F5C）。 */
-const RAMP: readonly (readonly [number, number, number, number])[] = [
-	[0, 0xd4, 0x8f, 0x5c],
-	[0.3, 0xf0, 0xb4, 0x7c],
-	[0.62, 0xfc, 0xd9, 0x9e],
-	[1, 0xff, 0xe8, 0xb2],
-];
-
 function hexRgb(hex: string): [number, number, number] {
 	const n = parseInt(hex.slice(1), 16);
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** 把色阶插值成 `count` 个离散颜色（索引 0 = 最暗）。 */
-function buildPalette(
-	ramp: readonly (readonly [number, number, number, number])[],
-	count: number,
-): string[] {
-	return Array.from({ length: count }, (_, i) => {
-		const t = i / (count - 1);
-		let k = 0;
-		while (k < ramp.length - 2 && t > ramp[k + 1]![0]) k++;
-		const a = ramp[k]!;
-		const b = ramp[k + 1]!;
-		const u = clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
-		const ch = (m: 1 | 2 | 3) => Math.round(a[m] + (b[m] - a[m]) * u);
-		return `rgb(${ch(1)},${ch(2)},${ch(3)})`;
-	});
-}
-
-const PALETTE: string[] = buildPalette(RAMP, SHADES);
-
-// ---------------------------------------------------------------------------
-// 眼廓：与 2D 版一致地水平镜像（朝左看），再居中、去倾斜
-// ---------------------------------------------------------------------------
-
-/** 2D 版视口中心 x（镜像轴）。 */
-const MIRROR_CX = 114.2705;
-
-type NormRing = readonly (readonly [number, number])[];
-type NormExpr = readonly [NormRing, NormRing];
-
-function normalize(ids: readonly number[]): NormExpr[] {
-	return ids.map((id) => {
-		const raw = AGENT_EXPRESSIONS[id]!;
-		const rings = raw.map((r) => r.map(([x, y]) => [2 * MIRROR_CX - x, y] as [number, number]));
-		const cen = (r: AgentRing) => {
-			let x = 0;
-			let y = 0;
-			for (const p of r) {
-				x += p[0] / r.length;
-				y += p[1] / r.length;
-			}
-			return [x, y] as const;
-		};
-		const a = cen(rings[0]!);
-		const b = cen(rings[1]!);
-		const mx = (a[0] + b[0]) / 2;
-		const my = (a[1] + b[1]) / 2;
-		const tilt = Math.atan2(b[1] - a[1], Math.abs(b[0] - a[0])) * (b[0] >= a[0] ? 1 : -1);
-		const cos = Math.cos(-tilt);
-		const sin = Math.sin(-tilt);
-		const fix = (r: AgentRing): NormRing =>
-			r.map(([x, y]) => {
-				const dx = x - mx;
-				const dy = y - my;
-				return [dx * cos - dy * sin, dx * sin + dy * cos] as const;
-			});
-		const left = a[0] <= b[0] ? rings[0]! : rings[1]!;
-		const right = a[0] <= b[0] ? rings[1]! : rings[0]!;
-		return [fix(left), fix(right)] as const;
-	});
-}
-
-const NORM: NormExpr[] = normalize(AGENT_FACE_IDS);
 
 // ---------------------------------------------------------------------------
 // 姿态与投影
@@ -818,35 +902,62 @@ interface Pose {
 	roll: number;
 }
 
-/** 返回把模型空间向量旋到视空间的函数（yaw → pitch → roll）。 */
-function makeRotator(pose: Pose) {
+/** 把姿态（yaw → pitch → roll）写成 3×3 旋转矩阵（行优先）。 */
+function setRotation(pose: Pose, m: Float64Array) {
 	const cy = Math.cos(pose.yaw);
 	const sy = Math.sin(pose.yaw);
 	const cp = Math.cos(pose.pitch);
 	const sp = Math.sin(pose.pitch);
 	const cr = Math.cos(pose.roll);
 	const sr = Math.sin(pose.roll);
-	return (x0: number, y0: number, z0: number, out: Vec3): Vec3 => {
-		let x = x0 * cy + z0 * sy;
+	// 依次作用到三个基向量上得到矩阵的三列。
+	for (let c = 0; c < 3; c++) {
+		const x0 = c === 0 ? 1 : 0;
+		const y0 = c === 1 ? 1 : 0;
+		const z0 = c === 2 ? 1 : 0;
+		const x = x0 * cy + z0 * sy;
 		let z = -x0 * sy + z0 * cy;
 		const y = y0 * cp - z * sp;
 		z = y0 * sp + z * cp;
-		const rx = x * cr - y * sr;
-		const ry = x * sr + y * cr;
-		out[0] = rx;
-		out[1] = ry;
-		out[2] = z;
-		return out;
-	};
+		m[c] = x * cr - y * sr;
+		m[3 + c] = x * sr + y * cr;
+		m[6 + c] = z;
+	}
+}
+
+/** 贴纸部件包裹到曲面后的模型空间点（未压扁、无视线偏移时可复用）。 */
+const stickerRest = new WeakMap<StickerPart, Float64Array>();
+/** 贴纸部件中心处的曲面外法线（模型空间）。 */
+const stickerNormal = new WeakMap<StickerPart, Vec3>();
+
+function stickerPoint(u: number, v: number): Vec3 {
+	return headPoint(u * STICKER_SCALE, STICKER_LAT + v * STICKER_SCALE, 1.006);
+}
+function restPoints(pt: StickerPart): Float64Array {
+	let out = stickerRest.get(pt);
+	if (out) return out;
+	out = new Float64Array(pt.pts.length * 3);
+	pt.pts.forEach(([u, v], i) => {
+		const h = stickerPoint(u, v);
+		out![i * 3] = h[0];
+		out![i * 3 + 1] = h[1];
+		out![i * 3 + 2] = h[2];
+	});
+	stickerRest.set(pt, out);
+	return out;
+}
+function partNormal(pt: StickerPart): Vec3 {
+	let n = stickerNormal.get(pt);
+	if (!n) {
+		n = surfaceNormal(pt.center[0] * STICKER_SCALE, STICKER_LAT + pt.center[1] * STICKER_SCALE);
+		stickerNormal.set(pt, n);
+	}
+	return n;
 }
 
 export function AgentHead3D(props: {
 	size?: number;
-	/** 表情 ID（`AGENT_FACE_IDS` 之一）；非法值回落到第一套。 */
-	expression?: number;
-	/** 五官：`"sticker"`（默认，卡通贴纸）或 `"contour"`（2D 版眼廓）。 */
-	face?: "sticker" | "contour";
-	/** 贴纸表情（`face="sticker"` 时生效；默认 `"neutral"`）。 */
+	/** 贴图表情（默认 `"neutral"`）。 */
 	sticker?: AgentStickerId;
 	/** 人物造型（默认 `"monalisa"`；`"none"` 只画头与脸）。 */
 	character?: AgentCharacterId;
@@ -858,11 +969,13 @@ export function AgentHead3D(props: {
 	blinkTrigger?: () => number;
 }) {
 	const size = props.size ?? 220;
-	const idxOf = (id: number | undefined) =>
-		Math.max(0, AGENT_FACE_IDS.indexOf(Math.trunc(id ?? AGENT_FACE_IDS[0]!)));
+	const lodLevel = size < LOD_SIZE ? LOD_SMALL : 1;
 
 	const frame = signal(0);
-	const bump = () => frame.set(frame() + 1);
+	// 用独立计数递增写 signal，绝不在 bump() 里读 frame()：
+	// 否则在 effect() 内调用 bump() 会把该 effect 订阅到 frame 自身，切表情或静止态下直接触发同步死循环卡死。
+	let frameSeq = 0;
+	const bump = () => frame.set(++frameSeq);
 
 	// 可变动画状态（非响应式，rAF 与 draw 共读）。
 	const S = {
@@ -882,9 +995,6 @@ export function AgentHead3D(props: {
 		dragging: false,
 		dragYaw: BASE_YAW,
 		dragPitch: BASE_PITCH,
-		from: NORM[idxOf(props.expression)]!,
-		to: NORM[idxOf(props.expression)]!,
-		morphStart: -1e9,
 		nodKick: 0,
 		stickerFrom: stickerParts(props.sticker),
 		stickerTo: stickerParts(props.sticker),
@@ -900,30 +1010,6 @@ export function AgentHead3D(props: {
 	};
 
 	const still = () => reduceMotion() || props.animated === false;
-
-	const morphT = () => clamp((S.time * 1000 - S.morphStart) / MORPH_MS, 0, 1);
-	const blendRings = (): NormExpr => {
-		const t = easeOut(morphT());
-		if (t >= 1) return S.to;
-		const mix = (a: NormRing, b: NormRing): NormRing =>
-			a.map((p, i) => [p[0] + (b[i]![0] - p[0]) * t, p[1] + (b[i]![1] - p[1]) * t] as const);
-		return [mix(S.from[0], S.to[0]), mix(S.from[1], S.to[1])];
-	};
-
-	let firstExpr = true;
-	effect(() => {
-		const next = NORM[idxOf(props.expression)]!;
-		if (firstExpr) {
-			firstExpr = false;
-			return;
-		}
-		S.from = blendRings();
-		S.to = next;
-		// 静止模式下时间不走，直接落到终态。
-		S.morphStart = still() ? -1e9 : S.time * 1000;
-		if (!still()) S.nodKick = 1;
-		bump();
-	});
 
 	let firstSticker = true;
 	effect(() => {
@@ -942,6 +1028,15 @@ export function AgentHead3D(props: {
 		bump();
 	});
 
+	// 切换人物造型时（含静态模式下）主动触发重绘。
+	let lastChar = props.character;
+	effect(() => {
+		const next = props.character;
+		if (next === lastChar) return;
+		lastChar = next;
+		bump();
+	});
+
 	let lastBlink = props.blinkTrigger?.() ?? 0;
 	effect(() => {
 		const n = props.blinkTrigger?.();
@@ -951,7 +1046,7 @@ export function AgentHead3D(props: {
 		bump();
 	});
 
-	// rAF 主循环：弹簧姿态 + 呼吸 + 环视 + 眨眼。
+	// rAF 主循环：弹簧姿态 + 呼吸 + 环视 + 眨眼；物理逐帧积分，重绘按 FRAME_MS 节流。
 	effect(() => {
 		if (still()) {
 			S.yaw = BASE_YAW;
@@ -962,9 +1057,11 @@ export function AgentHead3D(props: {
 			bump();
 			return;
 		}
-		let raf = 0;
+		let alive = true;
 		let last = performance.now();
+		let lastDraw = -1e9;
 		const step = (now: number) => {
+			if (!alive) return;
 			const dt = Math.min(0.05, (now - last) / 1000);
 			last = now;
 			S.time += dt;
@@ -1009,11 +1106,16 @@ export function AgentHead3D(props: {
 			S.vgy += (GAZE_K * (gty - S.gy) - GAZE_C * S.vgy) * dt;
 			S.gx += S.vgx * dt;
 			S.gy += S.vgy * dt;
-			bump();
-			raf = requestAnimationFrame(step);
+			if (now - lastDraw >= FRAME_MS - 2) {
+				lastDraw = now;
+				bump();
+			}
 		};
-		raf = requestAnimationFrame(step);
-		return () => cancelAnimationFrame(raf);
+		const stop = registerTicker(step);
+		return () => {
+			alive = false;
+			stop();
+		};
 	});
 
 	/**
@@ -1067,364 +1169,669 @@ export function AgentHead3D(props: {
 		},
 	});
 
-	// 每帧复用的缓冲区（避免逐帧分配）。
-	const headSX = new Float64Array(MESH.verts.length / 3);
-	const headSY = new Float64Array(MESH.verts.length / 3);
-	/** 造型各部件的屏幕坐标缓冲，按网格复用。 */
-	const screenBufs = new Map<Mesh, { sx: Float64Array; sy: Float64Array }>();
-	const bufsOf = (mesh: Mesh) => {
-		let b = screenBufs.get(mesh);
+	// ---- 每帧复用的状态与缓冲区（draw 内不分配数组 / 闭包） ----
+	const M = new Float64Array(9);
+	let cxs = 0;
+	let cys = 0;
+	let headR = HEAD_R;
+	let ctx!: CanvasRenderingContext2D;
+	/** 最近一次 `project` 的结果。 */
+	let px = 0;
+	let py = 0;
+	let pz = 0;
+	const project = (x: number, y: number, z: number) => {
+		const vx = M[0]! * x + M[1]! * y + M[2]! * z;
+		const vy = M[3]! * x + M[4]! * y + M[5]! * z;
+		const vz = M[6]! * x + M[7]! * y + M[8]! * z;
+		const k = (CAM / (CAM - vz)) * headR;
+		px = cxs + vx * k;
+		py = cys + vy * k;
+		pz = vz;
+	};
+	/** 只求视空间 z（朝镜头程度 / 深度）。 */
+	const viewZ = (x: number, y: number, z: number) => M[6]! * x + M[7]! * y + M[8]! * z;
+
+	const headSX = new Float64Array(HEAD_VERTS.length / 3);
+	const headSY = new Float64Array(HEAD_VERTS.length / 3);
+	let drawTick = 0;
+	const screenBufs = new Map<
+		Float64Array,
+		{ sx: Float64Array; sy: Float64Array; lit: Float64Array; projTick: number; litTick: number }
+	>();
+	const bufsOf = (verts: Float64Array) => {
+		let b = screenBufs.get(verts);
 		if (!b) {
-			const n = mesh.verts.length / 3;
-			b = { sx: new Float64Array(n), sy: new Float64Array(n) };
-			screenBufs.set(mesh, b);
+			const n = verts.length / 3;
+			b = { sx: new Float64Array(n), sy: new Float64Array(n), lit: new Float64Array(n), projTick: -1, litTick: -1 };
+			screenBufs.set(verts, b);
 		}
 		return b;
 	};
-	const tmp: Vec3 = [0, 0, 0];
+	const projectVerts = (V: Float64Array, sx: Float64Array, sy: Float64Array) => {
+		const n = V.length / 3;
+		for (let i = 0; i < n; i++) {
+			project(V[i * 3]!, V[i * 3 + 1]!, V[i * 3 + 2]!);
+			sx[i] = px;
+			sy[i] = py;
+		}
+	};
+
+	// 丝带每帧复用的投影缓冲（零 GC）。
+	let ribCap = 48;
+	let ribSX = new Float64Array(ribCap);
+	let ribSY = new Float64Array(ribCap);
+	let ribSZ = new Float64Array(ribCap);
+	let ribHW = new Float64Array(ribCap);
+	let ribLX = new Float64Array(ribCap);
+	let ribLY = new Float64Array(ribCap);
+	let ribRX = new Float64Array(ribCap);
+	let ribRY = new Float64Array(ribCap);
+	const ensureRibCap = (n: number) => {
+		if (n <= ribCap) return;
+		ribCap = n + 16;
+		ribSX = new Float64Array(ribCap);
+		ribSY = new Float64Array(ribCap);
+		ribSZ = new Float64Array(ribCap);
+		ribHW = new Float64Array(ribCap);
+		ribLX = new Float64Array(ribCap);
+		ribLY = new Float64Array(ribCap);
+		ribRX = new Float64Array(ribCap);
+		ribRY = new Float64Array(ribCap);
+	};
+
+	/** 光滑 3D 样条丝带绘制：只投影脊线点，按 zPass 拆分头后/头前段，二次贝塞尔描出零棱角轮廓 + 方向渐变。 */
+	const drawRibbon = (rib: RibbonData, zPass: "all" | "back" | "front") => {
+		const P = rib.pts;
+		const AB = rib.axisB;
+		const AN = rib.axisN;
+		const n = P.length / 3;
+		if (n < 2) return;
+		ensureRibCap(n);
+		for (let i = 0; i < n; i++) {
+			const k = i * 3;
+			const x = P[k]!;
+			const y = P[k + 1]!;
+			const z = P[k + 2]!;
+			const vx = M[0]! * x + M[1]! * y + M[2]! * z;
+			const vy = M[3]! * x + M[4]! * y + M[5]! * z;
+			const vz = M[6]! * x + M[7]! * y + M[8]! * z;
+			const s = (CAM / (CAM - vz)) * headR;
+			ribSX[i] = cxs + vx * s;
+			ribSY[i] = cys + vy * s;
+			ribSZ[i] = vz;
+			// 截面两个正交半轴投影到屏幕平面，取包络半宽（保留扁带转头时的透视宽窄变化）。
+			const bx = (M[0]! * AB[k]! + M[1]! * AB[k + 1]! + M[2]! * AB[k + 2]!) * s;
+			const by = (M[3]! * AB[k]! + M[4]! * AB[k + 1]! + M[5]! * AB[k + 2]!) * s;
+			const nx = (M[0]! * AN[k]! + M[1]! * AN[k + 1]! + M[2]! * AN[k + 2]!) * s;
+			const ny = (M[3]! * AN[k]! + M[4]! * AN[k + 1]! + M[5]! * AN[k + 2]!) * s;
+			ribHW[i] = Math.max(0.8, Math.hypot(bx, by, nx, ny) * 0.78);
+		}
+
+		const inPass = (i: number) =>
+			zPass === "all" ? true : zPass === "back" ? ribSZ[i]! < 0.06 : ribSZ[i]! >= -0.04;
+
+		let segStart = 0;
+		while (segStart < n) {
+			while (segStart < n && !inPass(segStart)) segStart++;
+			if (segStart >= n) break;
+			let segEnd = segStart;
+			while (segEnd + 1 < n && inPass(segEnd + 1)) segEnd++;
+			// 至少需要 2 个点才能成段；单点时向邻点借 1 格防接缝。
+			const i0 = segStart === segEnd && segStart > 0 ? segStart - 1 : segStart;
+			const i1 = segStart === segEnd && segEnd + 1 < n ? segEnd + 1 : segEnd;
+			segStart = segEnd + 1;
+			if (i1 <= i0) continue;
+
+			let minX = 1e9;
+			let minY = 1e9;
+			let maxX = -1e9;
+			let maxY = -1e9;
+			for (let i = i0; i <= i1; i++) {
+				const prev = Math.max(i0, i - 1);
+				const next = Math.min(i1, i + 1);
+				const tx = ribSX[next]! - ribSX[prev]!;
+				const ty = ribSY[next]! - ribSY[prev]!;
+				const tl = Math.hypot(tx, ty) || 1;
+				const pxn = -ty / tl;
+				const pyn = tx / tl;
+				const hw = ribHW[i]!;
+				const lx = ribSX[i]! + pxn * hw;
+				const ly = ribSY[i]! + pyn * hw;
+				const rx = ribSX[i]! - pxn * hw;
+				const ry = ribSY[i]! - pyn * hw;
+				ribLX[i] = lx;
+				ribLY[i] = ly;
+				ribRX[i] = rx;
+				ribRY[i] = ry;
+				if (lx < minX) minX = lx;
+				if (rx < minX) minX = rx;
+				if (lx > maxX) maxX = lx;
+				if (rx > maxX) maxX = rx;
+				if (ly < minY) minY = ly;
+				if (ry < minY) minY = ry;
+				if (ly > maxY) maxY = ly;
+				if (ry > maxY) maxY = ry;
+			}
+
+			ctx.beginPath();
+			ctx.moveTo(ribLX[i0]!, ribLY[i0]!);
+			for (let i = i0 + 1; i < i1; i++) {
+				ctx.quadraticCurveTo(
+					ribLX[i]!,
+					ribLY[i]!,
+					(ribLX[i]! + ribLX[i + 1]!) * 0.5,
+					(ribLY[i]! + ribLY[i + 1]!) * 0.5,
+				);
+			}
+			ctx.lineTo(ribLX[i1]!, ribLY[i1]!);
+			// 末端圆帽
+			if (rib.cap) {
+				const tx = ribSX[i1]! - ribSX[i1 - 1]!;
+				const ty = ribSY[i1]! - ribSY[i1 - 1]!;
+				const tl = Math.hypot(tx, ty) || 1;
+				const ext = ribHW[i1]! * 0.85;
+				ctx.quadraticCurveTo(ribSX[i1]! + (tx / tl) * ext, ribSY[i1]! + (ty / tl) * ext, ribRX[i1]!, ribRY[i1]!);
+			} else {
+				ctx.lineTo(ribRX[i1]!, ribRY[i1]!);
+			}
+			for (let i = i1 - 1; i > i0; i--) {
+				ctx.quadraticCurveTo(
+					ribRX[i]!,
+					ribRY[i]!,
+					(ribRX[i]! + ribRX[i - 1]!) * 0.5,
+					(ribRY[i]! + ribRY[i - 1]!) * 0.5,
+				);
+			}
+			ctx.lineTo(ribRX[i0]!, ribRY[i0]!);
+			// 起点圆帽
+			if (rib.cap) {
+				const tx = ribSX[i0]! - ribSX[i0 + 1]!;
+				const ty = ribSY[i0]! - ribSY[i0 + 1]!;
+				const tl = Math.hypot(tx, ty) || 1;
+				const ext = ribHW[i0]! * 0.85;
+				ctx.quadraticCurveTo(ribSX[i0]! + (tx / tl) * ext, ribSY[i0]! + (ty / tl) * ext, ribLX[i0]!, ribLY[i0]!);
+			}
+			ctx.closePath();
+
+			const cxm = (minX + maxX) * 0.5;
+			const cym = (minY + maxY) * 0.5;
+			const span = Math.max(8, Math.hypot(maxX - minX, maxY - minY) * 0.55);
+			const g = ctx.createLinearGradient(
+				cxm + LIGHT[0] * span,
+				cym + LIGHT[1] * span,
+				cxm - LIGHT[0] * span,
+				cym - LIGHT[1] * span,
+			);
+			g.addColorStop(0, rib.colors[0]);
+			g.addColorStop(0.52, rib.colors[1]);
+			g.addColorStop(1, rib.colors[2]);
+			ctx.fillStyle = g;
+			ctx.fill();
+		}
+	};
+
+	/** 解析椭球投影：3 次矩阵乘算出精确 2D 椭圆（比 84 顶点剪影快 ~25x，且 100% 光滑）。 */
+	const drawSoftEllipsoid = (
+		center: Vec3,
+		axes: [Vec3, Vec3, Vec3],
+		colors: readonly [string, string, string],
+	) => {
+		const vcx = M[0]! * center[0] + M[1]! * center[1] + M[2]! * center[2];
+		const vcy = M[3]! * center[0] + M[4]! * center[1] + M[5]! * center[2];
+		const vcz = M[6]! * center[0] + M[7]! * center[1] + M[8]! * center[2];
+		const k = (CAM / (CAM - vcz)) * headR;
+		const ox = cxs + vcx * k;
+		const oy = cys + vcy * k;
+		const a0 = axes[0];
+		const a1 = axes[1];
+		const a2 = axes[2];
+		const u0x = (M[0]! * a0[0] + M[1]! * a0[1] + M[2]! * a0[2]) * k;
+		const u0y = (M[3]! * a0[0] + M[4]! * a0[1] + M[5]! * a0[2]) * k;
+		const u1x = (M[0]! * a1[0] + M[1]! * a1[1] + M[2]! * a1[2]) * k;
+		const u1y = (M[3]! * a1[0] + M[4]! * a1[1] + M[5]! * a1[2]) * k;
+		const u2x = (M[0]! * a2[0] + M[1]! * a2[1] + M[2]! * a2[2]) * k;
+		const u2y = (M[3]! * a2[0] + M[4]! * a2[1] + M[5]! * a2[2]) * k;
+		const A = u0x * u0x + u1x * u1x + u2x * u2x;
+		const B = u0x * u0y + u1x * u1y + u2x * u2y;
+		const C = u0y * u0y + u1y * u1y + u2y * u2y;
+		const tr = (A + C) * 0.5;
+		const disc = Math.hypot((A - C) * 0.5, B);
+		const rx = Math.sqrt(Math.max(0.25, tr + disc));
+		const ry = Math.sqrt(Math.max(0.25, tr - disc));
+		const rot = 0.5 * Math.atan2(2 * B, A - C);
+		ctx.beginPath();
+		ctx.ellipse(ox, oy, rx, ry, rot, 0, Math.PI * 2);
+		softStops[0]![1] = colors[0];
+		softStops[1]![1] = colors[1];
+		softStops[2]![1] = colors[2];
+		fillSoft(ox, oy, Math.max(rx, ry), softStops);
+	};
+
+	// 剪影：按角度分桶取最远点，再用中点二次曲线连成光滑闭合轮廓。
+	const binD = new Float64Array(BINS);
+	const binX = new Float64Array(BINS);
+	const binY = new Float64Array(BINS);
+	const outX = new Float64Array(BINS);
+	const outY = new Float64Array(BINS);
+	/** 在 ctx 上建好剪影路径，返回轮廓平均半径（屏幕 px）。 */
+	const silhouette = (sx: Float64Array, sy: Float64Array, n: number, ox: number, oy: number) => {
+		binD.fill(-1);
+		const scale = BINS / (2 * Math.PI);
+		for (let i = 0; i < n; i++) {
+			const dx = sx[i]! - ox;
+			const dy = sy[i]! - oy;
+			const d = dx * dx + dy * dy;
+			let b = Math.floor((Math.atan2(dy, dx) + Math.PI) * scale);
+			if (b >= BINS) b = 0;
+			if (d > binD[b]!) {
+				binD[b] = d;
+				binX[b] = sx[i]!;
+				binY[b] = sy[i]!;
+			}
+		}
+		let m = 0;
+		for (let b = 0; b < BINS; b++) {
+			if (binD[b]! < 0) continue;
+			outX[m] = binX[b]!;
+			outY[m] = binY[b]!;
+			m++;
+		}
+		// 凸化：点已按角度排好，反复去掉向内凹的点（某些桶只落到内部点时会出缺口）。
+		let removed = true;
+		while (removed && m > 3) {
+			removed = false;
+			for (let i = 0; i < m && m > 3; i++) {
+				const a = i === 0 ? m - 1 : i - 1;
+				const c = i + 1 === m ? 0 : i + 1;
+				const cross =
+					(outX[i]! - outX[a]!) * (outY[c]! - outY[i]!) - (outY[i]! - outY[a]!) * (outX[c]! - outX[i]!);
+				if (cross <= 0) {
+					for (let k = i; k < m - 1; k++) {
+						outX[k] = outX[k + 1]!;
+						outY[k] = outY[k + 1]!;
+					}
+					m--;
+					removed = true;
+				}
+			}
+		}
+		let rSum = 0;
+		for (let i = 0; i < m; i++) rSum += Math.hypot(outX[i]! - ox, outY[i]! - oy);
+		ctx.beginPath();
+		if (m < 3) return 0;
+		ctx.moveTo((outX[m - 1]! + outX[0]!) / 2, (outY[m - 1]! + outY[0]!) / 2);
+		for (let i = 0; i < m; i++) {
+			const j = i + 1 === m ? 0 : i + 1;
+			ctx.quadraticCurveTo(outX[i]!, outY[i]!, (outX[i]! + outX[j]!) / 2, (outY[i]! + outY[j]!) / 2);
+		}
+		ctx.closePath();
+		return rSum / m;
+	};
+	/** 按固定主光填一个剪影：受光中心偏向左上，外圈压暗。 */
+	const fillSoft = (ox: number, oy: number, r: number, stops: readonly (readonly [number, string])[]) => {
+		const g = ctx.createRadialGradient(
+			ox + LIGHT[0] * r * 0.55,
+			oy + LIGHT[1] * r * 0.55,
+			r * 0.05,
+			ox + LIGHT[0] * r * 0.12,
+			oy + LIGHT[1] * r * 0.12,
+			r * 1.22,
+		);
+		for (const [t, c] of stops) g.addColorStop(t, c);
+		ctx.fillStyle = g;
+		ctx.fill();
+	};
+
+	// 搪胶部件：零 GC 色阶分桶（扁平 Int32Array 链表，彻底消除每帧上百次 new Path2D 分配）。
+	const bucketHead = new Int32Array(VINYL_SHADES);
+	let quadNext = new Int32Array(1024);
+	const ensureQuadNext = (n: number) => {
+		if (n > quadNext.length) quadNext = new Int32Array(n + 256);
+	};
+	/**
+	 * `mode`：`outer` 只画朝向镜头的面；`inner` 只画背向镜头的内壁（固定暗色，发壳里侧）；
+	 * `both` 两面都画（平底的帽子能看到内侧）。
+	 * `zPass`：按面中心视空间 z 拆成头后（`back`）与头前（`front`）两遍，彻底防止帽檐/发壳穿模。
+	 * `horizonTol`：外表面地平线容差（发壳顶部略放宽，抬头/微仰时绝不露头皮秃顶）。
+	 */
+	const drawVinyl = (
+		part: Part,
+		mode: "outer" | "inner" | "both" = "outer",
+		zPass: "all" | "back" | "front" = "all",
+		horizonTol = 0,
+	) => {
+		const mesh = part.mesh;
+		const buf = bufsOf(mesh.verts);
+		const { sx, sy, lit } = buf;
+		if (buf.projTick !== drawTick) {
+			projectVerts(mesh.verts, sx, sy);
+			buf.projTick = drawTick;
+		}
+		// 逐顶点漫反射（顶点法线），同一帧复用计算结果。
+		if (mode !== "inner" && buf.litTick !== drawTick) {
+			const VN = mesh.vnormals;
+			const L0 = LIGHT[0] * M[0]! + LIGHT[1] * M[3]! + LIGHT[2] * M[6]!;
+			const L1 = LIGHT[0] * M[1]! + LIGHT[1] * M[4]! + LIGHT[2] * M[7]!;
+			const L2 = LIGHT[0] * M[2]! + LIGHT[1] * M[5]! + LIGHT[2] * M[8]!;
+			for (let i = 0; i < lit.length; i++) {
+				lit[i] = VN[i * 3]! * L0 + VN[i * 3 + 1]! * L1 + VN[i * 3 + 2]! * L2;
+			}
+			buf.litTick = drawTick;
+		}
+		bucketHead.fill(-1);
+		const N = mesh.normals;
+		const C = mesh.centers;
+		const Q = mesh.quads;
+		const count = Q.length / 4;
+		ensureQuadNext(count);
+		for (let q = 0; q < count; q++) {
+			const c0 = C[q * 3]!;
+			const c1 = C[q * 3 + 1]!;
+			const c2 = C[q * 3 + 2]!;
+			const cz = M[6]! * c0 + M[7]! * c1 + M[8]! * c2;
+			if (zPass === "back" && cz >= 0.04) continue;
+			if (zPass === "front" && cz < -0.04) continue;
+			const n0 = N[q * 3]!;
+			const n1 = N[q * 3 + 1]!;
+			const n2 = N[q * 3 + 2]!;
+			const nx = M[0]! * n0 + M[1]! * n1 + M[2]! * n2;
+			const ny = M[3]! * n0 + M[4]! * n1 + M[5]! * n2;
+			const nz = M[6]! * n0 + M[7]! * n1 + M[8]! * n2;
+			// 透视下的视线方向：中心 → 相机 (0,0,CAM)
+			const vx = -(M[0]! * c0 + M[1]! * c1 + M[2]! * c2);
+			const vy = -(M[3]! * c0 + M[4]! * c1 + M[5]! * c2);
+			const vz = CAM - cz;
+			const facing = (nx * vx + ny * vy + nz * vz) / Math.hypot(vx, vy, vz);
+			let bi: number;
+			if (facing > -horizonTol) {
+				if (mode === "inner") continue;
+				const diffuse = (lit[Q[q * 4]!]! + lit[Q[q * 4 + 1]!]! + lit[Q[q * 4 + 2]!]! + lit[Q[q * 4 + 3]!]!) / 4;
+				bi = vinylShade(diffuse, Math.max(0, facing));
+			} else {
+				if (mode === "outer") continue;
+				bi = mode === "inner" ? VINYL_INNER : VINYL_UNDERSIDE;
+			}
+			quadNext[q] = bucketHead[bi]!;
+			bucketHead[bi] = q;
+		}
+		for (let i = 0; i < VINYL_SHADES; i++) {
+			let q = bucketHead[i]!;
+			if (q < 0) continue;
+			ctx.beginPath();
+			while (q >= 0) {
+				const a = Q[q * 4]!;
+				const b = Q[q * 4 + 1]!;
+				const c = Q[q * 4 + 2]!;
+				const d = Q[q * 4 + 3]!;
+				const mx = (sx[a]! + sx[b]! + sx[c]! + sx[d]!) * 0.25;
+				const my = (sy[a]! + sy[b]! + sy[c]! + sy[d]!) * 0.25;
+				ctx.moveTo(mx + (sx[a]! - mx) * QUAD_GROW, my + (sy[a]! - my) * QUAD_GROW);
+				ctx.lineTo(mx + (sx[b]! - mx) * QUAD_GROW, my + (sy[b]! - my) * QUAD_GROW);
+				ctx.lineTo(mx + (sx[c]! - mx) * QUAD_GROW, my + (sy[c]! - my) * QUAD_GROW);
+				ctx.lineTo(mx + (sx[d]! - mx) * QUAD_GROW, my + (sy[d]! - my) * QUAD_GROW);
+				ctx.closePath();
+				q = quadNext[q]!;
+			}
+			ctx.fillStyle = part.palette[i]!;
+			ctx.fill();
+		}
+	};
+
+	const softStops: [number, string][] = [
+		[0, ""],
+		[0.55, ""],
+		[1, ""],
+	];
+	const drawLayerPart = (part: LayerPart, zPass: "all" | "back" | "front" = "all") => {
+		if (part.ribbon) {
+			drawRibbon(part.ribbon, zPass);
+			return;
+		}
+		if (part.soft && part.softAxes) {
+			drawSoftEllipsoid(part.center, part.softAxes, part.soft);
+		} else if (part.soft && part.mesh) {
+			const buf = bufsOf(part.mesh.verts);
+			if (buf.projTick !== drawTick) {
+				projectVerts(part.mesh.verts, buf.sx, buf.sy);
+				buf.projTick = drawTick;
+			}
+			project(part.center[0], part.center[1], part.center[2]);
+			const ox = px;
+			const oy = py;
+			const r = silhouette(buf.sx, buf.sy, buf.sx.length, ox, oy);
+			if (r <= 0) return;
+			softStops[0]![1] = part.soft[0];
+			softStops[1]![1] = part.soft[1];
+			softStops[2]![1] = part.soft[2];
+			fillSoft(ox, oy, r, softStops);
+		} else if (part.mesh) {
+			drawVinyl(part as Part, part.doubleSided ? "both" : "outer", zPass);
+		}
+		// 草帽编织纹理：直接在 ctx 上描菱形/条纹草编线（零 Path2D 分配）
+		if (part.pattern === "straw" && part.mesh) {
+			const mesh = part.mesh;
+			const { sx, sy } = bufsOf(mesh.verts);
+			const Q = mesh.quads;
+			const N = mesh.normals;
+			const C = mesh.centers;
+			const count = Q.length / 4;
+			ctx.beginPath();
+			for (let q = 0; q < count; q++) {
+				if (zPass !== "all") {
+					const cz = M[6]! * C[q * 3]! + M[7]! * C[q * 3 + 1]! + M[8]! * C[q * 3 + 2]!;
+					if (zPass === "back" && cz >= 0.04) continue;
+					if (zPass === "front" && cz < -0.04) continue;
+				}
+				if (viewZ(N[q * 3]!, N[q * 3 + 1]!, N[q * 3 + 2]!) <= 0.08) continue;
+				const row = mesh.rows[q]!;
+				const col = mesh.cols[q]!;
+				const a = Q[q * 4]!;
+				const b = Q[q * 4 + 1]!;
+				const c = Q[q * 4 + 2]!;
+				const d = Q[q * 4 + 3]!;
+				if (part.patternHalf) {
+					if (row >= 2 && row % 2 === 1 && col % 2 === 0) {
+						ctx.moveTo(sx[a]!, sy[a]!);
+						ctx.lineTo(sx[b]!, sy[b]!);
+					}
+				} else if (row >= 1 && row <= mesh.rows[count - 1]! - 1) {
+					if ((row + col) % 2 === 0) {
+						ctx.moveTo(sx[a]!, sy[a]!);
+						ctx.lineTo(sx[c]!, sy[c]!);
+					} else {
+						ctx.moveTo(sx[b]!, sy[b]!);
+						ctx.lineTo(sx[d]!, sy[d]!);
+					}
+				}
+			}
+			ctx.lineCap = "round";
+			ctx.strokeStyle = "rgba(168,116,22,0.34)";
+			ctx.lineWidth = 1.2;
+			ctx.stroke();
+		}
+		// 珠光高光（珍珠耳环）
+		if (part.glossy) {
+			project(part.center[0], part.center[1], part.center[2]);
+			const rPx = part.glossy * headR * (CAM / (CAM - pz));
+			ctx.fillStyle = "rgba(255,255,255,0.85)";
+			ctx.beginPath();
+			ctx.ellipse(px - rPx * 0.3, py - rPx * 0.32, rPx * 0.26, rPx * 0.18, -0.5, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		const rim = part.rimPts;
+		if (!rim || !part.rim) return;
+		ctx.beginPath();
+		let open = false;
+		for (let j = 0; j < rim.length / 3; j++) {
+			project(rim[j * 3]!, rim[j * 3 + 1]!, rim[j * 3 + 2]!);
+			if (pz < -0.3) {
+				open = false;
+				continue;
+			}
+			if (open) ctx.lineTo(px, py);
+			else ctx.moveTo(px, py);
+			open = true;
+		}
+		ctx.lineCap = "round";
+		ctx.strokeStyle = part.rim;
+		ctx.lineWidth = 1.8;
+		ctx.stroke();
+	};
+
+	/**
+	 * 贴图表情：每个部件的 UV 多边形按弧长包裹到曲面再投影；`open` 0..1 为切换过渡的
+	 * 纵向展开度，`blink` 只压扁眼睛部件。无形变的部件直接用缓存的包裹点。
+	 */
+	const drawSticker = (parts: readonly StickerPart[], open: number, blink: number) => {
+		if (open <= 0.01) return;
+		for (const pt of parts) {
+			const nrm = partNormal(pt);
+			const facing = viewZ(nrm[0], nrm[1], nrm[2]);
+			if (facing < 0.05) continue;
+			// 眼睛以共同的眼线为轴压扁（两眼同步闭合），其余部件以自身中心为轴。
+			const axis = pt.eye ? STICKER_EYE_LINE : pt.center[1];
+			const squash = open * (pt.eye ? 1 - blink * 0.9 : 1);
+			// 黑眼珠先在贴纸平面里平移，再一起包裹到曲面上，所以视线偏移同样带透视畸变。
+			const du = pt.pupil ? S.gx * STICKER_GAZE_RANGE[0] : 0;
+			const dv = pt.pupil ? S.gy * STICKER_GAZE_RANGE[1] : 0;
+			ctx.globalAlpha = clamp((facing - 0.05) * 4, 0, 1);
+			ctx.fillStyle = pt.ink ? STICKER_INK : STICKER_WHITE;
+			ctx.beginPath();
+			const n = pt.pts.length;
+			if (squash > 0.999 && du === 0 && dv === 0) {
+				const rest = restPoints(pt);
+				for (let i = 0; i < n; i++) {
+					project(rest[i * 3]!, rest[i * 3 + 1]!, rest[i * 3 + 2]!);
+					if (i === 0) ctx.moveTo(px, py);
+					else ctx.lineTo(px, py);
+				}
+			} else {
+				for (let i = 0; i < n; i++) {
+					const uv = pt.pts[i]!;
+					const h = stickerPoint(uv[0] + du, axis + (uv[1] + dv - axis) * squash);
+					project(h[0], h[1], h[2]);
+					if (i === 0) ctx.moveTo(px, py);
+					else ctx.lineTo(px, py);
+				}
+			}
+			ctx.closePath();
+			ctx.fill();
+		}
+		ctx.globalAlpha = 1;
+	};
+
+	type Layered = { order: number; z: number; part: LayerPart; zPass: "all" | "back" | "front" };
+	const back: Layered[] = [];
+	const front: Layered[] = [];
+	const pool: Layered[] = [];
+	let poolIdx = 0;
+	const allocLayered = (order: number, z: number, part: LayerPart, zPass: "all" | "back" | "front"): Layered => {
+		let slot = pool[poolIdx];
+		if (!slot) {
+			slot = { order, z, part, zPass };
+			pool[poolIdx] = slot;
+		} else {
+			slot.order = order;
+			slot.z = z;
+			slot.part = part;
+			slot.zPass = zPass;
+		}
+		poolIdx++;
+		return slot;
+	};
+	const byLayer = (a: Layered, b: Layered) => a.order - b.order || a.z - b.z;
 
 	const draw = (cx: CanvasRenderingContext2D, box: { width: number; height: number }) => {
 		void frame();
-		const pose: Pose = { yaw: S.yaw, pitch: S.pitch, roll: S.roll };
-		const look = characterModel(props.character ?? "monalisa");
+		drawTick++;
+		ctx = cx;
+		setRotation(S, M);
+		const look = characterModel(props.character ?? "monalisa", lodLevel);
 		const dressed = look.spec.id !== "none";
 		// 有造型时头略小，高帽 / 宽发按角色 headScale 再微调，确保完整入画不裁切。
-		const headR = dressed ? DRESSED_HEAD_R * (look.spec.headScale ?? 1) : HEAD_R;
+		headR = dressed ? DRESSED_HEAD_R * (look.spec.headScale ?? 1) : HEAD_R;
 		const breath = still() ? 0 : Math.sin(S.time * 1.6);
-		const cxs = LOGICAL / 2;
-		const cys = LOGICAL / 2 - (dressed ? 6 : 4) + (look.spec.offsetY ?? 0) + breath * 2.5;
-		const rot = makeRotator(pose);
-		const project = (x: number, y: number, z: number) => {
-			rot(x, y, z, tmp);
-			const k = CAM / (CAM - tmp[2]);
-			return [cxs + tmp[0] * headR * k, cys + tmp[1] * headR * k, tmp[2]] as const;
-		};
-		const projectMesh = (mesh: Mesh, sx: Float64Array, sy: Float64Array) => {
-			const V = mesh.verts;
-			const n = V.length / 3;
-			for (let i = 0; i < n; i++) {
-				const [x, y] = project(V[i * 3]!, V[i * 3 + 1]!, V[i * 3 + 2]!);
-				sx[i] = x;
-				sy[i] = y;
-			}
-		};
-		/** 逐面算朝向（视线·法线，透视正确）与漫反射，交给 `visit`。 */
-		const eachQuad = (
-			mesh: Mesh,
-			visit: (q: number, facing: number, diffuse: number) => void,
-		) => {
-			const N = mesh.normals;
-			const C = mesh.centers;
-			const count = mesh.quads.length / 4;
-			for (let q = 0; q < count; q++) {
-				rot(N[q * 3]!, N[q * 3 + 1]!, N[q * 3 + 2]!, tmp);
-				const nx = tmp[0];
-				const ny = tmp[1];
-				const nz = tmp[2];
-				rot(C[q * 3]!, C[q * 3 + 1]!, C[q * 3 + 2]!, tmp);
-				// 透视下的视线方向：中心 → 相机 (0,0,CAM)
-				const vx = -tmp[0];
-				const vy = -tmp[1];
-				const vz = CAM - tmp[2];
-				const vl = Math.hypot(vx, vy, vz);
-				const facing = (nx * vx + ny * vy + nz * vz) / vl;
-				visit(q, facing, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
-			}
-		};
-		const addQuad = (path: Path2D, mesh: Mesh, q: number, sx: Float64Array, sy: Float64Array) => {
-			const Q = mesh.quads;
-			const a = Q[q * 4]!;
-			const b = Q[q * 4 + 1]!;
-			const c = Q[q * 4 + 2]!;
-			const d = Q[q * 4 + 3]!;
-			const mx = (sx[a]! + sx[b]! + sx[c]! + sx[d]!) / 4;
-			const my = (sy[a]! + sy[b]! + sy[c]! + sy[d]!) / 4;
-			path.moveTo(mx + (sx[a]! - mx) * QUAD_GROW, my + (sy[a]! - my) * QUAD_GROW);
-			path.lineTo(mx + (sx[b]! - mx) * QUAD_GROW, my + (sy[b]! - my) * QUAD_GROW);
-			path.lineTo(mx + (sx[c]! - mx) * QUAD_GROW, my + (sy[c]! - my) * QUAD_GROW);
-			path.lineTo(mx + (sx[d]! - mx) * QUAD_GROW, my + (sy[d]! - my) * QUAD_GROW);
-			path.closePath();
-		};
-		const flush = (buckets: (Path2D | undefined)[], palette: readonly string[]) => {
-			for (let i = 0; i < buckets.length; i++) {
-				const path = buckets[i];
-				if (!path) continue;
-				cx.fillStyle = palette[i]!;
-				cx.fill(path);
-			}
-		};
-
-		/** 曲面 (lon, lat) 处外法线在视空间里的 z 分量（朝镜头程度）。 */
-		const surfaceFacing = (lon: number, lat: number) => {
-			const p0 = headPoint(lon, lat);
-			const pl = headPoint(lon + 0.01, lat);
-			const pt = headPoint(lon, lat + 0.01);
-			const ux = pl[0] - p0[0];
-			const uy = pl[1] - p0[1];
-			const uz = pl[2] - p0[2];
-			const wx = pt[0] - p0[0];
-			const wy = pt[1] - p0[1];
-			const wz = pt[2] - p0[2];
-			// 外法线 = (∂/∂lon) × (∂/∂lat)（x 右 × y 下 = z 朝镜头）
-			const nx = uy * wz - uz * wy;
-			const ny = uz * wx - ux * wz;
-			const nz = ux * wy - uy * wx;
-			const l = Math.hypot(nx, ny, nz) || 1;
-			rot(nx / l, ny / l, nz / l, tmp);
-			return tmp[2];
-		};
-		/**
-		 * 贴纸：每个部件的 UV 多边形逐点按弧长包裹到曲面（u → 经度、v → 纬度），
-		 * 再投影；`open` 0..1 为切换过渡的纵向展开度，`blink` 只压扁眼睛部件。
-		 */
-		const drawSticker = (parts: readonly StickerPart[], open: number, blink: number) => {
-			if (open <= 0.01) return;
-			for (const pt of parts) {
-				const [cu, cv] = pt.center;
-				const facing = surfaceFacing(cu * STICKER_SCALE, STICKER_LAT + cv * STICKER_SCALE);
-				if (facing < 0.05) continue;
-				// 眼睛以共同的眼线为轴压扁（两眼同步闭合），其余部件以自身中心为轴。
-				const axis = pt.eye ? STICKER_EYE_LINE : cv;
-				const squash = open * (pt.eye ? 1 - blink * 0.9 : 1);
-				// 黑眼珠先在贴纸平面里平移，再一起包裹到曲面上，所以视线偏移同样带透视畸变。
-				const du = pt.pupil ? S.gx * STICKER_GAZE_RANGE[0] : 0;
-				const dv = pt.pupil ? S.gy * STICKER_GAZE_RANGE[1] : 0;
-				cx.globalAlpha = clamp((facing - 0.05) * 4, 0, 1);
-				cx.fillStyle = pt.ink ? STICKER_INK : STICKER_WHITE;
-				cx.beginPath();
-				pt.pts.forEach(([u0, v0], i) => {
-					const u = u0 + du;
-					const vv = axis + (v0 + dv - axis) * squash;
-					const h = headPoint(u * STICKER_SCALE, STICKER_LAT + vv * STICKER_SCALE, 1.006);
-					const [x, y] = project(h[0], h[1], h[2]);
-					if (i === 0) cx.moveTo(x, y);
-					else cx.lineTo(x, y);
-				});
-				cx.closePath();
-				cx.fill();
-			}
-			cx.globalAlpha = 1;
-		};
+		cxs = LOGICAL / 2;
+		cys = LOGICAL / 2 - (dressed ? 6 : 4) + (look.spec.offsetY ?? 0) + breath * 2.5;
 
 		cx.clearRect(0, 0, box.width, box.height);
 		cx.save();
 		cx.scale(box.width / LOGICAL, box.height / LOGICAL);
 
 		// 悬浮投影
-		cx.fillStyle = "rgba(60,40,30,0.13)";
+		cx.fillStyle = "rgba(60,40,30,0.12)";
 		cx.beginPath();
-		cx.ellipse(
-			cxs,
-			LOGICAL - (dressed ? 16 : 20),
-			headR * (0.8 - breath * 0.03),
-			8 - breath * 0.6,
-			0,
-			0,
-			Math.PI * 2,
-		);
+		cx.ellipse(cxs, LOGICAL - (dressed ? 16 : 20), headR * (0.74 - breath * 0.03), 8 - breath * 0.6, 0, 0, Math.PI * 2);
 		cx.fill();
 
-		/**
-		 * 搪胶着色一个部件。`mode`：`outer` 只画朝向镜头的面；`inner` 只画背向镜头的内壁
-		 * （固定暗色，发壳里侧）；`both` 两面都画（平底的帽子能看到内侧）。
-		 */
-		const drawVinyl = (part: Part, mode: "outer" | "inner" | "both" = "outer") => {
-			const { sx, sy } = bufsOf(part.mesh);
-			projectMesh(part.mesh, sx, sy);
-			const shades: (Path2D | undefined)[] = new Array(VINYL_SHADES);
-			eachQuad(part.mesh, (q, facing, diffuse) => {
-				let bi: number;
-				if (facing > 0) {
-					if (mode === "inner") return;
-					bi = vinylShade(diffuse, facing);
-				} else {
-					if (mode === "outer") return;
-					bi = mode === "inner" ? VINYL_INNER : VINYL_UNDERSIDE;
-				}
-				addQuad(shades[bi] ?? (shades[bi] = new Path2D()), part.mesh, q, sx, sy);
-			});
-			flush(shades, part.palette);
-		};
-		const drawLayerPart = (part: LayerPart) => {
-			drawVinyl(part, part.doubleSided ? "both" : "outer");
-			// 草帽编织纹理：直接在已投影的可见网格四边形上叠画菱形/条纹草编线
-			if (part.pattern === "straw") {
-				const { sx, sy } = bufsOf(part.mesh);
-				const Q = part.mesh.quads;
-				const weave = new Path2D();
-				eachQuad(part.mesh, (q, facing) => {
-					if (facing <= 0.08) return;
-					const row = part.mesh.rows[q]!;
-					const col = part.mesh.cols[q]!;
-					const a = Q[q * 4]!;
-					const b = Q[q * 4 + 1]!;
-					const c = Q[q * 4 + 2]!;
-					const d = Q[q * 4 + 3]!;
-					if (part.patternHalf) {
-						if (row >= 3 && row % 2 === 1 && col % 2 === 0) {
-							weave.moveTo(sx[a]!, sy[a]!);
-							weave.lineTo(sx[b]!, sy[b]!);
-						}
-					} else if (row >= 2 && row <= 11) {
-						if ((row + col) % 2 === 0) {
-							weave.moveTo(sx[a]!, sy[a]!);
-							weave.lineTo(sx[c]!, sy[c]!);
-						} else {
-							weave.moveTo(sx[b]!, sy[b]!);
-							weave.lineTo(sx[d]!, sy[d]!);
-						}
-					}
-				});
-				cx.lineCap = "round";
-				cx.strokeStyle = "rgba(168,116,22,0.38)";
-				cx.lineWidth = 1.25;
-				cx.stroke(weave);
-			}
-			// 珠光高光（珍珠耳环）
-			if (part.glossy) {
-				const [px, py, pz] = project(part.center[0], part.center[1], part.center[2]);
-				const rPx = part.glossy * headR * (CAM / (CAM - pz));
-				cx.fillStyle = "rgba(255,255,255,0.88)";
-				cx.beginPath();
-				cx.ellipse(px - rPx * 0.3, py - rPx * 0.32, rPx * 0.28, rPx * 0.2, -0.5, 0, Math.PI * 2);
-				cx.fill();
-			}
-			const rim = part.rimPts;
-			if (!rim || !part.rim) return;
-			const path = new Path2D();
-			let open = false;
-			for (let j = 0; j < rim.length / 3; j++) {
-				const [x, y, z] = project(rim[j * 3]!, rim[j * 3 + 1]!, rim[j * 3 + 2]!);
-				if (z < -0.3) {
-					open = false;
-					continue;
-				}
-				if (open) path.lineTo(x, y);
-				else path.moveTo(x, y);
-				open = true;
-			}
-			cx.lineCap = "round";
-			cx.strokeStyle = part.rim;
-			cx.lineWidth = 1.8;
-			cx.stroke(path);
-		};
-		// 体素按视角分到头前 / 头后；同层先按 `order`、再按深度远到近。
-		type Layered = { order: number; z: number; part: LayerPart };
-		const back: Layered[] = [];
-		const front: Layered[] = [];
+		// 部件按视角分到头前 / 头后；`"wrap"` 部件自动拆成头后与头前两段，彻底消除穿模。
+		back.length = 0;
+		front.length = 0;
+		poolIdx = 0;
 		for (const part of look.parts) {
 			const c = part.center;
-			rot(c[0], c[1], c[2], tmp);
-			const z = tmp[2];
-			const inFront = part.layer === "front" || (part.layer === "auto" && z > -0.05);
-			(inFront ? front : back).push({ order: part.order, z, part });
+			const z = viewZ(c[0], c[1], c[2]);
+			if (part.layer === "wrap") {
+				back.push(allocLayered(part.order, z, part, "back"));
+				front.push(allocLayered(part.order, z, part, "front"));
+			} else {
+				const inFront = part.layer === "front" || (part.layer === "auto" && z > -0.05);
+				(inFront ? front : back).push(allocLayered(part.order, z, part, "all"));
+			}
 		}
-		const byLayer = (a: Layered, b: Layered) => a.order - b.order || a.z - b.z;
 		back.sort(byLayer);
 		front.sort(byLayer);
 
-		// 1) 发壳内壁 + 头后体素
-		if (look.shell) drawVinyl(look.shell, "inner");
-		for (const b of back) drawLayerPart(b.part);
+		// 1) 发壳内壁 + 发壳后半 + 头后部件
+		const shell = look.shell;
+		if (shell) {
+			drawVinyl(shell, "inner");
+			drawVinyl(shell, "outer", "back", 0.16);
+		}
+		for (const b of back) drawLayerPart(b.part, b.zPass);
 
-		// 2) 头：剔除背面、打光、按色阶合批
-		projectMesh(MESH, headSX, headSY);
-		const skin: (Path2D | undefined)[] = new Array(SHADES);
-		eachQuad(MESH, (q, facing, diffuse) => {
-			if (facing <= 0) return;
-			let shade = clamp((diffuse + 0.35) / 1.35, 0, 1);
-			shade -= 0.35 * shade * (1 - facing) ** 3; // 轮廓处略压暗，增强体积感
-			const bi = Math.round(clamp(shade, 0, 1) * (SHADES - 1));
-			addQuad(skin[bi] ?? (skin[bi] = new Path2D()), MESH, q, headSX, headSY);
-		});
-		flush(skin, PALETTE);
+		// 2) 头：光滑剪影 + 一次径向渐变（无面片、无高光、无腮红）
+		projectVerts(HEAD_VERTS, headSX, headSY);
+		project(0, 0.04, 0);
+		const hx = px;
+		const hy = py;
+		const hr = silhouette(headSX, headSY, headSX.length, hx, hy);
+		if (hr > 0) fillSoft(hx, hy, hr, SKIN_STOPS);
 
-		// 3) 五官：贴在头部曲面上；眨眼时纵向压扁，转到侧面时淡出。
+		// 3) 贴图表情：眨眼时纵向压扁，转到侧面时淡出。
 		const blinkP = S.blinkAt >= 0 ? (S.time - S.blinkAt) / 0.16 : 1;
 		const blink = blinkP >= 0 && blinkP <= 1 ? Math.sin(blinkP * Math.PI) : 0;
-		if ((props.face ?? "sticker") === "sticker") {
-			// 腮红（Q 版公仔的标志）：同样包裹在曲面上。
-			cx.fillStyle = BLUSH_COLOR;
-			for (const side of [-1, 1]) {
-				const bu = side * BLUSH_UV[0];
-				const bv = BLUSH_UV[1];
-				if (surfaceFacing(bu * STICKER_SCALE, STICKER_LAT + bv * STICKER_SCALE) < 0.1) continue;
-				cx.beginPath();
-				for (let i = 0; i < 28; i++) {
-					const ang = (2 * Math.PI * i) / 28;
-					const u = bu + BLUSH_R[0] * Math.cos(ang);
-					const v = bv + BLUSH_R[1] * Math.sin(ang);
-					const h = headPoint(u * STICKER_SCALE, STICKER_LAT + v * STICKER_SCALE, 1.003);
-					const [x, y] = project(h[0], h[1], h[2]);
-					if (i === 0) cx.moveTo(x, y);
-					else cx.lineTo(x, y);
-				}
-				cx.closePath();
-				cx.fill();
-			}
-			const swapT = clamp((S.time * 1000 - S.swapStart) / SWAP_MS, 0, 1);
-			// 前半程旧贴纸收拢，后半程新贴纸展开。
-			const parts = swapT < 0.5 ? S.stickerFrom : S.stickerTo;
-			const open = swapT < 0.5 ? 1 - easeOut(swapT * 2) : easeOut((swapT - 0.5) * 2);
-			drawSticker(parts, open, blink);
-		} else {
-			const rings = blendRings();
-			cx.fillStyle = INK;
-			for (const ring of rings) {
-				let midX = 0;
-				let midY = 0;
-				for (const p of ring) {
-					midX += p[0] / ring.length;
-					midY += p[1] / ring.length;
-				}
-				const facing = surfaceFacing(
-					(midX / EYE_R) * EYE_SCALE,
-					EYE_LAT + (midY / EYE_R) * EYE_SCALE,
-				);
-				if (facing < 0.05) continue;
-				cx.globalAlpha = clamp((facing - 0.05) * 4, 0, 1);
-				cx.beginPath();
-				ring.forEach((p, i) => {
-					const dy = midY + (p[1] - midY) * (1 - blink * 0.93);
-					const lon = (p[0] / EYE_R) * EYE_SCALE;
-					const lat = EYE_LAT + (dy / EYE_R) * EYE_SCALE;
-					const h = headPoint(lon, lat, 1.006);
-					const [x, y] = project(h[0], h[1], h[2]);
-					if (i === 0) cx.moveTo(x, y);
-					else cx.lineTo(x, y);
-				});
-				cx.closePath();
-				cx.fill();
-			}
-			cx.globalAlpha = 1;
-		}
+		const swapT = clamp((S.time * 1000 - S.swapStart) / SWAP_MS, 0, 1);
+		// 前半程旧贴纸收拢，后半程新贴纸展开。
+		const stickers = swapT < 0.5 ? S.stickerFrom : S.stickerTo;
+		const open = swapT < 0.5 ? 1 - easeOut(swapT * 2) : easeOut((swapT - 0.5) * 2);
+		drawSticker(stickers, open, blink);
 
-		// 4) 胡子片 → 发壳外壁（+ 中分发缝 + 贴面发带）→ 头前体素（帽子 / 蓬发 / 耳环 / 发束）
-		for (const pt of look.patches) drawVinyl(pt);
-		if (look.shell) {
-			drawVinyl(look.shell);
-			if (look.shell.part) {
-				// 正中一列的发丝方向边：a → d（同列，相邻两行）
-				const { sx, sy } = bufsOf(look.shell.mesh);
-				const stride = SHELL_NU + 1;
-				const col = SHELL_NU / 2;
-				const seam = new Path2D();
-				for (let row = 0; row < look.shell.partRows; row++) {
+		// 4) 胡子 → 发壳前半（放宽地平线容差保证头顶绝不秃顶 + 中分发缝 + 贴面发带）→ 头前部件
+		for (const pt of look.patches) drawVinyl(pt, "outer", "front");
+		if (shell) {
+			drawVinyl(shell, "outer", "front", 0.22);
+			if (shell.part) {
+				// 正中一列的发丝方向边：a → d（同列，相邻两行，零 Path2D 分配）
+				const { sx, sy } = bufsOf(shell.mesh.verts);
+				const stride = shell.cols + 1;
+				const col = shell.cols / 2;
+				const v = shell.mesh.verts;
+				cx.beginPath();
+				for (let row = 0; row < shell.partRows; row++) {
 					const a = row * stride + col;
-					const v = look.shell.mesh.verts;
-					rot(v[a * 3]!, v[a * 3 + 1]!, v[a * 3 + 2]!, tmp);
-					if (tmp[2] < 0.15) continue;
-					seam.moveTo(sx[a]!, sy[a]!);
-					seam.lineTo(sx[a + stride]!, sy[a + stride]!);
+					if (viewZ(v[a * 3]!, v[a * 3 + 1]!, v[a * 3 + 2]!) < 0.15) continue;
+					cx.moveTo(sx[a]!, sy[a]!);
+					cx.lineTo(sx[a + stride]!, sy[a + stride]!);
 				}
 				cx.lineCap = "round";
-				cx.strokeStyle = look.shell.part;
+				cx.strokeStyle = shell.part;
 				cx.lineWidth = 1.6;
-				cx.stroke(seam);
+				cx.stroke();
 			}
-			if (look.shell.band) drawVinyl(look.shell.band);
+			if (shell.band) drawVinyl(shell.band, "outer", "front", 0.16);
 		}
-		for (const f of front) drawLayerPart(f.part);
+		for (const f of front) drawLayerPart(f.part, f.zPass);
 
 		cx.restore();
 	};

@@ -880,10 +880,18 @@ export function AppsPage(props: {
   }
   return (
     <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
-      {/* 分类 / 搜索栏固定在滚动区上方，列表滚动时不动。 */}
+      {/* 分类 / 搜索栏固定在滚动区上方，列表滚动时不动：左分类、右搜索；点击搜索后展开覆盖分类，关闭即恢复。 */}
       <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
-        <View style={{ position: "relative", height: 32 }}>
-          <View style={{ flexShrink: 0 }}>
+        <View
+          style={{
+            position: "relative",
+            height: 32,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <View style={{ flexShrink: 0, opacity: searchOpen() ? 0 : 1, pointerEvents: searchOpen() ? "none" : "auto" }}>
             <CategoryTriggerButton
               options={chips}
               value={category}
@@ -891,24 +899,22 @@ export function AppsPage(props: {
               onPress={categoryPopup.toggle}
             />
           </View>
-          <If
-            when={searchPresence.mounted()}
-            else={
-              <View style={{ position: "absolute", right: 0, top: 0 }}>
-                <StyledButton
-                  label="搜索"
-                  icon="search"
-                  iconOnly
-                  variant={2}
-                  size="sm"
-                  onPress={() => {
-                    categoryPopup.setOpen(false)
-                    searchOpen.set(true)
-                  }}
-                />
-              </View>
-            }
-          >
+          <If when={!searchPresence.mounted()}>
+            <View style={{ flexShrink: 0 }}>
+              <StyledButton
+                label="搜索"
+                icon="search"
+                iconOnly
+                variant={2}
+                size="sm"
+                onPress={() => {
+                  categoryPopup.setOpen(false)
+                  searchOpen.set(true)
+                }}
+              />
+            </View>
+          </If>
+          <If when={searchPresence.mounted()}>
             <View
               style={[
                 {
@@ -917,6 +923,7 @@ export function AppsPage(props: {
                   right: 0,
                   top: 0,
                   bottom: 0,
+                  zIndex: 2,
                   borderRadius: 999,
                   flexDirection: "row",
                   alignItems: "center",

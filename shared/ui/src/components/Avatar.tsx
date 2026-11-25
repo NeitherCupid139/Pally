@@ -1,27 +1,44 @@
-// Avatar / AppTile —— 助理头像（AgentFace 表情脸）与应用图标瓷片。
+// Avatar / AppTile —— 助理头像（3D AgentHead3D 表情头）与应用图标瓷片。
 //
-// 头像本体走 shared/components 的 `<AgentFace>`：12 张空白脸肖像之一 + 20 套表情
-// 之一的眼廓；这里只负责 Look → 底图 / 表情的映射与旧数据兜底。AppTile 保持原有画法。
+// 头像本体走 shared/components 的 `<AgentHead3D>`：把 Look 的肖像与任务状态映射到
+// 3D 人物造型与贴图表情，小尺寸列表项默认静态绘制保性能，不抢占父行点击。AppTile 保持原有画法。
 
 import { Canvas, Path2D } from "nsh"
 import { View, Text, Image } from "nsh"
-import { APPS, type AppId, type Look, normalizeLook } from "../data"
-import { AgentFace } from "../../../components/src/kit/agent-face"
-import { appIcon, facePortrait } from "../asset-registry"
+import { APPS, type AppId, type FaceId, type Look, normalizeLook } from "../data"
+import { AgentHead3D } from "../../../components/src/kit/agent-head-3d"
+import type { AgentCharacterId } from "../../../components/src/kit/agent-head-characters"
+import type { AgentStickerId } from "../../../components/src/kit/agent-face-stickers"
+import { appIcon } from "../asset-registry"
 
-/** 任务状态 → 表情序号：纯展示映射（取自原站 idle / working / happy / sad 表情池，
- *  剔除序号换成保留集里最接近的）。状态本身仍由 CLI 决定，这里只查表。 */
-const STATE_EXPRESSION: Record<string, number> = {
-  idle: 0,
-  queued: 8,
-  running: 16,
-  waiting_approval: 23,
-  succeeded: 2,
-  failed: 4,
-  timed_out: 4,
-  rejected: 4,
-  cancelled: 0,
-  interrupted: 0,
+/** 任务状态 → 3D 贴图表情：纯展示映射。状态本身仍由 CLI 决定，这里只查表。 */
+const STATE_STICKER: Record<string, AgentStickerId> = {
+  idle: "smile",
+  queued: "raised",
+  running: "neutral",
+  waiting_approval: "skeptical",
+  succeeded: "happy",
+  failed: "angry",
+  timed_out: "meh",
+  rejected: "flat",
+  cancelled: "meh",
+  interrupted: "sleepy",
+}
+
+/** 12 位肖像 → 3D 人物造型（已独立建模的 6 位直连，其余映射到风格相近的 3D 角色）。 */
+const FACE_TO_CHARACTER: Record<FaceId, AgentCharacterId> = {
+  monalisa: "monalisa",
+  einstein: "einstein",
+  meisje: "meisje",
+  vangogh: "vangogh",
+  napoleon: "napoleon",
+  lincoln: "lincoln",
+  beethoven: "einstein",
+  columbus: "napoleon",
+  davinci: "einstein",
+  descartes: "monalisa",
+  joan: "meisje",
+  zeus: "lincoln",
 }
 
 const HEART_PATH = new Path2D(
@@ -35,20 +52,24 @@ const NOTE_PATH = new Path2D(
 export default function Avatar(props: {
   look: Look
   size?: number
-  /** 该助理当前任务状态（访问器，空闲传 "idle" 或 null）。有值时覆盖 look.expression。 */
+  /** 该助理当前任务状态（访问器，空闲传 "idle" 或 null）。有值时覆盖默认表情。 */
   state?: () => string | null
+  /** 是否开启 3D 呼吸/环视动效（默认关，避免侧栏/列表多头像同时跑 rAF；仅单主角预览页显式开启）。 */
+  animated?: boolean
+  /** 是否允许拖动旋转（默认关，避免抢占侧栏/卡片/顶栏按钮的点击）。 */
+  interactive?: boolean
 }) {
   const size = () => props.size ?? 40
-  // 旧数据兜底：存量 bot 可能还是 { entity, color }（读入时也会归一化，这里是双保险）。
-  // 归一化留在 JSX 表达式里：组件体只求值一次（C-28），先快照住 look 会让换脸不重绘。
+  const character = (): AgentCharacterId => FACE_TO_CHARACTER[normalizeLook(props.look).face] ?? "monalisa"
+  const sticker = (): AgentStickerId =>
+    (props.state ? STATE_STICKER[props.state() ?? "idle"] : undefined) ?? "smile"
   return (
-    <AgentFace
+    <AgentHead3D
       size={size()}
-      expression={
-        (props.state ? STATE_EXPRESSION[props.state() ?? "idle"] : undefined) ??
-        normalizeLook(props.look).expression
-      }
-      portrait={facePortrait(normalizeLook(props.look).face)}
+      character={character()}
+      sticker={sticker()}
+      animated={props.animated ?? false}
+      interactive={props.interactive ?? false}
     />
   )
 }

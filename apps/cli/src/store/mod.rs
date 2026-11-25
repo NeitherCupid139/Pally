@@ -9,9 +9,10 @@
 //! - 审计表**不落密钥、不落正文**（NFR-PRIV-1）。
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 use crate::error::{Error, Result};
 use crate::runtime::run::{
@@ -902,6 +903,21 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_due
         ON scheduled_tasks(enabled, next_run_at);
     "#,
+    // v40：查询性能索引与 tasks.bot_id 归属列。
+    // - `tasks.bot_id`：回填自 `bot:<id>:` 标题前缀，配合复合索引加速按助理过滤与用量统计；
+    // - `idx_usage_task_created`：加速 `usage_daily` / `usage_context_recent` 关联查询；
+    // - `idx_tasks_delivered`：局部索引支撑 `delivered_tasks_fingerprint` 走纯索引扫描。
+    r#"
+    ALTER TABLE tasks ADD COLUMN bot_id TEXT;
+    UPDATE tasks
+       SET bot_id = substr(title, 5, instr(substr(title, 5), ':') - 1)
+     WHERE substr(title, 1, 4) = 'bot:' AND instr(substr(title, 5), ':') > 1;
+    CREATE INDEX IF NOT EXISTS idx_tasks_bot_created ON tasks(bot_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_usage_task_created ON usage_records(task_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tasks_delivered
+        ON tasks(state, updated_at DESC)
+        WHERE state = 'succeeded' AND result IS NOT NULL;
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
@@ -1144,8 +1160,8 @@ impl Store {
 
     /// 未 ack 的通知（旧→新；桌面按顺序弹）。
     pub fn pending_notifications(&self, limit: usize) -> Result<Vec<Notification>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, kind, ref_id, title, body, created_at
                  FROM notifications WHERE ack_at IS NULL
                  ORDER BY created_at ASC LIMIT ?1",
@@ -1500,10 +1516,27 @@ pub struct TerminalNotice {
     pub state: &'static str,
 }
 
-/// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
+/// WAL 模式只读连接池大小：4 条只读连接可与单写连接完全并发执行，
+/// 消除轮询快照与 Agent 写库之间的 Mutex 争抢。
+const READ_POOL_SIZE: usize = 4;
+
+/// 从 `bot:<id>:<summary>` 格式的任务标题提取归属助理 ID。
+fn bot_id_from_task_title(title: &str) -> Option<&str> {
+    let rest = title.strip_prefix("bot:")?;
+    let idx = rest.find(':')?;
+    if idx == 0 {
+        None
+    } else {
+        Some(&rest[..idx])
+    }
+}
+
+/// 存储句柄。文件库采用「1 写 + N 读 WAL 连接池」，内存库退化为单连接。
 #[derive(Clone)]
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
+    readers: Arc<Vec<Mutex<Connection>>>,
+    read_rr: Arc<AtomicUsize>,
     terminal_tx: tokio::sync::broadcast::Sender<TerminalNotice>,
 }
 
@@ -1570,11 +1603,27 @@ impl Store {
         conn.pragma_update(None, "temp_store", "MEMORY")?;
         conn.pragma_update(None, "mmap_size", 268435456)?;
         let (terminal_tx, _) = tokio::sync::broadcast::channel(64);
-        let store = Self {
+        let mut store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            readers: Arc::new(Vec::new()),
+            read_rr: Arc::new(AtomicUsize::new(0)),
             terminal_tx,
         };
         store.migrate()?;
+        // 迁移完成后建立只读连接池：WAL 模式下只读查询与写事务完全并发无锁竞争。
+        let mut readers = Vec::with_capacity(READ_POOL_SIZE);
+        let ro_flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        for _ in 0..READ_POOL_SIZE {
+            if let Ok(rconn) = Connection::open_with_flags(path, ro_flags) {
+                let _ = rconn.pragma_update(None, "query_only", "ON");
+                let _ = rconn.busy_timeout(std::time::Duration::from_millis(5000));
+                let _ = rconn.pragma_update(None, "cache_size", -16000);
+                let _ = rconn.pragma_update(None, "temp_store", "MEMORY");
+                let _ = rconn.pragma_update(None, "mmap_size", 268435456);
+                readers.push(Mutex::new(rconn));
+            }
+        }
+        store.readers = Arc::new(readers);
         Ok(store)
     }
 
@@ -1584,6 +1633,8 @@ impl Store {
         let (terminal_tx, _) = tokio::sync::broadcast::channel(64);
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            readers: Arc::new(Vec::new()),
+            read_rr: Arc::new(AtomicUsize::new(0)),
             terminal_tx,
         };
         store.migrate()?;
@@ -1595,6 +1646,26 @@ impl Store {
             .conn
             .lock()
             .map_err(|_| Error::store("SQLite 连接被毒化"))?;
+        f(&conn)
+    }
+
+    /// 纯只读查询入口：优先使用 WAL 只读连接池（先 try_lock 找空闲连接，避免排队），
+    /// 内存库或只读池为空时自动回退到主连接。
+    pub(crate) fn with_read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let n = self.readers.len();
+        if n == 0 {
+            return self.with(f);
+        }
+        let start = self.read_rr.fetch_add(1, Ordering::Relaxed) % n;
+        for offset in 0..n {
+            let idx = (start + offset) % n;
+            if let Ok(conn) = self.readers[idx].try_lock() {
+                return f(&conn);
+            }
+        }
+        let conn = self.readers[start]
+            .lock()
+            .map_err(|_| Error::store("SQLite 只读连接被毒化"))?;
         f(&conn)
     }
 
@@ -1901,11 +1972,12 @@ impl Store {
     /// 插入任务并记 `task_created` 事件（同一事务，一次 WAL 提交）。
     pub fn insert_task(&self, task: &Task) -> Result<()> {
         let task = task.clone();
+        let bot_id = bot_id_from_task_title(&task.title).map(str::to_string);
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,project_id,work_dir,created_at,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,project_id,work_dir,bot_id,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                 params![
                     task.id,
                     task.title,
@@ -1919,6 +1991,7 @@ impl Store {
                     task.model_profile,
                     task.project_id,
                     task.work_dir,
+                    bot_id,
                     task.created_at,
                     task.updated_at,
                 ],
@@ -1930,7 +2003,7 @@ impl Store {
     }
 
     pub fn get_task(&self, id: &str) -> Result<Option<Task>> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let row = conn
                 .query_row(
                     &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1"),
@@ -1974,7 +2047,7 @@ impl Store {
     pub fn list_tasks(&self, limit: Option<usize>) -> Result<Vec<Task>> {
         // 单条 SQL：一次锁、一次遍历；`limit` 供 IPC 轮询裁剪（列表行含
         // prompt / result 全文，无界返回会随历史线性放大轮询成本）。
-        self.with(|conn| {
+        self.with_read(|conn| {
             let sql = match limit {
                 Some(n) => {
                     format!("SELECT {TASK_COLUMNS} FROM tasks ORDER BY created_at DESC LIMIT {n}")
@@ -2004,11 +2077,11 @@ impl Store {
             // SQLite 的 `substr` 对 TEXT 按字符计数，与 `util::truncate` 同口径。
             columns = columns.replacen("result", &format!("substr(result,1,{n})"), 1);
         }
-        self.with(|conn| {
-            let sql = format!("SELECT {columns} FROM tasks ORDER BY created_at DESC LIMIT {limit}");
-            let mut stmt = conn.prepare(&sql)?;
+        let sql = format!("SELECT {columns} FROM tasks ORDER BY created_at DESC LIMIT ?1");
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt
-                .query_map([], Self::task_from_row)?
+                .query_map([limit as i64], Self::task_from_row)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })
@@ -2017,13 +2090,12 @@ impl Store {
     /// 「已成功且有结果的任务」这一集合的指纹（行数 + 最近修改时间）。交付物
     /// 只从这些任务里取：指纹没变，列表就不必重算（`deliverables` 端点）。
     pub fn delivered_tasks_fingerprint(&self) -> Result<(i64, i64)> {
-        self.with(|conn| {
-            Ok(conn.query_row(
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM tasks
                  WHERE state = 'succeeded' AND result IS NOT NULL",
-                [],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
-            )?)
+            )?;
+            Ok(stmt.query_row([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?)
         })
     }
 
@@ -2098,10 +2170,11 @@ impl Store {
 
     pub fn update_title(&self, task_id: &str, title: &str) -> Result<Task> {
         let now = chrono::Utc::now().timestamp_millis();
+        let bot_id = bot_id_from_task_title(title);
         self.with(|conn| {
             conn.execute(
-                "UPDATE tasks SET title = ?2, updated_at = ?3 WHERE id = ?1",
-                params![task_id, title, now],
+                "UPDATE tasks SET title = ?2, bot_id = ?3, updated_at = ?4 WHERE id = ?1",
+                params![task_id, title, bot_id, now],
             )?;
             Ok(())
         })?;
@@ -2153,7 +2226,7 @@ impl Store {
         after: Option<u64>,
         limit: Option<usize>,
     ) -> Result<Vec<TaskEvent>> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let sql = match limit {
                 Some(n) => format!(
                     "SELECT event_id,seq,kind,payload,schema_version,created_at
@@ -2190,14 +2263,16 @@ impl Store {
     /// 状态流转 / 策略判定这类审计细节不算「在做什么」，刻意跳过；走
     /// `idx_events_task_seq` 的反向扫描（`LIMIT 1`），只由活动态任务调用。
     pub fn last_activity(&self, task_id: &str) -> Result<Option<TaskEvent>> {
-        self.with(|conn| {
-            let row = conn
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT event_id,seq,kind,payload,schema_version,created_at
+                 FROM task_events
+                 WHERE task_id = ?1
+                   AND kind IN ('tool_started','tool_finished','approval_requested')
+                 ORDER BY seq DESC LIMIT 1",
+            )?;
+            let row = stmt
                 .query_row(
-                    "SELECT event_id,seq,kind,payload,schema_version,created_at
-                     FROM task_events
-                     WHERE task_id = ?1
-                       AND kind IN ('tool_started','tool_finished','approval_requested')
-                     ORDER BY seq DESC LIMIT 1",
                     params![task_id],
                     |r| {
                         let kind: String = r.get(2)?;
@@ -2310,7 +2385,7 @@ impl Store {
     /// `limit=1` 拿到的是**最旧**一条——拿它当「有没有新事件」的游标，客户端会
     /// 永远认为「没有变化」，首次快照后就冻结（2026-11-02 实测）。
     pub fn latest_event_id(&self) -> Result<Option<String>> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let mut stmt = conn.prepare_cached(LATEST_EVENT_ID_SQL)?;
             let mut rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             Ok(rows.next().transpose()?)
@@ -2318,28 +2393,26 @@ impl Store {
     }
 
     /// 壳的探测游标（`GET /v1/sync/latest`）：最新 `event_id` 与最新对话 `seq`
-    /// 在同一次加锁里取齐。两个量各自查询时要两次线程池跳转、两次抢连接锁，
-    /// 而这条端点每秒都要走一遍。
+    /// 在同一次只读连接里取齐，避免与写事务抢主连接锁。
     ///
     /// `event_id` 查询失败是错误；`chat_seq` 查询失败按 0（与此前端点口径一致）。
     pub fn sync_head(&self) -> Result<(Option<String>, i64)> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let event_id = {
                 let mut stmt = conn.prepare_cached(LATEST_EVENT_ID_SQL)?;
                 let mut rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
                 rows.next().transpose()?
             };
             let chat_seq = conn
-                .query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_messages", [], |r| {
-                    r.get::<_, i64>(0)
-                })
+                .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM chat_messages")
+                .and_then(|mut s| s.query_row([], |r| r.get::<_, i64>(0)))
                 .unwrap_or(0);
             Ok((event_id, chat_seq))
         })
     }
 
     pub fn events_since(&self, after: u64, limit: usize) -> Result<Vec<TaskEvent>> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let mut stmt = conn.prepare_cached(
                 "SELECT e.event_id, e.task_id, e.seq, e.payload, e.schema_version, e.created_at
                  FROM task_events e
@@ -2425,13 +2498,13 @@ impl Store {
         status: Option<crate::approval::ApprovalStatus>,
     ) -> Result<Vec<crate::approval::ApprovalRequest>> {
         // 单条 SQL，同 `list_tasks`：不再逐条 get_approval。
-        self.with(|conn| {
+        self.with_read(|conn| {
             let sql = "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
                        FROM approvals
                        WHERE (?1 = '%' OR task_id = ?1)
                          AND (?2 = '' OR status = ?2)
                        ORDER BY created_at DESC";
-            let mut stmt = conn.prepare(sql)?;
+            let mut stmt = conn.prepare_cached(sql)?;
             let rows = stmt
                 .query_map(
                     params![
@@ -3086,7 +3159,7 @@ impl Store {
 
     /// Narrow, safe todo projection for the UI; never returns task text, parameters, errors, or results.
     pub fn run_inbox(&self, limit: usize) -> Result<Vec<RunInboxRecord>> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let sql = format!(
                     "SELECT r.id,r.task_id,r.current_step_id,COALESCE(s.action,
                         (SELECT p.tool FROM pending_exec p WHERE p.task_id=r.task_id ORDER BY p.created_at DESC LIMIT 1),''),
@@ -3950,8 +4023,8 @@ impl Store {
     /// 用量汇总（按 provider+model 分组），`since_ms` 之后。成本表可复算的
     /// 原料：条数 / tokens / 供应商自报成本。
     pub fn usage_summary(&self, since_ms: i64) -> Result<Vec<UsageSummary>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT provider, model, COUNT(*), SUM(input_tokens), SUM(output_tokens),
                         SUM(cache_read), SUM(cache_write), SUM(total_tokens), SUM(cost_usd)
                  FROM usage_records WHERE created_at >= ?1
@@ -3979,27 +4052,30 @@ impl Store {
     /// 用量按本地自然日聚合，`since_ms` 之后，日期升序。`title_prefix` 给定时
     /// 只算标题以它开头的任务（助理归属 = `bot:<id>:` 前缀）；`chat_task`（如
     /// `chat:<bot>`）是该助理前台聊天回合的伪 task id，一并计入——正常对话
-    /// 没有后台任务行，不带上它，助理的用量与上下文会只剩后台任务。前缀比较
-    /// 用 `substr` 而不是 `LIKE`——助理 id 里的 `%` / `_` 不该被当成通配符。
+    /// 没有后台任务行，不带上它，助理的用量与上下文会只剩后台任务。优先命中
+    /// v40 回填的 `t.bot_id` 列，并对非 `bot:<id>:` 前缀回退 `substr`。
     pub fn usage_daily(
         &self,
         since_ms: i64,
         title_prefix: Option<&str>,
         chat_task: Option<&str>,
     ) -> Result<Vec<UsageDaily>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        let bot_id = title_prefix.and_then(bot_id_from_task_title);
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT date(u.created_at / 1000, 'unixepoch', 'localtime') AS day,
                         COUNT(*), SUM(u.total_tokens), SUM(u.cost_usd)
                  FROM usage_records u
                  LEFT JOIN tasks t ON t.id = u.task_id
                  WHERE u.created_at >= ?1
-                   AND (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2
+                   AND (?2 IS NULL
+                        OR (?4 IS NOT NULL AND t.bot_id = ?4)
+                        OR (?4 IS NULL AND substr(t.title, 1, length(?2)) = ?2)
                         OR (?3 IS NOT NULL AND u.task_id = ?3))
                  GROUP BY day ORDER BY day ASC",
             )?;
             let rows = stmt
-                .query_map(params![since_ms, title_prefix, chat_task], |r| {
+                .query_map(params![since_ms, title_prefix, chat_task, bot_id], |r| {
                     Ok(UsageDaily {
                         date: r.get(0)?,
                         calls: r.get::<_, i64>(1)? as u64,
@@ -4021,18 +4097,21 @@ impl Store {
         title_prefix: Option<&str>,
         chat_task: Option<&str>,
     ) -> Result<Vec<UsageContextRow>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        let bot_id = title_prefix.and_then(bot_id_from_task_title);
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT u.input_tokens + u.cache_read + u.cache_write, u.model, u.created_at,
                         u.context_window
                  FROM usage_records u
                  LEFT JOIN tasks t ON t.id = u.task_id
-                 WHERE (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2
+                 WHERE (?2 IS NULL
+                        OR (?4 IS NOT NULL AND t.bot_id = ?4)
+                        OR (?4 IS NULL AND substr(t.title, 1, length(?2)) = ?2)
                         OR (?3 IS NOT NULL AND u.task_id = ?3))
                  ORDER BY u.created_at DESC LIMIT ?1",
             )?;
             let rows = stmt
-                .query_map(params![limit, title_prefix, chat_task], |r| {
+                .query_map(params![limit, title_prefix, chat_task, bot_id], |r| {
                     Ok(UsageContextRow {
                         context_tokens: r.get(0)?,
                         model: r.get(1)?,
@@ -4638,8 +4717,52 @@ impl Store {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = self.with(|conn| {
-            let mut stmt = conn.prepare(
+        let now = crate::util::now_ms();
+        // 当全部检索词均 ≥3 字符时，FTS5 trigram 索引可做精确 OR 初筛，
+        // 避免记忆规模增长后每轮任务启动全表扫描；含短词时回退全表子串扫。
+        let all_trigram_eligible = terms.iter().all(|t| t.chars().count() >= 3);
+        let rows = self.with_read(|conn| {
+            if all_trigram_eligible {
+                let fts_query = terms
+                    .iter()
+                    .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+                    .collect::<Vec<_>>()
+                    .join(" OR ");
+                if let Ok(mut stmt) = conn.prepare_cached(
+                    "SELECT m.id, m.content, m.created_at, m.updated_at, m.source, m.last_accessed,
+                            m.expires_at, m.importance, m.agent_id
+                     FROM memories m
+                     JOIN memories_fts ON memories_fts.rowid = m.rowid
+                     WHERE memories_fts MATCH ?1
+                       AND m.invalid_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > ?2)
+                       AND (m.agent_id = ?3 OR m.agent_id = ?4)",
+                ) {
+                    if let Ok(fts_rows) = stmt
+                        .query_map(
+                            params![fts_query, now, agent_id, LEGACY_SHARED_AGENT_ID],
+                            |r| {
+                                Ok(ScanRow {
+                                    row: MemoryRow {
+                                        id: r.get(0)?,
+                                        content: r.get(1)?,
+                                        created_at: r.get(2)?,
+                                        updated_at: r.get(3)?,
+                                        source: r.get(4)?,
+                                        last_accessed: r.get(5)?,
+                                        expires_at: r.get(6)?,
+                                        agent_id: r.get(8)?,
+                                    },
+                                    importance: r.get(7)?,
+                                })
+                            },
+                        )
+                        .and_then(|it| it.collect::<std::result::Result<Vec<_>, _>>())
+                    {
+                        return Ok(fts_rows);
+                    }
+                }
+            }
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, content, created_at, updated_at, source, last_accessed,
                         expires_at, importance, agent_id FROM memories
                  WHERE invalid_at IS NULL AND (expires_at IS NULL OR expires_at > ?1)
@@ -4647,7 +4770,7 @@ impl Store {
             )?;
             let rows = stmt
                 .query_map(
-                    params![crate::util::now_ms(), agent_id, LEGACY_SHARED_AGENT_ID],
+                    params![now, agent_id, LEGACY_SHARED_AGENT_ID],
                     |r| {
                         Ok(ScanRow {
                             row: MemoryRow {
@@ -4863,7 +4986,7 @@ impl Store {
         after: i64,
         limit: usize,
     ) -> Result<Vec<ChatMessage>> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let inner = "SELECT seq, bot_id, role, text, task_id, created_at
                  FROM chat_messages
                  WHERE role = 'assistant' AND seq > ?1 AND (?2 IS NULL OR bot_id = ?2)";
@@ -4876,7 +4999,7 @@ impl Store {
                      ORDER BY seq ASC"
                 )
             };
-            let mut stmt = conn.prepare(&sql)?;
+            let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt
                 .query_map(rusqlite::params![after, bot_id, limit as i64], chat_row)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -4886,11 +5009,10 @@ impl Store {
 
     /// 全局最新的对话 seq（无行 = 0）。壳的探测游标用。
     pub fn latest_chat_seq(&self) -> Result<i64> {
-        self.with(|conn| {
+        self.with_read(|conn| {
             let v: i64 = conn
-                .query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_messages", [], |r| {
-                    r.get(0)
-                })
+                .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM chat_messages")
+                .and_then(|mut s| s.query_row([], |r| r.get(0)))
                 .unwrap_or(0);
             Ok(v)
         })
@@ -4899,8 +5021,8 @@ impl Store {
     /// 某 bot 最近的 N 条消息（升序返回），给 Chat Agent 回合拼上下文。
     /// 含全部 role：event 行也是它的历史。
     pub fn recent_chat_messages(&self, bot_id: &str, limit: usize) -> Result<Vec<ChatMessage>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT seq, bot_id, role, text, task_id, created_at
                  FROM chat_messages WHERE bot_id = ?1
                  ORDER BY seq DESC LIMIT ?2",
@@ -5586,8 +5708,8 @@ impl Store {
     // ---------- scheduled_tasks（v39）----------
 
     pub fn list_scheduled_tasks(&self) -> Result<Vec<ScheduledTask>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT id,title,prompt,bot_id,cron_expr,enabled,next_run_at,last_run_at,\
                  last_task_id,created_at,updated_at \
                  FROM scheduled_tasks ORDER BY updated_at DESC",
@@ -5649,8 +5771,8 @@ impl Store {
     }
 
     pub fn list_due_scheduled_tasks(&self, now_ms: i64) -> Result<Vec<ScheduledTask>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
                 "SELECT id,title,prompt,bot_id,cron_expr,enabled,next_run_at,last_run_at,\
                  last_task_id,created_at,updated_at \
                  FROM scheduled_tasks \

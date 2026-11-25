@@ -1183,9 +1183,9 @@ final class IPCClient {
         }
     }
 
-    /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
-    /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
-    func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
+    /// 快照（任务 + 待审批等十四段）的字典对象——供宿主桥直接注入本壳状态并按段 diff，
+    /// 避免整包序列化后再反序列化再序列化的双倍开销。
+    func snapshotDict(completion: @escaping (Result<[String: Any], IPCError>) -> Void) {
         // 与桌面桥**同形**：十四段（tasks / task_inbox / approvals / asks / suggestions /
         // federation_inbox / federation_peers / mail / reminders / calendar / resources /
         // deliverables / account / connectors / notifications）。
@@ -1279,14 +1279,26 @@ final class IPCClient {
             for (key, value) in opt {
                 obj[key] = value
             }
-            guard
-                let data = try? JSONSerialization.data(withJSONObject: obj),
-                let json = String(data: data, encoding: .utf8)
-            else {
-                completion(.failure(IPCError(message: "快照序列化失败")))
-                return
+            completion(.success(obj))
+        }
+    }
+
+    /// 快照（任务 + 待审批）的 JSON 字符串——兼容需要整包字符串的调用方。
+    func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
+        snapshotDict { result in
+            switch result {
+            case .failure(let e):
+                completion(.failure(e))
+            case .success(let obj):
+                guard
+                    let data = try? JSONSerialization.data(withJSONObject: obj),
+                    let json = String(data: data, encoding: .utf8)
+                else {
+                    completion(.failure(IPCError(message: "快照序列化失败")))
+                    return
+                }
+                completion(.success(json))
             }
-            completion(.success(json))
         }
     }
 

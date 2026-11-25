@@ -504,7 +504,7 @@ export function StockCard(props: {
 		}
 		lastKey = key;
 		lastW = w;
-		geomVersion.set(geomVersion() + 1);
+		geomVersion.update((v) => v + 1);
 
 		if (!keyChanged) return;
 		const period = periodOf(key);

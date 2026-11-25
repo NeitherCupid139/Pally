@@ -14,7 +14,7 @@ import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { approvalIntent } from "./trace-rows"
-import { answerAsk, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
+import { answerAsk, approvalDecision, bridgeReady, decideApproval, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { KitPopover, T, TShadow } from "../../../components/src/kit/kit"
 import { createPopup } from "../../../uisdk/src"
@@ -323,11 +323,18 @@ function MsgTime(props: {
   at: () => number | undefined
   opacity: AnimatedValue
   align: "start" | "end"
+  inline?: boolean
 }) {
   const time = () => msgTime(props.at())
   return (
     <If when={!!time()}>
-      <View style={{ alignSelf: props.align === "end" ? "flex-end" : "flex-start", opacity: props.opacity }}>
+      <View
+        style={{
+          alignSelf: props.inline ? "center" : props.align === "end" ? "flex-end" : "flex-start",
+          flexShrink: 0,
+          opacity: props.opacity,
+        }}
+      >
         <Text
           style={{
             paddingHorizontal: 4,
@@ -584,23 +591,63 @@ function SettleIn(props: { children: JSX.Element }) {
 }
 
 /** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片用推荐卡的语言只展示 CLI
- *  给出的事实；「去审批」打开应用内 Kit 审批弹窗（`ApprovalDialog`，2026-11-11
- *  人工指示，不再弹宿主原生面板）。审批没有候选方案，所以卡上不出备选抽屉；
- *  风险等级写在标题里。 */
+ *  给出的事实，并提供「拒绝」与「批准」双动作：
+ *  - 「拒绝」直接转发给 CLI（无需二次认证）；
+ *  - 「批准」在无需二次认证时直接提交，R3 需要二次认证时打开应用内 Kit
+ *    审批弹窗（`ApprovalDialog`）采集凭据。风险等级与放行仍由 CLI 独断。 */
 function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }> }) {
   const approval = computed(() =>
     liveApprovals().find((a) => a.id === props.m().approvalId),
   )
   const task = computed(() => liveTasks().find((t) => t.id === props.m().taskId))
-  /** 「去审批」钉住的那一条（弹窗关闭即置空）。 */
+  /** R3 需要二次认证时钉住的那一条（弹窗关闭即置空）。 */
   const target = signal<LiveApproval | null>(null)
+  const busy = signal<"approve" | "reject" | null>(null)
+  const localError = signal<string | null>(null)
   let seenId = props.m().id
   effect(() => {
     const id = props.m().id
     if (id === seenId) return
     seenId = id
     target.set(null)
+    busy.set(null)
+    localError.set(null)
   })
+  // 宿主回执：失败解除 busy 并显示真实原因；成功等待快照结算翻成结态卡。
+  effect(() => {
+    const r = approvalDecision()
+    if (!r || r.id !== props.m().approvalId) return
+    if (!r.ok) busy.set(null)
+  })
+  // 审批从快照消失（已决定 / 过期）时复位在途状态。
+  effect(() => {
+    if (!approval()) {
+      busy.set(null)
+      localError.set(null)
+    }
+  })
+
+  const remoteError = () => {
+    const r = approvalDecision()
+    return r && r.id === props.m().approvalId && !r.ok ? (r.error ?? "审批失败") : null
+  }
+  const error = () => localError() ?? remoteError()
+
+  const decide = (approved: boolean) => {
+    const a = approval()
+    if (!a || busy() !== null) return
+    localError.set(null)
+    if (approved && a.requires_second_factor) {
+      target.set(a)
+      return
+    }
+    if (!bridgeReady()) {
+      localError.set("宿主桥未连接，无法提交审批")
+      return
+    }
+    busy.set(approved ? "approve" : "reject")
+    decideApproval(a.id, approved)
+  }
 
   const optionOf = (a: LiveApproval): ChoiceRecommendation => {
     const detail = approvalIntent(a.action, a.resource)
@@ -612,7 +659,7 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
         </Text>
       ),
       short: detail,
-      cta: "去审批",
+      cta: busy() === "approve" ? "批准中…" : a.requires_second_factor ? "去批准" : "批准",
     }
   }
 
@@ -642,10 +689,15 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
         <ChoiceCard
           title="需要你确认"
           options={[optionOf(approval()!)]}
-          onAccept={() => {
-            const a = approval()
-            if (a) target.set(a)
+          onAccept={() => decide(true)}
+          ctaDisabled={() => busy() !== null}
+          secondaryAction={{
+            label: () => (busy() === "reject" ? "拒绝中…" : "拒绝"),
+            variant: 5,
+            disabled: () => busy() !== null,
+            onPress: () => decide(false),
           }}
+          error={error}
           markAccepted={false}
           testID="approval-card"
         />
@@ -2198,7 +2250,7 @@ export default function MessageView(props: {
       open={() => menuOpen()}
       onOpenChange={(open) => menuOpen.set(open)}
       actions={menuActions}
-      style={{ zIndex: fanOpen() || !!m().sticker ? 20 : undefined }}
+      style={{ zIndex: fanOpen() ? 40 : !!m().sticker ? 20 : undefined }}
       trigger={
         <View
           ref={(node) => {
@@ -2212,7 +2264,7 @@ export default function MessageView(props: {
             width: "100%",
             minWidth: 0,
             position: "relative",
-            zIndex: fanOpen() || !!m().sticker ? 20 : focused() ? 2 : 0,
+            zIndex: fanOpen() ? 40 : !!m().sticker ? 20 : focused() ? 2 : 0,
             opacity: dimmed() ? SPOTLIGHT_DIM_OPACITY : 1,
             flexDirection: "row",
             alignItems: "center",
@@ -2315,6 +2367,15 @@ function UserView(props: {
           <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
             <ActionFan
               corner="tl"
+              layout="below"
+              meta={
+                <MsgTime
+                  at={() => props.m().sentAt}
+                  opacity={reveal.opacity}
+                  align={layout().metaAlign}
+                  inline
+                />
+              }
               onOpenChange={(open) => {
                 fanOpen.set(open)
                 props.onFanOpenChange?.(open)
@@ -2464,22 +2525,16 @@ function UserView(props: {
                     {stripQuotePrefix(props.m().text, props.m().quote)}
                   </Text>
                 </View>
+                <MessageSticker
+                  sticker={() => props.m().sticker}
+                  onRemove={() => props.a.stick(props.m().id, null)}
+                />
               </View>
             </If>
             </ActionFan>
-            <MessageSticker
-              sticker={() => props.m().sticker}
-              onRemove={() => props.a.stick(props.m().id, null)}
-            />
           </View>
         </View>
       </View>
-      {/* 助理贴上的贴纸仍可点 / 拖撕下；时间留在整行下方（不参与按钮的垂直居中配重）。 */}
-      <MsgTime
-        at={() => props.m().sentAt}
-        opacity={reveal.opacity}
-        align={layout().metaAlign}
-      />
     </View>
   )
 }
@@ -2711,10 +2766,19 @@ function BotView(props: {
         <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start", paddingLeft: 8 }}>
           {/* 相对包壳：iMessage 弧尾与贴纸是气泡的兄弟节点，不被气泡 overflow 裁切 */}
           <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
-          {/* 操作钮 = ActionNode 扇（2026-11-15 人工指示）：悬停沿右上角弧线展开
-              （触屏常开）；贴贴纸的选择器锚在扇钮上，飞行起点照旧量页面坐标。 */}
+          {/* 操作钮 = ActionFan below 布局：落在当前消息行内气泡下方，避免原生 List
+              虚拟化下被相邻用户气泡遮挡；贴贴纸的选择器仍锚在按钮上。 */}
           <ActionFan
             corner="tr"
+            layout="below"
+            meta={
+              <MsgTime
+                at={() => props.m().sentAt}
+                opacity={reveal.opacity}
+                align={layout().metaAlign}
+                inline
+              />
+            }
             acts={botFanActs()}
             onOpenChange={(open) => {
               fanOpen.set(open)
@@ -2763,21 +2827,16 @@ function BotView(props: {
                 style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
               />
             </View>
+            <MessageSticker
+              sticker={() => props.m().sticker}
+              onRemove={() => props.a.stick(props.m().id, null)}
+              pick={pickFlight}
+            />
           </View>
           </ActionFan>
-          <MessageSticker
-            sticker={() => props.m().sticker}
-            onRemove={() => props.a.stick(props.m().id, null)}
-            pick={pickFlight}
-          />
           </View>
         </View>
       </View>
-      <MsgTime
-        at={() => props.m().sentAt}
-        opacity={reveal.opacity}
-        align={layout().metaAlign}
-      />
     </View>
     <A2UISurfacesForMessage
       botId={() => props.bot().id}

@@ -521,7 +521,34 @@ function Composer(props: {
    *  添加键沉到左下、发送键沉到右下（2026-11-23 人工指示）。0 = 未量到，按单行。 */
   const inputContentH = signal(0)
   const lineH = () => 22 * fontScale()
-  const multiline = () => text().includes("\n") || inputContentH() > lineH() * 2.5
+  /** 文字区最多长到这么多行，再多就在框内滚动（不把输入框顶出屏幕）。 */
+  const MAX_INPUT_LINES = 8
+  /** 输入框高度跟内容走（原生 Input 不会自己长高，C-4）：至少一行，最多 MAX_INPUT_LINES 行。 */
+  const inputH = () => {
+    const h = inputContentH()
+    if (h <= 0) return undefined
+    return Math.min(Math.max(h, lineH()), lineH() * MAX_INPUT_LINES)
+  }
+  /** 文字已折成多行（芯片据此对齐首行）。 */
+  const inputWrapped = () => inputContentH() > lineH() * 1.5
+  /** 布局切换带回差（2026-11-24 修复「超过两行就打不了字」）：
+   *  窄布局里内容超过两行半才切到整宽；切过去之后文字变宽、行数变少，
+   *  若仍用同一个阈值就会在两种布局间来回跳，Input 反复换位、丢焦点、吞字。
+   *  所以整宽布局只在清空、或整宽下回到一行以内时才退回单行胶囊。 */
+  const wideLayout = signal(false)
+  let wideNow = false
+  effect(() => {
+    const t = text()
+    const h = inputContentH()
+    const lh = lineH()
+    const next =
+      t === "" ? false : t.includes("\n") ? true : wideNow ? h > lh * 1.5 : h > lh * 2.5
+    if (next !== wideNow) {
+      wideNow = next
+      wideLayout.set(next)
+    }
+  })
+  const multiline = () => wideLayout()
   /** 添加菜单开合走 uisdk 的 popup 行为。 */
   const menu = createPopup()
   /** KitPopover 的锚点与实测宽：锚在整个输入框容器上，使浮层与输入框等宽对齐。 */
@@ -721,13 +748,124 @@ function Composer(props: {
     </If>
   )
 
-  /** 中间输入区：原生 Input（含 Tab 幽灵补全）/ 录音逐字字幕，多铺一行时吃满整宽。 */
+  /** 已选项目文件夹与能力小标签：和文字排在同一条流里（2026-11-24 人工指示：
+   *  不再单独占输入框顶部一行），像行首的词一样挂在文字前面，放不下才折到下一行。
+   *  项目芯片不带「项目：」前缀、颜色随目录名稳定取色；随时点 × 移除。 */
+  const composerChips = (
+    <If when={hasComposerTags()}>
+      <>
+          <If when={!!workspaceOf(props.bot().id)?.is_custom}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingLeft: 8,
+              paddingRight: 4,
+              paddingVertical: 4,
+              // 与首行文字居中对齐：单行时输入区 40 高、文字居中；折行后首行贴顶。
+              marginTop: inputWrapped() ? 0 : 8,
+              flexShrink: 0,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: workspaceChipColor(),
+              backgroundColor: workspaceChipBg(),
+              maxWidth: "100%",
+            }}
+          >
+            <View
+              role="button"
+              accessibilityLabel={`项目文件夹：${workspaceFolderName(workspaceOf(props.bot().id))}，点击切换`}
+              onPress={() => void pickWorkspace(props.bot().id)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                minWidth: 0,
+                flexShrink: 1,
+                cursor: "pointer",
+              }}
+            >
+              <Icons name="folder-open" size={12} color={workspaceChipColor()} />
+              <Text style={{ fontSize: 12, fontWeight: "500", color: workspaceChipColor(), numberOfLines: 1 }}>
+                {workspaceFolderName(workspaceOf(props.bot().id))}
+              </Text>
+            </View>
+            <View
+              role="button"
+              accessibilityLabel="恢复默认工作区"
+              onPress={() => void setWorkspace(props.bot().id, null)}
+              style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
+              hoverStyle={{ backgroundColor: workspaceChipHoverBg() }}
+            >
+              <Icons name="x" size={11} color={workspaceChipColor()} />
+            </View>
+          </View>
+        </If>
+        <Each of={activeTags()} key={(id) => id}>
+          {(id) => (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingLeft: 9,
+                paddingRight: 5,
+                paddingVertical: 4,
+                marginTop: inputWrapped() ? 0 : 8,
+                flexShrink: 0,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: T.border,
+                backgroundColor: T.surfaceSecondary,
+              }}
+            >
+              <Icons
+                name={COMPOSER_CAPABILITY_MAP[id()].icon}
+                size={12}
+                color={COMPOSER_CAPABILITY_MAP[id()].color}
+              />
+              <Text style={{ fontSize: 12, fontWeight: "500", color: T.foreground }}>
+                {COMPOSER_CAPABILITY_MAP[id()].label}
+              </Text>
+              <View
+                role="button"
+                accessibilityLabel={`移除 ${COMPOSER_CAPABILITY_MAP[id()].label}`}
+                onPress={() => removeTag(id())}
+                style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
+                hoverStyle={{ backgroundColor: T.defaultHover }}
+              >
+                <Icons name="x" size={11} color={T.muted} />
+              </View>
+            </View>
+          )}
+        </Each>
+      </>
+    </If>
+  )
+
+  /** 中间输入区：项目 / 能力芯片 + 原生 Input（含 Tab 幽灵补全）/ 录音逐字字幕，同一条可折行的流；
+   *  多铺一行时吃满整宽。 */
   const inputArea = (
     <View
       style={{
         flex: multiline() ? "none" : 1,
         width: multiline() ? "100%" : undefined,
         minWidth: 0,
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "flex-start",
+        columnGap: 6,
+        rowGap: 4,
+      }}
+    >
+      {composerChips}
+    <View
+      style={{
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: 0,
+        minWidth: hasComposerTags() ? 140 : 0,
         minHeight: 40,
         justifyContent: "center",
         position: "relative",
@@ -776,6 +914,7 @@ function Composer(props: {
               }}
               style={{
                 width: "100%",
+                height: inputH(),
                 backgroundColor: T.surface,
                 fontSize: 15.5 * fontScale(),
                 lineHeight: 22 * fontScale(),
@@ -866,6 +1005,7 @@ function Composer(props: {
           </If>
         </View>
       </If>
+    </View>
     </View>
   )
 
@@ -994,103 +1134,6 @@ function Composer(props: {
             boxShadow: COMPOSER_PANEL_SHADOW,
           }}
         >
-          {/* 已选项目文件夹与能力小标签：项目芯片不带「项目：」前缀、颜色随目录名稳定
-              取色，视觉与能力标签同级地排在输入文字上方；随时点 × 移除。 */}
-          <If when={hasComposerTags()}>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 6,
-                paddingHorizontal: 6,
-                paddingTop: 2,
-                paddingBottom: 6,
-              }}
-            >
-              <If when={!!workspaceOf(props.bot().id)?.is_custom}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 5,
-                    paddingLeft: 8,
-                    paddingRight: 4,
-                    paddingVertical: 4,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: workspaceChipColor(),
-                    backgroundColor: workspaceChipBg(),
-                    maxWidth: "100%",
-                  }}
-                >
-                  <View
-                    role="button"
-                    accessibilityLabel={`项目文件夹：${workspaceFolderName(workspaceOf(props.bot().id))}，点击切换`}
-                    onPress={() => void pickWorkspace(props.bot().id)}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 5,
-                      minWidth: 0,
-                      flexShrink: 1,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Icons name="folder-open" size={12} color={workspaceChipColor()} />
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: workspaceChipColor(), numberOfLines: 1 }}>
-                      {workspaceFolderName(workspaceOf(props.bot().id))}
-                    </Text>
-                  </View>
-                  <View
-                    role="button"
-                    accessibilityLabel="恢复默认工作区"
-                    onPress={() => void setWorkspace(props.bot().id, null)}
-                    style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
-                    hoverStyle={{ backgroundColor: workspaceChipHoverBg() }}
-                  >
-                    <Icons name="x" size={11} color={workspaceChipColor()} />
-                  </View>
-                </View>
-              </If>
-              <Each of={activeTags()} key={(id) => id}>
-                {(id) => (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 5,
-                      paddingLeft: 9,
-                      paddingRight: 5,
-                      paddingVertical: 4,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: T.border,
-                      backgroundColor: T.surfaceSecondary,
-                    }}
-                  >
-                    <Icons
-                      name={COMPOSER_CAPABILITY_MAP[id()].icon}
-                      size={12}
-                      color={COMPOSER_CAPABILITY_MAP[id()].color}
-                    />
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: T.foreground }}>
-                      {COMPOSER_CAPABILITY_MAP[id()].label}
-                    </Text>
-                    <View
-                      role="button"
-                      accessibilityLabel={`移除 ${COMPOSER_CAPABILITY_MAP[id()].label}`}
-                      onPress={() => removeTag(id())}
-                      style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
-                      hoverStyle={{ backgroundColor: T.defaultHover }}
-                    >
-                      <Icons name="x" size={11} color={T.muted} />
-                    </View>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </If>
           {/* 文字 ≥3 行：整宽输入在上，按钮行在下（添加左下、发送右下）。
               短文本：保持原单行胶囊（添加 | 输入 | 发送）。两分支只挂其中一个，
               Input / 语音态不重建，切换布局不丢焦点。 */}
@@ -2147,8 +2190,8 @@ export default function Chat(props: {
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
      这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
   const still = reduceMotion()
-  const ISLAND_COMPACT_H = 46
-  const ISLAND_COMPACT_R = 23
+  const ISLAND_COMPACT_H = 38
+  const ISLAND_COMPACT_R = 19
   const ISLAND_OPEN_R = 26
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
@@ -2225,16 +2268,16 @@ export default function Chat(props: {
       style={{
         position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
         flexDirection: "row", alignItems: "center", justifyContent: "center",
-        gap: 7, paddingHorizontal: 14, pointerEvents: "none",
+        gap: 6, paddingHorizontal: 12, pointerEvents: "none",
       }}
     >
-      <Avatar look={bot()} size={24} state={botState} />
-      <View style={{ minWidth: 0, flexShrink: 1, gap: 1 }}>
+      <Avatar look={bot()} size={22} state={botState} />
+      <View style={{ minWidth: 0, flexShrink: 1 }}>
         <Text
           style={{
             numberOfLines: 1,
             flexShrink: 1,
-            fontSize: 14,
+            fontSize: 13.5,
             fontWeight: "600",
             letterSpacing: -0.14,
             color: "#050505",
@@ -2247,7 +2290,7 @@ export default function Chat(props: {
             style={{
               numberOfLines: 1,
               flexShrink: 1,
-              fontSize: 10,
+              fontSize: 9.5,
               fontWeight: "500",
               color: "rgba(0,0,0,0.46)",
             }}
@@ -2387,7 +2430,7 @@ export default function Chat(props: {
         {/* 顶部导航行：左历史对话（移动端含返回） ｜ 居中助理灵动岛 ｜ 右查看电脑 */}
         <View
           style={{
-            height: 56,
+            height: 52,
             flexDirection: "row",
             alignItems: "center",
             paddingHorizontal: 8,
@@ -2403,8 +2446,8 @@ export default function Chat(props: {
                   label="返回"
                   icon="chevron-left"
                   iconOnly
-                  variant={3}
-                  size="lg"
+                  variant={2}
+                  size="md"
                   onPress={() => props.onBack?.()}
                 />
               </If>
@@ -2412,8 +2455,8 @@ export default function Chat(props: {
                 label="发送历史"
                 icon="clock"
                 iconOnly
-                variant={history.open() ? 1 : 3}
-                size="lg"
+                variant={history.open() ? 1 : 2}
+                size="md"
                 onPress={() => {
                   const next = !history.open()
                   if (next) {
@@ -2432,7 +2475,7 @@ export default function Chat(props: {
           <View
             style={{
               position: "absolute",
-              top: 10,
+              top: 7,
               left: 0,
               right: 0,
               alignItems: "center",
@@ -2503,8 +2546,8 @@ export default function Chat(props: {
                   label="打开右侧面板"
                   icon="panel-right"
                   iconOnly
-                  variant={3}
-                  size="lg"
+                  variant={2}
+                  size="md"
                   onPress={props.onSidePanel}
                 />
               </View>
@@ -2521,7 +2564,7 @@ export default function Chat(props: {
             top: 0,
             left: 0,
             right: 0,
-            height: 84,
+            height: 68,
             zIndex: 10,
             backgroundImage: "linear-gradient(to bottom, #fff 0%, rgba(255,255,255,0.88) 48%, transparent 100%)",
             pointerEvents: "none",
@@ -2544,7 +2587,7 @@ export default function Chat(props: {
             width: "100%",
             paddingHorizontal: 12,
             paddingBottom: props.noBots?.() ? 24 : composerH() + 12,
-            paddingTop: 76,
+            paddingTop: 64,
             gap: 6,
           }}
         >
@@ -2608,7 +2651,7 @@ export default function Chat(props: {
         contentStyle={{
           paddingHorizontal: 12,
           paddingBottom: props.noBots?.() ? 24 : composerH() + 12,
-          paddingTop: 76,
+          paddingTop: 64,
           gap: 6,
         }}
         onScroll={({ offset, contentSize, size }) => {

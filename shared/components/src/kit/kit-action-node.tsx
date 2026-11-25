@@ -85,8 +85,13 @@ export function ActionFan(props: {
 	children: JSX.Element
 	acts: ActionFanAct[]
 	corner?: "tl" | "tr"
-	/** 排列模式："fan" 沿圆角弧线展开（适合高卡片）；"row" 在气泡旁水平展开（不超出单行高度，避免被上下行遮挡或抢悬停）。 */
-	layout?: "fan" | "row"
+	/** 排列模式：
+	 * - "fan"：沿圆角弧线展开（适合高卡片）
+	 * - "row"：在气泡旁水平展开
+	 * - "below"：在气泡下方水平展开（完全落在当前行容器内，不会被原生 List 相邻行的气泡遮挡，也不受长气泡右侧空间限制） */
+	layout?: "fan" | "row" | "below"
+	/** "below" 模式下与操作钮同行排布的附带元信息（如时间戳）。 */
+	meta?: JSX.Element
 	/** 弧的张口（20–40，越大离卡越远）。 */
 	reach?: number
 	/** 弹簧劲度档（0–100）。 */
@@ -224,6 +229,7 @@ export function ActionFan(props: {
 		};
 	});
 
+	const isBelow = props.layout === "below";
 	const isRow = props.layout === "row";
 	const off = gapPx(reach) + R;
 	const mid = ((c + off) * Math.PI) / 4;
@@ -286,11 +292,73 @@ export function ActionFan(props: {
 		return {
 			a,
 			tx: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.x, spot.x] }),
-			ty: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.y, spot.y] }),
+			ty: isBelow
+				? anim.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] })
+				: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.y, spot.y] }),
 			sc: anim.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }),
 			op: anim.interpolate({ inputRange: [0, 0.32, 1], outputRange: [0, 1, 1] }),
 		};
 	});
+
+	if (isBelow) {
+		const alignRight = props.corner === "tl";
+		return (
+			<View
+				style={{ position: "relative", zIndex: on() ? 20 : undefined }}
+				onMouseEnter={handleEnter}
+				onMouseLeave={handleLeave}
+			>
+				<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
+				{/* 占位条只撑开本行高度（width: 0 不拉宽短气泡），按钮完全落在当前行容器内，
+				    避免原生 List 虚拟化下被相邻消息气泡遮挡。 */}
+				<View
+					style={{
+						position: "relative",
+						height: DOT,
+						marginTop: 4,
+						width: 0,
+						alignSelf: alignRight ? "flex-end" : "flex-start",
+					}}
+				>
+					<View
+						onMouseEnter={handleEnter}
+						onMouseLeave={handleFanLeave}
+						style={{
+							position: "absolute",
+							top: -4,
+							paddingTop: 4,
+							...(alignRight ? { right: 0 } : { left: 0 }),
+							flexDirection: "row",
+							alignItems: "center",
+							gap: 6,
+							height: DOT + 4,
+							zIndex: on() ? 2 : 0,
+							pointerEvents: on() ? "auto" : "none",
+						}}
+					>
+						{alignRight ? props.meta : null}
+						{items.map(({ a, ty, sc, op }) => (
+							<View
+								testID={`action-fan-${a.id}`}
+								accessibilityElementsHidden={!on()}
+								style={{
+									width: DOT,
+									height: DOT,
+									flexShrink: 0,
+									opacity: op,
+									translate: [0, ty],
+									scale: sc,
+								}}
+							>
+								{a.node(closeFan, (v) => internalPinned.set(v))}
+							</View>
+						))}
+						{!alignRight ? props.meta : null}
+					</View>
+				</View>
+			</View>
+		);
+	}
 
 	return (
 		<View

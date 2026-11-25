@@ -209,7 +209,7 @@ export default function Home(props: {
       >
         <View
           style={{
-            height: 56,
+            height: 52,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "flex-end",
@@ -223,8 +223,8 @@ export default function Home(props: {
               label="打开右侧面板"
               icon="panel-right"
               iconOnly
-              variant={3}
-              size="lg"
+              variant={2}
+              size="md"
               onPress={props.onSidePanel}
             />
           </If>

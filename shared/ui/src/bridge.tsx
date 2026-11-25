@@ -1135,100 +1135,113 @@ chat?: ChatFeedRow[] | null}
 
 let mergedSnapshot: SnapshotPayload = {}
 
-function applySnapshot(s: SnapshotPayload) {
-      const rawTasks = s.tasks
-      const newTasks: LiveTask[] = Array.isArray(rawTasks)
-        ? rawTasks
-        : Array.isArray((rawTasks as { tasks?: LiveTask[] })?.tasks)
-          ? (rawTasks as { tasks?: LiveTask[] }).tasks!
-          : []
-      const newApprovals = Array.isArray(s.approvals) ? s.approvals : []
-      const curTasks = liveTasks()
-      if (
-        !Array.isArray(curTasks) ||
-        curTasks.length !== newTasks.length ||
-        curTasks.some(
-          (t, i) =>
-            t.id !== newTasks[i]?.id ||
-            t.state !== newTasks[i]?.state ||
-            t.updated_at !== newTasks[i]?.updated_at ||
-            t.result !== newTasks[i]?.result ||
-            // 最近一步活动要参与 diff：工具步骤变化时状态 / 时间戳可以不变，
-            // 漏比这一项会让灵动岛停在上一步。
-            t.activity?.seq !== newTasks[i]?.activity?.seq ||
-            t.activity?.kind !== newTasks[i]?.activity?.kind,
-        )
-      ) {
-        liveTasks.set(newTasks)
+function applySnapshot(s: SnapshotPayload, partial = false) {
+      const has = (k: keyof SnapshotPayload) => !partial || k in s
+      if (has("tasks")) {
+        const rawTasks = s.tasks
+        const newTasks: LiveTask[] = Array.isArray(rawTasks)
+          ? rawTasks
+          : Array.isArray((rawTasks as { tasks?: LiveTask[] })?.tasks)
+            ? (rawTasks as { tasks?: LiveTask[] }).tasks!
+            : []
+        const curTasks = liveTasks()
+        if (
+          !Array.isArray(curTasks) ||
+          curTasks.length !== newTasks.length ||
+          curTasks.some(
+            (t, i) =>
+              t.id !== newTasks[i]?.id ||
+              t.state !== newTasks[i]?.state ||
+              t.updated_at !== newTasks[i]?.updated_at ||
+              t.result !== newTasks[i]?.result ||
+              // 最近一步活动要参与 diff：工具步骤变化时状态 / 时间戳可以不变，
+              // 漏比这一项会让灵动岛停在上一步。
+              t.activity?.seq !== newTasks[i]?.activity?.seq ||
+              t.activity?.kind !== newTasks[i]?.activity?.kind,
+          )
+        ) {
+          liveTasks.set(newTasks)
+        }
       }
-      const newTaskInbox = Array.isArray(s.task_inbox?.items) ? s.task_inbox.items : []
-      const curTaskInbox = liveTaskInbox()
-      if (
-        curTaskInbox.length !== newTaskInbox.length ||
-        curTaskInbox.some((item, i) =>
-          item.run_id !== newTaskInbox[i]?.run_id ||
-          item.task_id !== newTaskInbox[i]?.task_id ||
-          item.step_id !== newTaskInbox[i]?.step_id ||
-          item.title !== newTaskInbox[i]?.title ||
-          item.status !== newTaskInbox[i]?.status ||
-          item.can_resume !== newTaskInbox[i]?.can_resume,
-        )
-      ) {
-        liveTaskInbox.set(newTaskInbox)
+      if (has("task_inbox")) {
+        const newTaskInbox = Array.isArray(s.task_inbox?.items) ? s.task_inbox.items : []
+        const curTaskInbox = liveTaskInbox()
+        if (
+          curTaskInbox.length !== newTaskInbox.length ||
+          curTaskInbox.some((item, i) =>
+            item.run_id !== newTaskInbox[i]?.run_id ||
+            item.task_id !== newTaskInbox[i]?.task_id ||
+            item.step_id !== newTaskInbox[i]?.step_id ||
+            item.title !== newTaskInbox[i]?.title ||
+            item.status !== newTaskInbox[i]?.status ||
+            item.can_resume !== newTaskInbox[i]?.can_resume,
+          )
+        ) {
+          liveTaskInbox.set(newTaskInbox)
+        }
       }
-      const curApprovals = liveApprovals()
-      if (
-        !Array.isArray(curApprovals) ||
-        curApprovals.length !== newApprovals.length ||
-        curApprovals.some(
-          (a, i) =>
-            a.id !== newApprovals[i]?.id ||
-            a.expires_at !== newApprovals[i]?.expires_at,
-        )
-      ) {
-        liveApprovals.set(newApprovals)
+      if (has("approvals")) {
+        const newApprovals = Array.isArray(s.approvals) ? s.approvals : []
+        const curApprovals = liveApprovals()
+        if (
+          !Array.isArray(curApprovals) ||
+          curApprovals.length !== newApprovals.length ||
+          curApprovals.some(
+            (a, i) =>
+              a.id !== newApprovals[i]?.id ||
+              a.expires_at !== newApprovals[i]?.expires_at,
+          )
+        ) {
+          liveApprovals.set(newApprovals)
+        }
       }
-      const newAsks = Array.isArray(s.asks) ? s.asks : []
-      const curAsks = liveAsks()
-      if (
-        !Array.isArray(curAsks) ||
-        curAsks.length !== newAsks.length ||
-        curAsks.some((a, i) => a.request_id !== newAsks[i]?.request_id)
-      ) {
-        liveAsks.set(newAsks)
+      if (has("asks")) {
+        const newAsks = Array.isArray(s.asks) ? s.asks : []
+        const curAsks = liveAsks()
+        if (
+          !Array.isArray(curAsks) ||
+          curAsks.length !== newAsks.length ||
+          curAsks.some((a, i) => a.request_id !== newAsks[i]?.request_id)
+        ) {
+          liveAsks.set(newAsks)
+        }
       }
-      const suggestionsPayload = s.suggestions as
-        | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
-        | LiveSuggestion[]
-        | undefined
-      const newSuggestions = Array.isArray(suggestionsPayload)
-        ? suggestionsPayload
-        : Array.isArray(suggestionsPayload?.suggestions)
-          ? suggestionsPayload.suggestions
-          : []
-      if (suggestionsPayload && !Array.isArray(suggestionsPayload)) {
-        suggestionsMergeDigest.set(Boolean(suggestionsPayload.merge_digest))
-      }
-      const curSuggestions = liveSuggestions()
-      if (
-        !Array.isArray(curSuggestions) ||
-        curSuggestions.length !== newSuggestions.length ||
-        curSuggestions.some((g, i) => g.id !== newSuggestions[i]?.id)
-      ) {
-        liveSuggestions.set(newSuggestions)
+      if (has("suggestions")) {
+        const suggestionsPayload = s.suggestions as
+          | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
+          | LiveSuggestion[]
+          | undefined
+        const newSuggestions = Array.isArray(suggestionsPayload)
+          ? suggestionsPayload
+          : Array.isArray(suggestionsPayload?.suggestions)
+            ? suggestionsPayload.suggestions
+            : []
+        if (suggestionsPayload && !Array.isArray(suggestionsPayload)) {
+          suggestionsMergeDigest.set(Boolean(suggestionsPayload.merge_digest))
+        }
+        const curSuggestions = liveSuggestions()
+        if (
+          !Array.isArray(curSuggestions) ||
+          curSuggestions.length !== newSuggestions.length ||
+          curSuggestions.some((g, i) => g.id !== newSuggestions[i]?.id)
+        ) {
+          liveSuggestions.set(newSuggestions)
+        }
       }
       // P2.4/P2.5：联邦收件箱与对端/规则。快照里有这两段，但此前**从未解析**
       // ——「共享给其他 Bot」「来自其他 Bot」两段永远显示 0。
-      const newInbox = Array.isArray(s.federation_inbox) ? s.federation_inbox : []
-      const curInbox = liveFedInbox()
-      if (
-        !Array.isArray(curInbox) ||
-        curInbox.length !== newInbox.length ||
-        curInbox.some((e, i) => e.message_id !== newInbox[i]?.message_id)
-      ) {
-        liveFedInbox.set(newInbox)
+      if (has("federation_inbox")) {
+        const newInbox = Array.isArray(s.federation_inbox) ? s.federation_inbox : []
+        const curInbox = liveFedInbox()
+        if (
+          !Array.isArray(curInbox) ||
+          curInbox.length !== newInbox.length ||
+          curInbox.some((e, i) => e.message_id !== newInbox[i]?.message_id)
+        ) {
+          liveFedInbox.set(newInbox)
+        }
       }
-      if (s.federation_peers) {
+      if (has("federation_peers") && s.federation_peers) {
         const newPeers = Array.isArray(s.federation_peers.peers)
           ? s.federation_peers.peers
           : []
@@ -1252,7 +1265,7 @@ function applySnapshot(s: SnapshotPayload) {
           liveFedRules.set(newRules)
         }
       }
-      if (s.mail) {
+      if (has("mail") && s.mail) {
         if (typeof s.mail.unread_count === "number") {
           if (liveMailUnreadCount() !== s.mail.unread_count) {
             liveMailUnreadCount.set(s.mail.unread_count)
@@ -1276,10 +1289,7 @@ function applySnapshot(s: SnapshotPayload) {
         }
       }
       // 慢变四段与 tasks 段同纪律：**按字段比对**，内容没变不 set。
-      // 此前对着上一份快照反复 JSON.stringify 新值做判重（reminders / 日历 /
-      // 账户 / 资源四段每帧都要整份序列化一次），长列表时是快照轮询的固定税
-      // （2026-11-22 人工指示）。字段比对只在真变化时 set，零序列化。
-      if (s.reminders && Array.isArray(s.reminders.items)) {
+      if (has("reminders") && s.reminders && Array.isArray(s.reminders.items)) {
         const next = s.reminders.items
         const cur = liveReminders()
         if (
@@ -1298,7 +1308,7 @@ function applySnapshot(s: SnapshotPayload) {
           liveReminders.set(next)
         }
       }
-      if (s.calendar && Array.isArray(s.calendar.events)) {
+      if (has("calendar") && s.calendar && Array.isArray(s.calendar.events)) {
         const next = s.calendar.events
         const cur = liveCalendarEvents()
         if (
@@ -1317,7 +1327,7 @@ function applySnapshot(s: SnapshotPayload) {
           liveCalendarEvents.set(next)
         }
       }
-      if (s.account) {
+      if (has("account") && s.account) {
         const next = s.account
         const cur = liveAccount()
         if (
@@ -1337,7 +1347,7 @@ function applySnapshot(s: SnapshotPayload) {
           accountError.set(null)
         }
       }
-      if (s.resources) {
+      if (has("resources") && s.resources) {
         const next = s.resources
         const cur = liveResources()
         const pluginsChanged =
@@ -1370,63 +1380,66 @@ function applySnapshot(s: SnapshotPayload) {
           liveResources.set(next)
         }
       }
-      if (s.deliverables === null) {
-        if (liveDeliverables() !== null) liveDeliverables.set(null)
-        if (liveDevServers() !== null) liveDevServers.set(null)
-      } else if (s.deliverables) {
-        // 旧快照的 `deliverables` 是裸数组（只有文件）；新形状带 `dev_servers`。
-        const rawDeliverables = s.deliverables
-        const files: LiveDeliverable[] | undefined = Array.isArray(rawDeliverables)
-          ? rawDeliverables
-          : rawDeliverables.files
-        if (
-          Array.isArray(files) &&
-          (!Array.isArray(liveDeliverables()) ||
-            liveDeliverables()!.length !== files.length ||
-            liveDeliverables()!.some(
-              (f, i) => f.path !== files[i]?.path || f.created_at !== files[i]?.created_at,
-            ))
-        ) {
-          liveDeliverables.set(files)
+      if (has("deliverables")) {
+        if (s.deliverables === null) {
+          if (liveDeliverables() !== null) liveDeliverables.set(null)
+          if (liveDevServers() !== null) liveDevServers.set(null)
+        } else if (s.deliverables) {
+          // 旧快照的 `deliverables` 是裸数组（只有文件）；新形状带 `dev_servers`。
+          const rawDeliverables = s.deliverables
+          const files: LiveDeliverable[] | undefined = Array.isArray(rawDeliverables)
+            ? rawDeliverables
+            : rawDeliverables.files
+          if (
+            Array.isArray(files) &&
+            (!Array.isArray(liveDeliverables()) ||
+              liveDeliverables()!.length !== files.length ||
+              liveDeliverables()!.some(
+                (f, i) => f.path !== files[i]?.path || f.created_at !== files[i]?.created_at,
+              ))
+          ) {
+            liveDeliverables.set(files)
+          }
+          const servers: LiveDevServer[] | undefined = Array.isArray(rawDeliverables)
+            ? []
+            : rawDeliverables.dev_servers
+          if (
+            Array.isArray(servers) &&
+            (!Array.isArray(liveDevServers()) ||
+              liveDevServers()!.length !== servers.length ||
+              liveDevServers()!.some(
+                (d, i) => d.url !== servers[i]?.url || d.created_at !== servers[i]?.created_at,
+              ))
+          ) {
+            liveDevServers.set(servers)
+          }
         }
-        const servers: LiveDevServer[] | undefined = Array.isArray(rawDeliverables)
-          ? []
-          : rawDeliverables.dev_servers
-        if (
-          Array.isArray(servers) &&
-          (!Array.isArray(liveDevServers()) ||
-            liveDevServers()!.length !== servers.length ||
-            liveDevServers()!.some(
-              (d, i) => d.url !== servers[i]?.url || d.created_at !== servers[i]?.created_at,
-            ))
-        ) {
-          liveDevServers.set(servers)
+      }
+      if (has("connectors")) {
+        const connectorList = Array.isArray(s.connectors?.connectors)
+          ? s.connectors.connectors
+          : []
+        const nextConnectors: Record<string, boolean> = {
+          mail: false,
+          calendar: false,
+          reminders: false,
+          gmail: false,
+          outlook: false,
         }
-      }
-      const connectorList = Array.isArray(s.connectors?.connectors)
-        ? s.connectors.connectors
-        : []
-      const nextConnectors: Record<string, boolean> = {
-        mail: false,
-        calendar: false,
-        reminders: false,
-        gmail: false,
-        outlook: false,
-      }
-      for (const c of connectorList) {
-        if (typeof c.id === "string") nextConnectors[c.id] = c.connected === true
-      }
-      const curConnectors = liveConnectors()
-      if (
-        Object.keys(nextConnectors).some(
-          (id) => (curConnectors[id] === true) !== (nextConnectors[id] === true),
-        )
-      ) {
-        liveConnectors.set({ ...curConnectors, ...nextConnectors })
+        for (const c of connectorList) {
+          if (typeof c.id === "string") nextConnectors[c.id] = c.connected === true
+        }
+        const curConnectors = liveConnectors()
+        if (
+          Object.keys(nextConnectors).some(
+            (id) => (curConnectors[id] === true) !== (nextConnectors[id] === true),
+          )
+        ) {
+          liveConnectors.set({ ...curConnectors, ...nextConnectors })
+        }
       }
       // 对话 feed（ADR-0033）：即时事件先到的行这里会再次出现，消费方按 seq 去重。
-      // 直接按字段结构比对，避免对最多 50 条完整消息正文反复双倍 JSON.stringify。
-      if (Array.isArray(s.chat)) {
+      if (has("chat") && Array.isArray(s.chat)) {
         const curChat = chatFeed()
         const nextChat = s.chat
         if (
@@ -1443,7 +1456,6 @@ function applySnapshot(s: SnapshotPayload) {
         }
       }
       markNativeBridgeAlive()
-  markNativeBridgeAlive()
 }
 
 // 快照各段一律按字段比对判重（见 applySnapshot），不再缓存序列化串。
@@ -1458,7 +1470,7 @@ export function PallyBridgeView() {
       try {
         const s = JSON.parse(data) as SnapshotPayload
         mergedSnapshot = s
-        applySnapshot(s)
+        applySnapshot(s, false)
       } catch {
         // 坏帧丢弃；宿主会在下个周期重推。
       }
@@ -1467,7 +1479,7 @@ export function PallyBridgeView() {
       try {
         const d = JSON.parse(data) as Partial<SnapshotPayload>
         mergedSnapshot = { ...mergedSnapshot, ...d }
-        applySnapshot(mergedSnapshot)
+        applySnapshot(d, true)
       } catch {
         // 坏帧丢弃；下一段变化会带着缺失段再次下发。
       }

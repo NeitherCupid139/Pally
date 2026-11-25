@@ -462,6 +462,9 @@ export const tooltipBubble = (): ViewStyle => ({
 	boxShadow: TShadow.overlay,
 });
 
+const TOOLTIP_ARROW_FILL = new Path2D("M0 0C5.48483 8 6.5 8 12 0Z");
+const TOOLTIP_ARROW_STROKE = new Path2D("M0 0C5.48483 8 6.5 8 12 0");
+
 /** 原规格 `Tooltip.Arrow` 的 12×12 SVG：`M0 0C5.48483 8 6.5 8 12 0Z`——一枚曲线
  * 齿，底边 12 宽、齿尖在 y=6；fill --overlay、stroke border/40。齿朝下是基准
  * （top 档），bottom / left / right 对应 CSS 的 rotate 180 / −90 / 90。齿底那条
@@ -484,10 +487,10 @@ function TooltipArrow(props: { placement: Placement }) {
 					ctx.rotate(Math.PI / 2);
 				}
 				ctx.fillStyle = T.surface;
-				ctx.fill(new Path2D("M0 0C5.48483 8 6.5 8 12 0Z"));
+				ctx.fill(TOOLTIP_ARROW_FILL);
 				ctx.lineWidth = 1;
 				ctx.strokeStyle = T.border;
-				ctx.stroke(new Path2D("M0 0C5.48483 8 6.5 8 12 0"));
+				ctx.stroke(TOOLTIP_ARROW_STROKE);
 				ctx.restore();
 			}}
 		/>

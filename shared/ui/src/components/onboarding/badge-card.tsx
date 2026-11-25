@@ -157,7 +157,7 @@ export function FlippableBadgeCard(props: {
                   filter: "blur(20px)",
                 }}
               />
-              <Avatar look={props.bot} size={72} />
+              <Avatar look={props.bot} size={72} animated />
             </View>
             <Text style={{ fontSize: 21, fontWeight: "700", color: "#fff", letterSpacing: -0.3 }}>
               {props.bot.name}

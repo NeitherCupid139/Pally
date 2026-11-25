@@ -6011,11 +6011,17 @@ async fn project_list(
     Query(q): Query<ProjectListQuery>,
 ) -> ApiResult {
     let rt = Arc::clone(&st.runtime);
-    let rows = rt.store.project_list(q.all).map_err(internal)?;
-    let mut projects = Vec::new();
-    for p in &rows {
-        projects.push(project_view(&rt, p)?);
-    }
+    let all = q.all;
+    let projects = tokio::task::spawn_blocking(move || {
+        let rows = rt.store.project_list(all).map_err(internal)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for p in &rows {
+            out.push(project_view(&rt, p)?);
+        }
+        Ok::<_, ApiErr>(out)
+    })
+    .await
+    .map_err(|e| internal(crate::error::Error::store(format!("后台线程失败：{e}"))))??;
     api_ok(crate::api::ProjectListResult { projects })
 }
 
@@ -6032,15 +6038,22 @@ async fn project_show(
     Query(q): Query<ProjectShowQuery>,
 ) -> ApiResult {
     let rt = Arc::clone(&st.runtime);
-    let p = require_project(&rt, q.id.as_deref())?;
-    let docs = rt.store.project_doc_list(&p.id).map_err(internal)?;
-    api_ok(crate::api::ProjectShowResult {
-        project: project_view(&rt, &p)?,
-        docs: docs
-            .iter()
-            .map(|d| crate::api::ProjectDocView::from_doc(d, true))
-            .collect(),
+    let id = q.id;
+    let result = tokio::task::spawn_blocking(move || {
+        let p = require_project(&rt, id.as_deref())?;
+        let docs = rt.store.project_doc_list(&p.id).map_err(internal)?;
+        let project = project_view(&rt, &p)?;
+        Ok::<_, ApiErr>(crate::api::ProjectShowResult {
+            project,
+            docs: docs
+                .iter()
+                .map(|d| crate::api::ProjectDocView::from_doc(d, true))
+                .collect(),
+        })
     })
+    .await
+    .map_err(|e| internal(crate::error::Error::store(format!("后台线程失败：{e}"))))??;
+    api_ok(result)
 }
 
 #[derive(serde::Deserialize)]

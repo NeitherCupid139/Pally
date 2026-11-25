@@ -109,7 +109,7 @@ export default function NewBotDialog(props: {
               flexShrink: 0,
             }}
           >
-            <Avatar look={{ face: face(), expression: DEFAULT_LOOK.expression }} size={52} />
+            <Avatar look={{ face: face(), expression: DEFAULT_LOOK.expression }} size={52} animated />
           </View>
           <View style={{ flex: 1 }}>
             <FacePicker face={() => face()} onChange={(next) => face.set(next)} size={40} />

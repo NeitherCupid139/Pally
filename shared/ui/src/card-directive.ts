@@ -3457,6 +3457,18 @@ export interface CardReply {
   cards: CardFence[]
 }
 
+const PARSE_CACHE_MAX = 256
+const parseCache = new Map<string, CardReply>()
+
+function cacheSet(key: string, value: CardReply): CardReply {
+  if (parseCache.size >= PARSE_CACHE_MAX) {
+    const oldest = parseCache.keys().next().value
+    if (oldest !== undefined) parseCache.delete(oldest)
+  }
+  parseCache.set(key, value)
+  return value
+}
+
 /**
  * 拆分一条任务结果。
  * - 没有围栏 → `text` 是原文、`cards` 为空。
@@ -3464,6 +3476,17 @@ export interface CardReply {
  * - 任一块不合法（坏 JSON / 体积超限 / 字段不对）→ 整段回落原文。
  */
 export function parseCardReply(raw: string): CardReply {
+  // 绝大多数普通回复不含代码围栏，O(n) 字面量快路径直接跳过 104 分支正则扫描。
+  if (!raw.includes("```")) return { text: raw, cards: [] }
+
+  const cached = parseCache.get(raw)
+  if (cached) {
+    // LRU 刷新：命中时移至尾部。
+    parseCache.delete(raw)
+    parseCache.set(raw, cached)
+    return cached
+  }
+
   const cards: CardFence[] = []
   const spans: { start: number; end: number }[] = []
 
@@ -3471,12 +3494,12 @@ export function parseCardReply(raw: string): CardReply {
   for (let m = FENCE.exec(raw); m !== null; m = FENCE.exec(raw)) {
     const lang = m[1] ?? ""
     const fence = parseFence(lang, m[2] ?? "")
-    if (!fence) return { text: raw, cards: [] }
+    if (!fence) return cacheSet(raw, { text: raw, cards: [] })
     cards.push(fence)
     spans.push({ start: m.index, end: m.index + m[0].length })
   }
 
-  if (cards.length === 0) return { text: raw, cards: [] }
+  if (cards.length === 0) return cacheSet(raw, { text: raw, cards: [] })
 
   let text = ""
   let cursor = 0
@@ -3486,7 +3509,7 @@ export function parseCardReply(raw: string): CardReply {
   }
   text += raw.slice(cursor)
 
-  return { text: text.trim(), cards }
+  return cacheSet(raw, { text: text.trim(), cards })
 }
 
 export interface CardPlan {

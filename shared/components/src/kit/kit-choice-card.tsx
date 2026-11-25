@@ -99,6 +99,17 @@ export interface ChoiceCardProps {
 	labels?: Partial<ChoiceLabels>;
 	/** 推荐模式主动作触发。 */
 	onAccept?: (option: ChoiceRecommendation) => void;
+	/** 推荐模式主动作禁用态（例如审批提交中）。 */
+	ctaDisabled?: () => boolean;
+	/** 推荐模式次动作（如审批卡的「拒绝」钮，放在主动作左侧）。 */
+	secondaryAction?: {
+		label: string | (() => string);
+		variant?: number;
+		disabled?: () => boolean;
+		onPress: (option: ChoiceRecommendation) => void;
+	};
+	/** 推荐模式错误提示（显示在正文与操作栏之间）。 */
+	error?: () => string | null;
 	/** 推荐模式点击主动作后是否进入绿色「已采纳」态；结果由宿主处置时传 false。 */
 	markAccepted?: boolean;
 	/** 提问模式提交回调：answers 为题序 → 选中下标，custom 为题序 → 自定义文本。 */
@@ -753,6 +764,14 @@ export function ChoiceCard(props: ChoiceCardProps) {
 				</If>
 			</If>
 
+			<If when={!!props.error?.()}>
+				<View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+					<Text style={{ fontSize: 12.5, lineHeight: 18, color: T.danger }}>
+						{props.error?.() ?? ""}
+					</Text>
+				</View>
+			</If>
+
 			<If when={options.length > 0}>
 				<View style={CC_FOOTER_END}>
 					<If when={options.length > 1}>
@@ -763,9 +782,19 @@ export function ChoiceCard(props: ChoiceCardProps) {
 							onPress={toggleOpen}
 						/>
 					</If>
+					<If when={!!props.secondaryAction}>
+						<StyledButton
+							label={props.secondaryAction!.label}
+							variant={props.secondaryAction!.variant ?? 2}
+							size="sm"
+							disabled={props.secondaryAction!.disabled}
+							onPress={() => props.secondaryAction!.onPress(active())}
+						/>
+					</If>
 					<StyledButton
 						label={() => (accepted() ? labels.accepted : active().cta)}
 						variant={active().ctaVariant ?? 0}
+						disabled={props.ctaDisabled}
 						override={
 							accepted()
 								? {
