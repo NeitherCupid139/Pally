@@ -21,5 +21,13 @@
         "webst04.is.autonavi.com"
       ]
     }
+  },
+  "dependencies": {
+    "nsh-extra": {
+      "version": "^0.7.0",
+      "features": [
+        "speech"
+      ]
+    }
   }
 }

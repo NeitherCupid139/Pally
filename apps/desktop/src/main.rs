@@ -221,7 +221,7 @@ fn main() -> std::process::ExitCode {
             "PALLY_DEV_UI：从 {url} 收热更新（另一终端跑 `cd shared/ui && nsh dev --server-only`）"
         );
         // 开发宿主同样跑 JS 模块，要整份 `nsh/base`（见下方非开发路径的说明）。
-        set_ui_sets(vec![nsh_base::registry()]);
+        set_ui_sets(vec![nsh_base::registry(), nsh_extra::registry()]);
         let options = AppOptions {
             title: "Pally（dev）".to_owned(),
             size: (1200, 800),
@@ -246,7 +246,7 @@ fn main() -> std::process::ExitCode {
     // 造组件）。跑 JS 的宿主必须显式交出整份 `nsh/base`——否则 `View` / `Text` /
     // `Canvas` / `TextView` 这些模块从 `nsh/base` 导出的组件在引擎里没有登记，
     // 模块整片渲染成空视图，窗口在、画面空。
-    set_ui_sets(vec![nsh_base::registry()]);
+    set_ui_sets(vec![nsh_base::registry(), nsh_extra::registry()]);
     let (view, main) = load_module(mtm);
     // Craft（ADR-0037）：记下 view 与主产物，供「原地换应用 / 退回主界面」用。
     craft::install(view.clone(), main);

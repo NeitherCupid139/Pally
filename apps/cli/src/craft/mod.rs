@@ -254,12 +254,13 @@ pub fn build(work_dir: &Path, id: &str) -> Result<Built> {
             let _ = std::fs::remove_file(out.join("bundle.js.map"));
         }
     }
+    let url_schemes = bundle.links.schemes().to_vec();
     let identity = serde_json::json!({
         "id": format!("{ID_PREFIX}{id}"),
         "name": title,
         "version": "0.1.0",
         "build": build_number,
-        "schemes": bundle.url_schemes,
+        "schemes": url_schemes,
     });
     std::fs::write(
         out.join("app.json"),
@@ -280,7 +281,7 @@ pub fn build(work_dir: &Path, id: &str) -> Result<Built> {
         bytes: bundle.code.len() as u64,
         built_at: crate::util::now_ms(),
         natives: bundle.natives,
-        url_schemes: bundle.url_schemes,
+        url_schemes,
         assets: bundle
             .assets
             .iter()

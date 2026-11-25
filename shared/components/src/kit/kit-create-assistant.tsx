@@ -22,16 +22,18 @@ import {
 	type AnimatedValue,
 } from "nsh";
 import { Icons, type IconsName } from "../Icons";
-import { AgentFace, type AgentFacePortrait } from "./agent-face";
-import { AGENT_FACE_IDS } from "./agent-face-data";
+import type { AgentFacePortrait } from "./agent-face";
+import { AGENT_STICKERS, type AgentStickerId } from "./agent-face-stickers";
+import { AgentHead3D } from "./agent-head-3d";
+import { AGENT_CHARACTER_IDS } from "./agent-head-characters";
 import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface CreateAssistantCardProps {
 	/** 卡片尺寸：small（300 × 300）或 medium（600 × 300）。 */
 	size?: WidgetSizeInput;
-	/** 可轮换的 Bot 肖像底图列表（通常传入 12 张经典空白脸肖像）。 */
-	portraits: readonly AgentFacePortrait[];
+	/** @deprecated 已切换为多色 3D 物件头像，保留可选字段以兼容旧调用方。 */
+	portraits?: readonly AgentFacePortrait[];
 	/** 主标题。 */
 	title?: string;
 	/** 辅助说明文案。 */
@@ -57,7 +59,7 @@ interface BubbleSlot {
 
 interface BubbleState {
 	portraitIndex: number;
-	expression: number;
+	sticker: AgentStickerId;
 	tint: string;
 	badgeBg: string;
 	badgeIcon: IconsName;
@@ -143,14 +145,14 @@ function radialWavePhases(slots: readonly BubbleSlot[], originIdx: number): numb
 	return raw.map((d) => d / max);
 }
 
-function pickExpression(seed: number): number {
-	return AGENT_FACE_IDS[seed % AGENT_FACE_IDS.length] ?? 0;
+const BUBBLE_STICKERS: readonly AgentStickerId[] = AGENT_STICKERS.map((s) => s.id);
+function pickSticker(seed: number): AgentStickerId {
+	return BUBBLE_STICKERS[seed % BUBBLE_STICKERS.length] ?? "smile";
 }
 
 function BubbleNode(props: {
 	slot: BubbleSlot;
 	state: () => BubbleState;
-	portraits: readonly AgentFacePortrait[];
 	scale: AnimatedValue;
 	opacity: AnimatedValue;
 	onPop: () => void;
@@ -158,7 +160,7 @@ function BubbleNode(props: {
 	const { slot } = props;
 	const badgeSize = Math.round(Math.max(20, Math.min(28, slot.d * 0.34)));
 	const badgeIconSize = Math.round(badgeSize * 0.52);
-	const faceSize = Math.round(slot.d * 0.92);
+	const faceSize = Math.round(slot.d * 0.88);
 
 	return (
 		<View
@@ -184,17 +186,17 @@ function BubbleNode(props: {
 					backgroundColor: props.state().tint,
 					overflow: "hidden",
 					alignItems: "center",
-					justifyContent: "flex-end",
+					justifyContent: "center",
 					boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.04)",
 				}}
 			>
-				<View style={{ marginBottom: -Math.round(slot.d * 0.04) }}>
-					<AgentFace
-						size={faceSize}
-						portrait={props.portraits[props.state().portraitIndex % props.portraits.length]}
-						expression={props.state().expression}
-					/>
-				</View>
+				<AgentHead3D
+					size={faceSize}
+					character={AGENT_CHARACTER_IDS[props.state().portraitIndex % AGENT_CHARACTER_IDS.length]}
+					sticker={props.state().sticker}
+					animated={false}
+					interactive={false}
+				/>
 			</View>
 			<If when={slot.badge}>
 				<View
@@ -223,7 +225,7 @@ function BubbleNode(props: {
 export function CreateAssistantCard(props: CreateAssistantCardProps) {
 	const medium = isMediumWidget(props.size);
 	const slots = medium ? MEDIUM_SLOTS : SMALL_SLOTS;
-	const portraitCount = Math.max(1, props.portraits.length);
+	const portraitCount = AGENT_CHARACTER_IDS.length;
 	const still = reduceMotion();
 	const defaultPhases = directionalWavePhases(slots, WAVE_ANGLE_RAD);
 
@@ -231,7 +233,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 	const slotStates = slots.map((_, i) =>
 		signal<BubbleState>({
 			portraitIndex: i % portraitCount,
-			expression: pickExpression(i * 3),
+			sticker: pickSticker(i * 3),
 			tint: BUBBLE_TINTS[i % BUBBLE_TINTS.length]!,
 			badgeBg: BADGE_POOL[i % BADGE_POOL.length]!.bg,
 			badgeIcon: BADGE_POOL[i % BADGE_POOL.length]!.icon,
@@ -279,7 +281,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 			const badge = BADGE_POOL[(waveEpoch * 2 + i) % BADGE_POOL.length]!;
 			return {
 				portraitIndex: candidate,
-				expression: pickExpression(waveEpoch * 7 + i * 3),
+				sticker: pickSticker(waveEpoch * 7 + i * 3),
 				tint: nextTint,
 				badgeBg: badge.bg,
 				badgeIcon: badge.icon,
@@ -413,7 +415,6 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 				<BubbleNode
 					slot={slot}
 					state={() => slotStates[i]!()}
-					portraits={props.portraits}
 					scale={scales[i]!}
 					opacity={opacities[i]!}
 					onPop={() => triggerWave(radialWavePhases(slots, i))}

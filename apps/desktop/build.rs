@@ -14,7 +14,7 @@ fn nsh_version() -> String {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     match std::fs::read_to_string(manifest.join("../../.nsh-version")) {
         Ok(v) => v.trim().to_string(),
-        Err(_) => "0.6.0".to_string(),
+        Err(_) => "0.7.0".to_string(),
     }
 }
 

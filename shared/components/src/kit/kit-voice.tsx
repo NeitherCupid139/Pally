@@ -11,7 +11,6 @@ import {
 	Canvas,
 	Image,
 	Shader,
-	Speech,
 	Text,
 	View,
 	colorScheme,
@@ -23,10 +22,10 @@ import {
 	type AnimatedValue,
 	type Easing,
 	type JSX,
-	type SpeechSession,
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
+import { Speech, type SpeechSession } from "nsh-extra";
 import { Button } from "nsh/base";
 import { Spinner, T } from "./kit";
 import { Icons } from "../Icons";

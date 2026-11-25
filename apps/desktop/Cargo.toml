@@ -12,13 +12,15 @@ publish = false
 dev-ui = ["nsh-platform-macos/dev"]
 
 [dependencies]
-nsh-engine = "=0.6.0"
-nsh-platform-macos = "=0.6.0"
-# 壳跑的是 TSX 模块：`nsh-platform-macos` 0.6.0 的默认 UI 集只含 `nsh/base` 的
+nsh-engine = "=0.7.0"
+nsh-platform-macos = "=0.7.0"
+# 壳跑的是 TSX 模块：`nsh-platform-macos` 0.6.0+ 的默认 UI 集只含 `nsh/base` 的
 # core 部分（纯 Rust app 的瘦身默认值）。要自己把整份 `nsh/base` 交给
 # `set_ui_sets`，所以得能直接调 `nsh_base::registry()`。版本与另两个 nsh 依赖
 # 严格对齐（ADR-0011）。
-nsh-base = "=0.6.0"
+nsh-base = "=0.7.0"
+# 0.7.0 起 Speech 迁入官方 nshm 模块 `nsh-extra`（`kit-voice.tsx` 从 `"nsh-extra"` 导入）。
+nsh-extra = { version = "=0.7.0", features = ["speech"] }
 objc2 = "0.6"
 # 标题栏空工具栏（`NSToolbar`）在 nsh 自身的 feature 集之外：直接引同版本
 # objc2-app-kit 补这个 feature（cargo 的 feature 是加法，两处声明合并）。

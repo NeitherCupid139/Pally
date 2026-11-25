@@ -29,11 +29,9 @@ import {
   openBillingCheckout,
   requestModelImportScan,
 } from "../bridge"
-import { facePortrait } from "../asset-registry"
 import { sleep, useIsDesktop } from "../lib"
 import { fontScale } from "../theme"
 import { StyledButton, T } from "../../../components/src/kit/kit"
-import { FACE_SPECS } from "../../../components/src/kit/agent-face-portraits"
 import { CreateAssistantCard } from "../../../components/src/kit/kit-create-assistant"
 import { LoginCard, type LoginCardProvider } from "../../../components/src/kit/kit-login-card"
 import { CategoryPicker, type CategoryOption } from "../../../components/src/kit/kit-category-picker"
@@ -431,7 +429,6 @@ export default function Onboarding(props: {
   // 0. 创建助理：未创建前以 Pally 身份问候，点「创建助理」卡片弹出与主应用一致的 NewBotDialog 弹窗
   const createdBot = signal<OnboardingPreview | null>(null)
   const createOpen = signal(false)
-  const portraits = FACE_SPECS.map((spec) => facePortrait(spec.id))
 
   // 1. 连接应用（与右侧面板「应用」页同一份完整目录，支持搜索与分类筛选）
   const apps = signal<AppId[]>(DEFAULT_APPS)
@@ -942,7 +939,6 @@ export default function Onboarding(props: {
             render={(size) => (
               <CreateAssistantCard
                 size={size}
-                portraits={portraits}
                 onAction={() => createOpen.set(true)}
               />
             )}

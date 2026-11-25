@@ -25,20 +25,40 @@ const STATE_STICKER: Record<string, AgentStickerId> = {
   interrupted: "sleepy",
 }
 
-/** 12 位肖像 → 3D 人物造型（已独立建模的 6 位直连，其余映射到风格相近的 3D 角色）。 */
-const FACE_TO_CHARACTER: Record<FaceId, AgentCharacterId> = {
-  monalisa: "monalisa",
-  einstein: "einstein",
-  meisje: "meisje",
-  vangogh: "vangogh",
-  napoleon: "napoleon",
-  lincoln: "lincoln",
-  beethoven: "einstein",
-  columbus: "napoleon",
-  davinci: "einstein",
-  descartes: "monalisa",
-  joan: "meisje",
-  zeus: "lincoln",
+/** 12 位肖像 ID → 多色 3D 物件造型（保持存量 Look 兼容）。 */
+export const FACE_TO_CHARACTER: Record<FaceId, AgentCharacterId> = {
+  monalisa: "plant",
+  einstein: "bulb",
+  meisje: "mug",
+  vangogh: "camera",
+  napoleon: "rocket",
+  lincoln: "book",
+  beethoven: "headphones",
+  columbus: "alarm",
+  davinci: "dumbbell",
+  descartes: "cactus",
+  joan: "gift",
+  zeus: "trophy",
+}
+
+/** 16 款多色 3D 物件造型 → 对应主 FaceId（供 FacePicker 写回 Look.face）。 */
+export const CHARACTER_TO_FACE: Record<AgentCharacterId, FaceId> = {
+  plant: "monalisa",
+  dumbbell: "davinci",
+  book: "lincoln",
+  mug: "meisje",
+  bulb: "einstein",
+  cactus: "descartes",
+  camera: "vangogh",
+  alarm: "columbus",
+  rocket: "napoleon",
+  headphones: "beethoven",
+  gift: "joan",
+  console: "einstein",
+  trophy: "zeus",
+  backpack: "monalisa",
+  apple: "descartes",
+  tv: "columbus",
 }
 
 const HEART_PATH = new Path2D(
@@ -60,7 +80,7 @@ export default function Avatar(props: {
   interactive?: boolean
 }) {
   const size = () => props.size ?? 40
-  const character = (): AgentCharacterId => FACE_TO_CHARACTER[normalizeLook(props.look).face] ?? "monalisa"
+  const character = (): AgentCharacterId => FACE_TO_CHARACTER[normalizeLook(props.look).face] ?? "plant"
   const sticker = (): AgentStickerId =>
     (props.state ? STATE_STICKER[props.state() ?? "idle"] : undefined) ?? "smile"
   return (

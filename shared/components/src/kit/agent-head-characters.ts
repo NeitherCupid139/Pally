@@ -1,763 +1,516 @@
-// AgentHead3D 人物造型：Q 版搪胶公仔风格，贴合 2D 肖像参考（`shared/ui/src/assets/portraits`）。
+// AgentHead3D 造型库：16 款基于 open-bot-avatar 真实体积切片的精致多色 2.5D 物件。
 //
-// 风格要点：厚实、圆润的立体塑形，靠精准剪影（帽形、卷发/炸毛轮廓、头巾褶皱、胡子形态）
-// 与标志细节（发带、编织草帽、双角帽金边、珍珠吊坠）一眼认人。哑光搪胶质感，柔和渐变。
+// 每个造型遵循 open-bot-avatar 100×100 视框契约：
+// - 外轮廓顺时针绕行，镂空（杯耳、奖杯耳、提手等）逆时针绕行（nonzero 填充规则）；
+// - `oba/volume.ts` 由轮廓精确推演 3D 高度场（inflate / revolve-y / revolve-x）并生成 Z/X 两组截面；
+// - 每个独立部件配置 `partColors`（多色分体）+ `gloss`（材质光泽度），并挂载与宿主曲面刚体绑定的
+//   精致微细节 `details`（全部随宿主 3D 矩阵投影并严格裁切在宿主轮廓内，任何角度零错位、零溢出）。
 //
-// 纯数据几何原语：
-// - `shell`：贴头的厚发壳 / 头巾底壳。支持中分 V 形发际线（`partV`）、长发波浪（`wave`）、
-//   贴面发带（`band`）。
-// - `blobs`：超椭球（球 / 椭球 / 帽檐 / 帽筒 / 珍珠），支持倒梯形外扩（`taper < 0`）、
-//   草帽编织纹理（`pattern: "straw"`）、高光珠光（`glossy`）。
-// - `tubes`：沿 3D 样条曲线扫掠的变截面管道（波浪发束、爱因斯坦火焰炸毛、头巾交叉布带、
-//   垂布褶皱、珍珠耳环吊杆、双角帽立体金边）。
-// - `patches`：贴在脸上的立体软垫（络腮胡 / 浓密八字胡），支持锯齿/云朵波浪边缘（`scallop`）。
-// - `bicorne`：拿破仑标志性钟形双翼双角帽（前后双瓣 + 立体编织金边）。
-//
-// 坐标与头部模型空间一致：头部半径约 1，x 向右、y 向下、z 朝镜头；
-// 经度 0 = 正脸，纬度 -π/2 = 头顶。
+// 其中 plant / dumbbell / book / mug / bulb / camera / rocket / console 的基础轮廓来自
+// open-bot-avatar (MIT License, Dominik Scholz)。
 
-import type { FaceId } from "./agent-face-portraits";
+import type { AvatarDefinition, AvatarEyes } from "./oba/types";
 
-export type Vec3 = readonly [number, number, number];
+export type AgentCharacterId =
+	| "plant"
+	| "dumbbell"
+	| "book"
+	| "mug"
+	| "bulb"
+	| "cactus"
+	| "camera"
+	| "alarm"
+	| "rocket"
+	| "headphones"
+	| "gift"
+	| "console"
+	| "trophy"
+	| "backpack"
+	| "apple"
+	| "tv";
 
-/** 管道控制点：[x, y, z, rx, ry?]（ry 省略时等于 rx，形成圆管；不同时形成扁带）。 */
-export type TubeNode = readonly [number, number, number, number, number?];
-
-/** 厚发壳：从头顶沿曲面向下长到发际线；两侧可再竖直垂下成长发。 */
-export interface ShellSpec {
-	color: string;
-	/** 正中发际线（从头顶沿曲面量的弧长，弧度）。 */
-	front: number;
-	/** 额角 → 两侧 / 后脑的发际线相对正中的下移量。 */
-	temple: number;
-	/** 中分 V 形额头缺口深度（正值让正中发际线向上拱起形成中分尖角）。 */
-	partV?: number;
-	/** 厚度（头部半径为 1）。 */
-	thick: number;
-	/** 发际线圆润收边的弧长（默认 0.18）。 */
-	rim?: number;
-	/** 两侧长发：从短（额头）过渡到长的角度区间 [w0, w1]（弧度，0 = 正前方）；不填 = 短发。 */
-	long?: {
-		w0: number;
-		w1: number;
-		/** 发丝离开头部曲面、开始竖直下垂的纬度。 */
-		latTurn: number;
-		/** 下垂长度；`backShort` 为后脑正中相对两侧缩短的比例。 */
-		drop: number;
-		backShort: number;
-		/** 下垂段外扩（二次）。 */
-		flare: number;
-		/** 下垂段径向波浪起伏（振幅, 频率）。 */
-		wave?: readonly [number, number];
-	};
-	/** 正中发缝颜色（蒙娜丽莎的中分）与长度（占发壳行数的比例，默认 0.45）。 */
-	part?: string;
-	partEnd?: number;
-	/** 贴合发壳表面的发带（如蒙娜丽莎额前棕色薄纱发带）。 */
-	band?: {
-		color: string;
-		/** 发带中心距头顶的弧长（弧度，正中处）。 */
-		s0: number;
-		/** 向两侧下移的弧长。 */
-		sSide: number;
-		/** 发带半宽（弧度）。 */
-		halfWidth: number;
-		/** 相对发壳表面的额外抬升厚度。 */
-		lift: number;
-	};
-}
-
-/** 超椭球体。 */
-export interface BlobSpec {
-	color: string;
-	/** 中心（头部模型空间）。与 `at` 二选一。 */
-	c?: Vec3;
-	/** 贴在头表面：[经度, 纬度, 径向抬升]；局部 x 沿表面水平、y 沿表面向下、z 为表面法线。 */
-	at?: Vec3;
-	/** 三轴半径（局部）。 */
-	r: Vec3;
-	/** 方圆指数 [纵向, 横向]：1 = 椭球，→0 = 方 / 圆柱。默认 [1, 1]。 */
-	e?: readonly [number, number];
-	/** 只取上半（平底，开口朝下）；背面用暗色补上，看得到帽子内侧。 */
-	half?: boolean;
-	/** 水滴/倒梯形：正值向上收尖，负值向上微扩（林肯高礼帽筒）。 */
-	taper?: number;
-	/** 两端上翘量（负数 = 下垂）。 */
-	bend?: number;
-	/** 边缘下垂量（帽檐）。 */
-	droop?: number;
-	/** 绕 x 轴前后倾（正 = 向前压低，负 = 向后仰）。 */
-	tilt?: number;
-	/** 绕 z 轴（屏幕内）旋转。 */
-	roll?: number;
-	/** 与头部的前后关系：`"wrap"` 自动按视空间深度拆成头后 / 头前两段，彻底防穿模。 */
-	layer?: "auto" | "front" | "back" | "wrap";
-	/** 同一层内的绘制优先级（大的后画，默认 0）。 */
-	order?: number;
-	/** 沿赤道描边色。 */
-	rim?: string;
-	/** 表面纹理（如草帽编织网格）。 */
-	pattern?: "straw";
-	/** 珠光高光点（珍珠耳环）。 */
-	glossy?: boolean;
-	/** 光滑软体：只画剪影 + 径向渐变（蓬松发团 / 珍珠等圆润体），不逐面着色，最省。 */
-	soft?: boolean;
-	/** 网格分辨率 [纬向行数, 经向列数]，默认 [12, 20]。 */
-	res?: readonly [number, number];
-}
-
-/** 沿 3D 样条曲线扫掠的变截面管道（发束、头巾布褶、垂布、金边、耳环杆）。 */
-export interface TubeSpec {
-	color: string;
-	/** 至少 2 个控制点，自动 Catmull-Rom 平滑插值。 */
-	pts: readonly TubeNode[];
-	/** 沿路径细分段数（默认 16）与截面环点数（默认 10）。 */
-	segs?: number;
-	ring?: number;
-	/** 两端是否收口（默认 true）。 */
-	cap?: boolean;
-	/** 截面压扁方向参考向量（默认 [0, 0, 1]，朝镜头扁平）。 */
-	flatAxis?: Vec3;
-	layer?: "auto" | "front" | "back" | "wrap";
-	order?: number;
-}
-
-/** 脸上的软垫：经度 [-lon, lon]，上下边界 = a + b·n²（n = 经度归一化到 -1..1）。 */
-export interface PatchSpec {
-	color: string;
-	lon: number;
-	top: readonly [number, number];
-	bottom: readonly [number, number];
-	/** 中间最鼓处的厚度（头部半径为 1）。 */
-	thick: number;
-	/** 上沿波浪/毛绒起伏 [振幅, 频率]。 */
-	topScallop?: readonly [number, number];
-	/** 下沿波浪/毛绒起伏 [振幅, 频率]。 */
-	bottomScallop?: readonly [number, number];
-	/** 中央凹陷（正值让上沿正中略向下凹，如林肯下唇下方）。 */
-	centerDip?: number;
-	/** 网格分辨率 [纬向, 经向]，默认 [10, 32]。 */
-	res?: readonly [number, number];
-}
-
-/** 拿破仑双角帽：钟形中央拱顶 + 左右展开尖翼 + 上沿立体编织金边。 */
-export interface BicorneSpec {
-	color: string;
-	trimColor: string;
-	/** 中心位置。 */
-	c: Vec3;
-	/** 左右半宽。 */
-	halfW: number;
-	/** 中央最高点高度。 */
-	peakH: number;
-	/** 翼尖下垂高度。 */
-	tipDrop: number;
-	/** 前后厚度半宽。 */
-	depth: number;
-	/** 绕 x 轴倾斜。 */
-	tilt?: number;
-	order?: number;
+export interface SurfaceDetailSpec {
+	/** 所属宿主部件索引（用于裁切与深度绑定）。 */
+	partIdx: number;
+	/** 100×100 视框下的 SVG 路径。 */
+	d: string;
+	/** 填充色（与 stroke 二选一）。 */
+	fill?: string;
+	/** 描边色。 */
+	stroke?: string;
+	/** 描边宽（100×100 视框单位）。 */
+	strokeWidth?: number;
+	/**
+	 * 投影方式：
+	 * - `"front"`（默认）：贴合宿主部件表面（按宿主切面投影并严格裁切在宿主投影轮廓内）；
+	 * - `"core"`：沿 z=0 核心截面投影并裁切（适合腰线、接缝阴影、环带等包裹细节）。
+	 */
+	attach?: "front" | "core";
 }
 
 export interface CharacterSpec {
 	id: AgentCharacterId;
 	label: string;
-	/** 对应的 2D 肖像（`agent-face-portraits`）。 */
-	portrait?: FaceId;
-	shell?: ShellSpec;
-	blobs?: readonly BlobSpec[];
-	tubes?: readonly TubeSpec[];
-	patches?: readonly PatchSpec[];
-	bicorne?: BicorneSpec;
-	/** 头部半径缩放系数（相对 DRESSED_HEAD_R，默认 1；高帽/宽发略缩以防裁切）。 */
-	headScale?: number;
-	/** 头部在画布里的纵向偏移（逻辑像素，正 = 向下；高帽子要往下让一点）。 */
-	offsetY?: number;
+	/** 默认主色调。 */
+	color: string;
+	/** 按 `volume.parts` 顺序为每个 3D 部件指定专属配色。 */
+	partColors?: readonly string[];
+	/** 表面高光强度（0–1，默认 0.55；金属/玻璃/陶瓷更高，磨砂黏土更柔和）。 */
+	gloss?: number;
+	/** 表情贴图缩放微调（默认 1）。 */
+	faceScale?: number;
+	/** 精致表面细节（接缝 AO、镜头环、缎带、书页、屏幕框、按键等，严格裁切在宿主内）。 */
+	details?: readonly SurfaceDetailSpec[];
+	/** open-bot-avatar 100×100 轮廓与脸部中心定义。 */
+	definition: AvatarDefinition;
 }
 
-export type AgentCharacterId =
-	| "none"
-	| "monalisa"
-	| "einstein"
-	| "meisje"
-	| "vangogh"
-	| "napoleon"
-	| "lincoln";
-
-const SIDES = [-1, 1] as const;
-
-/** 水平镜像一条管道控制点（用于左右对称发束）。 */
-function mirrorNodes(pts: readonly TubeNode[], side: -1 | 1): TubeNode[] {
-	return pts.map(([x, y, z, rx, ry]) =>
-		ry === undefined ? [side * x, y, z, rx] : [side * x, y, z, rx, ry],
-	);
+function def(
+	id: AgentCharacterId,
+	name: string,
+	path: string,
+	eyes: AvatarEyes,
+): AvatarDefinition {
+	return { version: 1, id, name, body: { path }, eyes };
 }
 
-
-/** 蓬松软团（剪影 + 渐变）：中心在头部模型空间。 */
-function puff(color: string, c: Vec3, r: number, layer: BlobSpec["layer"] = "auto", order = 0): BlobSpec {
-	return { color, c, r: [r, r * 0.9, r * 0.86], soft: true, layer, order };
+function circlePath(cx: number, cy: number, r: number): string {
+	return `M${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}Z`;
 }
 
-/** 贴在脸上的软团（胡子 / 卷须）：`at` = [经度, 纬度, 抬升]，r = [横, 纵, 厚]。
- *  走 `"auto"` 层，转头到背面时自动退到头后，不会穿模浮在脸上。 */
-function puffAt(color: string, at: Vec3, r: Vec3, order = 1): BlobSpec {
-	return { color, at, r, soft: true, layer: "auto", order };
+function ellipsePath(cx: number, cy: number, rx: number, ry: number): string {
+	return `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
 }
 
-/** 左右对称的一组软团（x 取正值，自动镜像）。 */
-function puffPairs(
-	items: readonly (readonly [number, number, number, number, string])[],
-	layer: BlobSpec["layer"],
-	order = 0,
-): BlobSpec[] {
-	return items.flatMap(([x, y, z, r, col]) =>
-		SIDES.map((s) => puff(col, [s * x, y, z], r, layer, order)),
-	);
+function rrectPath(x: number, y: number, w: number, h: number, r: number): string {
+	const rr = Math.min(r, w / 2, h / 2);
+	return `M${x + rr} ${y}H${x + w - rr}Q${x + w} ${y} ${x + w} ${y + rr}V${y + h - rr}Q${x + w} ${y + h} ${x + w - rr} ${y + h}H${x + rr}Q${x} ${y + h} ${x} ${y + h - rr}V${y + rr}Q${x} ${y} ${x + rr} ${y}Z`;
 }
-
-// ---------------------------------------------------------------------------
-// 调色板（取自 shared/ui/src/assets/portraits/*.webp）
-// ---------------------------------------------------------------------------
-
-const MONA_HAIR = "#472916";
-const MONA_HAIR_DARK = "#3a2011";
-const MONA_BAND = "#946d4c";
-
-const EINSTEIN_BRIGHT = "#f2f2f5";
-const EINSTEIN_MID = "#d6d8de";
-const EINSTEIN_BACK = "#bec2ca";
-
-const TURBAN_BLUE = "#3472b2";
-const TURBAN_BLUE_DARK = "#285d96";
-const TURBAN_YELLOW = "#e8b93a";
-const TURBAN_YELLOW_SHADE = "#d4a028";
-
-const GINGER_BRIGHT = "#de6420";
-const GINGER_MID = "#c95118";
-const GINGER_DARK = "#a83e12";
-const STRAW = "#f0cc4f";
-
-const NAPOLEON_HAT = "#1f2429";
-const NAPOLEON_GOLD = "#d4a438";
-
-const LINCOLN_HAT = "#2c2f35";
-const LINCOLN_BAND = "#1c1e22";
-const LINCOLN_HAIR = "#2b2521";
-
-// ---------------------------------------------------------------------------
-// 6 位历史人物造型配置
-// ---------------------------------------------------------------------------
 
 export const AGENT_CHARACTERS: readonly CharacterSpec[] = [
-	{ id: "none", label: "光头" },
-
-	// 1. 蒙娜丽莎：深棕中分长发贴脸垂到肩 + 额前浅棕纱带；头顶饱满不露头皮，外轮廓柔和波浪
 	{
-		id: "monalisa",
-		label: "蒙娜丽莎",
-		portrait: "monalisa",
-		headScale: 0.95,
-		offsetY: 5,
-		shell: {
-			color: MONA_HAIR,
-			front: 1.0,
-			temple: 0.3,
-			partV: 0.14,
-			thick: 0.16,
-			rim: 0.15,
-			long: {
-				w0: 0.78,
-				w1: 1.28,
-				latTurn: 0.28,
-				drop: 0.64,
-				backShort: 0.1,
-				flare: 0.14,
-				wave: [0.038, 7],
-			},
-			part: "#24130a",
-			partEnd: 0.42,
-			band: {
-				color: MONA_BAND,
-				s0: 0.62,
-				sSide: 0.46,
-				halfWidth: 0.068,
-				lift: 0.032,
-			},
-		},
-		blobs: [
-			// 头顶饱满圆润的深棕发顶底衬（保证任意抬头/低头角度顶轮廓绝对光滑不秃顶）
-			{ color: MONA_HAIR, c: [0, -0.34, -0.06], r: [1.06, 0.94, 1.02], soft: true, layer: "back", order: 0 },
-			// 背后厚实的长发底衬（钟形，下宽上窄）
-			{ color: MONA_HAIR_DARK, c: [0, 0.34, -0.44], r: [1.32, 1.08, 0.68], soft: true, layer: "back", order: 0 },
-			{ color: MONA_HAIR_DARK, c: [0, 0.96, -0.26], r: [1.26, 0.38, 0.52], soft: true, layer: "back", order: 0 },
-			// 两侧外轮廓的波浪卷（同色软团大幅重叠，外缘起伏、整体连成一片）
-			...puffPairs(
-				[
-					[0.98, -0.36, -0.12, 0.34, MONA_HAIR_DARK],
-					[1.12, 0.04, -0.14, 0.36, MONA_HAIR_DARK],
-					[1.16, 0.44, -0.14, 0.36, MONA_HAIR_DARK],
-					[1.12, 0.84, -0.16, 0.34, MONA_HAIR_DARK],
-					[0.82, 1.06, -0.2, 0.32, MONA_HAIR_DARK],
-				],
-				"back",
-				1,
-			),
+		id: "plant",
+		label: "盆栽",
+		color: "#df6e3d",
+		// 0: stem, 1: left leaf, 2: right leaf, 3: pot rim, 4: pot body
+		partColors: ["#2f9d55", "#43c46b", "#2fae5e", "#ee8b58", "#df6e3d"],
+		gloss: 0.48,
+		faceScale: 0.98,
+		details: [
+			// 叶片细腻主叶脉
+			{ partIdx: 1, d: "M47 35Q34 32 23 24", stroke: "rgba(18,92,42,0.45)", strokeWidth: 1.5, attach: "front" },
+			{ partIdx: 2, d: "M53 31Q67 25 78 15", stroke: "rgba(16,84,38,0.45)", strokeWidth: 1.5, attach: "front" },
+			// 盆沿下的柔和接触投影 + 奶油陶土装饰腰线
+			{ partIdx: 4, d: "M20 56H80V61H20Z", fill: "rgba(92,32,12,0.22)", attach: "core" },
+			{ partIdx: 4, d: "M20 60.5H80V64H20Z", fill: "rgba(255,232,202,0.55)", attach: "core" },
+			// 盆口顶部微露泥土
+			{ partIdx: 3, d: ellipsePath(50, 45.2, 23, 2.2), fill: "rgba(84,48,26,0.55)", attach: "core" },
 		],
-		tubes: [
-			// 两侧贴脸垂下的波浪长发（紧贴脸颊外缘不穿模，发尾自然内扣；wrap 按深度分前后）
-			...SIDES.map(
-				(s): TubeSpec => ({
-					color: MONA_HAIR,
-					segs: 24,
-					ring: 12,
-					layer: "wrap",
-					order: 2,
-					pts: mirrorNodes(
-						[
-							[0.7, -0.74, 0.54, 0.14, 0.11],
-							[0.96, -0.38, 0.44, 0.21, 0.16],
-							[1.06, -0.02, 0.34, 0.23, 0.17],
-							[1.0, 0.34, 0.32, 0.23, 0.17],
-							[1.08, 0.68, 0.24, 0.23, 0.17],
-							[0.94, 0.98, 0.18, 0.2, 0.15],
-							[0.72, 1.1, 0.12, 0.14, 0.11],
-						],
-						s,
-					),
-				}),
-			),
-		],
+		definition: def(
+			"plant",
+			"Plant",
+			"M49.5 19H50.5A3 3 0 0 1 53.5 22V46H46.5V22A3 3 0 0 1 49.5 19Z" +
+				"M49 38C36 41 22.5 36 17.6 23.4A1.4 1.4 0 0 1 18.4 21.6C29 17.5 41.5 21.5 49 34Z" +
+				"M51 30C57 14.5 72 8.5 82.6 11.8A1.4 1.4 0 0 1 83.5 13.4C80.5 27.5 66 35.5 51 34Z" +
+				"M24 44H76A4 4 0 0 1 80 48V54A4 4 0 0 1 76 58H24A4 4 0 0 1 20 54V48A4 4 0 0 1 24 44Z" +
+				"M24 56H76L71 84C70.4 87.5 68 90 64.5 90H35.5C32 90 29.6 87.5 29 84Z",
+			{ x: 50, y: 75, spacing: 15.5, scale: 1.0 },
+		),
 	},
-
-	// 2. 爱因斯坦：一圈云朵般蓬松的白 / 灰乱发（顶部与两侧向外炸开 + 外圈卷曲发梢）+ 云朵状白胡子
 	{
-		id: "einstein",
-		label: "爱因斯坦",
-		portrait: "einstein",
-		headScale: 0.82,
-		offsetY: 14,
-		shell: { color: EINSTEIN_MID, front: 0.72, temple: 0.72, thick: 0.1 },
-		blobs: [
-			// 后脑与头顶发底（转头时不露头皮）
-			{ color: EINSTEIN_BACK, c: [0, -0.44, -0.46], r: [1.18, 1.0, 0.76], soft: true, layer: "back" },
-			// 头后一整圈灰色蓬发（大团、互相重叠，融成云朵剪影）
-			...puffPairs(
-				[
-					[0.62, -1.24, -0.22, 0.42, EINSTEIN_BACK],
-					[1.08, -0.9, -0.2, 0.44, EINSTEIN_MID],
-					[1.46, -0.52, -0.26, 0.4, EINSTEIN_BACK],
-					[1.36, -0.08, -0.2, 0.42, EINSTEIN_MID],
-					[1.62, 0.2, -0.32, 0.32, EINSTEIN_BACK],
-					[1.12, 0.36, -0.2, 0.36, EINSTEIN_MID],
-					[0.96, 0.7, -0.3, 0.26, EINSTEIN_BACK],
-				],
-				"back",
-				0,
-			),
-			puff(EINSTEIN_BACK, [0, -1.48, -0.22], 0.42, "back", 0),
-			// 前排亮白蓬发：盖住发际线与头顶两侧（auto 防止转到侧面穿模）
-			puff(EINSTEIN_BRIGHT, [0, -1.16, 0.12], 0.44, "auto", 2),
-			...puffPairs(
-				[
-					[0.5, -1.08, 0.18, 0.38, EINSTEIN_BRIGHT],
-					[0.92, -0.86, 0.02, 0.36, EINSTEIN_BRIGHT],
-				],
-				"auto",
-				1,
-			),
-			...puffPairs(
-				[
-					[1.12, -0.46, -0.04, 0.36, EINSTEIN_BRIGHT],
-					[1.12, 0.02, -0.06, 0.32, EINSTEIN_BRIGHT],
-				],
-				"back",
-				1,
-			),
-			// 云朵状白胡子：一大团 + 两侧各一团，同色重叠
-			puffAt(EINSTEIN_BRIGHT, [0, 0.45, 1.01], [0.3, 0.11, 0.08], 2),
-			puffAt(EINSTEIN_BRIGHT, [-0.26, 0.49, 1.01], [0.16, 0.1, 0.07], 1),
-			puffAt(EINSTEIN_BRIGHT, [0.26, 0.49, 1.01], [0.16, 0.1, 0.07], 1),
+		id: "dumbbell",
+		label: "哑铃",
+		color: "#f2384b",
+		// 0,6: outer caps, 1,5: mid plates, 2,4: main plates, 3: center bar
+		partColors: ["#f59e0b", "#f97316", "#ef4444", "#fbbf24", "#ef4444", "#f97316", "#f59e0b"],
+		gloss: 0.65,
+		faceScale: 0.96,
+		details: [
+			// 握柄两侧滚花细环
+			{ partIdx: 3, d: "M34 33V67M66 33V67", stroke: "rgba(146,64,14,0.28)", strokeWidth: 2, attach: "core" },
+			// 杠铃片柔和反光细边
+			{ partIdx: 2, d: "M24 24V76", stroke: "rgba(255,245,235,0.16)", strokeWidth: 1.4, attach: "core" },
+			{ partIdx: 4, d: "M72 24V76", stroke: "rgba(255,245,235,0.16)", strokeWidth: 1.4, attach: "core" },
 		],
-		tubes: [
-			// 外圈向上与向两侧卷翘的标志性火焰状白发束（贴合 Einstein.webp 剪影）
-			...SIDES.map(
-				(s): TubeSpec => ({
-					color: EINSTEIN_BRIGHT,
-					segs: 14,
-					layer: "back",
-					order: 2,
-					pts: mirrorNodes(
-						[
-							[0.96, -0.82, -0.1, 0.26, 0.2],
-							[1.34, -0.96, -0.16, 0.19, 0.15],
-							[1.58, -1.18, -0.22, 0.06, 0.05],
-						],
-						s,
-					),
-				}),
-			),
-			...SIDES.map(
-				(s): TubeSpec => ({
-					color: EINSTEIN_MID,
-					segs: 14,
-					layer: "back",
-					order: 1,
-					pts: mirrorNodes(
-						[
-							[1.16, -0.16, -0.14, 0.24, 0.19],
-							[1.56, -0.26, -0.2, 0.17, 0.13],
-							[1.82, -0.06, -0.24, 0.055, 0.045],
-						],
-						s,
-					),
-				}),
-			),
-		],
+		definition: def(
+			"dumbbell",
+			"Dumbbell",
+			"M12 41H12A4 4 0 0 1 16 45V55A4 4 0 0 1 12 59H12A4 4 0 0 1 8 55V45A4 4 0 0 1 12 41Z" +
+				"M18 29H18A4 4 0 0 1 22 33V67A4 4 0 0 1 18 71H18A4 4 0 0 1 14 67V33A4 4 0 0 1 18 29Z" +
+				"M26 17H26A5 5 0 0 1 31 22V78A5 5 0 0 1 26 83H26A5 5 0 0 1 21 78V22A5 5 0 0 1 26 17Z" +
+				"M38 33H62A10 10 0 0 1 72 43V57A10 10 0 0 1 62 67H38A10 10 0 0 1 28 57V43A10 10 0 0 1 38 33Z" +
+				"M74 17H74A5 5 0 0 1 79 22V78A5 5 0 0 1 74 83H74A5 5 0 0 1 69 78V22A5 5 0 0 1 74 17Z" +
+				"M82 29H82A4 4 0 0 1 86 33V67A4 4 0 0 1 82 71H82A4 4 0 0 1 78 67V33A4 4 0 0 1 82 29Z" +
+				"M88 41H88A4 4 0 0 1 92 45V55A4 4 0 0 1 88 59H88A4 4 0 0 1 84 55V45A4 4 0 0 1 88 41Z",
+			{ x: 50, y: 50, spacing: 15, scale: 1.05 },
+		),
 	},
-
-	// 3. 珍珠少女：交叉缠绕褶皱钴蓝头巾 + 右侧宽大褶皱黄垂布 + 带细吊杆的亮面珍珠耳环
 	{
-		id: "meisje",
-		label: "珍珠少女",
-		portrait: "meisje",
-		headScale: 0.94,
-		offsetY: 4,
-		shell: {
-			color: TURBAN_BLUE_DARK,
-			front: 0.82,
-			temple: 0.85,
-			partV: 0.14,
-			thick: 0.16,
-			rim: 0.14,
-		},
-		blobs: [
-			// 头巾顶部饱满圆润的包裹隆起（固定在头后层，低头时绝不压脸）
-			{ color: TURBAN_BLUE, c: [0.06, -0.62, -0.22], r: [1.14, 0.8, 1.06], soft: true, layer: "back", order: 0 },
-			// 标志性亮面大珍珠（带高光点！略外移避免转头贴进下颌）
+		id: "book",
+		label: "书本",
+		color: "#c07a47",
+		partColors: ["#c07a47"],
+		gloss: 0.42,
+		faceScale: 1.02,
+		details: [
+			// 书页奶油底边与中缝折痕（紧贴核心裁切，边缘零溢出）
 			{
-				color: "#e6e5df",
-				c: [1.0, 0.95, 0.22],
-				r: [0.165, 0.17, 0.165],
-				layer: "auto",
-				order: 6,
-				glossy: true,
-				soft: true,
+				partIdx: 0,
+				d: "M12 64H88V76C76 74 60 75 50 82C40 75 24 74 12 76Z",
+				fill: "#fdf6e9",
+				attach: "core",
+			},
+			{ partIdx: 0, d: "M15 69.5C28 67.5 41 68.5 50 75C59 68.5 72 67.5 85 69.5", stroke: "rgba(160,120,82,0.35)", strokeWidth: 1.3, attach: "core" },
+			{ partIdx: 0, d: "M50 31V81", stroke: "rgba(86,42,16,0.2)", strokeWidth: 1.8, attach: "core" },
+			// 书页顶部奶油色内页
+			{
+				partIdx: 0,
+				d: "M16 33C28 28.5 40 29.5 49 36V64C39 60 27 59.5 16 63Z",
+				fill: "rgba(255,248,236,0.24)",
+				attach: "core",
+			},
+			{
+				partIdx: 0,
+				d: "M84 33C72 28.5 60 29.5 51 36V64C61 60 73 59.5 84 63Z",
+				fill: "rgba(255,248,236,0.16)",
+				attach: "core",
 			},
 		],
-		tubes: [
-			// 交叉缠绕布带 1：从左太阳穴斜向右上方，再绕到右耳侧下垂（wrap 按深度防转头穿模）
-			{
-				color: TURBAN_BLUE,
-				segs: 24,
-				ring: 12,
-				layer: "wrap",
-				order: 2,
-				pts: [
-					[-1.12, -0.05, 0.34, 0.2, 0.12],
-					[-0.78, -0.68, 0.76, 0.24, 0.13],
-					[-0.08, -0.88, 0.88, 0.26, 0.14],
-					[0.64, -0.64, 0.78, 0.26, 0.14],
-					[1.12, -0.14, 0.44, 0.24, 0.15],
-					[1.08, 0.44, 0.22, 0.2, 0.14],
-				],
-			},
-			// 交叉缠绕布带 2：从左额下沿斜向右上方交叉叠压
-			{
-				color: "#3d7fc2",
-				segs: 22,
-				ring: 12,
-				layer: "wrap",
-				order: 3,
-				pts: [
-					[-1.08, 0.22, 0.28, 0.19, 0.12],
-					[-0.64, -0.44, 0.84, 0.23, 0.13],
-					[0.14, -0.78, 0.86, 0.24, 0.13],
-					[0.86, -0.58, 0.6, 0.23, 0.13],
-					[1.18, -0.04, 0.16, 0.21, 0.14],
-				],
-			},
-			// 顶部外圈缠绕布带 3：拉高头巾顶部轮廓并增加层次褶皱
-			{
-				color: TURBAN_BLUE_DARK,
-				segs: 22,
-				ring: 12,
-				layer: "wrap",
-				order: 1,
-				pts: [
-					[-0.94, -0.66, 0.28, 0.24, 0.16],
-					[-0.26, -1.1, 0.44, 0.28, 0.18],
-					[0.48, -1.04, 0.38, 0.28, 0.18],
-					[1.08, -0.56, 0.12, 0.26, 0.17],
-					[1.18, 0.12, -0.06, 0.22, 0.16],
-				],
-			},
-			// 右侧垂下的宽大金黄色布巾（双褶并行，呈现自然垂坠布褶！）
-			{
-				color: TURBAN_YELLOW,
-				segs: 18,
-				ring: 12,
-				layer: "back",
-				order: 2,
-				flatAxis: [0, 0, 1],
-				pts: [
-					[1.02, -0.22, -0.24, 0.22, 0.14],
-					[1.16, 0.22, -0.28, 0.28, 0.15],
-					[1.22, 0.72, -0.26, 0.3, 0.15],
-					[1.26, 1.14, -0.22, 0.26, 0.14],
-				],
-			},
-			{
-				color: TURBAN_YELLOW_SHADE,
-				segs: 16,
-				ring: 10,
-				layer: "back",
-				order: 1,
-				flatAxis: [0, 0, 1],
-				pts: [
-					[0.88, -0.1, -0.34, 0.2, 0.12],
-					[0.98, 0.36, -0.36, 0.24, 0.13],
-					[1.0, 0.84, -0.34, 0.25, 0.13],
-					[0.98, 1.1, -0.32, 0.22, 0.12],
-				],
-			},
-			// 珍珠耳环细白吊杆
-			{
-				color: "#f2f0ea",
-				segs: 8,
-				ring: 8,
-				layer: "auto",
-				order: 5,
-				pts: [
-					[1.06, 0.56, 0.22, 0.028, 0.028],
-					[1.02, 0.76, 0.22, 0.026, 0.026],
-					[1.0, 0.88, 0.22, 0.024, 0.024],
-				],
-			},
-		],
+		definition: def(
+			"book",
+			"Book",
+			"M12 32C12 29 14 27 17 26C30 21.5 42 23 50 31C58 23 70 21.5 83 26C86 27 88 29 88 32V64H89C90.7 64 92 65.3 92 67V75C92 77 90.5 78 88.5 77.5C76 75 60 76 50 84C40 76 24 75 11.5 77.5C9.5 78 8 77 8 75V67C8 65.3 9.3 64 11 64H12Z",
+			{ x: 50, y: 50, spacing: 18, scale: 1.1 },
+		),
 	},
-
-	// 4. 梵高：宽檐编织草帽 + 帽檐下火橙色卷曲刘海与两侧蓬松卷发 + 锯齿状下巴络腮胡（无八字胡）
 	{
-		id: "vangogh",
-		label: "梵高",
-		portrait: "vangogh",
-		headScale: 0.88,
-		offsetY: 14,
-		shell: { color: GINGER_MID, front: 0.98, temple: 0.72, thick: 0.1 },
-		blobs: [
-			// 背后橙红蓬松卷发底衬
-			{ color: GINGER_DARK, c: [0, 0.08, -0.48], r: [1.22, 0.92, 0.68], soft: true, layer: "back" },
-			// 宽大柔和下垂的编织草帽帽檐（wrap：后半帽檐退到头后，前半盖在额前，绝不穿模）
-			{
-				color: STRAW,
-				c: [0, -0.62, 0.02],
-				r: [1.76, 0.088, 1.62],
-				e: [0.36, 1],
-				droop: 0.24,
-				tilt: -0.05,
-				layer: "wrap",
-				order: 10,
-				pattern: "straw",
-				res: [14, 56],
-			},
-			// 圆润饱满的草帽帽顶
-			{
-				color: STRAW,
-				c: [0, -0.7, -0.02],
-				r: [0.98, 0.64, 0.92],
-				e: [0.68, 1],
-				half: true,
-				tilt: -0.05,
-				layer: "wrap",
-				order: 11,
-				pattern: "straw",
-				res: [16, 44],
-			},
-			// 两侧帽檐下蓬松外翻的火橙卷发（同色软团重叠成一簇）
-			...puffPairs(
-				[
-					[0.98, -0.44, 0.16, 0.3, GINGER_BRIGHT],
-					[1.14, -0.1, 0.02, 0.31, GINGER_BRIGHT],
-					[1.1, 0.26, -0.1, 0.28, GINGER_MID],
-					[0.98, 0.54, -0.18, 0.24, GINGER_MID],
-				],
-				"back",
-				1,
-			),
-			// 卷曲络腮胡：沿下颌一圈重叠的毛团
-			puffAt(GINGER_BRIGHT, [-1.26, 0.68, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [-1.01, 0.79, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [-0.76, 0.87, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [-0.50, 0.93, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [-0.25, 0.97, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [0.00, 0.98, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [0.25, 0.97, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [0.50, 0.93, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [0.76, 0.87, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [1.01, 0.79, 1.02], [0.2, 0.16, 0.09], 1),
-			puffAt(GINGER_BRIGHT, [1.26, 0.68, 1.02], [0.2, 0.16, 0.09], 1),
+		id: "mug",
+		label: "咖啡杯",
+		color: "#ea7b3c",
+		// 0: cup body, 1: handle
+		partColors: ["#ea7b3c", "#f3a847"],
+		gloss: 0.72,
+		faceScale: 1.04,
+		details: [
+			// 陶瓷杯口浅色釉边 + 咖啡液面微影
+			{ partIdx: 0, d: ellipsePath(42, 22.5, 22, 3.2), fill: "rgba(90,42,16,0.42)", attach: "core" },
+			{ partIdx: 0, d: "M16 26H68", stroke: "rgba(255,244,230,0.38)", strokeWidth: 2, attach: "core" },
+			// 釉面柔和竖向反光条
+			{ partIdx: 0, d: rrectPath(21, 31, 5.5, 36, 2.75), fill: "rgba(255,250,242,0.2)", attach: "front" },
 		],
-		tubes: [
-			// 额前帽檐下探出的 4 缕卷曲火橙色刘海（wrap 按深度防侧面穿模）
-			{
-				color: GINGER_BRIGHT,
-				segs: 14,
-				ring: 9,
-				layer: "wrap",
-				order: 3,
-				pts: [
-					[-0.58, -0.64, 0.82, 0.16, 0.11],
-					[-0.74, -0.44, 0.88, 0.14, 0.1],
-					[-0.64, -0.26, 0.92, 0.05, 0.04],
-				],
-			},
-			{
-				color: GINGER_BRIGHT,
-				segs: 14,
-				ring: 9,
-				layer: "wrap",
-				order: 4,
-				pts: [
-					[-0.26, -0.68, 0.94, 0.17, 0.11],
-					[-0.38, -0.44, 0.99, 0.14, 0.09],
-					[-0.48, -0.28, 0.98, 0.045, 0.04],
-				],
-			},
-			{
-				color: GINGER_MID,
-				segs: 14,
-				ring: 9,
-				layer: "wrap",
-				order: 4,
-				pts: [
-					[0.06, -0.68, 0.96, 0.16, 0.11],
-					[-0.08, -0.46, 1.02, 0.13, 0.09],
-					[-0.22, -0.34, 1.02, 0.045, 0.04],
-				],
-			},
-			{
-				color: GINGER_BRIGHT,
-				segs: 14,
-				ring: 9,
-				layer: "wrap",
-				order: 3,
-				pts: [
-					[0.44, -0.64, 0.86, 0.17, 0.11],
-					[0.64, -0.44, 0.88, 0.14, 0.1],
-					[0.48, -0.28, 0.94, 0.045, 0.04],
-				],
-			},
-		],
-		patches: [
-			// 沿下颌线包裹下巴的火橙络腮胡底（边缘只轻微起伏，卷曲感交给上面的软团）
-			{
-				color: GINGER_MID,
-				lon: 1.46,
-				top: [0.6, -0.36],
-				bottom: [1.3, -0.4],
-				thick: 0.12,
-				topScallop: [0.03, 9],
-				bottomScallop: [0.03, 8],
-				res: [10, 36],
-			},
-		],
+		definition: def(
+			"mug",
+			"Mug",
+			"M22 20H62C67 20 70 23 70 28V72C70 80 64 86 56 86H28C20 86 14 80 14 72V28C14 23 17 20 22 20Z" +
+				"M68 36C80 34 87 42 87 53C87 64 80 72 68 70Z" +
+				"M69 45L69 61C75.5 62 79 58.5 79 53C79 47.5 76 44 69 45Z",
+			{ x: 42, y: 53, spacing: 16, scale: 1.15 },
+		),
 	},
-
-	// 5. 拿破仑：高耸钟形拱顶 + 宽展尖角双翼黑双角帽 + 贯穿全上沿的粗编织金边（简洁贴额，无杂乱刘海）
 	{
-		id: "napoleon",
-		label: "拿破仑",
-		portrait: "napoleon",
-		headScale: 0.88,
-		offsetY: 16,
-		bicorne: {
-			color: NAPOLEON_HAT,
-			trimColor: NAPOLEON_GOLD,
-			c: [0, -0.44, -0.02],
-			halfW: 1.88,
-			peakH: 1.24,
-			tipDrop: 0.26,
-			depth: 0.56,
-			tilt: -0.05,
-			order: 10,
-		},
+		id: "bulb",
+		label: "灯泡",
+		color: "#fbbf24",
+		// 0: glass globe, 1: screw base, 2: contact cap
+		partColors: ["#fbbf24", "#94a3b8", "#64748b"],
+		gloss: 0.78,
+		faceScale: 1.06,
+		details: [
+			// 玻璃球内暖光晕
+			{ partIdx: 0, d: circlePath(46, 36, 19), fill: "rgba(255,251,218,0.26)", attach: "front" },
+			// 金属螺口横纹
+			{ partIdx: 1, d: "M36 72H64M37 76H63", stroke: "rgba(51,65,85,0.34)", strokeWidth: 1.8, attach: "core" },
+		],
+		definition: def(
+			"bulb",
+			"Lightbulb",
+			"M36 72V66C36 60 18 55 18 40A32 32 0 0 1 82 40C82 55 64 60 64 66V72Z" +
+				"M36 68H64V77A4 4 0 0 1 60 81H40A4 4 0 0 1 36 77Z" +
+				"M43 78H57V84A4 4 0 0 1 53 88H47A4 4 0 0 1 43 84Z",
+			{ x: 50, y: 41, spacing: 17, scale: 1.2 },
+		),
 	},
-
-	// 6. 林肯：微上扩高礼帽（完整入画不裁切）+ 深色帽带 + 帽檐下羽毛状鬓发 + 饱满下巴络腮胡
 	{
-		id: "lincoln",
-		label: "林肯",
-		portrait: "lincoln",
-		headScale: 0.79,
-		offsetY: 40,
-		shell: { color: LINCOLN_HAIR, front: 0.96, temple: 0.78, thick: 0.1 },
-		blobs: [
-			// 厚实微卷的高礼帽帽檐（wrap：后半帽檐退到头后，前半盖在额前，绝不穿模）
-			{
-				color: LINCOLN_HAT,
-				c: [0, -0.82, 0.02],
-				r: [1.36, 0.095, 1.24],
-				e: [0.42, 1],
-				droop: 0.07,
-				tilt: -0.05,
-				layer: "wrap",
-				order: 10,
-				res: [12, 48],
-			},
-			// 经典微上扩高礼帽帽筒（taper < 0 顶部略宽，48 经向分段丝滑圆润）
-			{
-				color: LINCOLN_HAT,
-				c: [0, -1.56, -0.02],
-				r: [0.84, 0.78, 0.78],
-				e: [0.16, 1],
-				taper: -0.12,
-				tilt: -0.05,
-				layer: "wrap",
-				order: 11,
-				res: [16, 48],
-			},
-			// 帽筒底部深黑缎面帽带
-			{
-				color: LINCOLN_BAND,
-				c: [0, -1.04, 0.0],
-				r: [0.855, 0.17, 0.795],
-				e: [0.22, 1],
-				tilt: -0.05,
-				layer: "wrap",
-				order: 12,
-				res: [10, 48],
-			},
-			// 帽檐下两侧蓬松的鬓发（同色重叠），向下汇入络腮胡
-			...puffPairs(
-				[
-					[0.9, -0.56, 0.1, 0.3, LINCOLN_HAIR],
-					[1.02, -0.2, 0.0, 0.31, LINCOLN_HAIR],
-					[0.98, 0.16, -0.06, 0.28, LINCOLN_HAIR],
-				],
-				"back",
-				1,
-			),
+		id: "cactus",
+		label: "仙人掌",
+		color: "#22c55e",
+		// 0: main trunk, 1: left arm, 2: right arm
+		partColors: ["#22c55e", "#16a34a", "#16a34a"],
+		gloss: 0.42,
+		faceScale: 0.94,
+		details: [
+			// 柔和竖向棱纹
+			{ partIdx: 0, d: "M40 20V84M60 20V84", stroke: "rgba(12,92,42,0.18)", strokeWidth: 2, attach: "core" },
+			// 顶部小花苞点缀
+			{ partIdx: 0, d: circlePath(50, 17.5, 3.6), fill: "#f472b6", attach: "front" },
+			{ partIdx: 0, d: circlePath(50, 17.5, 1.5), fill: "#fef08a", attach: "front" },
 		],
-		patches: [
-			// 厚实、边缘柔和起伏的经典林肯络腮胡（无上唇胡，下唇处微凹）
+		definition: def(
+			"cactus",
+			"Cactus",
+			"M50 14C62 14 70 23 70 35V78C70 84 65 88 59 88H41C35 88 30 84 30 78V35C30 23 38 14 50 14Z" +
+				"M19 34C23.5 34 27 37.5 27 42V55H33V67H22C15.5 67 11 62.5 11 56V42C11 37.5 14.5 34 19 34Z" +
+				"M81 28C85.5 28 89 31.5 89 36V50C89 56.5 84.5 61 78 61H67V49H73V36C73 31.5 76.5 28 81 28Z",
+			{ x: 50, y: 52, spacing: 16, scale: 1.05 },
+		),
+	},
+	{
+		id: "camera",
+		label: "相机",
+		color: "#5b6b82",
+		partColors: ["#5b6b82"],
+		gloss: 0.62,
+		faceScale: 0.96,
+		details: [
+			// 顶部银色机身装饰条 + 珊瑚红快门提示灯
+			{ partIdx: 0, d: "M9 34H91V41H9Z", fill: "rgba(241,245,249,0.22)", attach: "front" },
+			{ partIdx: 0, d: circlePath(76, 44, 3.2), fill: "#fb7185", attach: "front" },
+			// 精致双层镜头环（包裹表情作为镜头玻璃）
+			{ partIdx: 0, d: circlePath(50, 57, 21), fill: "#334155", attach: "front" },
+			{ partIdx: 0, d: circlePath(50, 57, 17.5), fill: "#1e293b", attach: "front" },
+			{ partIdx: 0, d: circlePath(50, 57, 21), stroke: "rgba(226,232,240,0.38)", strokeWidth: 1.4, attach: "front" },
+		],
+		definition: def(
+			"camera",
+			"Camera",
+			"M17 34H20V31C20 29 21 28 23 28H27C29 28 30 29 30 31V34H36L40 23C41 21 42 20 44 20H56C58 20 59 21 60 23L64 34H83C87.5 34 91 37.5 91 42V72C91 76.5 87.5 80 83 80H17C12.5 80 9 76.5 9 72V42C9 37.5 12.5 34 17 34Z",
+			{ x: 50, y: 57, spacing: 16, scale: 1.05 },
+		),
+	},
+	{
+		id: "alarm",
+		label: "闹钟",
+		color: "#ef4444",
+		// 0: clock body, 1,2: twin bells, 3: top knob, 4,5: feet
+		partColors: ["#ef4444", "#fbbf24", "#fbbf24", "#cbd5e1", "#f59e0b", "#f59e0b"],
+		gloss: 0.68,
+		faceScale: 1.04,
+		details: [
+			// 奶油表盘面 + 极简刻度点
+			{ partIdx: 0, d: circlePath(50, 55, 24), fill: "#fff7ed", attach: "front" },
+			{ partIdx: 0, d: circlePath(50, 55, 24), stroke: "rgba(185,28,28,0.18)", strokeWidth: 1.6, attach: "front" },
 			{
-				color: LINCOLN_HAIR,
-				lon: 1.66,
-				top: [0.56, -0.44],
-				bottom: [1.44, -0.48],
-				thick: 0.17,
-				topScallop: [0.032, 7],
-				bottomScallop: [0.028, 8],
-				centerDip: 0.06,
-				res: [12, 44],
+				partIdx: 0,
+				d: circlePath(50, 35, 1.4) + circlePath(50, 75, 1.4) + circlePath(30, 55, 1.4) + circlePath(70, 55, 1.4),
+				fill: "rgba(120,53,15,0.32)",
+				attach: "front",
 			},
 		],
+		definition: def(
+			"alarm",
+			"Alarm",
+			"M50 24A31 31 0 1 1 49.99 24Z" +
+				"M20 17C26 11 35 12 39 18L22 35C16 31 14 23 20 17Z" +
+				"M80 17C86 23 84 31 78 35L61 18C65 12 74 11 80 17Z" +
+				"M47 13H53A3 3 0 0 1 56 16V26H44V16A3 3 0 0 1 47 13Z" +
+				"M27 77L36 81L31 90C29.5 92.5 26 92.5 24 90.5C22 88.5 22.5 85 24 82.5Z" +
+				"M73 77L76 82.5C77.5 85 78 88.5 76 90.5C74 92.5 70.5 92.5 69 90L64 81Z",
+			{ x: 50, y: 55, spacing: 18, scale: 1.15 },
+		),
+	},
+	{
+		id: "rocket",
+		label: "火箭",
+		color: "#e2e8f0",
+		// 0: fuselage (crisp space silver-white), 1: right fin, 2: left fin, 3: flame
+		partColors: ["#dbe6f5", "#ef4444", "#ef4444", "#fb923c"],
+		gloss: 0.72,
+		faceScale: 0.94,
+		details: [
+			// 红色鼻锥涂装 + 机身深蓝舷窗
+			{ partIdx: 0, d: "M24 8H76V26H24Z", fill: "#ef4444", attach: "core" },
+			{ partIdx: 0, d: "M26 68H74V77H26Z", fill: "#475569", attach: "core" },
+			{ partIdx: 0, d: circlePath(50, 47, 17.5), fill: "#38bdf8", attach: "front" },
+			{ partIdx: 0, d: circlePath(50, 47, 17.5), stroke: "#64748b", strokeWidth: 2.4, attach: "front" },
+		],
+		definition: def(
+			"rocket",
+			"Rocket",
+			"M46 10C48 8.5 52 8.5 54 10C64 17 71 29 71 44V69C71 74 68 77 63 77H37C32 77 29 74 29 69V44C29 29 36 17 46 10Z" +
+				"M65 50L70.5 52C79 57 87 68 87 81C87 85.5 84 88 80.5 86.5L65 76Z" +
+				"M35 76L19.5 86.5C16 88 13 85.5 13 81C13 68 21 57 29.5 52L35 50Z" +
+				"M41 74H59C60 82 56 88 50 91C44 88 40 82 41 74Z",
+			{ x: 50, y: 47, spacing: 15, scale: 1.05 },
+		),
+	},
+	{
+		id: "headphones",
+		label: "耳机",
+		color: "#38bdf8",
+		// 0: acoustic dome, 1: headband, 2: left cup, 3: right cup
+		partColors: ["#38bdf8", "#2563eb", "#f43f5e", "#f43f5e"],
+		gloss: 0.66,
+		faceScale: 1.04,
+		details: [
+			// 耳罩内侧柔软海绵高光
+			{ partIdx: 2, d: rrectPath(14, 52, 6, 19, 3), fill: "rgba(255,235,240,0.3)", attach: "front" },
+			{ partIdx: 3, d: rrectPath(80, 52, 6, 19, 3), fill: "rgba(255,235,240,0.3)", attach: "front" },
+			// 中心圆盘浅色声学面板
+			{ partIdx: 0, d: circlePath(50, 60, 22), fill: "rgba(224,242,254,0.22)", attach: "front" },
+		],
+		definition: def(
+			"headphones",
+			"Headphones",
+			"M50 32A28 28 0 1 1 49.99 32Z" +
+				"M14 54C14 28 29 12 50 12C71 12 86 28 86 54V66C86 73 81 78 75 78H72V44H76C74 29 64 21 50 21C36 21 26 29 24 44H28V78H25C19 78 14 73 14 66Z" +
+				"M15 47H23A5 5 0 0 1 28 52V71A5 5 0 0 1 23 76H15A5 5 0 0 1 10 71V52A5 5 0 0 1 15 47Z" +
+				"M77 47H85A5 5 0 0 1 90 52V71A5 5 0 0 1 85 76H77A5 5 0 0 1 72 71V52A5 5 0 0 1 77 47Z",
+			{ x: 50, y: 60, spacing: 17, scale: 1.1 },
+		),
+	},
+	{
+		id: "gift",
+		label: "礼盒",
+		color: "#ec4899",
+		// 0: box body, 1: lid, 2,3: bow loops
+		partColors: ["#ec4899", "#f472b6", "#fbbf24", "#fbbf24"],
+		gloss: 0.56,
+		faceScale: 1.02,
+		details: [
+			// 盒盖下方接触阴影 + 顶部金色横带 + 盒盖中段丝带（正面留净给表情）
+			{ partIdx: 0, d: "M18 42H82V47.5H18Z", fill: "rgba(131,24,67,0.24)", attach: "core" },
+			{ partIdx: 0, d: "M18 47H82V52.5H18Z", fill: "rgba(251,191,36,0.92)", attach: "core" },
+			{ partIdx: 1, d: "M43 26H57V44H43Z", fill: "#fbbf24", attach: "front" },
+		],
+		definition: def(
+			"gift",
+			"Gift",
+			"M20 40H80V79C80 84.5 75.5 89 70 89H30C24.5 89 20 84.5 20 79Z" +
+				"M20 27H80A5 5 0 0 1 85 32V38A5 5 0 0 1 80 43H20A5 5 0 0 1 15 38V32A5 5 0 0 1 20 27Z" +
+				"M50 28C43 13 28 11 26 19C24 25 32 29 50 29Z" +
+				"M50 28C57 13 72 11 74 19C76 25 68 29 50 29Z",
+			{ x: 50, y: 69, spacing: 18, scale: 1.1 },
+		),
+	},
+	{
+		id: "console",
+		label: "掌机",
+		color: "#8b5cf6",
+		partColors: ["#8b5cf6"],
+		gloss: 0.62,
+		faceScale: 0.94,
+		details: [
+			// 左侧十字键 + 右侧彩色按键微点
+			{ partIdx: 0, d: rrectPath(19, 43, 11, 3.8, 1.6) + rrectPath(22.6, 39.4, 3.8, 11, 1.6), fill: "rgba(30,20,58,0.48)", attach: "front" },
+			{ partIdx: 0, d: circlePath(76, 40.5, 2.3), fill: "#fbbf24", attach: "front" },
+			{ partIdx: 0, d: circlePath(81, 45.5, 2.3), fill: "#f43f5e", attach: "front" },
+			{ partIdx: 0, d: circlePath(76, 50.5, 2.3), fill: "#34d399", attach: "front" },
+			{ partIdx: 0, d: circlePath(71, 45.5, 2.3), fill: "#38bdf8", attach: "front" },
+		],
+		definition: def(
+			"console",
+			"Console",
+			"M28 22C38 20 44 23 50 23C56 23 62 20 72 22C84 24 90 34 91 48C92 62 91 76 82 80C75 83 69 78 66 72C63 67 58 66 50 66C42 66 37 67 34 72C31 78 25 83 18 80C9 76 8 62 9 48C10 34 16 24 28 22Z",
+			{ x: 50, y: 44, spacing: 15, scale: 1.05 },
+		),
+	},
+	{
+		id: "trophy",
+		label: "奖杯",
+		color: "#f59e0b",
+		// 0: cup, 1,2: handles, 3: stem, 4: base
+		partColors: ["#f59e0b", "#fbbf24", "#fbbf24", "#d97706", "#92400e"],
+		gloss: 0.82,
+		faceScale: 1.02,
+		details: [
+			// 杯口金色高光环 + 底座铭牌
+			{ partIdx: 0, d: "M21 20H79", stroke: "rgba(255,250,220,0.45)", strokeWidth: 2.2, attach: "core" },
+			{ partIdx: 4, d: rrectPath(39, 79.5, 22, 5.5, 2), fill: "#fbbf24", attach: "front" },
+		],
+		definition: def(
+			"trophy",
+			"Trophy",
+			"M26 16H74C77 16 79 18.5 79 22V38C79 54 67 66 50 66C33 66 21 54 21 38V22C21 18.5 23 16 26 16Z" +
+				"M23 23C12 23 8 30 9 39C10 47 16 52 24 52V45C19 45 16 42 15.5 38C15 33 17.5 30 23 30Z" +
+				"M77 23C88 23 92 30 91 39C90 47 84 52 76 52V45C81 45 84 42 84.5 38C85 33 82.5 30 77 30Z" +
+				"M44 63H56V78H44Z" +
+				"M32 76H68A5 5 0 0 1 73 81V84A4 4 0 0 1 69 88H31A4 4 0 0 1 27 84V81A5 5 0 0 1 32 76Z",
+			{ x: 50, y: 41, spacing: 17, scale: 1.1 },
+		),
+	},
+	{
+		id: "backpack",
+		label: "书包",
+		color: "#14b3a5",
+		// 0: top handle, 1: main bag, 2,3: side pockets
+		partColors: ["#0f766e", "#14b3a5", "#f59e0b", "#f59e0b"],
+		gloss: 0.44,
+		faceScale: 1.0,
+		details: [
+			// 前置拉链口袋 + 金色拉链条
+			{ partIdx: 1, d: rrectPath(28, 65, 44, 19, 6), fill: "rgba(15,118,110,0.42)", attach: "front" },
+			{ partIdx: 1, d: "M33 69H67", stroke: "#fcd34d", strokeWidth: 2, attach: "front" },
+			{ partIdx: 1, d: rrectPath(58, 68.5, 3.2, 5.5, 1.4), fill: "#fbbf24", attach: "front" },
+		],
+		definition: def(
+			"backpack",
+			"Backpack",
+			"M37 28C37 16 42 11 50 11C58 11 63 16 63 28Z" +
+				"M43 26L57 26C57 20 54.5 17 50 17C45.5 17 43 20 43 26Z" +
+				"M34 24H66C75 24 81 31 81 42V78C81 84.5 76 89 69.5 89H30.5C24 89 19 84.5 19 78V42C19 31 25 24 34 24Z" +
+				"M15 54H22V80H15A4 4 0 0 1 11 76V58A4 4 0 0 1 15 54Z" +
+				"M78 54H85A4 4 0 0 1 89 58V76A4 4 0 0 1 85 80H78Z",
+			{ x: 50, y: 47, spacing: 18, scale: 1.1 },
+		),
+	},
+	{
+		id: "apple",
+		label: "苹果",
+		color: "#e11d48",
+		// 0: apple body, 1: stem, 2: leaf
+		partColors: ["#e11d48", "#854d0e", "#22c55e"],
+		gloss: 0.76,
+		faceScale: 1.08,
+		details: [
+			// 顶部果蒂凹窝阴影 + 果皮润泽反光
+			{ partIdx: 0, d: ellipsePath(50, 31.5, 7, 2.4), fill: "rgba(136,19,55,0.28)", attach: "front" },
+			{ partIdx: 2, d: "M55 23Q63 18 71 14.5", stroke: "rgba(16,96,42,0.4)", strokeWidth: 1.3, attach: "front" },
+		],
+		definition: def(
+			"apple",
+			"Apple",
+			"M50 30C58 23 72 24 80 34C87 43 87 60 80 73C74 84 64 90 56 89C53 88.6 51.5 87.5 50 87.5C48.5 87.5 47 88.6 44 89C36 90 26 84 20 73C13 60 13 43 20 34C28 24 42 23 50 30Z" +
+				"M48 16C48 13.5 52 13.5 52.5 16L53.5 31H47.5Z" +
+				"M52 24C57 13 68 10 75 13C72 23 62 27 52 25Z",
+			{ x: 50, y: 57, spacing: 18, scale: 1.15 },
+		),
+	},
+	{
+		id: "tv",
+		label: "小电视",
+		color: "#6366f1",
+		// 0: cabinet, 1,2: antennas, 3,4: feet
+		partColors: ["#6366f1", "#94a3b8", "#94a3b8", "#f59e0b", "#f59e0b"],
+		gloss: 0.64,
+		faceScale: 1.06,
+		details: [
+			// 内嵌荧光屏框（稳稳落在机身前脸内）+ 侧边双旋钮
+			{ partIdx: 0, d: rrectPath(24, 36, 46, 40, 9), fill: "#1e1b4b", attach: "front" },
+			{ partIdx: 0, d: rrectPath(26.5, 38.5, 41, 35, 7), fill: "#312e81", attach: "front" },
+			{ partIdx: 0, d: circlePath(78, 45, 3.4), fill: "#fbbf24", attach: "core" },
+			{ partIdx: 0, d: circlePath(78, 55.5, 3.4), fill: "#f472b6", attach: "core" },
+			{ partIdx: 0, d: "M75 64H81M75 68H81", stroke: "rgba(224,231,255,0.45)", strokeWidth: 1.5, attach: "core" },
+		],
+		definition: def(
+			"tv",
+			"TV",
+			"M24 28H76C84 28 89 33 89 41V71C89 79 84 84 76 84H24C16 84 11 79 11 71V41C11 33 16 28 24 28Z" +
+				"M32 12C33.5 10.5 36.5 11 38 13L48 29H41L31.5 16C30.5 14.5 30.8 13 32 12Z" +
+				"M68 12C69.2 13 69.5 14.5 68.5 16L59 29H52L62 13C63.5 11 66.5 10.5 68 12Z" +
+				"M25 82H36V88A3 3 0 0 1 33 91H28A3 3 0 0 1 25 88Z" +
+				"M64 82H75V88A3 3 0 0 1 72 91H67A3 3 0 0 1 64 88Z",
+			{ x: 47, y: 56, spacing: 16, scale: 1.05 },
+		),
 	},
 ];
 
 export const AGENT_CHARACTER_IDS: readonly AgentCharacterId[] = AGENT_CHARACTERS.map((c) => c.id);
 
 export function characterSpec(id: AgentCharacterId | undefined): CharacterSpec {
-	return AGENT_CHARACTERS.find((c) => c.id === id) ?? AGENT_CHARACTERS[0]!;
+	if (id) {
+		for (const c of AGENT_CHARACTERS) {
+			if (c.id === id) return c;
+		}
+	}
+	return AGENT_CHARACTERS[0]!;
 }

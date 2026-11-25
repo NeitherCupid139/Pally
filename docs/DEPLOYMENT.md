@@ -62,7 +62,7 @@
 
 | 组件 | 锁定值 | 锁定位置（仓库真源） |
 | --- | --- | --- |
-| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.6.0` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 nsh 依赖与 `apps/cli/Cargo.toml` 的 Craft 依赖都用 `=0.6.0` 精确锁定 |
+| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.7.0` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 nsh 依赖与 `apps/cli/Cargo.toml` 的 Craft 依赖都用 `=0.7.0` 精确锁定 |
 | iOS SDK（`NativeShell.xcframework`） | `0.5.0` 起由 release asset `nsh-embed-ios.zip` 单独发行 | 解压后把 `embed/ios/` 放到 `~/.nsh/embed/ios/`（或 `PALLY_NSH_EMBED` 显式指定）；`nsh component add ios` 只装 `runtime/ios` 运行器，不含 XCFramework；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
 | Rust toolchain | `stable`（含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
 | `octet` 运行时 | `octet-agent` / `octet-ai` 同 tag `v0.10.4`（未发 crates.io，git tag 锁定）；扩展件已下线 | `apps/cli/Cargo.toml` |
