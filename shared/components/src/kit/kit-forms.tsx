@@ -1,0 +1,2869 @@
+// 套件 · 表单族 —— Input / TextField / TextArea / SearchField / NumberField /
+// InputGroup / InputOTP / Label / Description / FieldError / ErrorMessage /
+// Fieldset / Form / Checkbox(-Group) / RadioGroup / Select / Switch。
+//
+// 视觉规格（桌面档）：字段框 h 36、圆角 12、白底 + field 影、px 12、字号 14；
+// hover #fafafa；focus = 2px accent 描边（inset boxShadow，见下）；secondary 档
+// bg default 无影。Checkbox 对照 checkbox.css：16 圆角 6 白底 + field 影
+// （hover 1px 浅边框）、选中 accent 底白勾 10（stroke 2.5）、半选白杠 12、
+// invalid 未选 danger 外圈 / 选中 danger 底、secondary 无影档，选中底色绽开 /
+// 勾淡入动画见 CHECK_*_MOTION；
+// Radio 16 圆、
+// 选中 accent + 白点；Switch 轨 40×20、滑块 22×16，拇指 300ms 滑动 / 轨道
+// 250ms 染色（悬停变色同曲线，见 SWITCH_*_MOTION）。InputOTP 对照 input-otp.css：
+// 格 38×40 圆角 12 白底 field 影、活动格 2px accent 圈 + 闪烁光标、分隔线 6×2，
+// **输入靠一枚透明真 Input 盖满整排格子**（见 InputOTP 注释）。Select（对照 原规格
+// select.css + list-box.css）：触发器=字段规格、右缘留 28 给 16px 指示箭头；
+// 浮层=白底圆角 24 + overlay 影、listbox 内边 6、节间 4；条目 min-h 36 圆角 16、
+// px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
+
+import { Input as NshInput } from "nsh/base";
+import { Text, View, effect, reduceMotion, signal, type Align, type JSX, type ViewStyle, type ViewRef } from "nsh";
+import { createAnimatedValue, type Easing } from "nsh";
+import { Button } from "nsh/base";
+import { space, text } from "./tokens";
+import { Icons, type IconsName } from "../Icons";
+import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
+import {
+	createPopup,
+	createRovingFocus,
+	createSelection,
+	createToggle,
+	createTypeahead,
+} from "../../../uisdk/src";
+import { TDuration, TEase } from "./motion";
+
+// focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框
+// 宿主的水平裁切（文字滚动用）切掉左右两段——宽度设死时外圈没有留位。
+const fieldFocusRing = () => `inset 0 0 0 2px ${T.accent}`;
+
+/** Label：14 medium 前景；required 拖红 *；disabled 0.5。 */
+function FieldLabel(props: { children: string; required?: boolean; disabled?: boolean; invalid?: boolean }) {
+	return (
+		<Text
+			style={{
+				fontSize: text.sm.size,
+				fontWeight: "500",
+				color: props.invalid ? T.danger : T.foreground,
+				opacity: props.disabled ? 0.5 : 1,
+			}}
+		>
+			{`${props.children}${props.required ? " *" : ""}`}
+		</Text>
+	);
+}
+
+/** Description：12 muted。 */
+function FieldDescription(props: { children: string; disabled?: boolean }) {
+	return (
+		<Text
+			style={{
+				fontSize: text.xs.size,
+				color: T.muted,
+				opacity: props.disabled ? 0.5 : 1,
+			}}
+		>
+			{props.children}
+		</Text>
+	);
+}
+
+/** FieldError / ErrorMessage：12 danger。 */
+function FieldErrorText(props: { children: string }) {
+	return <Text style={{ fontSize: text.xs.size, color: T.danger }}>{props.children}</Text>;
+}
+
+/** 字段输入框（primary 白底 / secondary 灰底），带 hover 与 focus 圈。
+ *  onSubmit / submitBehavior 原样透传给原生 Input：用系统提交语义而非自己拦按键，
+ *  多行档的 Shift+Return 换行才不会被吃掉。两参缺省时与原来完全一致。 */
+function Input(props: {
+	value?: () => string;
+	onChange?: (next: string) => void;
+	onSubmit?: (text: string) => void;
+	submitBehavior?: "submit" | "blurAndSubmit" | "newline";
+	placeholder?: string;
+	secondary?: boolean;
+	multiline?: boolean;
+	width?: number;
+	disabled?: boolean;
+	invalid?: boolean;
+}) {
+	const frame = () => ({
+		height: props.multiline ? 72 : 36,
+		width: props.width,
+		paddingHorizontal: space.x3,
+		...(props.multiline
+			? {
+					paddingVertical: space.x2_5,
+					lineHeight: text.sm.line,
+					textAlignVertical: "top" as const,
+				}
+			: {}),
+		borderRadius: 12,
+		backgroundColor: props.secondary ? T.defaultBg : T.surface,
+		boxShadow: props.secondary ? undefined : TShadow.field,
+		opacity: props.disabled ? 0.5 : 1,
+		fontSize: text.sm.size,
+		color: T.foreground,
+	});
+	return (
+		<NshInput
+			value={props.value?.() ?? ""}
+			onChange={({ value }) => props.onChange?.(value)}
+			onSubmit={props.onSubmit ? (e: { text: string }) => props.onSubmit?.(e.text) : undefined}
+			submitBehavior={props.submitBehavior}
+			multiline={props.multiline}
+			placeholder={props.placeholder}
+			style={frame()}
+			hoverStyle={{ backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }}
+			focusStyle={{
+				backgroundColor: props.secondary ? T.defaultBg : T.surface,
+				boxShadow: fieldFocusRing(),
+			}}
+		/>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Input / TextField / TextArea / SearchField / NumberField
+// ---------------------------------------------------------------------------
+
+function InputDemo() {
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="形态">
+				<View style={{ width: 240, gap: space.x2 }}>
+					<Input placeholder="主要输入框" width={240} />
+					<Input placeholder="次要输入框" secondary width={240} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="输入类型">
+				{/* NSH 输入无 type 语义（password 掩码等），按占位与 Label 呈现形态。 */}
+				<View style={{ width: 320, gap: space.x4 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>邮箱</FieldLabel>
+						<Input placeholder="jane@example.com" />
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>年龄</FieldLabel>
+						<Input placeholder="30" />
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>密码</FieldLabel>
+						<Input placeholder="••••••••" />
+					</View>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function TextFieldDemo() {
+	const value = signal("");
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel>邮箱</FieldLabel>
+					<Input placeholder="请输入邮箱" />
+					<FieldDescription>请输入邮箱地址。</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控用法">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel required>名字</FieldLabel>
+					<Input
+						placeholder="请输入姓名"
+						value={() => value()}
+						onChange={(next) => value.set(next)}
+					/>
+					<FieldDescription>
+						{value() ? `你好，${value()}！` : "输入姓名获取问候。"}
+					</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="带描述">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel>用户名</FieldLabel>
+					<Input placeholder="请输入用户名" />
+					<FieldDescription>为你的账号选择一个唯一的用户名</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="必填字段">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel required>用户名</FieldLabel>
+					<Input placeholder="请输入用户名" />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel disabled>邮箱</FieldLabel>
+					<Input placeholder="请输入邮箱" disabled />
+					<FieldDescription disabled>请输入邮箱地址。</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="全宽">
+				<View style={{ width: 400, gap: space.x4 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>你的名字</FieldLabel>
+						<Input placeholder="张伟" />
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="校验">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel invalid>邮箱</FieldLabel>
+					<Input placeholder="请输入邮箱" invalid />
+					<FieldErrorText>请输入有效的邮箱地址</FieldErrorText>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function TextAreaDemo() {
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x1, width: 320 }}>
+					<FieldLabel>描述</FieldLabel>
+					{/* nsh 无多行输入：72 高的输入近似 textarea 形态（单行输入） */}
+					<Input placeholder="请输入描述" multiline />
+					<View style={{ paddingTop: space.x1 }}>
+						<FieldDescription>请输入简短描述。</FieldDescription>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="形态">
+				<View style={{ gap: space.x3 }}>
+					<Input placeholder="主要多行输入" multiline width={320} />
+					<Input placeholder="次要多行输入" secondary multiline width={320} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="行数与调高">
+				{/* rows 3 / rows 5 → 高度 72 / 120 两档（NSH 无多行输入与拖拽调高）。 */}
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x1, width: 320 }}>
+						<FieldLabel>3 行</FieldLabel>
+						<Input placeholder="三行" multiline width={320} />
+					</View>
+					<View style={{ gap: space.x1, width: 320 }}>
+						<FieldLabel>5 行</FieldLabel>
+						<Input placeholder="五行" multiline width={320} />
+					</View>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function SearchFieldDemo() {
+	const shortcut = signal("");
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<SearchField width={288} />
+			</DemoBlock>
+			<DemoBlock title="带描述">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>搜索文章</FieldLabel>
+					<SearchField width={288} />
+					<FieldDescription>按回车搜索全部文章。</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="自定义图标">
+				<View style={{ gap: space.x3 }}>
+					<SearchField width={288} icon="house" placeholder="搜索房源..." />
+					<SearchField width={288} icon="user" placeholder="搜索联系人..." />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="键盘快捷键">
+				<SearchField
+					width={288}
+					shortcut="⌘K"
+					placeholder="快捷操作..."
+					value={() => shortcut()}
+					onChange={(next) => shortcut.set(next)}
+				/>
+			</DemoBlock>
+		</View>
+	);
+}
+
+/** SearchField：白底字段框 + 放大镜起端 + 有值时的清除钮；secondary 档灰底
+ * 无影（Autocomplete 弹层内嵌搜索框用的就是它）。 */
+function SearchField(props: {
+	value?: () => string;
+	onChange?: (next: string) => void;
+	placeholder?: string;
+	width?: number;
+	secondary?: boolean;
+	/** 起端搜索图标（Custom Icons 档）。 */
+	icon?: IconsName;
+	/** 末端键帽提示（With Keyboard Shortcut 档，如 ⌘K）。 */
+	shortcut?: string;
+	disabled?: boolean;
+	invalid?: boolean;
+}) {
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				gap: space.x2,
+				height: 36,
+				width: props.width,
+				paddingHorizontal: space.x3,
+				borderRadius: 12,
+				backgroundColor: props.secondary ? T.defaultBg : T.surface,
+				boxShadow: props.secondary
+					? undefined
+					: props.invalid
+						? `${TShadow.field}, 0 0 0 1px ${T.danger}`
+						: TShadow.field,
+				opacity: props.disabled ? 0.5 : 1,
+			}}
+		>
+			<Icons name={props.icon ?? "search"} size={16} color={T.muted} />
+			<NshInput
+				value={props.value?.() ?? ""}
+				onChange={({ value }) => props.onChange?.(value)}
+				placeholder={props.placeholder ?? "搜索…"}
+				style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}
+			/>
+			<If when={!!props.shortcut && !props.value?.()}>
+				{/* Kbd（kit-display 的 Kbd 反向导入会成环，这里内联同规格）。 */}
+				<View
+					style={{
+						height: 24,
+						borderRadius: 8,
+						paddingHorizontal: space.x2,
+						alignItems: "center",
+						justifyContent: "center",
+						backgroundColor: T.defaultBg,
+					}}
+				>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
+						{props.shortcut}
+					</Text>
+				</View>
+			</If>
+			<If when={!!props.value?.()}>
+				<Button
+					onPress={() => props.onChange?.("")}
+					accessibilityLabel="清除搜索"
+					style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 6 }}
+					hoverStyle={{ backgroundColor: T.defaultBg }}
+				>
+					<Icons name="x" size={12} color={T.muted} />
+				</Button>
+			</If>
+		</View>
+	);
+}
+
+function NumberFieldDemo() {
+	// 各节信号（body 只跑一次）。
+	const basic = signal(0);
+	const variantsPrimary = signal(0);
+	const variantsSecondary = signal(0);
+	const withDescription = signal(0);
+	const requiredField = signal(0);
+	const disabledField = signal(50);
+	const controlled = signal(0);
+	const step1 = signal(0);
+	const invalidQty = signal(0);
+	const eur = signal(99);
+	const percentFmt = signal(50);
+	const customIcons = signal(1024);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<NumberField value={() => basic()} onChange={(n) => basic.set(n)} width={160} />
+			</DemoBlock>
+			<DemoBlock title="形态">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
+							主要形态
+						</Text>
+						<NumberField
+							value={() => variantsPrimary()}
+							onChange={(n) => variantsPrimary.set(n)}
+							width={200}
+						/>
+					</View>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
+							次要形态
+						</Text>
+						<NumberField
+							secondary
+							value={() => variantsSecondary()}
+							onChange={(n) => variantsSecondary.set(n)}
+							width={200}
+						/>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="带描述">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>宽度（像素）</FieldLabel>
+					<NumberField
+						value={() => withDescription()}
+						onChange={(n) => withDescription.set(n)}
+						width={200}
+					/>
+					<FieldDescription>请输入像素宽度（最小 0）</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="状态">
+				<View style={{ gap: space.x4, width: 200 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel required>数量</FieldLabel>
+						<NumberField
+							value={() => requiredField()}
+							onChange={(n) => requiredField.set(n)}
+							width={200}
+						/>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel disabled>库存</FieldLabel>
+						<NumberField
+							disabled
+							value={() => disabledField()}
+							onChange={() => {}}
+							width={200}
+						/>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel invalid>数量</FieldLabel>
+						<NumberField invalid value={() => invalidQty()} onChange={(n) => invalidQty.set(n)} width={200} />
+						<FieldErrorText>数量必须大于 0</FieldErrorText>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控用法">
+				<View style={{ gap: space.x3 }}>
+					<NumberField
+						value={() => controlled()}
+						onChange={(n) => controlled.set(n)}
+						width={200}
+					/>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+						{`当前值：${controlled()}`}
+					</Text>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="步进">
+				<View style={{ gap: space.x4, width: 200 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>步长：1</FieldLabel>
+						<NumberField
+							value={() => step1()}
+							onChange={(n) => step1.set(n)}
+							min={0}
+							max={100}
+							step={1}
+							width={200}
+						/>
+						<FieldDescription>每次递增 1</FieldDescription>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>自定义图标</FieldLabel>
+						<NumberField
+							value={() => customIcons()}
+							onChange={(n) => customIcons.set(n)}
+							min={0}
+							minusIcon="search"
+							plusIcon="zoom-in"
+							width={200}
+						/>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>纵向箭头</FieldLabel>
+						{/* CSS 档把两枚 chevron 叠在字段末端；NSH 步进钮结构不同，取
+						  chevron-up/down 分列两端的近似形态。 */}
+						<NumberField
+							value={() => eur()}
+							onChange={(n) => eur.set(n)}
+							min={0}
+							minusIcon="chevron-down"
+							plusIcon="chevron-up"
+							width={200}
+						/>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="格式化选项">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>货币（欧元 - 会计）</FieldLabel>
+						<NumberField
+							value={() => eur()}
+							onChange={(n) => eur.set(n)}
+							min={0}
+							format={(n) => `€${n.toFixed(2)}`}
+							width={200}
+						/>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>百分比</FieldLabel>
+						<NumberField
+							value={() => percentFmt()}
+							onChange={(n) => percentFmt.set(n)}
+							min={0}
+							max={100}
+							format={(n) => `${n}%`}
+							width={200}
+						/>
+					</View>
+				</View>
+			</DemoBlock>
+			</View>
+	);
+}
+
+/** NumberField：字段框 + 起末两端 −/+ 步进钮；step/min/max、secondary 无影档、
+ * 自定义步进图标与格式化（Format Options 档）按「prop 落成」带进来。 */
+function NumberField(props: {
+	value: () => number;
+	onChange: (n: number) => void;
+	width?: number;
+	secondary?: boolean;
+	min?: number;
+	max?: number;
+	step?: number;
+	/** 步进钮图标覆盖（Custom Icons 档）。 */
+	minusIcon?: IconsName;
+	plusIcon?: IconsName;
+	/** 显示格式（Format Options 档，如货币/百分比）。 */
+	format?: (n: number) => string;
+	disabled?: boolean;
+	invalid?: boolean;
+}) {
+	const clamp = (n: number) => {
+		const step = props.step ?? 1;
+		const snapped = props.min !== undefined && props.max !== undefined
+			? Math.min(props.max, Math.max(props.min, n))
+			: n;
+		return Math.round(snapped / step) * step;
+	};
+	const stepper = (dir: -1 | 1, icon: IconsName, first: boolean) => (
+		<Button
+			onPress={props.disabled ? () => {} : () => props.onChange(clamp(props.value() + dir * (props.step ?? 1)))}
+			accessibilityLabel={dir === -1 ? "减少" : "增加"}
+			style={{
+				width: 36,
+				height: 36,
+				alignItems: "center",
+				justifyContent: "center",
+				opacity: props.disabled ? 0.5 : 1,
+				borderTopLeftRadius: first ? 12 : 0,
+				borderBottomLeftRadius: first ? 12 : 0,
+				borderTopRightRadius: first ? 0 : 12,
+				borderBottomRightRadius: first ? 0 : 12,
+			}}
+			hoverStyle={{ backgroundColor: T.surfaceSecondary }}
+		>
+			<Icons name={icon} size={16} color={T.muted} />
+		</Button>
+	);
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				height: 36,
+				width: props.width,
+				borderRadius: 12,
+				backgroundColor: props.secondary ? T.defaultBg : T.surface,
+				boxShadow: props.secondary
+					? undefined
+					: props.invalid
+						? `${TShadow.field}, 0 0 0 1px ${T.danger}`
+						: TShadow.field,
+				opacity: props.disabled ? 0.5 : 1,
+			}}
+		>
+			{stepper(-1, props.minusIcon ?? "minus", true)}
+			<NshInput
+				value={props.format ? props.format(props.value()) : String(props.value())}
+				onChange={(next) => {
+					const parsed = Number(next);
+					if (!Number.isNaN(parsed)) props.onChange(clamp(parsed));
+				}}
+				style={{ flex: 1, textAlign: "center", fontSize: text.sm.size, color: T.foreground }}
+			/>
+			{stepper(1, props.plusIcon ?? "plus", false)}
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// InputGroup / InputOTP
+// ---------------------------------------------------------------------------
+
+function InputGroupDemo() {
+	const copied = signal(false);
+	const visible = signal(false);
+	const muted = (label: string) => <Text style={{ fontSize: text.sm.size, color: T.muted }}>{label}</Text>;
+	const icon = (name: IconsName, color: string = T.muted) => <Icons name={name} size={16} color={color} />;
+	/** 末端图标钮（Copy / Password Toggle 的 ghost sm icon-only）。 */
+	const iconButton = (name: IconsName, label: string, onPress: () => void) => (
+		<Button
+			onPress={onPress}
+			accessibilityLabel={label}
+			style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
+			hoverStyle={{ backgroundColor: T.defaultBg }}
+		>
+			<Icons name={name} size={16} color={T.foreground} />
+		</Button>
+	);
+	/** 带 Label 的 280 宽字段列。 */
+	const field = (label: string | undefined, body: JSX.Element, description?: string) => (
+		<View style={{ gap: space.x1, width: 280 }}>
+			<If when={label !== undefined}>
+				<FieldLabel>{label ?? ""}</FieldLabel>
+			</If>
+			{body}
+			<If when={description !== undefined}>
+				<FieldDescription>{description ?? ""}</FieldDescription>
+			</If>
+		</View>
+	);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				{field("邮箱地址", <InputGroup start={icon("mail")} placeholder="name@email.com" />)}
+			</DemoBlock>
+			<DemoBlock title="形态">
+				<View style={{ gap: space.x4 }}>
+					{field("主要形态", <InputGroup start={icon("mail")} placeholder="name@email.com" />)}
+					{field(
+						"次要形态",
+						<InputGroup secondary start={icon("mail")} placeholder="name@email.com" />,
+					)}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="前后缀">
+				<View style={{ gap: space.x4 }}>
+					{field("网站", <InputGroup start={muted("https://")} value={() => "pally.dev"} />)}
+					{field("网站", <InputGroup value={() => "pally"} end={muted(".dev")} />)}
+					{field("网站", <InputGroup start={icon("globe")} value={() => "pally"} end={muted(".dev")} />)}
+					{field("金额", <InputGroup start={muted("$")} placeholder="0.00" end={muted("USD")} />)}
+					{field(
+						undefined,
+						<InputGroup
+							placeholder="邮箱地址"
+							end={
+								<View
+									style={{
+										borderRadius: 16,
+										paddingHorizontal: space.x2,
+										paddingVertical: 2,
+										backgroundColor: T.accentSoft,
+									}}
+								>
+									<Text style={{ fontSize: text.xs.size, fontWeight: "500", lineHeight: 20, color: T.accentSoftFg }}>
+										专业版
+									</Text>
+								</View>
+							}
+						/>,
+					)}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="复制钮">
+				{field(
+					"网站",
+					<InputGroup
+						start={icon("globe")}
+						value={() => "pally.dev"}
+						end={iconButton(copied() ? "check" : "copy", "复制", () => {
+							copied.set(true);
+							setTimeout(() => copied.set(false), 1600);
+						})}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="密码显隐">
+				{field(
+					"密码",
+					<InputGroup
+						value={() => (visible() ? "87$2h.3diua" : "••••••••")}
+						end={iconButton(
+							visible() ? "eye-off" : "eye",
+							visible() ? "隐藏密码" : "显示密码",
+							() => visible.update((v) => !v),
+						)}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="键盘快捷键">
+				{field(
+					undefined,
+					<InputGroup
+						placeholder="命令"
+						end={
+							<View
+								style={{
+									height: 24,
+									borderRadius: 8,
+									paddingHorizontal: space.x2,
+									alignItems: "center",
+									justifyContent: "center",
+									backgroundColor: T.defaultBg,
+								}}
+							>
+								<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>⌘K</Text>
+							</View>
+						}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="状态">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x1, width: 280 }}>
+						<FieldLabel required>邮箱地址</FieldLabel>
+						<InputGroup start={icon("mail")} placeholder="name@email.com" />
+					</View>
+					{field("邮箱地址", <InputGroup disabled start={icon("mail")} placeholder="name@email.com" />)}
+					<View style={{ gap: space.x1, width: 280 }}>
+						<FieldLabel invalid>邮箱地址</FieldLabel>
+						<InputGroup invalid start={icon("mail", T.danger)} value={() => "invalid-email"} />
+						<FieldErrorText>请输入有效的邮箱地址</FieldErrorText>
+					</View>
+					{field(undefined, <InputGroup end={<Spinner size={16} />} />)}
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+/** InputGroup：字段框 + 起末 addon；secondary 无影档、disabled / invalid
+ * 与 fullWidth（无 width 时自然撑满）。输入区自带水平内边距，文字不贴框边。 */
+function InputGroup(props: {
+	start?: JSX.Element;
+	end?: JSX.Element;
+	placeholder?: string;
+	width?: number;
+	value?: () => string;
+	onChange?: (next: string) => void;
+	secondary?: boolean;
+	disabled?: boolean;
+	invalid?: boolean;
+}) {
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				height: 36,
+				width: props.width,
+				borderRadius: 12,
+				backgroundColor: props.secondary ? T.defaultBg : T.surface,
+				boxShadow: props.secondary
+					? undefined
+					: props.invalid
+						? `${TShadow.field}, 0 0 0 1px ${T.danger}`
+						: TShadow.field,
+				opacity: props.disabled ? 0.5 : 1,
+			}}
+		>
+			<If when={!!props.start}>
+				<View
+					style={{
+						height: 36,
+						alignItems: "center",
+						justifyContent: "center",
+						paddingHorizontal: space.x3,
+						borderTopLeftRadius: 12,
+						borderBottomLeftRadius: 12,
+					}}
+				>
+					{props.start}
+				</View>
+			</If>
+			<NshInput
+				value={props.value?.() ?? ""}
+				onChange={({ value }) => props.onChange?.(value)}
+				placeholder={props.placeholder}
+				style={{ flex: 1, paddingHorizontal: space.x3, fontSize: text.sm.size, color: T.foreground }}
+			/>
+			<If when={!!props.end}>
+				<View
+					style={{
+						height: 36,
+						alignItems: "center",
+						justifyContent: "center",
+						paddingHorizontal: space.x3,
+						borderTopRightRadius: 12,
+						borderBottomRightRadius: 12,
+					}}
+				>
+					{props.end}
+				</View>
+			</If>
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// InputOTP
+// ---------------------------------------------------------------------------
+
+/** 单字符白名单（原规格 导出的 REGEXP_ONLY_CHARS 的逐字符版）。 */
+const OTP_ONLY_CHARS = /^[a-zA-Z]$/;
+
+/** 一次性验证码输入。**能点格子直接打字，靠的是一枚
+ * 透明的真 Input 绝对定位盖满整排格子**——这正是 input-otp 库的做法（真
+ * <input> 铺在 slots 上、文字与光标透明）：点任何格子点到的都是它，聚焦后键盘
+ * 直接打进去、Backspace 删末位，不需要逐格 Input；格子只是 value 的投影：第 i
+ * 格显示 value[i]，活动格 = 聚焦时的 value.length（满了停在末格），活动空格里
+ * 画闪烁光标（2×16 圆角 2、field-placeholder = muted；CSS 的 caret-blink 关键帧
+ * NSH 没有，用 effect + setInterval 530ms 翻一个信号切 If）。2026-10-26 前是静态
+ * 格子 + 下方一枚普通输入框喂值，人工报「不能在格子里点击输入」后重做。
+ *
+ * 格子规格（input-otp.css）：w 38 h 40（w-9.5 h-10）、min-w 0 可缩、rounded-field
+ * 12、白底（--field）+ field 影、字 18/24 semibold 字距 −0.27（slot-value 的
+ * text-lg tracking）；活动格 = 2px accent 外圈（status-focused-field）；filled /
+ * active 底 = --field-focus = 白，与常态同色；invalid = 1px danger 外圈
+ * （status-invalid-field，CSS 里声明在 active 之后，所以与活动态并存时盖过
+ * accent 圈——这里也是 invalid 一档压过 active）；secondary 档 = default 底、无影
+ * （hover / active / filled 都仍是 default 系）；分隔线 6×2 圆角 2 bg-separator；
+ * disabled = 容器 0.5 + 不渲染 Input（无法聚焦）。活动圈 / invalid 圈是样式级
+ * 状态，走静态三实例 + If 切换（style 派生值会冻结）。
+ *
+ * 没做：slot-value-in 入场动画（translateY 8 + scale .8，NSH 无对应关键帧）；
+ * 格子 hover 底色（格子被 Input 盖住收不到 hover，原规格 也是整排一起亮）；
+ * 点中间格把光标挪过去（原生光标落在透明串里的位置就是插入点，一般点格子
+ * 都落在串尾之后，边角情形略）。 */
+function InputOTP(props: {
+	maxLength: number;
+	/** 分组：如 [3, 3] 两组、组间一条分隔线；缺省一组。 */
+	groups?: number[];
+	/** 受控值（信号读取器）；不传则内部持有。 */
+	value?: () => string;
+	defaultValue?: string;
+	onChange?: (value: string) => void;
+	/** 填满 maxLength 时回调。 */
+	onComplete?: (value: string) => void;
+	variant?: "primary" | "secondary";
+	disabled?: boolean;
+	/** 无效态（信号读取器——Form Example 里提交后才亮）。 */
+	invalid?: () => boolean;
+	/** 单字符白名单；缺省不限（原规格默认 pattern 为空、只是 inputMode numeric）。 */
+	pattern?: RegExp;
+	/** Customization：格子 / 活动格 / 分隔线的覆盖样式（className 落成 prop）。 */
+	slotStyle?: ViewStyle;
+	activeSlotStyle?: ViewStyle;
+	separatorColor?: string;
+}) {
+	const inner = signal(props.defaultValue ?? "");
+	const value = () => props.value?.() ?? inner();
+	const focused = signal(false);
+	const caretOn = signal(true);
+	const groups = props.groups ?? [props.maxLength];
+	const secondary = props.variant === "secondary";
+
+	// 光标闪烁：聚焦期间每 530ms 翻一次，失焦 / 卸载时由 effect 的清理函数停表。
+	effect(() => {
+		if (!focused()) return;
+		caretOn.set(true);
+		const timer = setInterval(() => caretOn.update((on) => !on), 530);
+		return () => clearInterval(timer);
+	});
+
+	// 原生框回来的全文：按白名单过滤、截到 maxLength，再回写 value——不合法字符
+	// 被冲掉（受控 value 覆盖原生框内容）。
+	const commit = (raw: string) => {
+		const kept = raw.split("").filter((ch) => (props.pattern ? props.pattern.test(ch) : true));
+		const next = kept.join("").slice(0, props.maxLength);
+		if (props.value === undefined) inner.set(next);
+		props.onChange?.(next);
+		if (next.length === props.maxLength) props.onComplete?.(next);
+	};
+
+	const activeIndex = () => (focused() ? Math.min(value().length, props.maxLength - 1) : -1);
+	const invalid = () => props.invalid?.() ?? false;
+
+	const box = (ring: "none" | "focus" | "invalid"): ViewStyle => {
+		const shadows: string[] = [];
+		if (!secondary) shadows.push(TShadow.field);
+		if (ring === "focus") shadows.push(`0 0 0 2px ${T.accent}`);
+		if (ring === "invalid") shadows.push(`0 0 0 1px ${T.danger}`);
+		return {
+			width: 38,
+			height: 40,
+			minWidth: 0,
+			flexShrink: 1,
+			alignItems: "center",
+			justifyContent: "center",
+			borderRadius: 12,
+			backgroundColor: secondary ? T.defaultBg : T.surface,
+			boxShadow: shadows.length > 0 ? shadows.join(", ") : undefined,
+			...(props.slotStyle ?? {}),
+			...(ring === "focus" ? (props.activeSlotStyle ?? {}) : {}),
+		};
+	};
+	const idleBox = box("none");
+	const focusBox = box("focus");
+	const invalidBox = box("invalid");
+
+	const slot = (index: number) => {
+		const char = () => value()[index] ?? "";
+		const active = () => activeIndex() === index;
+		// 三个分支各自实例化内容（同一节点不能挂在两处）。
+		const content = () => (
+			<>
+				<Text
+					style={{
+						fontSize: text.lg.size,
+						lineHeight: 24,
+						letterSpacing: -0.27,
+						fontWeight: "600",
+						color: T.foreground,
+					}}
+				>
+					{char()}
+				</Text>
+				<If when={active() && char() === "" && caretOn()}>
+					{/* 居中显式给坐标：(38−2)/2、(40−16)/2，不赌绝对定位子项吃 align/justify。 */}
+					<View
+						style={{
+							position: "absolute",
+							left: 18,
+							top: 12,
+							width: 2,
+							height: 16,
+							borderRadius: 2,
+							backgroundColor: T.muted,
+						}}
+					/>
+				</If>
+			</>
+		);
+		return (
+			<If
+				when={invalid()}
+				else={
+					<If when={active()} else={<View style={idleBox}>{content()}</View>}>
+						<View style={focusBox}>{content()}</View>
+					</If>
+				}
+			>
+				<View style={invalidBox}>{content()}</View>
+			</If>
+		);
+	};
+
+	let cursor = 0;
+	const groupNodes = groups.map((count, g) => {
+		const start = cursor;
+		cursor += count;
+		return (
+			<>
+				<If when={g > 0}>
+					<View
+						style={{
+							width: 6,
+							height: 2,
+							borderRadius: 2,
+							flexShrink: 0,
+							backgroundColor: props.separatorColor ?? T.separator,
+						}}
+					/>
+				</If>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2, minWidth: 0, flexShrink: 1 }}>
+					{Array.from({ length: count }, (_, i) => slot(start + i))}
+				</View>
+			</>
+		);
+	});
+
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				gap: space.x2,
+				alignSelf: "stretch",
+				opacity: props.disabled ? 0.5 : 1,
+			}}
+		>
+			{groupNodes}
+			<If when={!props.disabled}>
+				{/* 透明的真输入框：铺满整排，文字透明 + 不画光标；focusStyle /
+				  hoverStyle 清空，宿主默认的聚焦圈 / 悬浮底不要画在这层上。 */}
+				<NshInput
+					value={value()}
+					onChange={({ value }) => commit(value)}
+					maxLength={props.maxLength}
+					keyboardType={props.pattern === OTP_ONLY_CHARS ? "default" : "number-pad"}
+					autoCapitalize="none"
+					autoCorrect={false}
+					autoComplete="one-time-code"
+					caret={false}
+					onFocus={() => focused.set(true)}
+					onBlur={() => focused.set(false)}
+					style={{
+						position: "absolute",
+						left: 0,
+						top: 0,
+						right: 0,
+						bottom: 0,
+						backgroundColor: "transparent",
+						color: "transparent",
+						fontSize: text.lg.size,
+					}}
+					hoverStyle={{}}
+					focusStyle={{}}
+				/>
+			</If>
+		</View>
+	);
+}
+
+/** 文档示例里的内联链接（`text-foreground underline` 的 Link）。 */
+function OTPLink(props: { children: string; underline?: boolean; weight?: "400" | "500"; size?: number }) {
+	return (
+		<Button onPress={() => {}} accessibilityLabel={props.children} style={{}} hoverStyle={{}}>
+			<Text
+				style={{
+					fontSize: props.size ?? text.sm.size,
+					fontWeight: props.weight ?? "400",
+					color: T.foreground,
+					textDecorationLine: props.underline === false ? "none" : "underline",
+				}}
+			>
+				{props.children}
+			</Text>
+		</Button>
+	);
+}
+
+/** 「Didn't receive a code? Resend」行（items-center gap 5 px 4 pt 4）。 */
+function OTPResendRow() {
+	return (
+		<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: space.x1, paddingTop: space.x1 }}>
+			<Text style={{ fontSize: text.sm.size, color: T.muted }}>没有收到验证码？</Text>
+			<OTPLink>重新发送</OTPLink>
+		</View>
+	);
+}
+
+/** 六格两组的标准形态（文档绝大多数示例）。 */
+const OTP_GROUPS_3_3 = [3, 3];
+
+function InputOTPDemo() {
+	// Controlled（onComplete 在本块里演示填满提示）
+	const controlled = signal("");
+	const justCompleted = signal(false);
+	// Form Example：6 位才可提交，1.5s 后校验 123456。
+	const formValue = signal("");
+	const formError = signal("");
+	const formSubmitting = signal(false);
+	const submitForm = () => {
+		formError.set("");
+		if (formValue().length !== 6) {
+			formError.set("请输入全部 6 位数字");
+			return;
+		}
+		formSubmitting.set(true);
+		setTimeout(() => {
+			if (formValue() === "123456") formValue.set("");
+			else formError.set("验证码无效，请重试。");
+			formSubmitting.set(false);
+		}, 1500);
+	};
+
+	const verifyHeader = (
+		<View style={{ gap: space.x1 }}>
+			<FieldLabel>验证账号</FieldLabel>
+			<Text style={{ fontSize: text.sm.size, color: T.muted }}>验证码已发送至 a****@gmail.com</Text>
+		</View>
+	);
+
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<View style={{ width: 280, gap: space.x2 }}>
+					{verifyHeader}
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} />
+					<OTPResendRow />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="形态">
+				<View style={{ width: 280, gap: space.x6 }}>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>主要形态</FieldLabel>
+						<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} variant="primary" />
+					</View>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>次要形态</FieldLabel>
+						<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} variant="secondary" />
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel disabled>验证账号</FieldLabel>
+					<FieldDescription>当前已停用验证码校验</FieldDescription>
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} disabled />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="四位数字">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>输入 PIN 码</FieldLabel>
+					<InputOTP maxLength={4} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控用法">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>验证账号</FieldLabel>
+					<InputOTP
+						maxLength={6}
+						groups={OTP_GROUPS_3_3}
+						value={() => controlled()}
+						onChange={(next) => {
+							controlled.set(next);
+							justCompleted.set(false);
+						}}
+						onComplete={() => justCompleted.set(true)}
+					/>
+					<If
+						when={controlled().length > 0}
+						else={<FieldDescription>请输入 6 位验证码</FieldDescription>}
+					>
+						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+							<Text style={{ fontSize: text.xs.size, color: T.muted }}>
+								{`已输入：${controlled()} (${controlled().length}/6)${justCompleted() ? " • 已填满" : ""} •`}
+							</Text>
+							<Button onPress={() => controlled.set("")} accessibilityLabel="清除" style={{}} hoverStyle={{}}>
+								<Text
+									style={{
+										fontSize: text.xs.size,
+										fontWeight: "500",
+										color: T.foreground,
+										textDecorationLine: "underline",
+									}}
+									>
+										清除
+									</Text>
+							</Button>
+						</View>
+					</If>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="表单示例">
+				<View style={{ width: 280, gap: space.x4 }}>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>两步验证</FieldLabel>
+						<FieldDescription>输入验证器应用中的 6 位验证码</FieldDescription>
+						<InputOTP
+							maxLength={6}
+							groups={OTP_GROUPS_3_3}
+							value={() => formValue()}
+							invalid={() => formError() !== ""}
+							onChange={(next) => {
+								formValue.set(next);
+								formError.set("");
+							}}
+						/>
+						<If when={formError() !== ""}>
+							<FieldErrorText>{formError()}</FieldErrorText>
+						</If>
+					</View>
+					<If
+						when={formSubmitting()}
+						else={
+							<If
+								when={formValue().length === 6}
+								else={<StyledButton label="验证" stretch disabled />}
+							>
+								<StyledButton label="验证" stretch onPress={submitForm} />
+							</If>
+						}
+					>
+						<StyledButton label="校验中..." icon="loader-circle" stretch disabled />
+					</If>
+					<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.x1 }}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>遇到问题？</Text>
+						<OTPLink>使用备用验证码</OTPLink>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="字符白名单">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>输入验证码（仅字母）</FieldLabel>
+					<FieldDescription>仅允许输入字母</FieldDescription>
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} pattern={OTP_ONLY_CHARS} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="自定义样式">
+				{/* slotClass = rounded-lg border-border/80 bg-default data-[active]:border-accent/40
+				  data-[active]:bg-accent-soft；格子边框宽是主题的 0，border 色改了也不可见，
+				  所以落成：圆角 8、default 底、活动格 accent-soft 底（accent 圈照旧）；
+				  分隔线 bg-border。 */}
+				<View style={{ width: 288, gap: space.x2 }}>
+					<FieldLabel>验证账号</FieldLabel>
+					<InputOTP
+						maxLength={6}
+						groups={OTP_GROUPS_3_3}
+						slotStyle={{ borderRadius: 8, backgroundColor: T.defaultBg }}
+						activeSlotStyle={{ backgroundColor: T.accentSoft }}
+						separatorColor={T.border}
+					/>
+					<OTPLink underline={false}>重新发送验证码</OTPLink>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Checkbox / Radio / Select / Switch
+// ---------------------------------------------------------------------------
+
+/** Checkbox 动效（checkbox.css 的 transition 声明）：选中/半选的 accent 底
+ * 是 ::before 色层绽开——scale 0.7→1 100ms linear、opacity 200ms linear，
+ * 选中态悬停染 hover 色 200ms ease-out；未选中悬停的浅边框与 invalid 红圈
+ * = 1px 内圈层淡入（border-color 200ms ease-out 的等价画法）；勾/杠画入取
+ * stroke-dashoffset 150ms linear 15ms 的近似——Icon 画不了 stroke，指示
+ * 子树持久挂载走 opacity 淡入（进入方向带 15ms 延迟）。切换由动画值驱动
+ * 单棵持久子树完成（If 双实例换的是新节点、建不出过渡），与 Switch 同路数。 */
+const CHECK_BLOOM_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
+const CHECK_BLOOM_FADE: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
+const CHECK_EDGE_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
+
+/** 复选框（对齐 transitions.dev 25-checkbox-check：150ms 填充、350ms 勾画 / 150ms 取消、smooth-out）。 */
+function Checkbox(props: {
+	selected?: () => boolean;
+	indeterminate?: boolean;
+	onToggle?: () => void;
+	disabled?: boolean;
+	invalid?: boolean;
+	/** "secondary" = 无影低强调档（Surface 内用）。 */
+	variant?: "primary" | "secondary";
+	children?: string;
+}) {
+	const hovered = signal(false);
+	const activeBg = () => (props.invalid ? T.danger : T.accent);
+	const activeFg = () => (props.invalid ? T.dangerFg : T.accentFg);
+	// invalid 选中悬停不换色（css 里 invalid+selected 的 ::before 压过 hover 档）。
+	const hoverBg = () => (props.invalid ? activeBg() : T.accentHover);
+	// 开 / 关由 uisdk 的 toggle 行为管（受控 `selected` 或自持），这里只读它的结果。
+	const toggle = createToggle({
+		checked: props.selected,
+		disabled: () => props.disabled === true,
+		onChange: () => props.onToggle?.(),
+	});
+	const on = () => (props.selected?.() ?? toggle.checked()) || props.indeterminate === true;
+	// 0=未选中 1=选中/半选；初值按当次落位（组件体只跑一次）。
+	const initOn = on();
+	const bloomOpa = createAnimatedValue(initOn ? 1 : 0);
+	const bloomScale = createAnimatedValue(initOn ? 1 : 0);
+	const hoverTint = createAnimatedValue(0);
+	const edgeOpa = createAnimatedValue(0);
+	const badOpa = createAnimatedValue(props.invalid === true && !initOn ? 1 : 0);
+	const markOpa = createAnimatedValue(initOn ? 1 : 0);
+	// selected / 半选 / 悬停任一变化 → 各通道重定目标（快速连点即中途折返）。
+	effect(() => {
+		const on = (props.selected?.() ?? toggle.checked()) || props.indeterminate === true;
+		const over = props.disabled !== true && hovered();
+		if (reduceMotion()) {
+			bloomOpa.set(on ? 1 : 0);
+			bloomScale.set(on ? 1 : 0);
+			hoverTint.set(over && on ? 1 : 0);
+			edgeOpa.set(over && !on && props.invalid !== true ? 1 : 0);
+			badOpa.set(props.invalid === true && !on ? 1 : 0);
+			markOpa.set(on ? 1 : 0);
+			return;
+		}
+		bloomOpa.timing(on ? 1 : 0, CHECK_BLOOM_FADE);
+		bloomScale.timing(on ? 1 : 0, CHECK_BLOOM_MOTION);
+		hoverTint.timing(over && on ? 1 : 0, CHECK_EDGE_MOTION);
+		edgeOpa.timing(over && !on && props.invalid !== true ? 1 : 0, CHECK_EDGE_MOTION);
+		badOpa.timing(props.invalid === true && !on ? 1 : 0, CHECK_EDGE_MOTION);
+		markOpa.timing(
+			on ? 1 : 0,
+			on ? { duration: TDuration.medium, easing: TEase.smoothOut } : { duration: TDuration.quick, easing: TEase.smoothOut },
+		);
+	});
+	return (
+		<View
+			style={{ alignSelf: "flex-start", opacity: props.disabled ? 0.5 : 1 }}
+			onMouseEnter={props.disabled ? undefined : () => hovered.set(true)}
+			onMouseLeave={props.disabled ? undefined : () => hovered.set(false)}
+		>
+			<Button
+				onPress={props.disabled ? () => {} : toggle.toggle}
+				accessibilityLabel={props.children ?? "checkbox"}
+				style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}
+				hoverStyle={{}}
+			>
+				<View
+					style={{
+						width: 16,
+						height: 16,
+						alignItems: "center",
+						justifyContent: "center",
+						borderRadius: 6,
+						backgroundColor: T.surface,
+						boxShadow: props.variant === "secondary" ? undefined : TShadow.field,
+					}}
+				>
+					{/* ::before：accent 色层从 70% 绽开到满幅，选中悬停染 hover 色 */}
+					<View
+						style={{
+							pointerEvents: "none",
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: 6,
+							backgroundColor: hoverTint.interpolate({
+								inputRange: [0, 1],
+								outputRange: [activeBg(), hoverBg()],
+							}),
+							opacity: bloomOpa,
+							transform: [
+								{ scale: bloomScale.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) },
+							],
+						}}
+					/>
+					{/* 未选中悬停的浅边框 / 未选中的 invalid 红圈（border-color 淡入的等价） */}
+					<View
+						style={{
+							pointerEvents: "none",
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: 6,
+							borderWidth: 1,
+							borderColor: "rgba(24,24,27,0.1)",
+							opacity: edgeOpa,
+						}}
+					/>
+					<View
+						style={{
+							pointerEvents: "none",
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: 6,
+							borderWidth: 1,
+							borderColor: T.danger,
+							opacity: badOpa,
+						}}
+					/>
+					{/* 指示（勾 / 杠）持久挂载，画入走 opacity */}
+					<View style={{ opacity: markOpa, pointerEvents: "none" }}>
+						<If when={props.indeterminate === true}>
+							<View
+								style={{
+									width: 12,
+									height: 2,
+									borderRadius: 1,
+									backgroundColor: activeFg(),
+								}}
+							/>
+						</If>
+						<If when={props.indeterminate !== true}>
+							<Icons name="check" size={10} weight={2.5} color={activeFg()} />
+						</If>
+					</View>
+				</View>
+				<If when={!!props.children}>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+						{props.children ?? ""}
+					</Text>
+				</If>
+			</Button>
+		</View>
+	);
+}
+
+function CheckboxDemo() {
+	// Controlled / Render Props / Form Integration / Indeterminate 的信号。
+	const basic = signal(false);
+	const secondary = signal(false);
+	const withDescription = signal(false);
+	const invalid = signal(false);
+	const controlled = signal(true);
+	const indeterminate = signal(true);
+	const indetSelected = signal(false);
+	const [notif, newsletter, marketing] = [signal(false), signal(true), signal(false)];
+	const submitted = signal<string[]>([]);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+				<DemoBlock title="基本用法">
+					<View style={{ gap: space.x3 }}>
+						<Checkbox selected={() => basic()} onToggle={() => basic.update((v) => !v)}>
+							接受条款与条件
+						</Checkbox>
+						<View style={{ gap: space.x1 }}>
+							<Checkbox
+								variant="secondary"
+								selected={() => secondary()}
+								onToggle={() => secondary.update((v) => !v)}
+							>
+								次要复选框
+							</Checkbox>
+							<View style={{ paddingLeft: 28 }}>
+								<FieldDescription>低强调形态，适用于卡片内</FieldDescription>
+							</View>
+						</View>
+					</View>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<View style={{ gap: space.x1 }}>
+					<Checkbox disabled>高级功能</Checkbox>
+					<View style={{ paddingLeft: 28 }}>
+						<FieldDescription disabled>该功能即将上线</FieldDescription>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="带描述">
+				<View style={{ gap: space.x1 }}>
+					<Checkbox
+						selected={() => withDescription()}
+						onToggle={() => withDescription.update((v) => !v)}
+					>
+						邮件通知
+					</Checkbox>
+					<View style={{ paddingLeft: 28 }}>
+						<FieldDescription>当有人在评论中提及你时通知你</FieldDescription>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="无效态">
+				<View style={{ gap: space.x1 }}>
+					<Checkbox invalid selected={() => invalid()} onToggle={() => invalid.update((v) => !v)}>
+						我同意条款
+					</Checkbox>
+					<View style={{ paddingLeft: 28 }}>
+						<FieldErrorText>你必须接受条款才能继续</FieldErrorText>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控用法">
+				<View style={{ gap: space.x3 }}>
+					<Checkbox
+						selected={() => controlled()}
+						onToggle={() => controlled.update((v) => !v)}
+					>
+						邮件通知
+					</Checkbox>
+					<View style={{ flexDirection: "row" }}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>状态：</Text>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
+							{controlled() ? "已启用" : "已停用"}
+						</Text>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="半选态">
+				<View style={{ gap: space.x1 }}>
+					<Checkbox
+						indeterminate={indeterminate()}
+						selected={() => indetSelected()}
+						onToggle={() => {
+							indetSelected.update((v) => !v);
+							indeterminate.set(false);
+						}}
+					>
+						全选
+					</Checkbox>
+					<View style={{ paddingLeft: 28 }}>
+						<FieldDescription>显示半选状态（横杠图标）</FieldDescription>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="表单集成">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x3 }}>
+						<Checkbox selected={() => notif()} onToggle={() => notif.update((v) => !v)}>
+							启用通知
+						</Checkbox>
+						<Checkbox
+							selected={() => newsletter()}
+							onToggle={() => newsletter.update((v) => !v)}
+						>
+							订阅资讯
+						</Checkbox>
+						<Checkbox
+							selected={() => marketing()}
+							onToggle={() => marketing.update((v) => !v)}
+						>
+							接收营销动态
+						</Checkbox>
+					</View>
+					<StyledButton
+						size="sm"
+						label="提交"
+						onPress={() =>
+							submitted.set(
+								[
+									{ name: "通知", on: notif() },
+									{ name: "订阅资讯", on: newsletter() },
+									{ name: "营销动态", on: marketing() },
+								]
+									.filter((item) => item.on)
+									.map((item) => item.name),
+							)
+						}
+					/>
+					<If when={submitted().length > 0}>
+						<FieldDescription>{`已提交：${submitted().join(", ")}`}</FieldDescription>
+					</If>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+/** 复选框组（对照 checkbox-group.css：flex col gap 8 + 字段排布）——扁平组合：
+ * FieldLabel + FieldDescription + 各 Checkbox（条目可带自己的描述，缩进 28）。 */
+function CheckboxGroupDemo() {
+	// Usage / Disabled / Controlled / Validation 的信号（body 只跑
+	// 一次，信号都建在这里）。
+	const interests = [signal(false), signal(false), signal(false)];
+	const features = [signal(true), signal(true)];
+	const skills = signal<Set<string>>(new Set(["编程", "设计"]));
+	const preferences = signal<Set<string>>(new Set());
+	const prefError = signal(false);
+	// Indeterminate：全选钮由子集推导（同文档）。
+	const allOptions = ["编程", "设计", "写作"];
+	const selected = signal<Set<string>>(new Set(["编程"]));
+	const toggleSet = (store: { update: (fn: (prev: Set<string>) => Set<string>) => void }, value: string) => () =>
+		store.update((prev) => {
+			const next = new Set(prev);
+			if (next.has(value)) next.delete(value);
+			else next.add(value);
+			return next;
+		});
+	/** 条目 + 自带描述的纵列（文档的 Checkbox + Description 结构）。 */
+	const item = (label: string, description: string, s: { (): boolean; update: (fn: (v: boolean) => boolean) => void }) => (
+		<View style={{ gap: space.x1 }}>
+			<Checkbox selected={() => s()} onToggle={() => s.update((v) => !v)}>{label}</Checkbox>
+			<View style={{ paddingLeft: 28 }}>
+				<FieldDescription>{description}</FieldDescription>
+			</View>
+		</View>
+	);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x2 }}>
+					<FieldLabel>选择你的兴趣</FieldLabel>
+					<FieldDescription>可多选</FieldDescription>
+					<View style={{ gap: space.x2, marginTop: space.x2 }}>
+						{item("编程", "热爱构建软件", interests[0])}
+						{item("设计", "享受创造美丽界面", interests[1])}
+						{item("写作", "热衷内容创作", interests[2])}
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<View style={{ gap: space.x2 }}>
+					<FieldLabel disabled>功能</FieldLabel>
+					<FieldDescription disabled>功能选择暂时停用</FieldDescription>
+					<View style={{ gap: space.x2, marginTop: space.x2 }}>
+						{(
+							[
+								["功能 1", "该功能即将上线"],
+								["功能 2", "该功能即将上线"],
+							] as const
+						).map(([label, description], index) => (
+							<View style={{ gap: space.x1 }}>
+								<Checkbox disabled selected={() => features[index]()}>
+									{label}
+								</Checkbox>
+								<View style={{ paddingLeft: 28 }}>
+									<FieldDescription disabled>{description}</FieldDescription>
+								</View>
+							</View>
+						))}
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="半选态">
+				<View style={{ gap: space.x2 }}>
+					<Checkbox
+						indeterminate={selected().size > 0 && selected().size < allOptions.length}
+						selected={() => selected().size === allOptions.length}
+						onToggle={() =>
+							selected.set(
+								selected().size === allOptions.length ? new Set() : new Set(allOptions),
+							)
+						}
+					>
+						全选
+					</Checkbox>
+					<View style={{ paddingLeft: 24, gap: space.x2 }}>
+						{allOptions.map((value) => (
+							<Checkbox
+								selected={() => selected().has(value)}
+								onToggle={toggleSet(selected, value)}
+							>
+								{value.charAt(0).toUpperCase() + value.slice(1)}
+							</Checkbox>
+						))}
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控用法">
+				<View style={{ width: 320, gap: space.x2 }}>
+					<FieldLabel>你的技能</FieldLabel>
+					{allOptions.map((value) => (
+						<Checkbox
+							selected={() => skills().has(value)}
+							onToggle={toggleSet(skills, value)}
+						>
+							{value.charAt(0).toUpperCase() + value.slice(1)}
+						</Checkbox>
+					))}
+					<Text
+						style={{ fontSize: text.sm.size, color: T.muted, marginTop: space.x4 }}
+					>
+						{`已选：${Array.from(skills()).join(", ") || "无"}`}
+					</Text>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="校验">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>偏好设置</FieldLabel>
+						{(["邮件通知", "短信通知", "推送通知"] as const).map(
+							(label, index) => (
+								<Checkbox
+									invalid={prefError()}
+									selected={() => preferences().has(["邮件", "短信", "推送"][index])}
+									onToggle={() => {
+										prefError.set(false);
+										toggleSet(preferences, ["邮件", "短信", "推送"][index])();
+									}}
+								>
+									{label}
+								</Checkbox>
+							),
+						)}
+						<If when={prefError()}>
+							<FieldErrorText>请至少选择一种通知方式。</FieldErrorText>
+						</If>
+					</View>
+					<StyledButton
+						label="提交"
+						onPress={() => prefError.set(preferences().size === 0)}
+					/>
+					<If when={!prefError() && preferences().size > 0}>
+						<FieldDescription>{`已选偏好：${Array.from(preferences()).join(", ")}`}</FieldDescription>
+					</If>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+/** 单选：16 圆、未选中白底 + field 影、选中
+ * accent 底白点 6；secondary 档无影；indicatorCheck = ✓ 字符指示
+ * （Custom Indicator 档，text-background 色）。 */
+function Radio(props: {
+	selected?: () => boolean;
+	onSelect?: () => void;
+	disabled?: boolean;
+	children?: string;
+	/** "secondary" = 无影低强调档（Surface 内用）。 */
+	variant?: "primary" | "secondary";
+	/** ✓ 字符指示（Custom Indicator 档）。 */
+	indicatorCheck?: boolean;
+}) {
+	const control = (on: boolean) => (
+		<View
+			style={{
+				width: 16,
+				height: 16,
+				alignItems: "center",
+				justifyContent: "center",
+				borderRadius: 8,
+				backgroundColor: on ? T.accent : T.surface,
+				boxShadow: on || props.variant === "secondary" ? undefined : TShadow.field,
+			}}
+		>
+			<If when={on}>
+				<If
+					when={props.indicatorCheck !== true}
+					else={
+						<Text style={{ fontSize: text.xs.size, lineHeight: 16, color: T.background }}>✓</Text>
+					}
+				>
+					<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: T.accentFg }} />
+				</If>
+			</If>
+		</View>
+	);
+	return (
+		<Button
+			onPress={props.disabled ? () => {} : props.onSelect}
+			accessibilityLabel={props.children ?? "radio"}
+			style={{ flexDirection: "row", alignItems: "center", gap: space.x3, opacity: props.disabled ? 0.5 : 1 }}
+			hoverStyle={{}}
+		>
+			<If when={props.selected?.() ?? false} else={control(false)}>
+				{control(true)}
+			</If>
+			<If when={!!props.children}>
+				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+					{props.children ?? ""}
+				</Text>
+			</If>
+		</Button>
+	);
+}
+
+function RadioGroupDemo() {
+	// 各节的信号（body 只跑一次）。
+	const basic = signal("premium");
+	const horizontal = signal("专业版");
+	const primaryVariant = signal("option1");
+	const secondaryVariant = signal("premium");
+	const disabledPick = signal("专业版");
+	const uncontrolledPick = signal("专业版");
+	const validationPick = signal("");
+	const validationMsg = signal("");
+	/** 条目 + 自带描述。 */
+	const item = (
+		label: string,
+		description: string,
+		current: () => boolean,
+		pick: () => void,
+		secondary?: boolean,
+	) => (
+		<View style={{ gap: space.x1 }}>
+			<Radio
+				variant={secondary ? "secondary" : undefined}
+				selected={current}
+				onSelect={pick}
+			>
+				{label}
+			</Radio>
+			<View style={{ paddingLeft: 28 }}>
+				<FieldDescription>{description}</FieldDescription>
+			</View>
+		</View>
+	);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x2 }}>
+					<FieldLabel>套餐选择</FieldLabel>
+					<FieldDescription>选择最适合你的套餐</FieldDescription>
+					<View style={{ gap: space.x2, marginTop: space.x2 }}>
+						{item("基础套餐", "每月包含 100 条消息", () => basic() === "basic", () => basic.set("basic"))}
+						{item("高级套餐", "每月包含 200 条消息", () => basic() === "premium", () => basic.set("premium"))}
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="横向排列">
+				<View style={{ gap: space.x4 }}>
+					<FieldLabel>订阅方案</FieldLabel>
+					<View style={{ flexDirection: "row", gap: space.x6 }}>
+						{(
+							[
+								["入门版", "入门版", "适合业余项目"],
+								["专业版", "专业版", "高级报表"],
+								["团队版", "团队版", "适合成长型公司"],
+							] as const
+						).map(([value, label, description]) => (
+							<View style={{ gap: space.x1 }}>
+								<Radio
+									selected={() => horizontal() === value}
+									onSelect={() => horizontal.set(value)}
+								>
+									{label}
+								</Radio>
+								<View style={{ paddingLeft: 28 }}>
+									<FieldDescription>{description}</FieldDescription>
+								</View>
+							</View>
+						))}
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="形态">
+				<View style={{ gap: space.x8 }}>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
+							主要形态
+						</Text>
+						<View style={{ gap: space.x2 }}>
+							{item("选项 1", "默认背景的标准样式", () => primaryVariant() === "option1", () => primaryVariant.set("option1"))}
+							{item("选项 2", "主要样式的另一选项", () => primaryVariant() === "option2", () => primaryVariant.set("option2"))}
+						</View>
+					</View>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
+							次要形态
+						</Text>
+						<View style={{ gap: space.x2 }}>
+							{item("选项 1", "低强调形态，适用于卡片内", () => secondaryVariant() === "option1", () => secondaryVariant.set("option1"), true)}
+							{item("选项 2", "次要样式的另一选项", () => secondaryVariant() === "option2", () => secondaryVariant.set("option2"), true)}
+						</View>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<View style={{ gap: space.x2 }}>
+					<FieldLabel disabled>订阅方案</FieldLabel>
+					<FieldDescription disabled>更新发布期间套餐变更暂时暂停。</FieldDescription>
+					<View style={{ gap: space.x2, marginTop: space.x2 }}>
+						{item("入门版", "适合业余项目与小团队", () => disabledPick() === "入门版", () => {}, true)}
+						{item("专业版", "高级报表与分析", () => disabledPick() === "专业版", () => {}, true)}
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="非受控">
+				<View style={{ gap: space.x2 }}>
+					<FieldLabel>订阅方案</FieldLabel>
+					{item("入门版", "适合业余项目与小团队", () => uncontrolledPick() === "入门版", () => uncontrolledPick.set("入门版"))}
+					{item("专业版", "高级报表与分析", () => uncontrolledPick() === "专业版", () => uncontrolledPick.set("专业版"))}
+					{item("团队版", "适合成长型公司", () => uncontrolledPick() === "团队版", () => uncontrolledPick.set("团队版"))}
+					<Text style={{ fontSize: text.sm.size, color: T.muted, marginTop: space.x2 }}>
+						{`你选择了：${uncontrolledPick()}`}
+					</Text>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="校验">
+				<View style={{ gap: space.x2 }}>
+					<FieldLabel required={validationMsg() === ""}>订阅方案</FieldLabel>
+					{item("入门版", "适合业余项目与小团队", () => validationPick() === "入门版", () => validationPick.set("入门版"))}
+					{item("专业版", "高级报表与分析", () => validationPick() === "专业版", () => validationPick.set("专业版"))}
+					{item("团队版", "适合成长型公司", () => validationPick() === "团队版", () => validationPick.set("团队版"))}
+					<If when={validationMsg() !== ""}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>{validationMsg()}</Text>
+					</If>
+					<StyledButton
+						size="sm"
+						label="提交"
+						onPress={() =>
+							validationMsg.set(
+								validationPick() ? `你选择的套餐是：${validationPick()}` : "",
+							)
+						}
+					/>
+				</View>
+			</DemoBlock>
+			</View>
+		);
+}
+
+/** Select 浮层内容的一节：分节（可选标题，节内条目无间距）或分隔线
+ * （原规格的 flat 列表 = 无标题 section，条目间由浮层 4px gap 分隔）。 */
+type SelectItem = { id: string; label: string; disabled?: boolean };
+type SelectSection =
+	| { kind: "section"; header?: string; items: SelectItem[] }
+	| { kind: "separator" };
+
+/** 平铺条目 → 无标题单节。 */
+const selectFlat = (items: SelectItem[]): SelectSection[] => [{ kind: "section", items }];
+
+/** Select：触发器=字段规格
+ * （min-h 36、圆角 12、px 12、右缘留 28 给指示箭头；primary 白底 field 影 /
+ * secondary default 底无影；hover 字段 hover 色、focus 内圈 accent）；
+ * 浮层=白底圆角 24 + overlay 影、listbox 内边 6、子项间 4、分隔线 94% 居中；
+ * 条目=min-h 36 圆角 16、px 10、右缘留 28、py 6、hover default 底、按下
+ * scale 0.98、选中右缘 10px 勾（default-foreground 色，非 accent）、disabled
+ * 0.5；节标题 12 medium muted（px 8 pt 6 pb 4）。指示箭头 16 muted、展开转
+ * 180°（If 切静态双实例）；清空钮 20×20（icon 14、hover default-hover、按下
+ * scale 0.93、无值时占位隐藏）。浮层由 `KitPopover`（层 1 Overlay）承载：
+ * 渲染在根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起，单选
+ * 选中即收起；面板宽随触发器（stretch 的按所在容器传 panelWidth 定值）。 */
+function Select(props: {
+	sections: SelectSection[];
+	/** 选中 id 集合（单选 0/1 个、多选多个）。 */
+	selected: () => Set<string>;
+	onToggle?: (id: string) => void;
+	placeholder?: string;
+	multiple?: boolean;
+	disabled?: boolean;
+	secondary?: boolean;
+	/** 占满所在容器宽（fullWidth）。 */
+	stretch?: boolean;
+	width?: number;
+	/** 面板宽（锚定 Overlay 不继承触发器宽；stretch 时按所在容器给定值）。 */
+	panelWidth?: number;
+	/** 面板与触发器在水平方向的对齐（默认 `center` = 面板的左右中心对准触发器的中心，
+	 * 面板比触发器宽时两侧同时外扩、两边留白相等）。需要贴左/贴右时再传 `start` / `end`。 */
+	align?: Align;
+	/** 显示清空钮（有选中值时可见，无值时占位隐藏——原规格同款 opacity 0）。 */
+	clearable?: boolean;
+	onClear?: () => void;
+	/** 受控开合（Controlled Open State）；不传自持。 */
+	open?: () => boolean;
+	onOpenChange?: (open: boolean) => void;
+	/** 自定义指示图标（Custom Indicator）；默认 chevron-down 16。 */
+	indicator?: IconsName;
+	indicatorSize?: number;
+}) {
+	const anchorNode = signal<ViewRef | null>(null);
+	/** 面板开合归 uisdk 的 popup 行为；受控时以 `props.open` 为准。 */
+	const popup = createPopup({ open: props.open, onOpenChange: props.onOpenChange });
+	const isOpen = popup.open;
+	const flatItems = () =>
+		props.sections.flatMap((section) => (section.kind === "section" ? section.items : []));
+	/** 选项选择归 uisdk 的 selection：单选替换、多选增删；外部 `selected` 变化时同步。 */
+	const selection = createSelection({
+		items: flatItems,
+		mode: () => (props.multiple ? "multiple" : "single"),
+		defaultSelected: Array.from(props.selected()),
+		onSelectionChange: (_ids, change) => {
+			props.onToggle?.(change.id);
+			if (!props.multiple) popup.setOpen(false);
+		},
+	});
+	effect(() => selection.setSelected(Array.from(props.selected())));
+	/** 键盘：方向键 / Home / End 走 roving，可打印字符走 typeahead 前缀跳转，Enter 选中。 */
+	const roving = createRovingFocus({ items: flatItems, orientation: "vertical" });
+	const typeahead = createTypeahead({
+		items: flatItems,
+		getLabel: (entry) => flatItems().find((item) => item.id === entry.id)?.label,
+		onMatch: (id) => roving.setActive(id),
+	});
+	// 展开时活跃项对准已选项（没有就第一项）。
+	effect(() => {
+		if (!popup.open()) return;
+		const picked = flatItems().find((item) => props.selected().has(item.id));
+		roving.setActive(picked?.id ?? flatItems()[0]?.id ?? null);
+	});
+	const labels = () => {
+		const picked: string[] = [];
+		for (const section of props.sections) {
+			if (section.kind !== "section") continue;
+			for (const item of section.items) {
+				if (props.selected().has(item.id)) picked.push(item.label);
+			}
+		}
+		return picked;
+	};
+	const hasValue = () => labels().length > 0;
+	const indicatorName = props.indicator ?? "chevron-down";
+	const indicatorSize = props.indicatorSize ?? 16;
+	const itemRow = (item: SelectItem) => (
+		<Button
+			onPress={
+				item.disabled
+					? () => {}
+					: () => {
+							roving.setActive(item.id);
+							selection.select(item.id);
+						}
+			}
+			disabled={item.disabled}
+			disabledStyle={{ opacity: 0.5 }}
+			accessibilityLabel={item.label}
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				minHeight: 36,
+				paddingLeft: space.x2_5,
+				paddingRight: 28,
+				paddingVertical: space.x1_5,
+				borderRadius: 16,
+				backgroundColor: roving.activeId() === item.id ? T.defaultBg : undefined,
+			}}
+			hoverStyle={item.disabled ? {} : { backgroundColor: T.defaultBg }}
+			activeStyle={item.disabled ? undefined : { transform: [{ scale: 0.98 }] }}
+		>
+			<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{item.label}</Text>
+			<If when={selection.isSelected(item.id)}>
+				<View
+					style={{
+						position: "absolute",
+						right: 8,
+						top: 0,
+						bottom: 0,
+						alignItems: "center",
+						justifyContent: "center",
+					}}
+				>
+					<Icons name="check" size={10} color={T.foreground} weight={3} />
+				</View>
+			</If>
+		</Button>
+	);
+	return (
+		// 包壳 View 兼作 Overlay 的锚点（ref 存信号）——面板随它定位与滚动移动。
+		<View
+			ref={(node) => anchorNode.set(node)}
+			style={{ alignSelf: props.stretch ? "stretch" : "flex-start" }}
+		>
+			<Button
+				onPress={props.disabled ? () => {} : popup.toggle}
+				disabled={props.disabled}
+				disabledStyle={{ opacity: 0.5 }}
+				accessibilityLabel="选择"
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					gap: space.x2,
+					minHeight: 36,
+					width: props.stretch ? "100%" : (props.width ?? 256),
+					paddingLeft: space.x3,
+					paddingRight: 28,
+					borderRadius: 12,
+					backgroundColor: props.secondary ? T.defaultBg : T.surface,
+					boxShadow: props.secondary ? undefined : TShadow.field,
+				}}
+				hoverStyle={
+					props.disabled
+						? {}
+						: { backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }
+				}
+				focusStyle={{ boxShadow: fieldFocusRing() }}
+			>
+				<If
+					when={hasValue()}
+					else={
+						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.muted }}>
+							{props.placeholder ?? "请选择"}
+						</Text>
+					}
+				>
+					<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>
+						{labels().join(", ")}
+					</Text>
+				</If>
+				<If when={props.clearable === true}>
+					<If when={hasValue()} else={<View style={{ width: 20, height: 20 }} />}>
+						<Button
+							onPress={() => props.onClear?.()}
+							accessibilityLabel="清除选择"
+							style={{
+								width: 20,
+								height: 20,
+								alignItems: "center",
+								justifyContent: "center",
+								borderRadius: 12,
+							}}
+							hoverStyle={{ backgroundColor: T.defaultHover }}
+							activeStyle={{ transform: [{ scale: 0.93 }] }}
+						>
+							<Icons name="x" size={14} color={T.muted} />
+						</Button>
+					</If>
+				</If>
+				<View
+					style={{
+						position: "absolute",
+						right: 8,
+						top: 0,
+						bottom: 0,
+						alignItems: "center",
+						justifyContent: "center",
+					}}
+				>
+					<If
+						when={isOpen()}
+						else={<Icons name={indicatorName} size={indicatorSize} color={T.muted} />}
+					>
+						<Icons
+							name={indicatorName}
+							size={indicatorSize}
+							color={T.muted}
+							style={{ transform: [{ rotate: "180deg" }] }}
+						/>
+					</If>
+				</View>
+			</Button>
+			<KitPopover
+				open={isOpen}
+				anchor={anchorNode}
+				width={props.panelWidth ?? props.width ?? 256}
+				align={props.align ?? "center"}
+				onClose={() => popup.setOpen(false)}
+				style={{
+					borderRadius: 24,
+					backgroundColor: T.surface,
+					boxShadow: TShadow.overlay,
+					padding: space.x1_5,
+				}}
+			>
+				<View
+					focusable
+					onKeyDown={(event) => {
+						if (event.key === "Escape") {
+							popup.setOpen(false);
+							return;
+						}
+						if (event.key === "Enter" || event.key === " ") {
+							const id = roving.activeId();
+							if (id) selection.select(id);
+							return;
+						}
+						if (roving.handleKey(event.key)) return;
+						typeahead.type(event.key);
+					}}
+					style={{ gap: space.x1 }}
+				>
+					{props.sections.map((section) =>
+						section.kind === "separator" ? (
+							<View
+								style={{
+									width: "94%",
+									alignSelf: "center",
+									height: 1,
+									backgroundColor: T.separator,
+								}}
+							/>
+						) : section.header === undefined ? (
+							section.items.map(itemRow)
+						) : (
+							<View style={{ alignItems: "stretch" }}>
+								<Text
+									style={{
+										fontSize: text.xs.size,
+										fontWeight: "500",
+										color: T.muted,
+										paddingLeft: space.x2,
+										paddingTop: space.x1_5,
+										paddingBottom: space.x1,
+									}}
+								>
+									{section.header}
+								</Text>
+								{section.items.map(itemRow)}
+							</View>
+						),
+					)}
+				</View>
+			</KitPopover>
+		</View>
+	);
+}
+
+const SELECT_STATES: SelectItem[] = [
+	{ id: "florida", label: "佛罗里达州" },
+	{ id: "delaware", label: "特拉华州" },
+	{ id: "california", label: "加利福尼亚州" },
+	{ id: "texas", label: "得克萨斯州" },
+	{ id: "new-york", label: "纽约州" },
+	{ id: "washington", label: "华盛顿州" },
+];
+
+const SELECT_ANIMALS: SelectItem[] = [
+	{ id: "dog", label: "狗" },
+	{ id: "cat", label: "猫", disabled: true },
+	{ id: "bird", label: "鸟" },
+	{ id: "kangaroo", label: "袋鼠", disabled: true },
+	{ id: "elephant", label: "大象" },
+	{ id: "tiger", label: "老虎" },
+];
+
+const SELECT_COUNTRIES_MULTI: SelectItem[] = [
+	{ id: "argentina", label: "阿根廷" },
+	{ id: "venezuela", label: "委内瑞拉" },
+	{ id: "japan", label: "日本" },
+	{ id: "france", label: "法国" },
+	{ id: "italy", label: "意大利" },
+	{ id: "spain", label: "西班牙" },
+	{ id: "thailand", label: "泰国" },
+	{ id: "new-zealand", label: "新西兰" },
+	{ id: "iceland", label: "冰岛" },
+];
+
+const SELECT_COUNTRY_SECTIONS: SelectSection[] = [
+	{
+		kind: "section",
+		header: "北美洲",
+		items: [
+			{ id: "usa", label: "美国" },
+			{ id: "canada", label: "加拿大" },
+			{ id: "mexico", label: "墨西哥" },
+		],
+	},
+	{ kind: "separator" },
+	{
+		kind: "section",
+		header: "欧洲",
+		items: [
+			{ id: "uk", label: "英国" },
+			{ id: "france", label: "法国" },
+			{ id: "germany", label: "德国" },
+			{ id: "spain", label: "西班牙" },
+			{ id: "italy", label: "意大利" },
+		],
+	},
+	{ kind: "separator" },
+	{
+		kind: "section",
+		header: "亚洲",
+		items: [
+			{ id: "japan", label: "日本" },
+			{ id: "china", label: "中国" },
+			{ id: "india", label: "印度" },
+			{ id: "south-korea", label: "韩国" },
+		],
+	},
+];
+
+function SelectDemo() {
+	// 单选 = 替换（与 React Aria 一致：按已选项保持选中）；多选 = 增删。
+	const mk = (initial: string[] = [], multiple = false) => {
+		const set = signal<Set<string>>(new Set(initial));
+		return {
+			selected: () => set(),
+			toggle: (id: string) =>
+				set.update((prev) => {
+					if (!multiple) return new Set([id]);
+					const next = new Set(prev);
+					if (next.has(id)) next.delete(id);
+					else next.add(id);
+					return next;
+				}),
+			clear: () => set.set(new Set<string>()),
+		};
+	};
+	const basic = mk();
+	const primaryVariant = mk();
+	const secondaryVariant = mk();
+	const animal = mk();
+	const multi = mk([], true);
+	const country = mk();
+	const openState = signal(false);
+	const clearable = mk(["california"]);
+
+	return (
+		<View style={{ gap: space.x5 }}>
+			{/* 各块的浮层都由 KitPopover（Overlay）承载：根 surface 顶层、互不压盖，
+			  点外部 / ESC 收起——不再需要 raised 递减 zIndex（2026-10-25）。 */}
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>州</FieldLabel>
+					<Select
+						sections={selectFlat(SELECT_STATES)}
+						selected={basic.selected}
+						onToggle={basic.toggle}
+						placeholder="请选择"
+					/>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="形态">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>主要形态</FieldLabel>
+						<Select
+							sections={selectFlat([
+								{ id: "option1", label: "选项 1" },
+								{ id: "option2", label: "选项 2" },
+							])}
+							selected={primaryVariant.selected}
+							onToggle={primaryVariant.toggle}
+							placeholder="请选择"
+						/>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>次要形态</FieldLabel>
+						<Select
+							secondary
+							sections={selectFlat([
+								{ id: "option1", label: "选项 1" },
+								{ id: "option2", label: "选项 2" },
+							])}
+							selected={secondaryVariant.selected}
+							onToggle={secondaryVariant.toggle}
+							placeholder="请选择"
+						/>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="带描述">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>州</FieldLabel>
+					<Select
+						sections={selectFlat(SELECT_STATES)}
+						selected={basic.selected}
+						onToggle={basic.toggle}
+						placeholder="请选择"
+					/>
+					<FieldDescription>请选择你居住的州</FieldDescription>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="含禁用项">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>动物</FieldLabel>
+					<Select
+						sections={selectFlat(SELECT_ANIMALS)}
+						selected={animal.selected}
+						onToggle={animal.toggle}
+						placeholder="选择动物"
+					/>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="多选">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>想去的国家/地区</FieldLabel>
+					<Select
+						multiple
+						sections={selectFlat(SELECT_COUNTRIES_MULTI)}
+						selected={multi.selected}
+						onToggle={multi.toggle}
+						placeholder="选择国家/地区"
+					/>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="分组选项">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>国家/地区</FieldLabel>
+					<Select
+						sections={SELECT_COUNTRY_SECTIONS}
+						selected={country.selected}
+						onToggle={country.toggle}
+						placeholder="选择国家/地区"
+					/>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控开合">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>州</FieldLabel>
+						<Select
+							sections={selectFlat(SELECT_STATES)}
+							selected={basic.selected}
+							onToggle={basic.toggle}
+							placeholder="请选择"
+							open={() => openState()}
+							onOpenChange={(next) => openState.set(next)}
+						/>
+					</View>
+					<StyledButton
+						label={openState() ? "收起选择器" : "展开选择器"}
+						onPress={() => openState.update((v) => !v)}
+					/>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+						{`选择器${openState() ? "已展开" : "已收起"}`}
+					</Text>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="带清空钮">
+				<View style={{ gap: space.x1 }}>
+					<FieldLabel>州</FieldLabel>
+					<Select
+						sections={selectFlat(SELECT_STATES)}
+						selected={clearable.selected}
+						onToggle={clearable.toggle}
+						onClear={clearable.clear}
+						clearable
+						placeholder="请选择"
+					/>
+				</View>
+			</DemoBlock>
+			</View>
+	);
+}
+
+/** Switch 动效（对齐 transitions.dev 27-toggle）：拇指位移 350ms 轻微过冲回弹
+ * `--toggle-ease` [0.34, 1.35, 0.64, 1]，轨道底色 150ms smooth-out。 */
+const SWITCH_THUMB_MOTION: { duration: number; easing: Easing } = {
+	duration: TDuration.medium,
+	easing: TEase.toggle,
+};
+const SWITCH_TINT_MOTION: { duration: number; easing: Easing } = { duration: TDuration.quick, easing: TEase.smoothOut };
+
+/** Switch 三档尺寸（switch.css 桌面档）：轨 32×16 / 40×20 / 48×24，
+ * 拇指 19×14 / 22×16 / 26×20。 */
+const SWITCH_SIZE = {
+	sm: { track: [32, 16] as const, radius: 8, thumb: [19, 14] as const, thumbRadius: 7, icon: 10 },
+	md: { track: [40, 20] as const, radius: 10, thumb: [22, 16] as const, thumbRadius: 8, icon: 12 },
+	lg: { track: [48, 24] as const, radius: 12, thumb: [26, 20] as const, thumbRadius: 10, icon: 12 },
+};
+
+/** 开关：轨底 accent / default、白拇指 +
+ * field 影；size 三档、标签可在轨道前后（labelBefore）、拇指内可放开/关
+ * 图标（With Icons）、选中轨道底色可覆盖（彩色档）。
+ * 切换是动画值驱动的单棵持久子树——If 双实例切换换的是新节点、建不出
+ * 过渡，style 派生值又会冻结：拇指 translateX 350ms 过冲回弹、轨道染色 150ms；
+ * 悬停色 = 轨内两张 absolute 色层的动画 opacity（hover 事件只有 View 有，
+ * 所以外包一层 View 收 onMouseEnter/Out）。 */
+function Switch(props: {
+	checked: () => boolean;
+	onChange: (next: boolean) => void;
+	disabled?: boolean;
+	size?: "sm" | "md" | "lg";
+	/** 标签（Content 内文字）。 */
+	label?: string;
+	/** 标签放在轨道前（Label Position 的 before 档）。 */
+	labelBefore?: boolean;
+	/** 标签下方的说明（原 ControlField 的包裹形态）。 */
+	description?: string;
+	/** 拇指内图标（开/关各一个 lucide 名；关态 0.7 透明度）。 */
+	iconOn?: string;
+	iconOff?: string;
+	/** 选中轨道底色覆盖（With Icons 的彩色档）。 */
+	selectedBg?: string;
+	style?: ViewStyle;
+}) {
+	const dims = SWITCH_SIZE[props.size ?? "md"];
+	const hasIcons = props.iconOn !== undefined && props.iconOff !== undefined;
+	/** 开 / 关走 uisdk 的 toggle 行为：受控 `checked` + `onChange`，禁用不翻转。 */
+	const toggle = createToggle({
+		checked: props.checked,
+		disabled: () => props.disabled === true,
+		onChange: props.onChange,
+	});
+	// 0=关 1=开；初值按当次 checked 落位（组件体只跑一次）。
+	const slide = createAnimatedValue(props.checked() ? 1 : 0);
+	const tint = createAnimatedValue(props.checked() ? 1 : 0);
+	const offHover = createAnimatedValue(0);
+	const onHover = createAnimatedValue(0);
+	const hovered = signal(false);
+	// checked / 悬停任一变化 → 四条通道各自重定目标（快速连点即中途折返）。
+	effect(() => {
+		const on = props.checked();
+		const over = props.disabled !== true && hovered();
+		if (reduceMotion()) {
+			slide.set(on ? 1 : 0);
+			tint.set(on ? 1 : 0);
+			offHover.set(over && !on ? 1 : 0);
+			onHover.set(over && on ? 1 : 0);
+			return;
+		}
+		slide.timing(on ? 1 : 0, SWITCH_THUMB_MOTION);
+		tint.timing(on ? 1 : 0, SWITCH_TINT_MOTION);
+		offHover.timing(over && !on ? 1 : 0, SWITCH_TINT_MOTION);
+		onHover.timing(over && on ? 1 : 0, SWITCH_TINT_MOTION);
+	});
+	const track = (
+		<View onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
+			<Button
+				onPress={props.disabled ? () => {} : toggle.toggle}
+				accessibilityLabel={props.label ?? "switch"}
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					width: dims.track[0],
+					height: dims.track[1],
+					borderRadius: dims.radius,
+					paddingHorizontal: 2,
+					backgroundColor: tint.interpolate({
+						inputRange: [0, 1],
+						outputRange: [T.defaultBg, props.selectedBg ?? T.accent],
+					}),
+				}}
+				hoverStyle={{}}
+			>
+				<View
+					style={{
+						pointerEvents: "none",
+						position: "absolute",
+						left: 0,
+						right: 0,
+						top: 0,
+						bottom: 0,
+						borderRadius: dims.radius,
+						backgroundColor: "rgba(235,235,236,0.8)",
+						opacity: offHover,
+					}}
+				/>
+				<View
+					style={{
+						pointerEvents: "none",
+						position: "absolute",
+						left: 0,
+						right: 0,
+						top: 0,
+						bottom: 0,
+						borderRadius: dims.radius,
+						backgroundColor: props.selectedBg ?? (hasIcons ? T.defaultBg : T.accentHover),
+						opacity: onHover,
+					}}
+				/>
+				<View
+					style={{
+						flexDirection: "row",
+						alignItems: "center",
+						justifyContent: "center",
+						width: dims.thumb[0],
+						height: dims.thumb[1],
+						borderRadius: dims.thumbRadius,
+						backgroundColor: T.accentFg,
+						boxShadow: TShadow.field,
+						transform: [
+							{
+								translateX: slide.interpolate({
+									inputRange: [0, 1],
+									outputRange: [0, dims.track[0] - dims.thumb[0] - 4],
+								}),
+							},
+						],
+					}}
+				>
+					<If when={hasIcons}>
+						<If
+							when={props.checked()}
+							else={
+								<View style={{ opacity: 0.7 }}>
+									<Icons name={props.iconOff as IconsName} size={dims.icon} color="#18181b" />
+								</View>
+							}
+						>
+							<Icons name={props.iconOn as IconsName} size={dims.icon} color="#18181b" />
+						</If>
+					</If>
+				</View>
+			</Button>
+		</View>
+	);
+	return (
+		<View
+			style={{
+				gap: 2,
+				alignSelf: props.style?.alignSelf ?? (props.label ? "flex-start" : undefined),
+				opacity: props.disabled ? 0.5 : 1,
+				...props.style,
+			}}
+		>
+			<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+				<If when={!!props.label && props.labelBefore === true}>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+						{props.label ?? ""}
+					</Text>
+				</If>
+				{track}
+				<If when={!!props.label && props.labelBefore !== true}>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+						{props.label ?? ""}
+					</Text>
+				</If>
+			</View>
+			<If when={!!props.description}>
+				<Text style={{ fontSize: text.xs.size, color: T.muted }}>{props.description ?? ""}</Text>
+			</If>
+		</View>
+	);
+}
+
+function SwitchDemo() {
+	// Controlled / Form Integration 的信号。
+	const controlled = signal(true);
+	const [notif, marketing, social] = [signal(false), signal(false), signal(false)];
+	const [airplane, wifi, bluetooth] = [signal(false), signal(true), signal(false)];
+	const submitted = signal<string[]>([]);
+	const basic = signal(false);
+	const sizes = [signal(false), signal(true), signal(false)];
+	const position = signal(false);
+	const described = signal(false);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="基本用法">
+				<Switch checked={() => basic()} onChange={(next) => basic.set(next)} />
+			</DemoBlock>
+			<DemoBlock title="尺寸">
+				<View style={{ flexDirection: "row", gap: space.x6 }}>
+					{(["sm", "md", "lg"] as const).map((size, index) => (
+						<Switch
+							size={size}
+							label={size === "sm" ? "小" : size === "lg" ? "大" : "中"}
+							checked={() => sizes[index]()}
+							onChange={(next) => sizes[index].set(next)}
+						/>
+					))}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<View style={{ gap: space.x3 }}>
+					<View style={{ flexDirection: "row", gap: space.x3 }}>
+						<Switch disabled checked={() => true} onChange={() => {}} />
+						<Switch disabled checked={() => false} onChange={() => {}} />
+						<Switch checked={() => notif()} onChange={(next) => notif.set(next)} />
+					</View>
+					<Switch disabled label="停用的通知" checked={() => false} onChange={() => {}} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="受控用法">
+				<View style={{ gap: space.x3 }}>
+					<Switch
+						label="Wi-Fi"
+						checked={() => controlled()}
+						onChange={(next) => controlled.set(next)}
+					/>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+						{`状态：${controlled() ? "已启用" : "已停用"}`}
+					</Text>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="标签与说明">
+				<View style={{ gap: space.x4 }}>
+					<Switch
+						label="标签在后"
+						checked={() => position()}
+						onChange={(next) => position.set(next)}
+					/>
+					<Switch
+						label="标签在前"
+						labelBefore
+						checked={() => wifi()}
+						onChange={(next) => wifi.set(next)}
+					/>
+					<Switch
+						label="飞行模式"
+						description="关闭所有无线连接。"
+						checked={() => described()}
+						onChange={(next) => described.set(next)}
+					/>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="分组">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x3 }}>
+						<Switch label="允许通知" checked={() => social()} onChange={(next) => social.set(next)} />
+						<Switch label="营销邮件" checked={() => bluetooth()} onChange={(next) => bluetooth.set(next)} />
+						<Switch label="社媒动态" checked={() => airplane()} onChange={(next) => airplane.set(next)} />
+					</View>
+					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
+						<Switch label="通知" checked={() => notif()} onChange={(next) => notif.set(next)} />
+						<Switch label="营销" checked={() => marketing()} onChange={(next) => marketing.set(next)} />
+						<Switch label="社媒" checked={() => social()} onChange={(next) => social.set(next)} />
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="表单集成">
+				<View style={{ gap: space.x4 }}>
+					<View style={{ gap: space.x3 }}>
+						<Switch label="启用通知" checked={() => notif()} onChange={(next) => notif.set(next)} />
+						<Switch
+							label="订阅资讯"
+							checked={() => marketing()}
+							onChange={(next) => marketing.set(next)}
+						/>
+						<Switch label="接收动态" checked={() => social()} onChange={(next) => social.set(next)} />
+					</View>
+					<StyledButton
+						size="sm"
+						label="提交"
+						onPress={() =>
+							submitted.set(
+								[
+									{ name: "通知", on: notif() },
+									{ name: "订阅资讯", on: marketing() },
+									{ name: "动态", on: social() },
+								]
+									.filter((item) => item.on)
+									.map((item) => item.name),
+							)
+						}
+					/>
+					<If when={submitted().length > 0}>
+						<FieldDescription>{`已提交：${submitted().join(", ")}`}</FieldDescription>
+					</If>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Label / Description / FieldError / ErrorMessage / Fieldset / Form
+// ---------------------------------------------------------------------------
+
+function LabelDemo() {
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="基本用法">
+				<FieldLabel>姓名</FieldLabel>
+			</DemoBlock>
+			<DemoBlock title="必填">
+				<FieldLabel required>姓名</FieldLabel>
+			</DemoBlock>
+			<DemoBlock title="禁用态">
+				<FieldLabel disabled>姓名</FieldLabel>
+			</DemoBlock>
+			<DemoBlock title="无效态">
+				<FieldLabel invalid>姓名</FieldLabel>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function DescriptionDemo() {
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="基本用法">
+				<FieldDescription>请输入名字和姓氏。</FieldDescription>
+			</DemoBlock>
+			<DemoBlock title="配合文本字段">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel>姓名</FieldLabel>
+					<Input placeholder="请输入姓名" />
+					<FieldDescription>请输入名字和姓氏。</FieldDescription>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function FieldErrorDemo() {
+	const show = signal(false);
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel invalid>邮箱</FieldLabel>
+					<Input placeholder="请输入邮箱" invalid />
+					<If
+						when={show()}
+						else={
+							<Button
+								onPress={() => show.set(true)}
+								accessibilityLabel="显示错误"
+								style={{ alignSelf: "flex-start", paddingVertical: space.x1 }}
+								hoverStyle={{}}
+							>
+								<Text style={{ fontSize: text.xs.size, color: T.accent }}>显示错误</Text>
+							</Button>
+						}
+					>
+						<FieldErrorText>请输入有效的邮箱地址</FieldErrorText>
+					</If>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function ErrorMessageDemo() {
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="基本用法">
+				<FieldErrorText>该用户名已被占用</FieldErrorText>
+			</DemoBlock>
+			<DemoBlock title="配合文本字段">
+				<View style={{ gap: space.x1, width: 288 }}>
+					<FieldLabel invalid>用户名</FieldLabel>
+					<Input invalid />
+					<FieldErrorText>该用户名已被占用</FieldErrorText>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function FieldsetDemo() {
+	const [a, b] = [signal(true), signal(false)];
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x6, width: 320 }}>
+					<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
+						联系信息
+					</Text>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>邮箱</FieldLabel>
+						<Input placeholder="请输入邮箱" />
+					</View>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>通知偏好</FieldLabel>
+						<Checkbox selected={() => a()} onToggle={() => a.update((v) => !v)}>
+							邮件通知
+						</Checkbox>
+						<Checkbox selected={() => b()} onToggle={() => b.update((v) => !v)}>
+							推送通知
+						</Checkbox>
+					</View>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+function FormDemo() {
+	const name = signal("");
+	const email = signal("");
+	const submitted = signal("");
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="基本用法">
+				<View style={{ gap: space.x5, width: 320 }}>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel required>名字</FieldLabel>
+						<Input
+							placeholder="请输入姓名"
+							value={() => name()}
+							onChange={(next) => name.set(next)}
+						/>
+					</View>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel required>邮箱</FieldLabel>
+						<Input
+							placeholder="请输入邮箱"
+							value={() => email()}
+							onChange={(next) => email.set(next)}
+						/>
+					</View>
+					<Button
+						onPress={() => submitted.set(`${name()} <${email()}>`)}
+						accessibilityLabel="提交"
+						style={{
+							alignSelf: "flex-start",
+							height: 36,
+							paddingHorizontal: space.x4,
+							alignItems: "center",
+							justifyContent: "center",
+							borderRadius: 999,
+							backgroundColor: T.accent,
+						}}
+						hoverStyle={{ backgroundColor: T.accentHover }}
+					>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.accentFg }}>提交</Text>
+					</Button>
+					<If when={!!submitted()}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+							{`已提交：${submitted()}`}
+						</Text>
+					</If>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
+export {
+	Checkbox,
+	CheckboxDemo,
+	FieldDescription,
+	FieldErrorText,
+	FieldLabel,
+	Input,
+	InputGroup,
+	InputGroupDemo,
+	InputOTP,
+	InputOTPDemo,
+	NumberField,
+	NumberFieldDemo,
+	Radio,
+	SearchField,
+	SearchFieldDemo,
+	Select,
+	selectFlat,
+	SelectDemo,
+	Switch,
+	SwitchDemo,
+	CheckboxGroupDemo,
+	DescriptionDemo,
+	ErrorMessageDemo,
+	FieldErrorDemo,
+	FieldsetDemo,
+	FormDemo,
+	InputDemo,
+	LabelDemo,
+	RadioGroupDemo,
+	TextAreaDemo,
+	TextFieldDemo,
+};
+export type { SelectItem, SelectSection };

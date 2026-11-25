@@ -1,0 +1,258 @@
+// 组件页内容 —— 侧栏每一项对应一个组件的文档页。
+//
+// 同一套版式（h1 + 描述 + 操作行 + 活示例），
+// 内容按组件 id 生成：描述一句话说清它是什么。用法看页面内嵌的活示例
+// （src/demos.tsx），不再放代码块，也不放「来自哪 / 怎么实现」的导语
+// （2026-10-26 人工指示删掉这类话）。
+
+export interface DocCard {
+	title: string;
+	description: string;
+	/** 目录树里的 id（点卡片跳过去）。 */
+	target: string;
+}
+
+export interface Section {
+	/** 锚点 id（TOC 用）。 */
+	id: string;
+	/** 标题级别。 */
+	level: 2 | 3;
+	title: string;
+	/** 段落。 */
+	body?: { text: string; code?: string; link?: string }[];
+	/** 列表项。 */
+	bullets?: string[];
+}
+
+export interface DocPage {
+	id: string;
+	title: string;
+	description: string;
+	/** 正文章节（h2/h3）；组件页目前都为空。 */
+	sections: Section[];
+	cards?: DocCard[];
+}
+
+/** 套件页描述（key = 导航 id；m- 前缀缺省回落到同名 kit- 条目）。
+ *  文案口径（2026-11-06 人工指示精简）：「中文名：一句话说它是干嘛的」，
+ *  不列能力清单（能力看活示例），不写实现与几何细节。 */
+const KIT_DESCRIPTIONS: Record<string, string> = {
+	"kit-button": "按钮：触发一个操作。",
+	"kit-button-group": "按钮组：并排放置一组相关操作。",
+	"kit-close-button": "关闭钮：关闭卡片或弹层。",
+	"kit-toggle-button": "切换钮：按一下选中，再按取消。",
+	"kit-toggle-button-group": "切换钮组：一组可单选或多选的切换钮。",
+	"kit-input": "输入框：录入单行文本。",
+	"kit-text-field": "文本字段：带标签、说明与错误提示的录入项。",
+	"kit-text-area": "多行文本：录入较长的内容。",
+	"kit-search-field": "搜索框：输入关键词检索。",
+	"kit-number-field": "数字字段：录入数值，可加减。",
+	"kit-input-group": "输入组：在输入框前后拼接内容。",
+	"kit-input-otp": "验证码输入：逐格输入一次性验证码。",
+	"kit-label": "标签：表单项的名称。",
+	"kit-description": "字段说明：表单项下方的补充说明。",
+	"kit-field-error": "字段错误：校验未通过时的错误信息。",
+	"kit-error-message": "错误消息：常驻显示的错误信息。",
+	"kit-fieldset": "字段集：把相关表单项归为一组。",
+	"kit-form": "表单：组织字段的录入、校验与提交。",
+	"kit-checkbox": "复选框：单独的勾选项。",
+	"kit-checkbox-group": "复选框组：一组可多选的选项。",
+	"kit-radio-group": "单选组：多个选项里选一个。",
+	"kit-select": "下拉选择：从浮层列表里选择。",
+	"kit-combo-box": "组合框：输入过滤加下拉选择。",
+	"kit-autocomplete": "自动补全：边输入边给出候选。",
+	"kit-slider": "滑杆：在一段范围内拖动取值。",
+	"kit-switch": "开关：即时切换某项功能的开与关。",
+	"action-node": "动作节点：自动化流程里的一步，操作悬停才展开。",
+	"magnetic-select": "磁吸选择：选中的圆盘膨胀并推开邻居。",
+	"dynamic-island": "灵动岛：点开展成活动卡，再点收回。",
+	"context-meter": "上下文用量：用点阵展示上下文窗的占用。",
+	"step-player": "步进条：圆点步进指示，当前步拉长成胶囊。",
+	"kit-thinking": "思考轨迹：可展开的 agent 轨迹，四档呈现步骤、推理、检索与工具。",
+	"kit-taskrows": "任务行：状态圆环与结果胶囊，点开看明细。",
+	"weather-card": "天气卡：切换预报日时整卡过渡。",
+	"japanese-receipt": "小票卡片：带锯齿撕边的纸质小票。",
+	"mail-card": "邮件卡：收件箱列表，点开一封看正文与附件；卡变宽自动切成列表加阅读双栏。",
+	"parcel-card": "快递卡：承运商、运单号与当前状态，物流时间轴最新一条高亮。",
+	"cart-card": "购物车卡：商品行、小计、运费与优惠，合计一眼可读。",
+	"boarding-pass": "登机牌：航班信息与值机状态。",
+	"luggage": "行李箱卡：在四档行李尺寸间切换三维、容量与适用行程。",
+	"snapshot-toolbar": "截图工具条：选择拍摄范围与选项。",
+	"stock-card": "股市卡片：切换周期的蜡烛图，可擦洗读价。",
+	"heart-rate-card": "心率卡：实时心电波形扫过网格，bpm 随区间更新，可切换静息 / 活动。",
+	"event-card": "活动卡：地图头与日期牌、参会者手风琴与头像悬停、加入通话与拒绝状态。",
+	"calendar-day-card": "日历日卡：周条滑动药丸切换日期，日程横向滑入，会议块带色条与头像悬停。",
+	"kit-badge": "徽标：挂在元素角上的状态或计数。",
+	"kit-chip": "小标签：标记状态或筛选项。",
+	"kit-tag-group": "标签组：一组可增删的标签。",
+	"kit-table": "表格：多列展示结构化数据。",
+	"agent-screen": "助理屏幕：收起是带框画面，悬停出「打开」，展开可教它一个任务。",
+	"kit-card": "卡片：把相关内容聚在一块底板上。",
+	"kit-separator": "分隔线：分开内容区块。",
+	"kit-surface": "面板：给内容垫一层底色。",
+	"kit-toolbar": "工具栏：紧凑排列常用工具。",
+	"gradient-background": "渐变背景：五档 shader 复刻背景（粉彩虹光 / 柔光渐变 / 薄荷暖橙 / 柔光色散 / 虹彩柔光），可极缓慢漂移。",
+	"kit-avatar": "头像：代表一个人或实体。",
+	"kit-avatar-group": "头像组：堆叠展示一组成员。",
+	"qr-arrival": "二维码抵达：模块拆成粒子云从触发点飞入并拼回二维码。",
+	"kit-accordion": "折叠面板：多块内容各自展开收起。",
+	"kit-breadcrumbs": "面包屑：显示当前所处的层级路径。",
+	"kit-disclosure": "折叠项：展开或收起一段内容。",
+	"kit-disclosure-group": "折叠组：多条折叠项并列。",
+	"kit-link": "链接：跳转到别处的文字入口。",
+	"kit-pagination": "分页：在多页内容间翻页。",
+	"kit-tabs": "标签页：在同一区域切换多个面板。",
+	"kit-menu": "菜单：弹出的操作列表。",
+	"kit-dropdown": "下拉菜单：由按钮触发的操作列表。",
+	"kit-alert": "提示条：传达重要的状态或结果。",
+	"kit-meter": "仪表条：展示用量水平。",
+	"kit-progress-bar": "进度条：展示任务进度。",
+	"kit-progress-circle": "进度环：环形展示进度或加载。",
+	"kit-skeleton": "骨架屏：内容加载前的占位轮廓。",
+	"kit-spinner": "加载指示：表示正在处理。",
+	"kit-modal": "模态：处理完才能继续的浮层窗口。",
+	"kit-drawer": "抽屉：从屏幕边缘滑出的面板。",
+	"kit-alert-dialog": "确认对话框：执行关键操作前先确认。",
+	"kit-popover": "气泡卡：点触发器弹出的小卡片。",
+	"kit-tooltip": "工具提示：悬停时浮现的简短说明。",
+	"kit-toast": "轻提示：会自动消失的短暂通知。",
+	"kit-calendar": "日历：按月查看与挑选日期。",
+	"kit-range-calendar": "区间日历：挑选起止日期。",
+	"kit-date-field": "日期字段：分段输入日期。",
+	"kit-date-picker": "日期选择器：弹出日历挑选日期。",
+	"kit-date-range-picker": "区间选择器：弹出日历挑选起止日期。",
+	"kit-time-field": "时间字段：分段输入时间。",
+	"kit-color-area": "色域：在二维面板上取色。",
+	"kit-color-slider": "色带滑杆：在色带上滑动取色。",
+	"kit-color-swatch": "色板：一组候选颜色的小圆片，可单选。",
+	"kit-color-picker": "取色器：组合色板、色域、色带与色值输入取色。",
+	// ---- Icons（不是套件组件：全量字形总表，桌面与移动同一张页） ----
+	"icons": "图标：全部图标字形，点一格复制图标名。",
+	"kit-chart": "图表：面积、柱状、折线、饼、雷达与径向，每种一款。",
+	"kit-carousel": "走马灯：横向轮播一组卡片。",
+	"kit-flashcard": "翻转闪卡：正面提问，翻面看答案。",
+	"kit-focus": "专注计时：拖动分钟刻度选择时长，数字逐位弹入，开始后进入专注状态。",
+	"kit-celebration": "庆祝动效：彩屑迸发，用于达成时刻。",
+	"cassette": "磁带机卡：模拟磁带机的播放、倒带与静音，卷盘随进度转动。",
+	"radio-widget": "复古收音机：点刻度换台，播放时喇叭微微震动，红色指针滑到对应刻度。",
+	"kit-map": "地图：OpenStreetMap 真实底图，可拖动与点选地点。",
+	"sticker": "模切贴纸：选一颗飞到气泡右下角贴上，拖拽边缘或轻点撕下，每消息一张。",
+	"kit-category-picker": "分类胶囊云选择器：默认显示普通按钮，点击展开多行带彩色矢量图标的纯白圆角分类胶囊（无关闭叉号、无新建分类）。",
+	"agent-face": "AgentHead3D: 16 multi-color smooth vector-3D object avatars with elastic sticker expression transitions, natural blinking, and drag-to-rotate.",
+	"kit-typography": "排版：标题与正文的字阶。",
+	"markdown": "Markdown：TextView 能画的元素总表（标题、行内、列表、引用与告警、代码、表格、图片、公式、脚注与折叠）。",
+	"kit-kbd": "键帽：展示键盘快捷键。",
+	"kit-scroll-shadow": "滚动阴影：边缘渐隐，提示还有内容。",
+	// ---- Kit Mobile 专属（其余 m- 条目回落到同名 kit- 描述） ----
+	"m-link-button": "链接按钮：长得像按钮的链接。",
+	"m-list-group": "列表组：带分节标题的条目列表。",
+	"m-skeleton-group": "骨架组：整块内容的加载占位。",
+	"m-dialog": "对话框：居中弹出的模态卡。",
+	"m-bottom-sheet": "底部面板：从底部滑出，可拖拽调高。",
+	"m-text": "文本：不同字阶的文字样式。",
+	"m-pressable-feedback": "按压反馈：按下时轻微缩放。",
+	// ---- 卡片组件 ----
+	"create-assistant-card": "创建助理卡：动态气泡轮换展示助理形象，引导创建新助理。",
+	"login-card": "登录卡：顶部双色击掌品牌标、中部无缝跑马灯动态矢量图标与全宽胶囊登录按钮。",
+	"subscription-hub-card": "订阅应用轮盘卡：深色圆角方卡上沿弧线排列倾斜应用图标（Framer / Dribbble / Netflix / Spotify / Apple），带轻浮呼吸与点击弧线波浪动效。",
+	"todo-card": "待办卡：展示任务清单与完成状态。",
+	"countdown-card": "日期卡：倒数日 / 日期间隔 / 周数三种日期读数。",
+	"habit-card": "习惯打卡卡：展示多日打卡记录与连续天数。",
+	"timeline-card": "时间线卡：按时间节点展示里程碑与进度。",
+	"meeting-card": "会议纪要卡：展示参会人、要点与行动项。",
+	"worldclock-card": "时区对照卡：展示多城市当前时刻与工作时段。",
+	"month-card": "月历卡：按月网格展示节日与日程标记。",
+	"eta-card": "到达时刻卡：按出发时间与分段耗时推算到达时刻。",
+	"fx-card": "汇率卡：展示货币兑换金额、汇率与参考日期。",
+	"split-card": "分账 / 小费卡：按垫付账目结算，或按小费率与人数均摊。",
+	"expense-card": "记账卡：汇总消费条目与合计金额。",
+	"budget-card": "预算卡：对比各分类预算与已花金额。",
+	"loan-card": "借款卡：房贷月供与分期年化，同一笔借款的两种计息口径。",
+	"savings-card": "复利储蓄卡：按本金、月存、利率与年限计算到期价值。",
+	"unitprice-card": "比价卡：折算不同规格商品的单位价格并标出最划算项。",
+	"fuel-card": "油费卡：按里程、油耗与油价计算所需油量与费用。",
+	"salary-card": "工资卡：税后工资 / 时薪 / 加班费三种工资口径。",
+	"discount-card": "折扣满减卡：计算先折后满减的实付金额与节省额。",
+	"vat-card": "价税分离卡：按税率拆算不含税价、税额与含税价。",
+	"inflate-card": "购买力换算卡：按年通胀率折算未来或过去的等价金额。",
+	"subscription-card": "订阅账单卡：按扣费周期折算年支出与月均。",
+	"roi-card": "回本估算卡：按每月净收益推算回本时间与各年回报率。",
+	"contrast-card": "颜色对比度卡：按 WCAG 相对亮度判定 AA / AAA。",
+	"onerepmax-card": "1RM 估算卡：按 Brzycki 公式推算单次极限与训练表。",
+	"macros-card": "宏量分配卡：按热量、体重与目标拆分蛋白 / 脂肪 / 碳水。",
+	"subnet-card": "IPv4 子网卡：推算网络地址、广播地址与可用主机范围。",
+	"power-card": "电费卡：按功率、时长与电价折算耗电与电费。",
+	"parking-card": "停车费卡：按进出场时刻与费率计算停车时长与金额。",
+	"bodyfat-card": "体脂率卡：按美国海军围度公式估算体脂与脂肪量。",
+	"trip-card": "行程卡：按天切换展示行程安排与出行贴士。",
+	"recipe-card": "食谱卡：展示配料表、制作步骤与难度时长。",
+	"music-card": "音乐卡：展示当前播放曲目、歌手与进度条。",
+	"sleep-card": "睡眠周期卡：按 90 分钟周期推算建议入睡或起床时刻。",
+	"sun-card": "日出日落卡：按经纬度与 NOAA 算法推算日出日落时刻。",
+	"aqi-card": "空气质量卡：展示 AQI 分级、主要污染物浓度与建议。",
+	"age-card": "年龄生肖卡：按生日计算周岁、生肖、星座与下次生日倒数。",
+	"water-card": "饮水卡：按体重计算每日推荐饮水量与当前完成度。",
+	"distance-card": "直线距离卡：按经纬度用 Haversine 公式计算两地直线距离。",
+	"pregnancy-card": "孕周卡：按末次月经推算孕周、阶段与预产期。",
+	"idcard-card": "身份证解析卡：校验 18 位号码并解析出生日期、性别与省份。",
+	"paint-card": "材料卡：按面积折算涂料与瓷砖用量（向上取整到桶 / 箱）。",
+	"bmi-card": "健康指标卡：计算 BMI 指数、体型分级与健康体重区间。",
+	"workout-card": "训练计划卡：展示训练动作、组数次数并累加总组数。",
+	"tdee-card": "每日代谢卡：按 Mifflin-St Jeor 公式计算 BMR 与 TDEE。",
+	"burn-card": "运动消耗卡：按内置 MET 表估算运动消耗热量。",
+	"pace-card": "配速卡：计算每公里配速、平均速度与完赛预测。",
+	"caffeine-card": "咖啡因卡：按半衰期估算睡前体内残留咖啡因。",
+	"steps-card": "步数换算卡：将步数换算为里程、消耗热量与爬楼层数。",
+	"deficit-card": "热量缺口卡：按 7700 千卡/kg 估算减重所需天数与周数。",
+	"translate-card": "翻译卡：对照展示原文、译文与语言方向。",
+	"word-card": "单词卡：展示音标、词性释义、双语例句与记忆线索。",
+	"snippet-card": "代码片段卡：展示语法代码块并支持一键复制。",
+	"gitdiff-card": "代码对比卡：展示新增、删除与上下文代码行。",
+	"shortcut-card": "快捷键卡：以键帽形式展示常用快捷键与说明。",
+	"password-card": "密码卡：在本地生成指定长度与字符集的随机密码。",
+	"cron-card": "Cron 表达式卡：解析表达式并推算未来触发时刻。",
+	"qr-card": "二维码卡：在本地渲染文本或链接对应的二维码。",
+	"regex-card": "正则测试卡：对示例文本实时求值并高亮命中片段。",
+	"textstats-card": "文本统计卡：统计字符数、词数、行数、段数与阅读时长。",
+	"element-card": "化学元素卡：按原子序数查询元素符号、名称与原子量。",
+
+	"download-card": "下载时长卡：按文件大小与带宽推算理论下载耗时。",
+	"grade-card": "加权成绩卡：按各科分数与学分计算加权平均分。",
+	"target-card": "目标分数卡：反推剩余考核部分达到目标总分所需的分数。",
+	"mermaid-diagram": "Mermaid 图表：渲染流程图、时序图与状态图。",
+	"compare-card": "方案卡：多方案对比、权重决策与逐项评分三档读数。",
+	"goal-card": "目标进度卡：展示目标完成百分比、截止日期与里程碑。",
+	"palette-card": "配色卡：展示一组配色色块并支持点击复制 Hex。",
+	"chart-card": "统计图卡：以横向条形图展示各项数值对比。",
+	"convert-card": "表示卡：单位换算 / Base64 / 进制 / 中文数字 / 时间戳换算。",
+	"links-card": "链接卡：汇总可点击跳转的参考链接列表。",
+	"quote-card": "语录卡：展示引用正文、作者与出处。",
+	"pick-card": "抽签卡：在本地从候选项中随机抽取结果。",
+	"quiz-card": "测验卡：展示自测题目并支持点开查看答案。",
+	"percent-card": "百分比卡：计算部分占整体的百分比与剩余量。",
+	"ratio-card": "配比缩放卡：按主料用量等比例缩放各配料用量。",
+	"calc-card": "算式求值卡：在本地安全求值数学表达式并展示结果。",
+	"playback-card": "倍速播放卡：计算倍速播放后的实际耗时与节省时间。",
+};
+
+export interface ComponentDoc {
+	/** h1 下面的一句话描述。 */
+	description: string;
+}
+
+export const COMPONENTS: Record<string, ComponentDoc> = {};
+
+for (const [id, description] of Object.entries(KIT_DESCRIPTIONS)) {
+	COMPONENTS[id] = { description };
+}
+
+export function pageFor(id: string, label: string): DocPage {
+	// Kit Mobile 的条目缺省回落到同名 kit- 桌面条目（同一颗组件）。
+	const info = COMPONENTS[id] ?? COMPONENTS[id.replace(/^m-/, "kit-")];
+	return {
+		id,
+		title: label,
+		description: info?.description ?? label,
+		sections: [],
+	};
+}

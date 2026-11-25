@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<!-- PallyMap（高德风格地图视图）：
+     - 若注入了 PALLY_AMAP_KEY（或 state.amapKey），优先加载官方高德地图 JS API 2.0；
+     - 缺省免 Key 直接使用 vendored Leaflet 1.9.4 + 高德高分瓦片（webrd/webst）+ 内置 WGS84→GCJ-02 纠偏，
+       并复刻高德风格的缩放胶囊、图层切换、定位复原、路线描边与水滴标记。 -->
+<style>/*__LEAFLET_CSS__*/</style>
+<style>
+	html, body { margin: 0; height: 100%; background: #F2EFE9; overflow: hidden; user-select: none; -webkit-user-select: none; }
+	#map { width: 100%; height: 100%; border-radius: 18px; }
+	.leaflet-container { background: #F2EFE9; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+	.leaflet-control-zoom { display: none !important; }
+	.leaflet-control-attribution {
+		background: rgba(255, 255, 255, 0.86) !important;
+		backdrop-filter: blur(8px);
+		border-radius: 6px 0 0 0;
+		font-size: 10px !important;
+		color: rgba(0, 0, 0, 0.52) !important;
+		padding: 2px 6px !important;
+	}
+	.pally-pin { background: none; border: none; }
+	.pally-pin svg { display: block; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.28)); transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+	.pally-pin:hover svg { transform: scale(1.08); }
+	/* 高德风格悬浮控件 */
+	.amap-controls {
+		position: fixed;
+		right: 10px;
+		top: 10px;
+		z-index: 1000;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 8px;
+		pointer-events: none;
+	}
+	.amap-pill {
+		pointer-events: auto;
+		display: flex;
+		align-items: center;
+		background: rgba(255, 255, 255, 0.94);
+		backdrop-filter: blur(12px);
+		border-radius: 10px;
+		box-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+		overflow: hidden;
+	}
+	.amap-pill.vertical { flex-direction: column; }
+	.amap-btn {
+		appearance: none;
+		border: 0;
+		background: transparent;
+		color: #262626;
+		font-family: -apple-system, "PingFang SC", sans-serif;
+		font-size: 11px;
+		font-weight: 600;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		transition: background 140ms ease, color 140ms ease;
+	}
+	.amap-btn:hover { background: rgba(0, 0, 0, 0.05); }
+	.amap-btn:active { background: rgba(0, 0, 0, 0.09); }
+	.amap-btn.icon { width: 30px; height: 30px; font-size: 15px; font-weight: 500; }
+	.amap-btn.tab { height: 26px; padding: 0 9px; color: rgba(0, 0, 0, 0.55); }
+	.amap-btn.tab.active { background: #18181B; color: #FFFFFF; }
+	.amap-sep { width: 18px; height: 1px; background: rgba(0, 0, 0, 0.08); }
+	.amap-logo { display: none !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="amap-controls">
+	<div class="amap-pill" role="group" aria-label="地图图层">
+		<button id="btn-std" class="amap-btn tab active" type="button">标准</button>
+		<button id="btn-sat" class="amap-btn tab" type="button">卫星</button>
+	</div>
+	<div class="amap-pill vertical" role="group" aria-label="缩放控制">
+		<button id="btn-in" class="amap-btn icon" type="button" title="放大">+</button>
+		<div class="amap-sep"></div>
+		<button id="btn-out" class="amap-btn icon" type="button" title="缩小">−</button>
+	</div>
+	<div class="amap-pill" role="group" aria-label="回到中心">
+		<button id="btn-fit" class="amap-btn icon" type="button" title="重置视野">◎</button>
+	</div>
+</div>
+<script>__LEAFLET_JS__</script>
+<script>
+(function () {
+	"use strict";
+
+	// Rust 侧注入的可选高德 JS API 2.0 密钥（为空则走免 Key 高德高分瓦片引擎）
+	var HOST_AMAP_KEY = "__AMAP_KEY__";
+	var HOST_AMAP_SEC = "__AMAP_SECURITY_CODE__";
+
+	var post = function (msg) {
+		var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pally;
+		if (h) { h.postMessage(JSON.stringify(msg)); }
+	};
+
+	// --- WGS84 → GCJ-02 火星坐标系纠偏（仅对中国境内生效，境外坐标原样透传） ---
+	var PI = Math.PI;
+	var AXIS = 6378245.0;
+	var EE = 0.00669342162296594323;
+	function outOfChina(lat, lon) {
+		return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271;
+	}
+	function deltaLat(x, y) {
+		var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+		ret += ((20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0) / 3.0;
+		ret += ((20.0 * Math.sin(y * PI) + 40.0 * Math.sin((y / 3.0) * PI)) * 2.0) / 3.0;
+		ret += ((160.0 * Math.sin((y / 12.0) * PI) + 320.0 * Math.sin((y * PI) / 30.0)) * 2.0) / 3.0;
+		return ret;
+	}
+	function deltaLon(x, y) {
+		var ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+		ret += ((20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0) / 3.0;
+		ret += ((20.0 * Math.sin(x * PI) + 40.0 * Math.sin((x / 3.0) * PI)) * 2.0) / 3.0;
+		ret += ((150.0 * Math.sin((x / 12.0) * PI) + 300.0 * Math.sin((x / 30.0) * PI)) * 2.0) / 3.0;
+		return ret;
+	}
+	function toGcj02(lat, lon, coordSystem) {
+		if (coordSystem === "gcj02" || outOfChina(lat, lon)) return [lat, lon];
+		var dLat = deltaLat(lon - 105.0, lat - 35.0);
+		var dLon = deltaLon(lon - 105.0, lat - 35.0);
+		var radLat = (lat / 180.0) * PI;
+		var magic = Math.sin(radLat);
+		magic = 1 - EE * magic * magic;
+		var sqrtMagic = Math.sqrt(magic);
+		dLat = (dLat * 180.0) / (((AXIS * (1 - EE)) / (magic * sqrtMagic)) * PI);
+		dLon = (dLon * 180.0) / ((AXIS / sqrtMagic) * Math.cos(radLat) * PI);
+		return [lat + dLat, lon + dLon];
+	}
+
+	function pinSvg(color, idx, sel) {
+		var halo = sel ? '<circle cx="18" cy="17" r="23" fill="' + color + '" fill-opacity="0.22"/>' : "";
+		var body = '<path d="M18 45 C 15.5 36 5 29 5 17 A 13 13 0 0 1 31 17 C 31 29 20.5 36 18 45 Z" fill="' + color + '" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>';
+		var num = '<text x="18" y="21" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">' + idx + "</text>";
+		return '<svg width="36" height="46" viewBox="0 0 36 46">' + halo + body + num + "</svg>";
+	}
+
+	// --- 引擎 A：Leaflet + 高德高分栅格瓦片（免 Key 开箱即用） ---
+	var currentLayer = "standard";
+	var lastState = null;
+	var lastView = "";
+	var amapInstance = null;
+	var amapMarkers = [];
+	var amapPolylines = [];
+	var amapSatLayer = null;
+	var amapRoadLayer = null;
+
+	var map = L.map("map", {
+		zoomControl: false,
+		attributionControl: true,
+		zoomSnap: 0.25,
+		wheelPxPerZoomLevel: 120,
+	});
+	map.attributionControl.setPrefix(false);
+
+	var tileStandard = L.tileLayer(
+		"https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=7&x={x}&y={y}&z={z}",
+		{ subdomains: ["1", "2", "3", "4"], maxZoom: 18, minZoom: 3, attribution: "© 高德地图" }
+	);
+	var tileSatBase = L.tileLayer(
+		"https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}",
+		{ subdomains: ["1", "2", "3", "4"], maxZoom: 18, minZoom: 3, attribution: "© 高德地图" }
+	);
+	var tileSatLabels = L.tileLayer(
+		"https://webst0{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}",
+		{ subdomains: ["1", "2", "3", "4"], maxZoom: 18, minZoom: 3 }
+	);
+	var tileOsm = L.tileLayer(
+		"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+		{ maxZoom: 19, attribution: "© OpenStreetMap contributors" }
+	);
+
+	tileStandard.addTo(map);
+
+	var markerLayer = null;
+	var routeGlow = null;
+	var routeLine = null;
+
+	function applyLeafletLayer(mode, provider) {
+		[tileStandard, tileSatBase, tileSatLabels, tileOsm].forEach(function (l) {
+			if (map.hasLayer(l)) map.removeLayer(l);
+		});
+		if (provider === "osm") {
+			tileOsm.addTo(map);
+			return;
+		}
+		if (mode === "satellite") {
+			tileSatBase.addTo(map);
+			tileSatLabels.addTo(map);
+		} else {
+			tileStandard.addTo(map);
+		}
+	}
+
+	function setLayerMode(mode) {
+		currentLayer = mode;
+		document.getElementById("btn-std").className = "amap-btn tab" + (mode === "standard" ? " active" : "");
+		document.getElementById("btn-sat").className = "amap-btn tab" + (mode === "satellite" ? " active" : "");
+		if (amapInstance && window.AMap) {
+			if (mode === "satellite") {
+				if (!amapSatLayer) amapSatLayer = new window.AMap.TileLayer.Satellite();
+				if (!amapRoadLayer) amapRoadLayer = new window.AMap.TileLayer.RoadNet();
+				amapInstance.add([amapSatLayer, amapRoadLayer]);
+			} else {
+				if (amapSatLayer) amapInstance.remove(amapSatLayer);
+				if (amapRoadLayer) amapInstance.remove(amapRoadLayer);
+			}
+		} else {
+			applyLeafletLayer(mode, lastState && lastState.provider);
+		}
+	}
+
+	function renderLeaflet(state) {
+		var list = state.markers || [];
+		var provider = state.provider || "amap";
+		var useGcj = provider !== "osm";
+		applyLeafletLayer(currentLayer, provider);
+
+		if (routeGlow) { map.removeLayer(routeGlow); routeGlow = null; }
+		if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+		if (state.route && list.length > 1) {
+			var pts = list.map(function (m) {
+				return useGcj ? toGcj02(m.lat, m.lon, state.coordSystem) : [m.lat, m.lon];
+			});
+			routeGlow = L.polyline(pts, { color: state.routeColor || "#0285FF", weight: 9, opacity: 0.22, interactive: false }).addTo(map);
+			routeLine = L.polyline(pts, { color: state.routeColor || "#0285FF", weight: 4, opacity: 0.96, interactive: false }).addTo(map);
+		}
+
+		if (markerLayer) { map.removeLayer(markerLayer); }
+		markerLayer = L.layerGroup(list.map(function (m, i) {
+			var sel = state.activeId === m.id;
+			var pt = useGcj ? toGcj02(m.lat, m.lon, state.coordSystem) : [m.lat, m.lon];
+			var icon = L.divIcon({
+				className: "pally-pin",
+				html: pinSvg(m.color || "#0285FF", i + 1, sel),
+				iconSize: [36, 46],
+				iconAnchor: [18, 45],
+			});
+			return L.marker(pt, {
+				icon: icon,
+				keyboard: false,
+				zIndexOffset: sel ? 1000 : 0,
+			}).on("click", function () { post({ type: "select", marker: m }); });
+		})).addTo(map);
+
+		var view = JSON.stringify([state.center, state.zoom, provider]);
+		if (state.center && view !== lastView) {
+			lastView = view;
+			var c = useGcj ? toGcj02(state.center.lat, state.center.lon, state.coordSystem) : [state.center.lat, state.center.lon];
+			map.setView(c, state.zoom || 12, { animate: false });
+		}
+	}
+
+	// --- 引擎 B：官方高德 JS API 2.0（提供 Key 时自动升级启用） ---
+	function renderAMap(state) {
+		if (!amapInstance || !window.AMap) return;
+		var list = state.markers || [];
+		amapMarkers.forEach(function (mk) { amapInstance.remove(mk); });
+		amapPolylines.forEach(function (pl) { amapInstance.remove(pl); });
+		amapMarkers = [];
+		amapPolylines = [];
+
+		if (state.route && list.length > 1) {
+			var path = list.map(function (m) {
+				var pt = toGcj02(m.lat, m.lon, state.coordSystem);
+				return [pt[1], pt[0]];
+			});
+			var glow = new window.AMap.Polyline({
+				path: path,
+				strokeColor: state.routeColor || "#0285FF",
+				strokeWeight: 9,
+				strokeOpacity: 0.22,
+				lineJoin: "round",
+				lineCap: "round",
+			});
+			var line = new window.AMap.Polyline({
+				path: path,
+				strokeColor: state.routeColor || "#0285FF",
+				strokeWeight: 4,
+				strokeOpacity: 0.96,
+				lineJoin: "round",
+				lineCap: "round",
+				showDir: true,
+			});
+			amapInstance.add([glow, line]);
+			amapPolylines.push(glow, line);
+		}
+
+		list.forEach(function (m, i) {
+			var sel = state.activeId === m.id;
+			var pt = toGcj02(m.lat, m.lon, state.coordSystem);
+			var mk = new window.AMap.Marker({
+				position: [pt[1], pt[0]],
+				content: '<div class="pally-pin">' + pinSvg(m.color || "#0285FF", i + 1, sel) + "</div>",
+				offset: new window.AMap.Pixel(-18, -45),
+				zIndex: sel ? 200 : 100,
+			});
+			mk.on("click", function () { post({ type: "select", marker: m }); });
+			amapInstance.add(mk);
+			amapMarkers.push(mk);
+		});
+
+		var view = JSON.stringify([state.center, state.zoom]);
+		if (state.center && view !== lastView) {
+			lastView = view;
+			var c = toGcj02(state.center.lat, state.center.lon, state.coordSystem);
+			amapInstance.setZoomAndCenter(state.zoom || 12, [c[1], c[0]], true);
+		}
+	}
+
+	var amapBooting = false;
+	function maybeUpgradeToAMap(key, sec) {
+		if (!key || amapBooting || amapInstance) return;
+		amapBooting = true;
+		if (sec) window._AMapSecurityConfig = { securityJsCode: sec };
+		var s = document.createElement("script");
+		s.src = "https://webapi.amap.com/maps?v=2.0&key=" + encodeURIComponent(key);
+		s.onload = function () {
+			if (!window.AMap) return;
+			try { map.remove(); } catch (_) {}
+			amapInstance = new window.AMap.Map("map", {
+				zoom: (lastState && lastState.zoom) || 12,
+				viewMode: "2D",
+				resizeEnable: true,
+			});
+			setLayerMode(currentLayer);
+			if (lastState) { lastView = ""; renderAMap(lastState); }
+		};
+		document.head.appendChild(s);
+	}
+
+	// 绑定悬浮控件事件
+	document.getElementById("btn-std").addEventListener("click", function () { setLayerMode("standard"); });
+	document.getElementById("btn-sat").addEventListener("click", function () { setLayerMode("satellite"); });
+	document.getElementById("btn-in").addEventListener("click", function () {
+		if (amapInstance) amapInstance.zoomIn();
+		else map.zoomIn();
+	});
+	document.getElementById("btn-out").addEventListener("click", function () {
+		if (amapInstance) amapInstance.zoomOut();
+		else map.zoomOut();
+	});
+	document.getElementById("btn-fit").addEventListener("click", function () {
+		if (!lastState || !lastState.center) return;
+		var useGcj = (lastState.provider || "amap") !== "osm";
+		var c = useGcj ? toGcj02(lastState.center.lat, lastState.center.lon, lastState.coordSystem) : [lastState.center.lat, lastState.center.lon];
+		if (amapInstance) amapInstance.setZoomAndCenter(lastState.zoom || 12, [c[1], c[0]], false);
+		else map.setView(c, lastState.zoom || 12, { animate: true });
+	});
+
+	window.pallyRender = function (state) {
+		state = state || {};
+		lastState = state;
+		if (state.mapStyle === "satellite" || state.mapStyle === "standard") {
+			if (state.mapStyle !== currentLayer) setLayerMode(state.mapStyle);
+		}
+		var key = state.amapKey || HOST_AMAP_KEY;
+		var sec = state.amapSecurityCode || HOST_AMAP_SEC;
+		if (key && (state.provider || "amap") === "amap") {
+			maybeUpgradeToAMap(key, sec);
+		}
+		if (amapInstance) renderAMap(state);
+		else renderLeaflet(state);
+	};
+
+	if (HOST_AMAP_KEY) maybeUpgradeToAMap(HOST_AMAP_KEY, HOST_AMAP_SEC);
+	post({ type: "ready" });
+})();
+</script>
+</body>
+</html>

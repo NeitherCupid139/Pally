@@ -1,0 +1,7 @@
+{
+  "clipboard": true,
+  "speech": true,
+  "network": {
+    "hosts": ["images.unsplash.com", "tile.openstreetmap.org"]
+  }
+}

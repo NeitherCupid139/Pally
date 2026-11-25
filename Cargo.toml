@@ -1,0 +1,37 @@
+# Pally —— 顶层 Cargo workspace
+#
+# members 只有 `apps/cli`（业务层）与 `apps/desktop`（macOS 宿主壳）：两个 Rust
+# crate 共享同一份依赖锁与 target/。`shared/ui`、`apps/gallery` 是 NSH TSX（不归
+# Cargo 管），`apps/server` 是 TS（Bun），`apps/mobile` 是 Swift。
+#
+# release profile 收在 workspace 级：原先两个 crate 各留一份逐字相同的
+# `[profile.release]`，只会在 workspace 里重复（cargo 要求 profile 定义在
+# workspace 根，成员里的会被忽略并告警）。
+
+[workspace]
+resolver = "2"
+members = ["apps/cli", "apps/desktop"]
+
+[workspace.package]
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+# 开发模式下让依赖（nsh-engine / nsh-platform-macos / QuickJS / Yoga）全速运行，
+# 消除未优化 debug 构建带来的界面渲染与脚本执行卡顿。
+[profile.dev.package."*"]
+opt-level = 3
+
+# imap 2.4 的依赖约束是 imap-proto ^0.10，而 0.10.2 的 nom 宏尾分号会触发
+# Rust future-incompat（上游 0.11 重写后才消失）。补丁只去掉宏体分号，
+# 接口与行为不变；说明见 vendor/imap-proto/README.md。
+[patch.crates-io]
+imap-proto = { path = "vendor/imap-proto" }
+

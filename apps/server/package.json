@@ -1,0 +1,20 @@
+{
+  "name": "pally-server",
+  "private": true,
+  "description": "Pally 中转层（控制面 + 数据面）。P0.12 只交付控制面骨架（契约同形），不承载任何本地路径。",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types --env-interface RelayEnv",
+    "check": "wrangler types --env-interface RelayEnv && tsc --noEmit"
+  },
+  "dependencies": {
+    "better-auth": "^1.7.15",
+    "hono": "^4"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "wrangler": "^4"
+  },
+  "packageManager": "bun@1.4.4"
+}

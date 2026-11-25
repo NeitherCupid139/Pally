@@ -1,0 +1,111 @@
+# Pally 持续集成门禁。
+#
+# 分工：本地只留一条 `cargo test` 快速反馈；**全量门禁跑在这里**——
+# 格式、lint、单元/集成/契约测试、TSX 类型与界面逻辑、server 类型与本机冒烟。
+#
+# 平台：本仓库只交付 macOS 桌面端，所以门禁只在 CircleCI 的 macOS
+# 执行环境上跑（macOS 额度紧张，因此收成单个 job 顺序执行，不并行开多台）。
+# 不设 Linux job：`apps/desktop` 依赖 `nsh-platform-macos`（AppKit），
+# `nsh` 的 Linux 运行时还要 GTK4 + webkitgtk-6.0——容器里都装不齐。
+#
+# 触发：仅 `main` 与 PR。推 `main` 由 GitHub App 触发器决定（见 docs/TESTING.md §4.3），
+# 这里再用 workflow 级表达式挡一道：非 main 的 push 与 tag 都不跑。
+# `pipeline.event.name` 在 GitHub App 下取值 `push` / `pull_request` / `api`；
+# 若触发器同时监听 push 与 PR，引用 PR 专属字段时必须显式带上
+# `pipeline.event.name == "pull_request"` 条件（CircleCI 官方要求）。
+version: 2.1
+
+executors:
+  macos:
+    macos:
+      xcode: "16.4.0"
+    resource_class: m4pro.medium
+
+commands:
+  # NSH（NSH 宿主壳的 TSX 引擎）：版本锁在仓库根 `.nsh-version`，与
+  # `apps/desktop` / `apps/cli` 的 nsh-* 依赖必须同版（ADR-0011）。
+  install-nsh:
+    steps:
+      - run:
+          name: 安装 nsh（版本取自 .nsh-version）
+          command: |
+            set -e
+            curl -fsSL https://nsh.dev/install.sh | NSH_VERSION="v$(cat .nsh-version)" sh
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+
+  # Bun：版本与 apps/server/package.json 的 packageManager 字段一致。
+  install-bun:
+    steps:
+      - run:
+          name: 安装 Bun 1.4.4
+          command: |
+            set -e
+            curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
+            echo 'export PATH="$HOME/.bun/bin:$PATH"' >> "$BASH_ENV"
+
+  # 缓存 cargo 依赖与构建产物。key 随 Cargo.lock 变，锁文件没动就复用。
+  restore-cargo:
+    steps:
+      - restore_cache:
+          keys:
+            - cargo-v1-{{ checksum "Cargo.lock" }}
+            - cargo-v1-
+
+jobs:
+  gate:
+    executor: macos
+    steps:
+      - checkout
+      - install-nsh
+      - install-bun
+      - restore-cargo
+      - run:
+          name: 预热 cargo 依赖（含 git 依赖 octet）
+          command: cargo fetch --locked
+      - run:
+          name: 格式检查
+          command: cargo fmt --all --check
+      - run:
+          name: lint（警告即失败）
+          command: cargo clippy --workspace --all-targets -- -D warnings
+      - run:
+          name: 测试（单元 + 集成 + 契约 + 快照 + 桌面壳）
+          command: cargo test --workspace
+      - run:
+          name: TSX 类型与类名校验
+          command: |
+            set -e
+            cd shared/ui
+            nsh check App.tsx
+            nsh check DevApp.tsx
+      - run:
+          name: 界面逻辑测试（headless）
+          command: |
+            set -e
+            cd shared/ui
+            nsh test tests/ui.test.tsx
+      - run:
+          name: server 类型检查
+          command: |
+            set -e
+            cd apps/server
+            bun install --frozen-lockfile
+            bun run check
+      - run:
+          name: server 本机端到端冒烟（D1 + DO + 路由）
+          command: |
+            set -e
+            cd apps/server
+            ./scripts/smoke-local.sh
+      - save_cache:
+          key: cargo-v1-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target
+
+workflows:
+  gate:
+    when: pipeline.git.branch == "main" or pipeline.event.name == "pull_request"
+    jobs:
+      - gate

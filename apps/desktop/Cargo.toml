@@ -1,0 +1,123 @@
+[package]
+name = "pally-desktop"
+version = "0.3.1"
+edition = "2021"
+description = "Pally 桌面宿主壳（macOS）：嵌入 NSH AppView，零业务逻辑"
+publish = false
+
+[features]
+# 开发模式：`cargo run --features dev-ui` + `PALLY_DEV_UI=1` 时，界面改由
+# `nsh dev --server-only` 推送热更新（TSX 改完即生效，不再重编壳）。
+# 默认关：release 二进制不带开发宿主客户端，与线上包保持同一依赖面。
+dev-ui = ["nsh-platform-macos/dev"]
+
+[dependencies]
+nsh-engine = "=0.7.0"
+nsh-platform-macos = "=0.7.0"
+# 壳跑的是 TSX 模块：`nsh-platform-macos` 0.6.0+ 的默认 UI 集只含 `nsh/base` 的
+# core 部分（纯 Rust app 的瘦身默认值）。要自己把整份 `nsh/base` 交给
+# `set_ui_sets`，所以得能直接调 `nsh_base::registry()`。版本与另两个 nsh 依赖
+# 严格对齐（ADR-0011）。
+nsh-base = "=0.7.0"
+# 0.7.0 起 Speech 迁入官方 nshm 模块 `nsh-extra`（`kit-voice.tsx` 从 `"nsh-extra"` 导入）。
+nsh-extra = { version = "=0.7.0", features = ["speech"] }
+objc2 = "0.6"
+# 标题栏空工具栏（`NSToolbar`）在 nsh 自身的 feature 集之外：直接引同版本
+# objc2-app-kit 补这个 feature（cargo 的 feature 是加法，两处声明合并）。
+# 2026-10-27 宿主原生组件撤销后，玻璃 / 开关 / 搜索框 / 图片视图 / 字体度量
+# 那批 feature 一并删掉——壳里只剩窗口与原生面板。
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+	"std",
+	"block2",
+	"NSEvent",
+	"NSToolbar",
+	"NSButton",
+	"NSDockTile",
+	"NSImage",
+	"NSImageView",
+	"NSCell",
+	"NSOpenPanel",
+	"NSSavePanel",
+	"NSRunningApplication",
+	"NSStatusBar",
+	"NSStatusBarButton",
+	"NSStatusItem",
+	"NSWorkspace",
+	"NSWindow",
+	"objc2-core-foundation",
+] }
+objc2-core-foundation = "0.3.2"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+	"std",
+	"NSString",
+	"NSURL",
+	"NSDictionary",
+	"NSValue",
+	"NSError",
+	"NSArray",
+	"NSBundle",
+	"NSDate",
+	"NSUserDefaults",
+] }
+# 位置（ADR-0043）：CLI 的 `location_current` 工具落请求，壳用 CoreLocation
+# 取一次位经原生专用端点回传（`location.rs`）。与 `objc2-app-kit 0.3.2` 同代，
+# 共享同一个 objc2 0.6。
+objc2-core-location = { version = "=0.3.2", default-features = false, features = [
+	"std",
+	"CLLocation",
+	"CLLocationManager",
+	"CLLocationManagerDelegate",
+] }
+# 宿主侧预览窗口（`preview.rs`）：任务产物的 HTML 走**宿主原生** WKWebView，
+# 模块侧不授予 `webview` 能力（`shared/host-capabilities.json` 不动）。
+# 2026-11-08 加 `mapview.rs`（ADR-0026）：地图卡也走宿主 WKWebView，
+# 页面是壳内 vendored 资源，边界同预览（不碰 loopback / 密钥）。
+# 只开后缀用得到的 feature，`default-features = false`：默认集会拉
+# DOM / WebViewLegacy / objc2-javascript-core 一整片（宿主一个都用不上）。
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+	"std",
+	"block2",
+	"objc2-app-kit",
+	"objc2-core-foundation",
+	"WKNavigation",
+	"WKNavigationAction",
+	"WKNavigationDelegate",
+	"WKScriptMessage",
+	"WKScriptMessageHandler",
+	"WKUserContentController",
+	"WKWebView",
+	"WKWebViewConfiguration",
+] }
+# 预览窗口的导航决策块（`WKNavigationDelegate` 的 decisionHandler 是 block2
+# 的 `DynBlock`）：与 objc2-web-kit 的 `block2` 依赖同版本（>=0.6.1, <0.8）。
+block2 = "0.6"
+dispatch2 = "0.3"
+serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+# 云端回退的帧加密（`relay_e2e.rs`）：与 CLI 同栈，三个依赖都已在依赖树里
+# （aes-gcm / base64 由 CLI 使用，getrandom 由 uuid 使用），不新增 C 依赖。
+aes-gcm = "0.10"
+base64 = "0.22"
+hex = "0.4"
+getrandom = "0.2"
+libc = "0.2"
+# 原生通知（ADR-0024 之后的桌面宿主能力）：待审批 / 任务中断 / 终态。
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = [
+	"UNUserNotificationCenter",
+	"UNNotification",
+	"UNNotificationContent",
+	"UNNotificationRequest",
+	"UNNotificationResponse",
+	"UNNotificationSound",
+	"UNNotificationTrigger",
+	"block2",
+] }
+
+[[bin]]
+name = "pally-desktop"
+path = "src/main.rs"
+
+# build.rs 读 `shared/ui/nsh.json` 的 app id（日志目录要它）。只解析一个字段，
+# 不为它引入整套 serde derive。
+[build-dependencies]
+serde_json = "1"

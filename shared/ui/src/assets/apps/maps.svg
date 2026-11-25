@@ -1,0 +1,46 @@
+<svg viewBox="0 0 100 100" width="100" height="100" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="map-clip">
+      <rect width="100" height="100" rx="22.5" />
+    </clipPath>
+    <filter id="pin-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="3.5" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#map-clip)">
+    <!-- Base map color (light gray/beige ground) -->
+    <rect width="100" height="100" fill="#F4F1EA" />
+
+    <!-- Green park area -->
+    <path d="M0 0 L45 0 L30 55 L0 40 Z" fill="#D2E8D4" />
+    <path d="M70 70 L100 50 L100 100 L55 100 Z" fill="#D2E8D4" />
+
+    <!-- Blue water corner -->
+    <path d="M0 75 Q 25 80 40 100 L0 100 Z" fill="#C5E0FB" />
+
+    <!-- Major highway (orange/gold) -->
+    <path d="M-10 25 Q 35 45 75 10 L110 5" fill="none" stroke="#FFA726" stroke-width="7" stroke-linecap="round" />
+    <path d="M-10 25 Q 35 45 75 10 L110 5" fill="none" stroke="#FFE082" stroke-width="5" stroke-linecap="round" />
+
+    <!-- Secondary road (white) -->
+    <path d="M20 110 L65 -10" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" />
+    <path d="M15 45 L95 85" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+
+    <!-- Location Pin -->
+    <g filter="url(#pin-shadow)">
+      <path
+        d="M50 22
+           C41.7 22 35 28.7 35 37
+           C35 47 50 64 50 64
+           C50 64 65 47 65 37
+           C65 28.7 58.3 22 50 22 Z"
+        fill="#FF3B30"
+      />
+      <circle cx="50" cy="36" r="5" fill="#FFFFFF" />
+    </g>
+  </g>
+
+  <!-- Border -->
+  <rect width="100" height="100" rx="22.5" fill="none" stroke="rgba(0,0,0,0.08)" stroke-width="1" />
+</svg>

@@ -1,0 +1,33 @@
+{
+  "name": "Pally",
+  "id": "dev.pally.app",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "clipboard": true,
+    "speech": true,
+    "application": true,
+    "network": {
+      "hosts": [
+        "images.unsplash.com",
+        "tile.openstreetmap.org",
+        "webrd01.is.autonavi.com",
+        "webrd02.is.autonavi.com",
+        "webrd03.is.autonavi.com",
+        "webrd04.is.autonavi.com",
+        "webst01.is.autonavi.com",
+        "webst02.is.autonavi.com",
+        "webst03.is.autonavi.com",
+        "webst04.is.autonavi.com"
+      ]
+    }
+  },
+  "dependencies": {
+    "nsh-extra": {
+      "version": "^0.7.0",
+      "features": [
+        "speech"
+      ]
+    }
+  }
+}

@@ -1,0 +1,68 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+target/
+target-*/
+*.log
+.wrangler/
+worker-configuration.d.ts
+
+# 前端缓存
+.vite/
+.turbo/
+.next/
+.cache/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.zcode/
+
+# 本地环境与密钥（不得入库）
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.secret
+keys/
+*.key
+*.p12
+*.mobileprovision
+*.jks
+*.keystore
+
+# 构建与快照产物
+*.tar.gz
+*.zip
+*.ipa
+*.apk
+*.app/
+*.dmg
+*.wasm.map
+
+# 临时
+tmp/
+.tmp/
+.mimosa/
+.work/
+
+# 本地工具目录（video-agent 插件缓存路径）
+.video_agent/
+
+# nsh 生成物（构建/类型声明）
+.nsh/
+# 桌面壳构建期从 shared/ui 产物复制的资源目录（build.rs 生成）
+apps/desktop/assets/
+# Sparkle framework / 签名工具（scripts/fetch-sparkle.sh 下载，不入库）
+apps/desktop/vendor/
+.freebuff/
+
+# Craft 应用（模型现写的小应用落在 <work_dir>/craft/；ADR-0037）
+# 只在工作区恰好是仓库根时命中——产物是构建生成的，不入库。
+/craft/

@@ -1,0 +1,92 @@
+name: Pally
+options:
+  bundleIdPrefix: dev.pally
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Pally:
+    type: application
+    platform: iOS
+    sources:
+      # 宿主自己的 Swift 代码；Pally/nsh（生成的模块资源）单独作为 folder reference
+      - path: Pally
+        excludes: ["nsh", "nsh-gallery"]
+      - path: Pally/nsh
+        type: folder
+        buildPhase: resources
+      # Layer 3 组件画廊的 bundle（scripts/sync.sh 生成）
+      - path: Pally/nsh-gallery
+        type: folder
+        buildPhase: resources
+      # 签名下发信任材料（P1.9；根公钥 + 吊销清单，空数组 = 不信任下发包）
+      - path: Trust
+        type: folder
+        buildPhase: resources
+    dependencies:
+      # NativeShell.xcframework 是静态框架：Do Not Embed（scripts/sync.sh 准备）
+      - framework: Frameworks/NativeShell.xcframework
+        embed: false
+    info:
+      path: Pally/Info.plist
+      properties:
+        CFBundleDisplayName: Pally
+        # iOS 26/27 起必须采用 UIScene 生命周期（否则 runtime issue → SIGTRAP）。
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        # P0.11：R3 二次认证用设备原生认证（LocalAuthentication）。
+        NSFaceIDUsageDescription: 用于确认高风险操作（审批）。
+        # P1.12「心情 ← HRV」：读取心率变异性样本做个人状态参考。
+        NSHealthShareUsageDescription: 读取心率变异性（HRV）样本，在 Pally 里提供状态参考；数据只发往你自己的 Pally。
+        # ADR-0043：助理需要时取一次当前位置（`location_current` 工具）。
+        NSLocationWhenInUseUsageDescription: 用于在助理需要时取一次当前位置（天气 / 附近 / 路线等）；坐标只发给你自己的 Pally。
+        # 语音输入：使用系统麦克风与语音识别将语音转为对话文字。
+        NSMicrophoneUsageDescription: 用于语音输入，将你说的话转为文字发送给助理。
+        NSSpeechRecognitionUsageDescription: 用于语音输入，通过系统语音识别将你说的话转为文字。
+        # 本地预览：agent dev server 只走 loopback 明文 http（127.0.0.1 / ::1），
+        # 用 ATS 的本地网络豁免放行；不放开任意 http 明文。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+
+  # 跨端 UI 自动化（TESTING.md「跨端 UI 层」）：在模拟器上真实点验，
+  # 把「人工视觉验收」变成可重复的断言的**补充**（不替代人眼）。
+  PallyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PallyUITests
+    dependencies:
+      - target: Pally
+    settings:
+      base:
+        TEST_TARGET_NAME: Pally
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pally.PallyUITests
+schemes:
+  Pally:
+    build:
+      targets:
+        Pally: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PallyUITests
