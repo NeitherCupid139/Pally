@@ -1,11 +1,11 @@
-// trace-rows —— CLI 审计事件 → 轨迹行数据（纯数据，无 JSX）。
+// trace-rows —— CLI 审计事件 → 轨迹行数据与执行汇总（纯数据，无 JSX）。
 //
 // 唯一视图：`thinkingRows` → `ThinkingTrace`（任务详情页的执行过程）。
-// 只展示用户能直接看懂的步骤：开始处理、调用了什么工具、调用了哪张卡片、哪一步在等确认。
-// 去掉内部编码、工具原始 ID、bot 前缀与原始 JSON 围栏，避免界面出现乱码或技术噪音。
+// 完整保留思考过程、工具调用目标、执行明细、耗时与时间戳，帮助用户清晰追踪助理干了什么；
+// 同时剥离内部 `bot:<id>:` 前缀与原始 JSON 围栏，避免界面出现技术噪音。
 
 import type { IconsName } from "../../../components/src/Icons"
-import type { ThinkingRow } from "../../../components/src/kit/kit-thinking"
+import type { ThinkingRow, ToolChipDetail } from "../../../components/src/kit/kit-thinking"
 import type { CardView, Message } from "../data"
 
 /** `audit.list` 的 EventView（与桥 `TaskDetail.events` 同形）。 */
@@ -22,14 +22,14 @@ export const TOOL_LABELS: Record<string, { title: string; icon: IconsName }> = {
 	bash: { title: "运行命令", icon: "terminal" },
 	read: { title: "读取文件", icon: "file" },
 	write: { title: "写入文件", icon: "file" },
-	edit: { title: "编辑文件", icon: "file" },
+	edit: { title: "编辑文件", icon: "pencil" },
 	grep: { title: "搜索内容", icon: "search" },
 	find: { title: "查找文件", icon: "search" },
 	ls: { title: "查看目录", icon: "list-checks" },
 	search: { title: "搜索信息", icon: "search" },
 	web_search: { title: "搜索网页", icon: "search" },
 	fetch: { title: "获取网页", icon: "globe" },
-	time: { title: "查询时间", icon: "sparkles" },
+	time: { title: "查询时间", icon: "clock" },
 	calc: { title: "计算数据", icon: "sparkles" },
 	weather: { title: "查询天气", icon: "sparkles" },
 	maps_search: { title: "搜索地点", icon: "map-pin" },
@@ -45,14 +45,14 @@ export const TOOL_LABELS: Record<string, { title: string; icon: IconsName }> = {
 	list_agents: { title: "查看子任务", icon: "list-checks" },
 	interrupt_agent: { title: "中止子任务", icon: "x" },
 	location_current: { title: "获取当前位置", icon: "map-pin" },
-	mail_list: { title: "查看邮件", icon: "message-circle" },
-	mail_read: { title: "读取邮件", icon: "message-circle" },
-	mail_send: { title: "发送邮件", icon: "message-circle" },
+	mail_list: { title: "查看邮件", icon: "mail" },
+	mail_read: { title: "读取邮件", icon: "mail" },
+	mail_send: { title: "发送邮件", icon: "mail" },
 	notes_list: { title: "查看备忘", icon: "clipboard" },
 	reminders_list: { title: "查看提醒事项", icon: "clipboard" },
 	reminder_add: { title: "新建提醒事项", icon: "clipboard" },
-	calendar_today: { title: "查看日程", icon: "clipboard" },
-	calendar_add: { title: "新建日程", icon: "clipboard" },
+	calendar_today: { title: "查看日程", icon: "calendar" },
+	calendar_add: { title: "新建日程", icon: "calendar" },
 	music_now_playing: { title: "查看正在播放", icon: "sparkles" },
 	photos_recent: { title: "查看照片", icon: "file" },
 	spend_log: { title: "记录账目", icon: "clipboard" },
@@ -71,7 +71,6 @@ function normalizeToolKey(tool: string): string {
 /** 工具名 → 用户看得懂的动作名 + 行首图标（不暴露原始编码）。 */
 export function toolMeta(tool: string): { title: string; sub?: string; icon: IconsName; mcp: boolean } {
 	if (tool.startsWith("mcp__")) {
-		// `mcp__<server>__<tool>`：server 与 tool 都折成可读文案，不露出下划线编码。
 		const rest = tool.slice(5)
 		const cut = rest.indexOf("__")
 		const server = cut >= 0 ? rest.slice(0, cut) : rest
@@ -94,33 +93,33 @@ export function toolMeta(tool: string): { title: string; sub?: string; icon: Ico
 
 /** 审批卡的用户视角文案：告诉用户助理要做什么，不暴露 action / risk 编码。 */
 export function approvalIntent(action: string, resource: string): string {
-  const key = action.trim().toLowerCase()
-  const labels: Record<string, string> = {
-    "fs.write": "写入文件",
-    "fs.edit": "编辑文件",
-    "shell.exec": "运行命令",
-    "web.fetch": "联网获取信息",
-    "connector.write": "修改连接应用",
-    "mcp.call": "调用外部工具",
-    "agent.delegate": "委派子任务",
-    "net.share": "对外分享",
-    "federation.send": "向其他 Bot 发送消息",
-    "calendar.write": "修改日程",
-    "mail.send": "发送邮件",
-    "memory.write": "更新记忆",
-    "soul.write": "更新人格底稿",
-    "project.write": "更新项目上下文",
-    "key.set": "修改本机密钥",
-    "key.clear": "清除本机密钥",
-    "device.register": "注册设备",
-    "device.revoke": "撤销设备",
-    "approval.decide": "处理审批",
-    "grant.upsert": "授予权限",
-    "payment.checkout": "发起支付",
-    "federation.grant": "授权跨 Bot 共享",
-  }
-  const label = labels[key] ?? toolMeta(action).title
-  return `助理要${label}${resource ? `：${resource}` : ""}`
+	const key = action.trim().toLowerCase()
+	const labels: Record<string, string> = {
+		"fs.write": "写入文件",
+		"fs.edit": "编辑文件",
+		"shell.exec": "运行命令",
+		"web.fetch": "联网获取信息",
+		"connector.write": "修改连接应用",
+		"mcp.call": "调用外部工具",
+		"agent.delegate": "委派子任务",
+		"net.share": "对外分享",
+		"federation.send": "向其他 Bot 发送消息",
+		"calendar.write": "修改日程",
+		"mail.send": "发送邮件",
+		"memory.write": "更新记忆",
+		"soul.write": "更新人格底稿",
+		"project.write": "更新项目上下文",
+		"key.set": "修改本机密钥",
+		"key.clear": "清除本机密钥",
+		"device.register": "注册设备",
+		"device.revoke": "撤销设备",
+		"approval.decide": "处理审批",
+		"grant.upsert": "授予权限",
+		"payment.checkout": "发起支付",
+		"federation.grant": "授权跨 Bot 共享",
+	}
+	const label = labels[key] ?? toolMeta(action).title
+	return `助理要${label}${resource ? `：${resource}` : ""}`
 }
 
 /** 清理助理过程消息中的代码/卡片围栏与内部前缀，仅保留可读自然语言。 */
@@ -129,73 +128,213 @@ function sanitizePreview(raw: string): string {
 		.replace(/```[\s\S]*?```/g, "")
 		.replace(/^bot:[^:\s]+:(?:\[steer\]:)?/i, "")
 		.trim()
-	// 纯 JSON 或编码串不展示在步骤里
 	if (!cleaned || (cleaned.startsWith("{") && cleaned.endsWith("}"))) return ""
 	return cleaned
 }
 
 const payload = (e: TraceEvent) => (e.payload ?? {}) as Record<string, unknown>
-const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback)
+const str = (v: unknown, fallback = "") => (typeof v === "string" ? v.trim() : fallback)
 
-/** 事件流 → 轨迹行；工具开始 / 完成（与审批请求 / 决定）合并成一行，不展示原始工具编码。 */
+/** 时间戳（毫秒）→ `HH:MM` 或 `HH:MM:SS`。 */
+function shortClock(ms?: number): string | undefined {
+	if (!ms || !Number.isFinite(ms) || ms <= 0) return undefined
+	const d = new Date(ms)
+	const hh = String(d.getHours()).padStart(2, "0")
+	const mm = String(d.getMinutes()).padStart(2, "0")
+	return `${hh}:${mm}`
+}
+
+/** 毫秒耗时 → 可读短文案（`<1s` 报 ms，`<60s` 报秒，`>=60s` 报分秒）。 */
+export function formatDurationMs(ms?: number): string | undefined {
+	if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return undefined
+	if (ms < 1000) return `${Math.round(ms)}ms`
+	const sec = ms / 1000
+	if (sec < 60) return `${sec >= 10 ? Math.round(sec) : sec.toFixed(1)}s`
+	const m = Math.floor(sec / 60)
+	const rem = Math.round(sec % 60)
+	return rem > 0 ? `${m}分${rem}秒` : `${m}分钟`
+}
+
+/** 从工具事件 payload 提取展示在 chip 里的目标对象（文件名 / 查询词 / 命令 / 资源）。 */
+function extractToolTarget(p: Record<string, unknown>, fallbackSub?: string): string | undefined {
+	const keys = ["target", "path", "file", "query", "command", "url", "resource", "scope", "title"]
+	for (const k of keys) {
+		const v = str(p[k])
+		if (v) return v
+	}
+	return fallbackSub
+}
+
+/** 从 payload 提取多行明细（支持字符串、字符串数组或结构化 detail）。 */
+function extractDetailLines(p: Record<string, unknown>, ok?: boolean): ToolChipDetail[] {
+	const lines: ToolChipDetail[] = []
+	const pushText = (v: unknown, tone?: "add" | "del" | "ctx") => {
+		if (typeof v === "string") {
+			for (const part of v.split(/\r?\n/)) {
+				const t = part.trim()
+				if (t) lines.push({ text: t, tone })
+			}
+		} else if (Array.isArray(v)) {
+			for (const item of v) {
+				if (typeof item === "string" && item.trim()) {
+					lines.push({ text: item.trim(), tone })
+				} else if (item && typeof item === "object") {
+					const obj = item as Record<string, unknown>
+					const text = str(obj.text)
+					if (text) {
+						const t = obj.tone === "add" || obj.tone === "del" || obj.tone === "ctx" ? obj.tone : tone
+						lines.push({ text, tone: t })
+					}
+				}
+			}
+		}
+	}
+	pushText(p.detail)
+	pushText(p.summary, ok === true ? "add" : ok === false ? "del" : "ctx")
+	pushText(p.output, "ctx")
+	pushText(p.result, ok === false ? "del" : "ctx")
+	pushText(p.error, "del")
+	const deliverable = str(p.deliverable)
+	if (deliverable) lines.push({ text: `产出文件：${deliverable}`, tone: "add" })
+	return lines
+}
+
+/** 事件流 → 轨迹行；保留思考、工具目标、明细、耗时与时间戳，让任务详情可直接追踪助理做了什么。 */
 export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 	const out: ThinkingRow[] = []
-	const pendingTool: { index: number; tool: string }[] = []
+	const pendingTool: { index: number; tool: string; startedAt: number }[] = []
 	let pendingApproval: number | null = null
 	for (const e of events) {
 		const p = payload(e)
+		const ts = shortClock(e.created_at)
 		switch (e.kind) {
-			case "task_created":
-				out.push({ id: e.event_id, icon: "sparkles", primary: "开始处理", state: "ok" })
+			case "task_created": {
+				const note = str(p.note) || str(p.summary)
+				out.push({
+					id: e.event_id,
+					icon: "sparkles",
+					primary: "开始处理任务",
+					meta: ts,
+					state: "ok",
+					detail: note ? [{ text: note, tone: "ctx" }] : undefined,
+					defaultOpen: !!note,
+				})
 				break
+			}
+			case "thinking":
+			case "reasoning":
+			case "thought":
+			case "plan": {
+				const heading = str(p.title) || (e.kind === "plan" ? "制定执行计划" : "思考与分析")
+				const body = sanitizePreview(str(p.text) || str(p.content) || str(p.thought) || str(p.summary))
+				const detailLines = extractDetailLines(p)
+				if (body) detailLines.unshift({ text: body, tone: "ctx" })
+				if (detailLines.length > 0) {
+					out.push({
+						id: e.event_id,
+						icon: e.kind === "plan" ? "list-checks" : "sparkles",
+						primary: heading,
+						meta: ts,
+						state: "ok",
+						detail: detailLines,
+						defaultOpen: true,
+					})
+				}
+				break
+			}
 			case "agent_message": {
-				const text = sanitizePreview(str(p.preview))
-				if (text) out.push({ id: e.event_id, primary: text, prose: true })
+				const text = sanitizePreview(str(p.preview) || str(p.text) || str(p.content))
+				if (text) {
+					out.push({
+						id: e.event_id,
+						icon: "message-circle",
+						primary: text,
+						meta: ts,
+						prose: true,
+					})
+				}
 				break
 			}
 			case "tool_started": {
 				const tool = str(p.tool, "工具")
 				const meta = toolMeta(tool)
+				const target = extractToolTarget(p, meta.sub)
+				const startDetails = extractDetailLines(p)
 				out.push({
 					id: e.event_id,
 					icon: meta.icon,
 					primary: meta.title,
-					secondary: meta.sub,
+					chip: target,
+					mono: !!target && /[/.:\-_]/.test(target),
+					meta: ts,
 					state: "running",
+					detail: startDetails.length > 0 ? startDetails : undefined,
+					defaultOpen: startDetails.length > 0,
 				})
-				pendingTool.push({ index: out.length - 1, tool })
+				pendingTool.push({ index: out.length - 1, tool, startedAt: e.created_at })
 				break
 			}
 			case "tool_finished": {
 				const tool = str(p.tool)
+				const ok = p.ok !== false
+				const finishDetails = extractDetailLines(p, ok)
+				const explicitDur = typeof p.duration_ms === "number" ? p.duration_ms : undefined
 				for (let i = pendingTool.length - 1; i >= 0; i--) {
-					if (pendingTool[i].tool === tool) {
-						const row = out[pendingTool[i].index]
-						if (row) row.state = p.ok === true ? "ok" : "error"
+					if (pendingTool[i]!.tool === tool) {
+						const slot = pendingTool[i]!
+						const row = out[slot.index]
+						if (row) {
+							row.state = ok ? "ok" : "error"
+							const dur = formatDurationMs(
+								explicitDur ?? (e.created_at > slot.startedAt ? e.created_at - slot.startedAt : undefined),
+							)
+							if (dur) row.meta = ts ? `${dur} · ${ts}` : dur
+							if (!row.chip) {
+								const target = extractToolTarget(p)
+								if (target) {
+									row.chip = target
+									row.mono = /[/.:\-_]/.test(target)
+								}
+							}
+							if (finishDetails.length > 0) {
+								row.detail = [...(row.detail ?? []), ...finishDetails]
+								row.defaultOpen = true
+							}
+						}
 						pendingTool.splice(i, 1)
 						break
 					}
 				}
 				break
 			}
-			case "approval_requested":
-				out.push({ id: e.event_id, icon: "clipboard", primary: "等待你确认", state: "running" })
+			case "approval_requested": {
+				const reason = str(p.resource) || str(p.action)
+				out.push({
+					id: e.event_id,
+					icon: "clipboard",
+					primary: "等待你确认",
+					chip: reason || undefined,
+					meta: ts,
+					state: "running",
+				})
 				pendingApproval = out.length - 1
 				break
+			}
 			case "approval_decided": {
 				const approved = p.approved === true
-				const label = approved ? "已批准" : "已拒绝"
+				const label = approved ? "已批准继续" : "已拒绝操作"
 				const state = approved ? "ok" : "error"
 				if (pendingApproval !== null && out[pendingApproval]) {
 					out[pendingApproval] = {
-						id: out[pendingApproval].id,
+						...out[pendingApproval]!,
 						icon: approved ? "check" : "x",
 						primary: label,
+						meta: ts,
 						state,
 					}
 					pendingApproval = null
 				} else {
-					out.push({ id: e.event_id, icon: approved ? "check" : "x", primary: label, state })
+					out.push({ id: e.event_id, icon: approved ? "check" : "x", primary: label, meta: ts, state })
 				}
 				break
 			}
@@ -205,14 +344,99 @@ export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 					icon: "shield",
 					primary: "操作已被拦截",
 					secondary: str(p.reason) || undefined,
+					meta: ts,
 					state: "error",
 				})
 				break
+			case "task_succeeded": {
+				const deliv = str(p.deliverable)
+				const summary = str(p.summary)
+				const detail: ToolChipDetail[] = []
+				if (summary) detail.push({ text: summary, tone: "ctx" })
+				if (deliv) detail.push({ text: `产出文件：${deliv}`, tone: "add" })
+				out.push({
+					id: e.event_id,
+					icon: "check",
+					primary: "任务执行完成",
+					chip: deliv || undefined,
+					mono: !!deliv,
+					meta: ts,
+					state: "ok",
+					detail: detail.length > 0 ? detail : undefined,
+					defaultOpen: detail.length > 0,
+				})
+				break
+			}
+			case "task_failed": {
+				const err = str(p.error) || str(p.reason)
+				out.push({
+					id: e.event_id,
+					icon: "x",
+					primary: "任务执行失败",
+					meta: ts,
+					state: "error",
+					detail: err ? [{ text: err, tone: "del" }] : undefined,
+					defaultOpen: !!err,
+				})
+				break
+			}
 			default:
 				break
 		}
 	}
 	return out
+}
+
+export interface TraceSummary {
+	totalSteps: number
+	thinkingCount: number
+	toolCount: number
+	tools: { name: string; icon: IconsName }[]
+	deliverables: string[]
+}
+
+/** 汇总单次任务的思考次数、工具调用次数与用到的工具清单，供任务详情顶栏概览展示。 */
+export function summarizeTrace(events: TraceEvent[], extraStepsCount = 0): TraceSummary {
+	let thinkingCount = 0
+	let toolCount = 0
+	const seenTools = new Set<string>()
+	const tools: { name: string; icon: IconsName }[] = []
+	const deliverables: string[] = []
+	const seenDeliv = new Set<string>()
+
+	for (const e of events) {
+		const p = payload(e)
+		if (
+			e.kind === "thinking" ||
+			e.kind === "reasoning" ||
+			e.kind === "thought" ||
+			e.kind === "plan" ||
+			e.kind === "agent_message"
+		) {
+			thinkingCount += 1
+		} else if (e.kind === "tool_started") {
+			toolCount += 1
+			const rawTool = str(p.tool, "工具")
+			const meta = toolMeta(rawTool)
+			const label = meta.sub ? `${meta.title} · ${meta.sub}` : meta.title
+			if (!seenTools.has(label)) {
+				seenTools.add(label)
+				tools.push({ name: label, icon: meta.icon })
+			}
+		}
+		const deliv = str(p.deliverable)
+		if (deliv && !seenDeliv.has(deliv)) {
+			seenDeliv.add(deliv)
+			deliverables.push(deliv)
+		}
+	}
+	return {
+		totalSteps: thinkingRows(events).length + extraStepsCount,
+		thinkingCount,
+		toolCount: toolCount + extraStepsCount,
+		tools,
+		deliverables,
+	}
 }
 
 const CARD_TOOL_LABELS: Record<string, { label: string; icon: IconsName }> = {
@@ -300,8 +524,8 @@ export function cardToolRows(
 			return {
 				id: `card-tool-${m.id}-${idx}`,
 				icon: "sparkles",
-				primary: "调用天气卡片",
-				secondary: place || undefined,
+				primary: "生成天气卡片",
+				chip: place || undefined,
 				state: m.state === "error" ? "error" : m.state === "loading" ? "running" : "ok",
 			}
 		}
@@ -315,8 +539,8 @@ export function cardToolRows(
 		return {
 			id: `card-tool-${m.id}-${idx}`,
 			icon: spec.icon,
-			primary: `调用${spec.label}`,
-			secondary: cardBriefTarget(m.card),
+			primary: `生成${spec.label}`,
+			chip: cardBriefTarget(m.card),
 			state: "ok",
 		}
 	})

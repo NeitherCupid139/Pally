@@ -1133,7 +1133,7 @@ export default function Onboarding(props: {
               style={{
                 alignSelf: "flex-start",
                 width: "100%",
-                maxWidth: 360,
+                maxWidth: 480,
                 marginLeft: 8,
                 marginTop: 4,
                 marginBottom: 8,

@@ -1121,7 +1121,7 @@ export default function Sidebar(props: {
         edgeBottom={bg().bottom}
         scrollbar={false}
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
+        contentStyle={{ paddingLeft: 4, paddingRight: 6, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
         {/* 引导态：把正在创建的助理当一行列出来（名称 / 形象随引导实时变）。
             不可点、无更多菜单——它还不是真实助理；引导完成后同一位置变成真实行。
@@ -1130,8 +1130,8 @@ export default function Sidebar(props: {
         <If when={!!props.preview?.()}>
           <Each of={[props.preview?.()]} key={() => "onboarding-preview"}>
             {(b) => (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 11 }}>
-                <Avatar look={b()!} size={46} />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 15, paddingLeft: 4, paddingRight: 12, paddingVertical: 9 }}>
+                <Avatar look={b()!} size={64} animated />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ numberOfLines: 1, fontSize: 16, letterSpacing: -0.16, fontWeight: "500" }}>
                     {b()?.name ?? ""}
@@ -1183,7 +1183,7 @@ export default function Sidebar(props: {
                   >
                     <Bubble bubble={() => bubbleFor(b())} />
                     <View style={{ position: "relative" }}>
-                      <Avatar look={b()} size={desktop ? 54 : 68} />
+                      <Avatar look={b()} size={desktop ? 64 : 76} state={() => (props.typing()[b().id] ? "running" : "idle")} animated />
                       <ImBadge botId={b().id} ring={bg().base} size={16} />
                       {b().unread && <UnreadDot size={16} top={0} right={-2} border={3} ring={bg().base} />}
                     </View>
@@ -1263,16 +1263,17 @@ export default function Sidebar(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 14,
-                    borderRadius: 16,
-                    paddingHorizontal: 12,
-                    paddingVertical: 11,
+                    gap: 12,
+                    borderRadius: 15,
+                    paddingLeft: 4,
+                    paddingRight: 12,
+                    paddingVertical: 9,
                     backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
                     ...MOTION_COLOR,
                   }}
                 >
                   <View style={{ position: "relative" }}>
-                    <Avatar look={b()} size={46} />
+                    <Avatar look={b()} size={64} state={() => (isTyping() ? "running" : "idle")} animated />
                     <ImBadge botId={b().id} ring={bg().base} />
                     {b().unread && <UnreadDot size={14} top={-2} right={-2} border={2.5} ring={bg().base} />}
                   </View>
@@ -1369,18 +1370,19 @@ export default function Sidebar(props: {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 14,
-                      borderRadius: 16,
-                      paddingHorizontal: 12,
-                      paddingVertical: 11,
+                      gap: 12,
+                      borderRadius: 15,
+                      paddingLeft: 4,
+                      paddingRight: 12,
+                      paddingVertical: 9,
                       backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
                       ...MOTION_COLOR,
                     }}
                   >
                     <View
                       style={{
-                        width: 46,
-                        height: 46,
+                        width: 52,
+                        height: 52,
                         borderRadius: 16,
                         backgroundColor: "rgba(0,0,0,0.06)",
                         alignItems: "center",
@@ -1518,7 +1520,7 @@ export default function Sidebar(props: {
           onPick={pickAccountMenu}
           width={bottomPopoverWidth}
           header={
-            <View style={{ gap: 8 }}>
+            <View style={{ gap: 8, paddingTop: 4, paddingBottom: 10 }}>
               {/* 账户：头像 + 昵称与邮箱 / 账户状态 */}
               <View
                 style={{

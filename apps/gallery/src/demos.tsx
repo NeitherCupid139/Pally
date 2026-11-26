@@ -118,7 +118,8 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { StickerDemo } from "./Sticker";
-import { AgentFaceDemo } from "./AgentFaceDemo";
+import { AgentFaceEyesDemo } from "./AgentFaceEyesDemo";
+import { AgentHead3DDemo } from "./AgentHead3DDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
 import { StepPlayerDemo } from "./StepPlayer";
 import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
@@ -587,8 +588,10 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Sticker（模切贴纸：贴上 / 撕下） ----
 	"sticker": StickerDemo,
-	// ---- AgentFace ----
-	"agent-face": AgentFaceDemo,
+	// ---- AgentHead3D（3D 物件助理头像） ----
+	"agent-head-3d": AgentHead3DDemo,
+	// ---- AgentFaceEyes（独立平面脸部 / 眼睛表情） ----
+	"agent-face-eyes": AgentFaceEyesDemo,
 	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,
 	// ---- Step player ----
@@ -601,8 +604,8 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"create-assistant-card": CreateAssistantCardDemo,
 	// ---- Login Card ----
 	"login-card": LoginCardDemo,
-	// ---- Subscription Hub Card ----
-	"subscription-hub-card": SubscriptionHubCardDemo,
+	// ---- Connect Apps Card ----
+	"connect-apps-card": SubscriptionHubCardDemo,
 	// ---- Category Picker ----
 	"kit-category-picker": CategoryPickerDemo,
 	// ---- Weather Day Switcher ----

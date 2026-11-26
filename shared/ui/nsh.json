@@ -6,6 +6,7 @@
   "capabilities": {
     "clipboard": true,
     "speech": true,
+    "windows": true,
     "application": true,
     "network": {
       "hosts": [

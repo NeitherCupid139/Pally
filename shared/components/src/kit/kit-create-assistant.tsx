@@ -2,7 +2,7 @@
 //
 // 视觉结构：
 // - small（300 × 300）：上方错落排布 7 个圆润柔和的 Bot 头像气泡（顶部边缘自然裁切），
-//   下方左对齐标题、简短说明与蓝色「创建助理 >」操作链接。
+//   下方左对齐标题、简短说明与套件主按钮「创建助理」。
 // - medium（600 × 300）：双栏布局——左栏文案与操作，右栏 9 个动态 Bot 头像气泡群。
 //
 // 行波（Traveling Wave）动效：
@@ -23,10 +23,11 @@ import {
 } from "nsh";
 import { Icons, type IconsName } from "../Icons";
 import type { AgentFacePortrait } from "./agent-face";
-import { AGENT_FACE_STATES, type AgentFaceMood, type AgentFaceState } from "./agent-face-eyes";
+import { AGENT_FACE_EXPRESSIONS, type AgentFaceExpression } from "./agent-face-eyes";
 import { AgentHead3D } from "./agent-head-3d";
 import { AGENT_CHARACTER_IDS } from "./agent-head-characters";
-import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";
+import { StyledButton } from "./kit";
+import { TEase } from "./motion";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export interface CreateAssistantCardProps {
@@ -59,8 +60,7 @@ interface BubbleSlot {
 
 interface BubbleState {
 	portraitIndex: number;
-	state: AgentFaceState;
-	mood: AgentFaceMood;
+	state: AgentFaceExpression;
 	tint: string;
 	badgeBg: string;
 	badgeIcon: IconsName;
@@ -146,11 +146,11 @@ function radialWavePhases(slots: readonly BubbleSlot[], originIdx: number): numb
 	return raw.map((d) => d / max);
 }
 
-/** 气泡换装时的脸：六个上游状态轮转，完成那张带开心弧。 */
-const BUBBLE_FACES: readonly { state: AgentFaceState; mood: AgentFaceMood }[] = AGENT_FACE_STATES.map(
-	(state) => ({ state, mood: state === "done" ? "happy" : "neutral" }),
+/** 气泡换装时的脸：10 款圆脸表情轮转。 */
+const BUBBLE_FACES: readonly { state: AgentFaceExpression }[] = AGENT_FACE_EXPRESSIONS.map(
+	(state) => ({ state }),
 );
-function pickFace(seed: number): { state: AgentFaceState; mood: AgentFaceMood } {
+function pickFace(seed: number): { state: AgentFaceExpression } {
 	return BUBBLE_FACES[seed % BUBBLE_FACES.length] ?? BUBBLE_FACES[0]!;
 }
 
@@ -198,7 +198,6 @@ function BubbleNode(props: {
 					size={faceSize}
 					character={AGENT_CHARACTER_IDS[props.state().portraitIndex % AGENT_CHARACTER_IDS.length]}
 					state={props.state().state}
-					mood={props.state().mood}
 					animated={false}
 					interactive={false}
 				/>
@@ -374,37 +373,14 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 			: "挑个形象、定好职责与常用应用，马上开始帮你打理日常琐事。");
 	const actionLabel = () => props.actionLabel ?? "创建助理";
 
-	const actionLink = (
-		<View
-			role="button"
-			accessibilityLabel={actionLabel()}
-			onPress={() => props.onAction?.()}
-			style={{
-				alignSelf: "flex-start",
-				flexDirection: "row",
-				alignItems: "center",
-				gap: 3,
-				paddingVertical: 4,
-				paddingHorizontal: 2,
-				borderRadius: 8,
-				cursor: "pointer",
-				...MOTION_FEEDBACK,
-			}}
-			hoverStyle={{ opacity: 0.72 }}
-			activeStyle={{ transform: [{ scale: 0.97 }] }}
-			focusStyle={{ boxShadow: FOCUS_RING }}
-		>
-			<Text
-				style={{
-					fontSize: medium ? 14.5 : 13.5,
-					fontWeight: "600",
-					color: "#0890FF",
-					letterSpacing: -0.1,
-				}}
-			>
-				{actionLabel()}
-			</Text>
-			<Icons name="chevron-right" size={medium ? 15 : 14} color="#0890FF" strokeWidth={2.4} />
+	const actionButton = (
+		<View style={{ alignSelf: "flex-start" }}>
+			<StyledButton
+				label={actionLabel}
+				variant={0}
+				size={medium ? "md" : "sm"}
+				onPress={() => props.onAction?.()}
+			/>
 		</View>
 	);
 
@@ -496,7 +472,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 							</Text>
 						</View>
 
-						{actionLink}
+						{actionButton}
 					</View>
 					{bubbleCluster}
 				</>
@@ -534,7 +510,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 						>
 							{description()}
 						</Text>
-						<View style={{ paddingTop: 4 }}>{actionLink}</View>
+						<View style={{ paddingTop: 4 }}>{actionButton}</View>
 					</View>
 				</>
 			)}

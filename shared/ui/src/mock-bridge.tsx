@@ -350,14 +350,27 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
     { id: "t_mock_done_2", title: "汇总本月订阅与云服务开销", state: "succeeded", needs_human: false, created_at: now - 6 * 3600_000, updated_at: now - 5 * 3600_000, result: "已导出预算对比表，总支出较上月下降 8.4%。", activity: null },
   ])
   taskEventMap.set("t_mock_done_1", [
-    { event_id: "e1", seq: 1, created_at: now - 3 * 3600_000, kind: "task_created", payload: { source: "ui" } },
-    { event_id: "e2", seq: 2, created_at: now - 2.6 * 3600_000, kind: "tool_started", payload: { tool: "read", target: "notes/q4.md" } },
-    { event_id: "e3", seq: 3, created_at: now - 2.4 * 3600_000, kind: "tool_finished", payload: { tool: "read", ok: true } },
-    { event_id: "e4", seq: 4, created_at: now - 2 * 3600_000, kind: "task_succeeded", payload: { deliverable: "reports/季度产品复盘.md" } },
+    { event_id: "e1", seq: 1, created_at: now - 3 * 3600_000, kind: "task_created", payload: { note: "收到整理 Q4 产品复盘文档的任务，先盘点本周会议纪要、邮件反馈与代码里程碑。" } },
+    { event_id: "e1b", seq: 2, created_at: now - 2.95 * 3600_000, kind: "thinking", payload: { title: "拆解复盘结构", text: "需要从 3 个来源汇总信息：本地 Q4 笔记、产品设计组最近一周的走查邮件，以及近期 PR 合并记录；按「核心指标 / 关键问题 / 下月优先级」输出文档。" } },
+    { event_id: "e2", seq: 3, created_at: now - 2.85 * 3600_000, kind: "tool_started", payload: { tool: "read", target: "notes/q4.md" } },
+    { event_id: "e3", seq: 4, created_at: now - 2.82 * 3600_000, kind: "tool_finished", payload: { tool: "read", ok: true, duration_ms: 420, summary: "读取 148 行笔记，提取出 4 个核心指标与 6 条待跟进问题。" } },
+    { event_id: "e3b", seq: 5, created_at: now - 2.7 * 3600_000, kind: "tool_started", payload: { tool: "mail_list", target: "最近 7 天 · 产品设计组" } },
+    { event_id: "e3c", seq: 6, created_at: now - 2.68 * 3600_000, kind: "tool_finished", payload: { tool: "mail_list", ok: true, duration_ms: 860, summary: "检索到 3 封走查与评审邮件，补充了导航栏与右侧面板的 3 条修订结论。" } },
+    { event_id: "e3d", seq: 7, created_at: now - 2.4 * 3600_000, kind: "thinking", payload: { title: "交叉核对与优先级排序", text: "将邮件里的 3 条交互问题与本地笔记去重合并，把影响高频使用的侧边栏适配与任务追踪排到 P0。" } },
+    { event_id: "e3e", seq: 8, created_at: now - 2.2 * 3600_000, kind: "tool_started", payload: { tool: "write", target: "reports/季度产品复盘.md" } },
+    { event_id: "e3f", seq: 9, created_at: now - 2.15 * 3600_000, kind: "tool_finished", payload: { tool: "write", ok: true, duration_ms: 510, summary: "写入 18 KB Markdown 报告（含指标表、问题清单与下月排期）。" } },
+    { event_id: "e4", seq: 10, created_at: now - 2 * 3600_000, kind: "task_succeeded", payload: { deliverable: "reports/季度产品复盘.md", summary: "复盘报告已生成并同步到交付文件。" } },
   ])
   taskEventMap.set("t_mock_done_2", [
-    { event_id: "e5", seq: 1, created_at: now - 6 * 3600_000, kind: "task_created", payload: { source: "ui" } },
-    { event_id: "e6", seq: 2, created_at: now - 5 * 3600_000, kind: "task_succeeded", payload: { deliverable: "data/预算对比表.csv" } },
+    { event_id: "e5", seq: 1, created_at: now - 6 * 3600_000, kind: "task_created", payload: { note: "汇总本月订阅与云服务开销，并与上月账单做环比对比。" } },
+    { event_id: "e5b", seq: 2, created_at: now - 5.9 * 3600_000, kind: "thinking", payload: { title: "确定账单拉取范围", text: "先从邮箱检索「账单 / Invoice」邮件，再核对本地历史支出 CSV，最后计算各项目环比变化。" } },
+    { event_id: "e5c", seq: 3, created_at: now - 5.75 * 3600_000, kind: "tool_started", payload: { tool: "mail_list", target: "关键词：账单 OR 对账单" } },
+    { event_id: "e5d", seq: 4, created_at: now - 5.72 * 3600_000, kind: "tool_finished", payload: { tool: "mail_list", ok: true, duration_ms: 690, summary: "匹配到 4 封云服务与订阅账单（模型 API、对象存储、域名与团队工具）。" } },
+    { event_id: "e5e", seq: 5, created_at: now - 5.5 * 3600_000, kind: "tool_started", payload: { tool: "calc", target: "本月 vs 上月环比统计" } },
+    { event_id: "e5f", seq: 6, created_at: now - 5.48 * 3600_000, kind: "tool_finished", payload: { tool: "calc", ok: true, duration_ms: 120, summary: "汇总完成：本月总计较上月下降 8.4%，其中模型调用成本节省最明显。" } },
+    { event_id: "e5g", seq: 7, created_at: now - 5.2 * 3600_000, kind: "tool_started", payload: { tool: "write", target: "data/预算对比表.csv" } },
+    { event_id: "e5h", seq: 8, created_at: now - 5.15 * 3600_000, kind: "tool_finished", payload: { tool: "write", ok: true, duration_ms: 280, summary: "已导出 12 行结构化明细与汇总行。" } },
+    { event_id: "e6", seq: 9, created_at: now - 5 * 3600_000, kind: "task_succeeded", payload: { deliverable: "data/预算对比表.csv", summary: "预算对比表已导出完成。" } },
   ])
 
   liveTaskInbox.set([])
@@ -1001,8 +1014,13 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
     }
 
     schedule(() => {
-      patchTask({ state: "running", activity: { kind: "tool_started", tool: replySpec.tool, seq: 1, at: Date.now() } })
-      taskEventMap.set(taskId, [...(taskEventMap.get(taskId) ?? []), { event_id: `${taskId}:2`, seq: 2, created_at: Date.now(), kind: "tool_started", payload: { tool: replySpec.tool } }])
+      const ts = Date.now()
+      patchTask({ state: "running", activity: { kind: "tool_started", tool: replySpec.tool, seq: 1, at: ts } })
+      taskEventMap.set(taskId, [
+        ...(taskEventMap.get(taskId) ?? []),
+        { event_id: `${taskId}:1b`, seq: 2, created_at: ts, kind: "thinking", payload: { title: "理解需求并规划步骤", text: `分析你的请求「${prompt.slice(0, 60)}」，准备调用对应工具拉取实时数据并整理结果。` } },
+        { event_id: `${taskId}:2`, seq: 3, created_at: ts + 10, kind: "tool_started", payload: { tool: replySpec.tool, target: prompt.slice(0, 48) } },
+      ])
     }, 180, taskId)
 
     if (replySpec.needsApproval && approvalMode === "ask") {
@@ -1037,10 +1055,11 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
     }
 
     schedule(() => {
+      const doneAt = Date.now()
       taskEventMap.set(taskId, [
         ...(taskEventMap.get(taskId) ?? []),
-        { event_id: `${taskId}:3`, seq: 3, created_at: Date.now(), kind: "tool_finished", payload: { tool: replySpec.tool, ok: true } },
-        { event_id: `${taskId}:4`, seq: 4, created_at: Date.now(), kind: "task_succeeded", payload: { ok: true } },
+        { event_id: `${taskId}:3`, seq: 4, created_at: doneAt, kind: "tool_finished", payload: { tool: replySpec.tool, ok: true, duration_ms: 720, summary: "已获取结果并完成结构化整理。" } },
+        { event_id: `${taskId}:4`, seq: 5, created_at: doneAt + 20, kind: "task_succeeded", payload: { ok: true, summary: "回复已生成并发送到会话。" } },
       ])
       patchTask({ state: "succeeded", result: replySpec.text.slice(0, 120), activity: null })
       ingestTaskTerminal(JSON.stringify({ task_id: taskId, state: "succeeded" }))

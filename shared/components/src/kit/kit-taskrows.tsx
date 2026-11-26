@@ -33,7 +33,7 @@ import { Icons } from "../Icons"
 import { DemoBlock, T } from "./kit"
 import { EASE_ARRIVAL, FOCUS_RING } from "./motion"
 
-export type TaskRowStatus = "pending" | "running" | "done" | "failed" | "stopped"
+export type TaskRowStatus = "pending" | "running" | "waiting" | "done" | "failed" | "stopped"
 
 /** CLI 任务态 → 中文标签：给不走 `TaskRows` 状态环的地方（任务页本机任务卡等）
  * 统一口径，避免直接把 `waiting_approval` 这类英文原串亮给用户。 */
@@ -78,9 +78,16 @@ export interface TaskRowsLabels {
 	failed: string
 	/** 既非完成也非失败的终态（取消 / 中断）。 */
 	stopped: string
+	/** 需要用户审批或介入处理。 */
+	waiting?: string
 }
 
-const DEFAULT_LABELS: TaskRowsLabels = { completed: "已完成", failed: "失败", stopped: "已停止" }
+const DEFAULT_LABELS: Required<TaskRowsLabels> = {
+	completed: "已完成",
+	failed: "失败",
+	stopped: "已停止",
+	waiting: "待处理",
+}
 
 /** 圆环旋转角度：仅当该行在跑时启动（0→360，1.1s 线性无限）。 */
 function useRingSpin(active: () => boolean) {
@@ -132,12 +139,19 @@ function SpinnerRing(props: { active: () => boolean; step?: number }) {
 	)
 }
 
-/** 终态徽标：绿勾 / 红叉 / 灰横，入场弹一下。 */
-function Badge(props: { tone: "red" | "green" | "gray"; children: JSX.Element }) {
+/** 状态徽标：绿勾 / 黄叹号（待处理）/ 红叉 / 灰横，入场弹一下。 */
+function Badge(props: { tone: "red" | "green" | "amber" | "gray"; children: JSX.Element }) {
 	const enter = createMotion({
 		enter: { keyframes: { opacity: [0, 1], scale: [0.6, 1] }, duration: 300, easing: EASE_ARRIVAL },
 	})
-	const bg = () => (props.tone === "red" ? T.danger : props.tone === "green" ? T.success : T.muted)
+	const bg = () =>
+		props.tone === "red"
+			? T.danger
+			: props.tone === "green"
+				? T.success
+				: props.tone === "amber"
+					? T.warning
+					: T.muted
 	return (
 		<View
 			style={{
@@ -156,15 +170,28 @@ function Badge(props: { tone: "red" | "green" | "gray"; children: JSX.Element })
 	)
 }
 
-/** 结果胶囊：已完成（绿）/ 失败 + 重试（红）/ 已停止（灰）。 */
-function StatusPill(props: { tone: "red" | "green" | "gray"; label: string; retry?: () => boolean }) {
+/** 结果胶囊：已完成（绿）/ 待处理（黄）/ 失败 + 重试（红）/ 已停止（灰）。 */
+function StatusPill(props: { tone: "red" | "green" | "amber" | "gray"; label: string; retry?: () => boolean }) {
 	const enter = createMotion({
 		enter: { keyframes: { opacity: [0, 1] }, duration: 200, easing: "easeOut" },
 	})
 	const spin = useRingSpin(() => (props.retry ? props.retry() : false))
-	const red = props.tone === "red"
-	const bg = () => (red ? T.dangerSoft : props.tone === "green" ? T.successSoft : T.defaultBg)
-	const fg = () => (red ? T.dangerSoftFg : props.tone === "green" ? T.successSoftFg : T.muted)
+	const bg = () =>
+		props.tone === "red"
+			? T.dangerSoft
+			: props.tone === "green"
+				? T.successSoft
+				: props.tone === "amber"
+					? T.warningSoft
+					: T.defaultBg
+	const fg = () =>
+		props.tone === "red"
+			? T.dangerSoftFg
+			: props.tone === "green"
+				? T.successSoftFg
+				: props.tone === "amber"
+					? T.warningSoftFg
+					: T.muted
 	return (
 		<View
 			style={{
@@ -189,7 +216,7 @@ function StatusPill(props: { tone: "red" | "green" | "gray"; label: string; retr
 	)
 }
 
-/** 行首徽标位：done / failed / stopped / pending·running 四支。 */
+/** 行首徽标位：done / waiting / failed / stopped / pending·running 五支。 */
 function RowBadge(props: { row: () => TaskRowItem }) {
 	const status = () => props.row().status
 	return (
@@ -197,25 +224,34 @@ function RowBadge(props: { row: () => TaskRowItem }) {
 			when={status() === "done"}
 			else={
 				<If
-					when={status() === "failed"}
+					when={status() === "waiting"}
 					else={
 						<If
-							when={status() === "stopped"}
+							when={status() === "failed"}
 							else={
-								<SpinnerRing
-									active={() => status() === "running"}
-									step={props.row().step}
-								/>
+								<If
+									when={status() === "stopped"}
+									else={
+										<SpinnerRing
+											active={() => status() === "running"}
+											step={props.row().step}
+										/>
+									}
+								>
+									<Badge tone="gray">
+										<Icons name="minus" size={12} strokeWidth={3.5} color="#ffffff" />
+									</Badge>
+								</If>
 							}
 						>
-							<Badge tone="gray">
-								<Icons name="minus" size={12} strokeWidth={3.5} color="#ffffff" />
+							<Badge tone="red">
+								<Icons name="x" size={12} strokeWidth={3.5} color="#ffffff" />
 							</Badge>
 						</If>
 					}
 				>
-					<Badge tone="red">
-						<Icons name="x" size={12} strokeWidth={3.5} color="#ffffff" />
+					<Badge tone="amber">
+						<Text style={{ fontSize: 13, fontWeight: "800", lineHeight: 14, color: "#ffffff" }}>!</Text>
 					</Badge>
 				</If>
 			}
@@ -325,6 +361,9 @@ function TaskRowView(props: {
 			</If>
 			<If when={row().status === "done"}>
 				<StatusPill tone="green" label={props.labels.completed} />
+			</If>
+			<If when={row().status === "waiting"}>
+				<StatusPill tone="amber" label={props.labels.waiting ?? DEFAULT_LABELS.waiting} />
 			</If>
 			<If when={row().status === "failed"}>
 				<StatusPill tone="red" label={props.labels.failed} retry={() => !!row().retrying} />
@@ -436,6 +475,8 @@ export interface TaskRowsProps {
 	onRowToggle?: (id: string, open: boolean) => void
 	/** 整行点击的动作（给了就顶掉「整行=展开」，展开交给尾部 chevron）。 */
 	onRowPress?: (id: string) => void
+	/** 容器样式覆盖（如侧边栏宽屏时解除默认 maxWidth: 440 限制）。 */
+	style?: ViewStyle
 }
 
 export function TaskRows(props: TaskRowsProps) {
@@ -454,12 +495,15 @@ export function TaskRows(props: TaskRowsProps) {
 	}
 	return (
 		<View
-			style={{
-				width: "100%",
-				maxWidth: 440,
-				flexDirection: "column",
-				gap: 8,
-			}}
+			style={[
+				{
+					width: "100%",
+					maxWidth: 440,
+					flexDirection: "column",
+					gap: 8,
+				},
+				props.style,
+			]}
 		>
 			<Each of={props.rows()} key={(r) => r.id}>
 				{(r, i) => (

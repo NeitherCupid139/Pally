@@ -24,12 +24,12 @@ export default function ThoughtTrace(props: {
 			when={(props.loading?.() ?? false) && rows().length === 0}
 			else={
 				<ThinkingTrace
-					variant="steps"
+					variant="coding"
 					rows={rows}
 					working={props.working}
-					activeLabel="正在处理"
+					activeLabel="正在思考并执行"
 					doneLabel={props.doneLabel}
-					style={{ maxWidth: undefined }}
+					style={{ maxWidth: "100%" }}
 				/>
 			}
 		>

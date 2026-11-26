@@ -40,7 +40,7 @@ import {
   CommsPage,
 } from "./SidePanelTabs"
 import TaskDetailPage from "./TaskDetailPage"
-import { memoryBookBack, memoryBookOpen } from "./MemoryManager"
+import { memoryBookBack, memoryBookOpen, memoryBookTitle } from "./MemoryManager"
 
 export type SidePanelPage = "tasks" | "memory" | "apps" | "comms"
 
@@ -105,7 +105,7 @@ function PanelPage(props: {
 
 /* ------------------------------------------------------------------ 面板 */
 
-/** 右侧工作面板。`visible` 为访问器（C-28）：桌面 = 停靠列（可拖宽，默认 396），移动 = 占满整行。 */
+/** 右侧工作面板。`visible` 为访问器（C-28）：桌面 = 停靠列（可拖宽，默认 450），移动 = 占满整行。 */
 export default function SidePanel(props: {
   visible: () => boolean
   onClose: () => void
@@ -157,9 +157,9 @@ export default function SidePanel(props: {
     root()?.animateLayout(SPRING_PANEL)
   })
 
-  const MIN_PANEL_WIDTH = 300
+  const MIN_PANEL_WIDTH = 450
   const MAX_PANEL_WIDTH = 720
-  const DEFAULT_PANEL_WIDTH = 396
+  const DEFAULT_PANEL_WIDTH = 450
   const maxPanelWidth = () => {
     const winW = windowSize().width
     if (!Number.isFinite(winW) || winW <= 0) return MAX_PANEL_WIDTH
@@ -252,7 +252,7 @@ export default function SidePanel(props: {
       <View
         ref={(node) => root.set(node)}
         style={{
-          // 停靠 = 桌面可拖宽的列（默认 396，`pally.panel_width` 持久化）/ 移动整行。
+          // 停靠 = 桌面可拖宽的列（默认 450，`pally.panel_width` 持久化）/ 移动整行。
           // 注意不可用 `flex: 0` 简写：Yoga 会把 `flexBasis` 置 0 并覆盖 `width`。
           position: "relative",
           flexGrow: isDesk() ? 0 : 1,
@@ -310,18 +310,21 @@ export default function SidePanel(props: {
             </If>
             <If when={detail() == null && page() === "memory" && memoryBookOpen()}>
               <StyledButton
-                label="书架"
+                label="返回"
                 icon="chevron-left"
+                iconOnly
                 variant={4}
                 size="sm"
                 onPress={() => memoryBookBack.current?.()}
               />
             </If>
-            <If when={!(detail() == null && page() === "memory" && memoryBookOpen())}>
-              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
-                {detail() != null ? "任务详情" : title()}
-              </Text>
-            </If>
+            <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
+              {detail() != null
+                ? "任务详情"
+                : page() === "memory" && memoryBookOpen()
+                  ? memoryBookTitle()
+                  : title()}
+            </Text>
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

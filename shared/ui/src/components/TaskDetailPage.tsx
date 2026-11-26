@@ -25,9 +25,11 @@ import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { EASE_TRAVEL, TDuration } from "../../../components/src/kit/motion"
 import {
+  bridgeCommand,
   cancelTask,
   clearTaskSession,
   liveApprovals,
+  liveDeliverables,
   requestTaskDetail,
   sessionClearResult,
   taskDetail,
@@ -35,9 +37,10 @@ import {
   type LiveApproval,
   type LiveTask,
 } from "../bridge"
+import { Icons } from "../../../components/src/Icons"
 import ThoughtTrace from "./ThoughtTrace"
 import ApprovalDialog from "./ApprovalDialog"
-import { approvalIntent, cardToolRows } from "./trace-rows"
+import { approvalIntent, cardToolRows, formatDurationMs, summarizeTrace } from "./trace-rows"
 import { planCardReply, type CardPlan } from "../card-directive"
 import { msgTime, uid } from "../lib"
 import type { Message } from "../data"
@@ -152,6 +155,25 @@ export default function TaskDetailPage(props: {
   const clearError = computed(() => {
     const r = sessionClearResult()
     return r && r.taskId === task()?.id && !r.ok ? r.error : null
+  })
+  const traceSummary = computed(() => summarizeTrace(events(), cardSteps().length))
+  const durationText = computed(() => {
+    const t = task()
+    if (!t?.created_at || !t?.updated_at || t.updated_at <= t.created_at) return null
+    return formatDurationMs(t.updated_at - t.created_at)
+  })
+  const traceDoneLabel = computed(() => {
+    const s = traceSummary()
+    const parts: string[] = []
+    if (s.thinkingCount > 0) parts.push(`思考 ${s.thinkingCount} 次`)
+    if (s.toolCount > 0) parts.push(`调用 ${s.toolCount} 个工具`)
+    if (parts.length === 0) return `执行过程 · ${s.totalSteps} 步`
+    return `执行过程 · ${parts.join(' · ')}`
+  })
+  const relatedDeliverables = computed(() => {
+    const id = task()?.id
+    if (!id) return []
+    return (liveDeliverables() ?? []).filter((d) => d.task_id === id)
   })
   const hasTraceSection = computed(
     () => loading() || events().length > 0 || cardSteps().length > 0,
@@ -315,12 +337,68 @@ export default function TaskDetailPage(props: {
                   {promptText()}
                 </Text>
 
+                {/* 执行追踪概览：思考次数、工具数、耗时与用到的工具标签 */}
+                <If when={traceSummary().totalSteps > 0 || !!durationText()}>
+                  <View style={{ gap: 8, paddingTop: 2 }}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+                      <If when={traceSummary().thinkingCount > 0}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Icons name="sparkles" size={12} color={T.muted} />
+                          <Text style={{ fontSize: 11.5, color: T.muted }}>
+                            {`思考 ${traceSummary().thinkingCount} 次`}
+                          </Text>
+                        </View>
+                      </If>
+                      <If when={traceSummary().toolCount > 0}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Icons name="wrench" size={12} color={T.muted} />
+                          <Text style={{ fontSize: 11.5, color: T.muted }}>
+                            {`工具 ${traceSummary().toolCount} 次`}
+                          </Text>
+                        </View>
+                      </If>
+                      <If when={!!durationText()}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Icons name="clock" size={12} color={T.muted} />
+                          <Text style={{ fontSize: 11.5, color: T.muted }}>
+                            {`耗时 ${durationText()}`}
+                          </Text>
+                        </View>
+                      </If>
+                    </View>
+                    <If when={traceSummary().tools.length > 0}>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                        <Each of={traceSummary().tools} key={(t) => t.name}>
+                          {(tool) => (
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 4,
+                                borderRadius: 999,
+                                backgroundColor: T.defaultBg,
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                              }}
+                            >
+                              <Icons name={tool().icon} size={11} color={T.muted} />
+                              <Text style={{ fontSize: 11, fontWeight: "500", color: T.foreground }}>
+                                {tool().name}
+                              </Text>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
+                  </View>
+                </If>
+
                 <If when={!!clearError()}>
                   <Text style={{ fontSize: 12, color: T.dangerSoftFg }}>{clearError()}</Text>
                 </If>
               </View>
 
-              {/* 2. 一步一步的执行过程（含工具调用与卡片工具占位，不渲染完整卡片） */}
+              {/* 2. 完整思考与工具执行轨迹（默认展开各步骤明细，方便追踪全过程） */}
               <If when={hasTraceSection()}>
                 <View
                   style={{
@@ -335,9 +413,56 @@ export default function TaskDetailPage(props: {
                     events={events}
                     extraRows={cardSteps}
                     working={working}
-                    doneLabel={() => "执行步骤"}
+                    doneLabel={traceDoneLabel}
                     loading={loading}
                   />
+                </View>
+              </If>
+
+              {/* 2.5 关联产出文件 */}
+              <If when={relatedDeliverables().length > 0}>
+                <View
+                  style={{
+                    borderRadius: 16,
+                    backgroundColor: T.surface,
+                    boxShadow: TShadow.surface,
+                    padding: 14,
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: T.muted }}>
+                    {`产出文件 · ${relatedDeliverables().length}`}
+                  </Text>
+                  <Each of={relatedDeliverables()} key={(d) => d.path}>
+                    {(d) => (
+                      <View
+                        role="button"
+                        onPress={() => bridgeCommand("previewArtifact", { path: d().path })}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          borderRadius: 10,
+                          backgroundColor: T.defaultBg,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <Icons name="file" size={14} color={T.accent} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground, numberOfLines: 1 }}>
+                            {d().name}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: T.muted, numberOfLines: 1 }}>
+                            {d().path}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 11, color: T.muted }}>
+                          {`${Math.max(1, Math.round(d().bytes / 1024))} KB`}
+                        </Text>
+                      </View>
+                    )}
+                  </Each>
                 </View>
               </If>
 

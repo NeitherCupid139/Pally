@@ -9,7 +9,7 @@ import { View, Text, Image } from "nsh"
 import { APPS, type AppId, type FaceId, type Look, normalizeLook } from "../data"
 import { AgentHead3D } from "../../../components/src/kit/agent-head-3d"
 import type { AgentCharacterId } from "../../../components/src/kit/agent-head-characters"
-import type { AgentFaceMood, AgentFaceState } from "../../../components/src/kit/agent-face-eyes"
+import type { AgentFaceState } from "../../../components/src/kit/agent-face-eyes"
 import { appIcon } from "../asset-registry"
 
 /** 任务状态 → 表情状态（open-bot-avatar 的六个状态）：纯展示映射。状态本身仍由 CLI 决定，这里只查表。 */
@@ -26,31 +26,37 @@ const STATE_FACE: Record<string, AgentFaceState> = {
   interrupted: "waiting",
 }
 
-/** 12 位肖像 ID → open-bot-avatar 官方造型（保持存量 Look 兼容，多位肖像可共用一款）。 */
+/** 12 位肖像 ID → 13 款多色 2.5D/3D 物件造型（保持存量 Look 兼容）。 */
 export const FACE_TO_CHARACTER: Record<FaceId, AgentCharacterId> = {
-  monalisa: "sprout",
-  einstein: "lightbulb",
+  monalisa: "plant",
+  einstein: "bulb",
   meisje: "mug",
-  vangogh: "controller",
-  napoleon: "lightbulb",
-  lincoln: "chat",
-  beethoven: "mug",
-  columbus: "controller",
-  davinci: "barbell",
-  descartes: "sprout",
-  joan: "sprout",
-  zeus: "watering-can",
+  vangogh: "camera",
+  napoleon: "rocket",
+  lincoln: "book",
+  beethoven: "headphones",
+  columbus: "alarm",
+  davinci: "console",
+  descartes: "cactus",
+  joan: "apple",
+  zeus: "trophy",
 }
 
-/** 官方 7 款造型 → 对应主 FaceId（供 FacePicker 写回 Look.face）。 */
+/** 13 款多色 2.5D/3D 物件造型 → 对应主 FaceId（供 FacePicker 写回 Look.face）。 */
 export const CHARACTER_TO_FACE: Record<AgentCharacterId, FaceId> = {
-  controller: "vangogh",
-  barbell: "davinci",
+  plant: "monalisa",
+  book: "lincoln",
   mug: "meisje",
-  lightbulb: "einstein",
-  chat: "lincoln",
-  sprout: "monalisa",
-  "watering-can": "zeus",
+  bulb: "einstein",
+  cactus: "descartes",
+  camera: "vangogh",
+  alarm: "columbus",
+  rocket: "napoleon",
+  headphones: "beethoven",
+  console: "davinci",
+  trophy: "zeus",
+  apple: "joan",
+  tv: "columbus",
 }
 
 const HEART_PATH = new Path2D(
@@ -72,17 +78,14 @@ export default function Avatar(props: {
   interactive?: boolean
 }) {
   const size = () => props.size ?? 40
-  const character = (): AgentCharacterId => FACE_TO_CHARACTER[normalizeLook(props.look).face] ?? "sprout"
+  const character = (): AgentCharacterId => FACE_TO_CHARACTER[normalizeLook(props.look).face] ?? "plant"
   const faceState = (): AgentFaceState =>
     (props.state ? STATE_FACE[props.state() ?? "idle"] : undefined) ?? "idle"
-  // 完成的那一刻换成开心弧，其余状态用平静眼型
-  const faceMood = (): AgentFaceMood => (faceState() === "done" ? "happy" : "neutral")
   return (
     <AgentHead3D
       size={size()}
       character={character()}
       state={faceState()}
-      mood={faceMood()}
       animated={props.animated ?? false}
       interactive={props.interactive ?? false}
     />

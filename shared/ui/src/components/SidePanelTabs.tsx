@@ -15,25 +15,16 @@ import {
   liveDeliverables,
   liveDevServers,
   liveTasks,
-  liveTaskInbox,
   settingsCall,
   startTeaching,
   stopTeaching,
   teachResult,
   type BrowserSessionView,
   type LiveTask,
-  type LiveTaskInboxItem,
   type ScheduledTaskView,
   type TaskResumeResult,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import {
-  isLegacyInboxTask,
-  runInboxStatus,
-  runInboxTitle,
-  taskResumeRouteCompatible,
-  taskStatus,
-} from "../task-inbox"
 import { Image, Text, View, computed, createMotion, effect, keymap, platform, signal } from "nsh"
 import { Input as NshInput } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -390,41 +381,6 @@ export function TasksPage(props: {
   const tasks = computed(() =>
     [...liveTasks()].sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
   )
-  const taskById = computed(() => new Map(tasks().map((task) => [task.id, task] as const)))
-  const inbox = computed<InboxRow[]>(() => {
-    const runItems = liveTaskInbox()
-    const rows: InboxRow[] = runItems.map((item) => ({
-      key: `run:${item.run_id}:${item.step_id ?? ""}`,
-      taskId: item.task_id,
-      title: runInboxTitle(item),
-      status: runInboxStatus(item),
-      statusCode: item.status,
-      resumeItem: item,
-    }))
-    const runTaskIds = new Set(runItems.map((item) => item.task_id))
-    const legacyRows = tasks().filter((task) =>
-      isLegacyInboxTask(task) &&
-      !runTaskIds.has(task.id) &&
-      !runItems.some((item) => task.id.startsWith(item.task_id)),
-    ).map((task) => ({
-      key: `task:${task.id}`,
-      taskId: task.id,
-      title: taskDisplayTitle(task),
-      status: taskStatus(task),
-      statusCode: task.state,
-      resumeItem: null,
-    }))
-    return [...rows, ...legacyRows]
-  })
-  const resolveTask = (idOrPrefix: string) => {
-    const prefix = idOrPrefix.trim()
-    if (!prefix) return null
-    const exact = taskById().get(prefix)
-    if (exact) return exact
-    if (prefix.length < 8) return null
-    const matches = tasks().filter((task) => task.id.startsWith(prefix))
-    return matches.length === 1 ? matches[0] : null
-  }
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10 }}>
@@ -522,7 +478,7 @@ export function TasksPage(props: {
         }
       >
         <If
-          when={bridgeOnline() || tasks().length > 0 || liveTaskInbox().length > 0}
+          when={tasks().length > 0}
           else={
             <EmptyBlock
               icon="list-checks"
@@ -541,26 +497,6 @@ export function TasksPage(props: {
             scrollbar={false}
             contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
           >
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
-              待办收件箱 · {inbox().length}
-            </Text>
-            <If when={inbox().length === 0}>
-              <Text style={{ paddingVertical: 8, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-                当前没有待处理项
-              </Text>
-            </If>
-            <Each of={inbox()} key={(item) => item.key}>
-              {(item) => (
-                <InboxRowView
-                  row={item}
-                  resolveTask={resolveTask}
-                  onOpen={props.onOpen}
-                  onContinue={props.onContinue}
-                  onResume={props.onResume}
-                  resumeResult={props.resumeResult}
-                />
-              )}
-            </Each>
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
               全部任务 · {tasks().length}
             </Text>
@@ -679,102 +615,6 @@ export function TasksPage(props: {
           </View>
         </If>
       </Modal>
-    </View>
-  )
-}
-
-type InboxRow = {
-  key: string
-  taskId: string
-  title: string
-  status: string
-  statusCode: string
-  resumeItem: LiveTaskInboxItem | null
-}
-
-function InboxRowView(props: {
-  row: () => InboxRow
-  resolveTask: (idOrPrefix: string) => LiveTask | null
-  onOpen: (task: LiveTask) => void
-  onContinue: (task: LiveTask) => void
-  onResume: (id: string) => void
-  resumeResult: () => TaskResumeResult | null
-}) {
-  const row = () => props.row()
-  const task = () => props.resolveTask(row().taskId)
-  const pending = () => {
-    const current = task()
-    const result = props.resumeResult()
-    return !!current && result?.id === current.id && result.pending === true
-  }
-  const canResume = () => {
-    const current = task()
-    const item = row().resumeItem
-    return !!item && !!current && taskResumeRouteCompatible(item, current)
-  }
-  const resumeBlocked = () => !!row().resumeItem?.can_resume && !canResume()
-  const resumeFailed = () => {
-    const current = task()
-    const result = props.resumeResult()
-    return !!current && result?.id === current.id && result.pending === false && result.ok === false
-  }
-  const open = () => {
-    const current = task()
-    if (current) props.onOpen(current)
-  }
-  const continueTask = () => {
-    const current = task()
-    if (current) props.onContinue(current)
-  }
-  const resume = () => {
-    const current = task()
-    if (current) props.onResume(current.id)
-  }
-
-  return (
-    <View style={{ gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.06)" }}>
-      <View
-        onPress={open}
-        role="button"
-        accessibilityLabel={`${row().title} · ${row().status}`}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
-      >
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#111" }}>
-            {row().title}
-          </Text>
-          <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.48)" }}>
-            {row().status}
-          </Text>
-        </View>
-        <Icons name="chevron-right" size={15} color="rgba(0,0,0,0.4)" />
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-        <If when={row().statusCode === "waiting_approval" && !!task()}>
-          <StyledButton label="去审批" variant={0} size="sm" onPress={open} />
-        </If>
-        <If when={row().statusCode === "waiting_user" && !!task()}>
-          <StyledButton label="继续对话" variant={0} size="sm" onPress={continueTask} />
-        </If>
-        <If when={canResume()}>
-          <If when={pending()} else={<StyledButton label="继续" variant={0} size="sm" onPress={resume} />}>
-            <StyledButton label="继续中…" variant={0} size="sm" disabled={() => true} onPress={resume} />
-          </If>
-        </If>
-        <If when={resumeBlocked()}>
-          <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>
-            {task() ? "当前恢复接口仅支持已中断任务。" : "本机任务信息尚未同步，暂不能继续。"}
-          </Text>
-        </If>
-        <If when={row().statusCode === "timed_out" && !!task()}>
-          <StyledButton label="核实结果" variant={0} size="sm" onPress={open} />
-        </If>
-      </View>
-      <If when={resumeFailed()}>
-        <Text style={{ fontSize: 11.5, color: "#B03030" }}>
-          继续未完成，请打开详情核实任务状态。
-        </Text>
-      </If>
     </View>
   )
 }
@@ -1630,7 +1470,7 @@ export function CommsPage(props: {
             />
           </If>
         </View>
-        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10, flexDirection: "row", gap: 6 }}>
+        <View style={{ position: "absolute", top: 12, left: 12, zIndex: 10 }}>
           <StyledButton
             label="用法"
             icon="circle-question-mark"
@@ -1639,6 +1479,8 @@ export function CommsPage(props: {
             size="sm"
             onPress={() => helpOpen.set(!helpOpen())}
           />
+        </View>
+        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
           <CloseButton label="关闭" onPress={closeScan} />
         </View>
       </Modal>
@@ -1731,7 +1573,7 @@ export function CommsPage(props: {
             </If>
           </View>
         </View>
-        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10, flexDirection: "row", gap: 6 }}>
+        <View style={{ position: "absolute", top: 12, left: 12, zIndex: 10 }}>
           <StyledButton
             label="用法"
             icon="circle-question-mark"
@@ -1740,6 +1582,8 @@ export function CommsPage(props: {
             size="sm"
             onPress={() => helpOpen.set(!helpOpen())}
           />
+        </View>
+        <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
           <CloseButton label="关闭" onPress={closeManual} />
         </View>
       </Modal>

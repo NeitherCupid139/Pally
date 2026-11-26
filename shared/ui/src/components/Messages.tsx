@@ -2367,15 +2367,7 @@ function UserView(props: {
           <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
             <ActionFan
               corner="tl"
-              layout="below"
-              meta={
-                <MsgTime
-                  at={() => props.m().sentAt}
-                  opacity={reveal.opacity}
-                  align={layout().metaAlign}
-                  inline
-                />
-              }
+              layout="fan"
               onOpenChange={(open) => {
                 fanOpen.set(open)
                 props.onFanOpenChange?.(open)
@@ -2535,6 +2527,7 @@ function UserView(props: {
           </View>
         </View>
       </View>
+      <MsgTime at={() => props.m().sentAt} opacity={reveal.opacity} align={layout().metaAlign} />
     </View>
   )
 }
@@ -2766,19 +2759,10 @@ function BotView(props: {
         <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start", paddingLeft: 8 }}>
           {/* 相对包壳：iMessage 弧尾与贴纸是气泡的兄弟节点，不被气泡 overflow 裁切 */}
           <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
-          {/* 操作钮 = ActionFan below 布局：落在当前消息行内气泡下方，避免原生 List
-              虚拟化下被相邻用户气泡遮挡；贴贴纸的选择器仍锚在按钮上。 */}
+          {/* 操作钮 = ActionFan 圆角弧线展开（fan 布局）；贴贴纸的选择器仍锚在按钮上。 */}
           <ActionFan
             corner="tr"
-            layout="below"
-            meta={
-              <MsgTime
-                at={() => props.m().sentAt}
-                opacity={reveal.opacity}
-                align={layout().metaAlign}
-                inline
-              />
-            }
+            layout="fan"
             acts={botFanActs()}
             onOpenChange={(open) => {
               fanOpen.set(open)
@@ -2837,6 +2821,7 @@ function BotView(props: {
           </View>
         </View>
       </View>
+      <MsgTime at={() => props.m().sentAt} opacity={reveal.opacity} align={layout().metaAlign} />
     </View>
     <A2UISurfacesForMessage
       botId={() => props.bot().id}

@@ -869,6 +869,29 @@ export type SettingsOp =
   | "im.scan.verify"
   | "im.scan.cancel"
 
+/** 当前全局审批模式（真源在 CLI `GET /v1/policy/mode`，默认 `allow_all`）。 */
+export const liveApprovalMode = signal<ApprovalMode>("allow_all")
+
+/** 从本机 CLI 同步当前审批模式。 */
+export async function refreshApprovalMode(): Promise<ApprovalMode> {
+  const res = await settingsCall("policy.status")
+  const mode = (res.data as { mode?: unknown } | undefined)?.mode
+  if (res.ok && (mode === "ask" || mode === "allow_all")) {
+    liveApprovalMode.set(mode)
+    return mode
+  }
+  return liveApprovalMode()
+}
+
+/** 切换审批模式并持久化到本机 CLI（`POST /v1/policy/mode`）。 */
+export async function setApprovalMode(mode: ApprovalMode): Promise<boolean> {
+  const res = await settingsCall("policy.mode", { mode })
+  if (!res.ok) return false
+  const next = (res.data as { mode?: unknown } | undefined)?.mode
+  liveApprovalMode.set(next === "ask" || next === "allow_all" ? next : mode)
+  return true
+}
+
 /** `GET /v1/billing/status`：当前订阅档位与 24 小时任务配额。 */
 export interface BillingStatusView {
   authenticated: boolean

@@ -441,19 +441,24 @@ function Tabs(props: {
 				shift.set(xs[target]! - xs[0]!);
 				mounted = true;
 			}
-		} else if (allMeasured && target !== current && target >= 0 && target < props.tabs.length) {
-			const previous = current;
-			current = target;
-			if (reduceMotion()) {
-				shift.set(xs[target]! - xs[0]!);
-				tone[previous]?.set(0);
-				tone[target]?.set(1);
-				dim[target]?.set(1);
+		} else if (allMeasured && target >= 0 && target < props.tabs.length) {
+			if (target !== current) {
+				const previous = current;
+				current = target;
+				if (reduceMotion()) {
+					shift.set(xs[target]! - xs[0]!);
+					tone[previous]?.set(0);
+					tone[target]?.set(1);
+					dim[target]?.set(1);
+				} else {
+					shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
+					tone[previous]?.timing(0, TAB_MOTION);
+					tone[target]?.timing(1, TAB_MOTION);
+					dim[target]?.timing(1, TAB_MOTION);
+				}
 			} else {
-				shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
-				tone[previous]?.timing(0, TAB_MOTION);
-				tone[target]?.timing(1, TAB_MOTION);
-				dim[target]?.timing(1, TAB_MOTION);
+				// 容器宽度变化（如拖宽右侧边栏）导致各段 x 重排时，立即同步指示器偏移避免错位。
+				shift.set(xs[target]! - xs[0]!);
 			}
 		}
 	});

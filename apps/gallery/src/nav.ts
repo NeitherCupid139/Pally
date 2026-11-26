@@ -94,7 +94,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "step-player", label: "StepPlayer", mono: true },
 			{ id: "kit-thinking", label: "ThinkingTrace", mono: true },
 			{ id: "kit-taskrows", label: "TaskRows", mono: true },
-			{ id: "agent-face", label: "AgentFace", mono: true },
+			{ id: "agent-head-3d", label: "AgentHead3D", mono: true },
+			{ id: "agent-face-eyes", label: "AgentFaceEyes", mono: true },
 		],
 	},
 	{
@@ -250,7 +251,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "create-assistant-card", label: "CreateAssistantCard", mono: true },
 			{ id: "login-card", label: "LoginCard", mono: true },
-			{ id: "subscription-hub-card", label: "SubscriptionHubCard", mono: true },
+			{ id: "connect-apps-card", label: "ConnectAppsCard", mono: true },
 			{ id: "todo-card", label: "TodoCard", mono: true },
 			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },

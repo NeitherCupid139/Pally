@@ -38,9 +38,12 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import {
   bridgeStatus,
   compactChatContext,
+  liveApprovalMode,
   liveApprovals,
   liveTasks,
+  refreshApprovalMode,
   requestUsageDaily,
+  setApprovalMode,
   usageDaily,
   type TaskActivity,
 } from "../bridge"
@@ -2191,18 +2194,45 @@ export default function Chat(props: {
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
      这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
   const still = reduceMotion()
-  const ISLAND_COMPACT_H = 38
-  const ISLAND_COMPACT_R = 19
+  const ISLAND_COMPACT_H = 42
+  const ISLAND_COMPACT_R = 21
   const ISLAND_OPEN_R = 26
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
   /** 该助理绑定的 IM 通道（微信 / 飞书 / 钉钉徽标，im-providers 共享信号）。 */
   const imBadges = () => imProvidersForBot(bot().id)
+  /** 安全锁模式：关闭（`allow_all`）相当于全权放行，开启（`ask`）对高风险操作需要审批。 */
+  const safeMode = () => liveApprovalMode() === "ask"
+  const safeModePending = signal(false)
+  const toggleSafeMode = async () => {
+    if (safeModePending()) return
+    const next = safeMode() ? "allow_all" : "ask"
+    if (bridgeStatus() !== "online") {
+      liveApprovalMode.set(next)
+      return
+    }
+    safeModePending.set(true)
+    try {
+      const ok = await setApprovalMode(next)
+      if (ok) {
+        announce(next === "ask" ? "已开启安全模式，高风险操作需要审批" : "已关闭安全模式")
+      }
+    } finally {
+      safeModePending.set(false)
+    }
+  }
   /** 紧凑态状态胶囊算进岛宽，避免「N 项待确认」这类长文案被裁。 */
   const compactW = () =>
     Math.min(
-      300,
-      Math.max(164, 92 + textW(islandLabel()) + textW(islandPulse()) * 0.62 + imBadges().length * 23),
+      312,
+      Math.max(
+        176,
+        102 +
+          textW(islandLabel()) +
+          textW(islandPulse()) * 0.62 +
+          imBadges().length * 23 +
+          (safeMode() ? 20 : 0),
+      ),
     )
   const openW = () => Math.min(380, windowSize().width - 24)
   const openH = () => Math.min(500, windowSize().height * 0.78)
@@ -2256,11 +2286,12 @@ export default function Chat(props: {
     bot().id
     island.setOpen(false)
   })
-  // 桥在线时同步一次当前助理的项目文件夹（单独 effect，避免 workspace 信号变化误触发收起灵动岛）。
+  // 桥在线时同步一次当前助理的项目文件夹与全局安全审批模式（单独 effect，避免状态变化误触发收起灵动岛）。
   effect(() => {
     const id = bot().id
     if (bridgeStatus() === "online" && !props.onboarding?.() && !props.noBots?.()) {
       void refreshWorkspace(id)
+      void refreshApprovalMode()
     }
   })
   /** 紧凑态：头像 + 名字（跑任务时是「任务」，非空闲时附第二行状态）+ IM 徽标 + 状态灯。 */
@@ -2272,7 +2303,7 @@ export default function Chat(props: {
         gap: 6, paddingHorizontal: 12, pointerEvents: "none",
       }}
     >
-      <Avatar look={bot()} size={22} state={botState} />
+      <Avatar look={bot()} size={30} state={botState} animated />
       <View style={{ minWidth: 0, flexShrink: 1 }}>
         <Text
           style={{
@@ -2323,6 +2354,9 @@ export default function Chat(props: {
           </If>
         )}
       </Each>
+      <If when={safeMode()}>
+        <Icons name="lock" size={12} color={T.accent} strokeWidth={2.2} />
+      </If>
       <If
         when={bridgeStatus() === "none"}
         else={<View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color, flexShrink: 0 }} />}
@@ -2332,7 +2366,7 @@ export default function Chat(props: {
     </View>
   )
 
-  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 上下文点阵组件（ContextMeter）+ 当前工作项目文件夹。 */
+  /** 展开态：头部（头像 / 名字 / 状态 / 安全锁 / 收起）+ 上下文点阵组件（ContextMeter）+ 当前工作项目文件夹。 */
   const islandExpanded = () => (
     <View
       style={{
@@ -2341,7 +2375,7 @@ export default function Chat(props: {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Avatar look={bot()} size={32} state={botState} />
+        <Avatar look={bot()} size={42} state={botState} animated />
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}>
             {bot().name}
@@ -2358,7 +2392,22 @@ export default function Chat(props: {
             </Text>
           </View>
         </View>
-        <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <StyledButton
+            label={() =>
+              safeMode()
+                ? "安全模式已开启：高风险操作需要审批（点击关闭）"
+                : "安全模式已关闭：全部权限放行（点击开启）"
+            }
+            icon={() => (safeMode() ? "lock" : "lock-open")}
+            iconOnly
+            variant={safeMode() ? 0 : 2}
+            size="sm"
+            disabled={() => safeModePending()}
+            onPress={() => void toggleSafeMode()}
+          />
+          <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
+        </View>
       </View>
 
       <ScrollShadow
@@ -2474,7 +2523,7 @@ export default function Chat(props: {
           <View
             style={{
               position: "absolute",
-              top: 7,
+              top: 5,
               left: 0,
               right: 0,
               alignItems: "center",
@@ -2496,7 +2545,10 @@ export default function Chat(props: {
                   ? undefined
                   : () => {
                       const id = bot().id
-                      if (id && bridgeStatus() === "online") requestUsageDaily(id, 15 * 7)
+                      if (id && bridgeStatus() === "online") {
+                        requestUsageDaily(id, 15 * 7)
+                        void refreshApprovalMode()
+                      }
                       island.setOpen(true)
                     }
               }
@@ -2645,8 +2697,6 @@ export default function Chat(props: {
         style={{
           flex: 1,
           minHeight: 0,
-          // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留 8pt。
-          maxWidth: 1200,
           width: "100%",
         }}
         contentStyle={{

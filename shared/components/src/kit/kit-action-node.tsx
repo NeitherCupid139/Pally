@@ -18,9 +18,9 @@
 // 4. 只留一个命中矩形（demo 原是两块拼的 L 形——卡面区域反正被 zIndex 1 的
 //    卡自己盖住，一块等价）。
 
-import { View, createAnimatedValue, effect, platform, reduceMotion, signal, type JSX } from "nsh";
+import { Overlay, View, createAnimatedValue, effect, platform, reduceMotion, signal, type JSX, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "./motion";
+import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase, createExitPresence } from "./motion";
 import { Icons, type IconsName } from "../Icons";
 import { T } from "./kit";
 
@@ -158,11 +158,12 @@ export function ActionFan(props: {
 	});
 
 	let leaveTimer: number | null = null;
-	/** 指针是否真的在卡/扇范围里（由**外层**视图的 enter / leave 维护；扇层是
-	 *  外层的子视图，从扇钮移回气泡不触发外层 leave，指针状态不会丢）。收起
-	 *  一律要求指针真的离开过——防抖到点时人在气泡上就绝不收（2026-11-23 人工报
-	 *  「还没点到就收了 / 点了没用」）。 */
-	let pointerIn = false;
+	/** 分别记录指针是否在宿主气泡内 / 扇层按钮内：桌面端 fan 模式用根层 Overlay 承载
+	 *  以避开原生 List 行间裁切与遮挡，气泡与扇层不再是父子视图，分开维护状态才能
+	 *  在两者之间移动时不误收起。 */
+	let bubbleIn = false;
+	let fanIn = false;
+	const pointerIn = () => bubbleIn || fanIn;
 	const cancelLeave = () => {
 		if (leaveTimer !== null) {
 			clearTimeout(leaveTimer);
@@ -170,54 +171,56 @@ export function ActionFan(props: {
 		}
 	};
 
-	const handleEnter = () => {
-		pointerIn = true;
-		cancelLeave();
-		if (!touch) on.set(true);
-	};
-
-	const handleLeave = () => {
-		pointerIn = false;
+	const scheduleClose = () => {
 		if (touch) return;
 		if (isPinned()) return;
 		cancelLeave();
 		// 边缘离开防抖（220ms）：避免指针在气泡边缘与外置操作钮之间移动时闪烁，同时保持收起响应干脆。
 		leaveTimer = setTimeout(() => {
-			if (!isPinned() && !pointerIn) {
+			if (!isPinned() && !pointerIn()) {
 				on.set(false);
 			}
 			leaveTimer = null;
 		}, 220);
 	};
 
-	/** 扇层的 leave：从扇钮移回气泡（仍是外层的子视图范围）不算离开，不动
-	 *  pointerIn，只走同一套防抖兜底。 */
-	const handleFanLeave = () => {
-		if (touch) return;
-		if (isPinned()) return;
+	const handleEnter = () => {
+		bubbleIn = true;
 		cancelLeave();
-		leaveTimer = setTimeout(() => {
-			if (!isPinned() && !pointerIn) {
-				on.set(false);
-			}
-			leaveTimer = null;
-		}, 220);
+		if (!touch) on.set(true);
+	};
+
+	const handleLeave = () => {
+		bubbleIn = false;
+		scheduleClose();
+	};
+
+	const handleFanEnter = () => {
+		fanIn = true;
+		cancelLeave();
+		if (!touch) on.set(true);
+	};
+
+	const handleFanLeave = () => {
+		fanIn = false;
+		scheduleClose();
 	};
 
 	// 监听锁定状态（如贴纸选择器 / 更多菜单打开）：打开时指针会移入独立 Overlay，
-	// 外层气泡可能收不到 mouseleave，因此锁定时先清掉 pointerIn（若之后指针真回到
-	// 气泡上，onMouseEnter 会重新置 true），避免浮层关闭后四颗按钮卡死常驻。
+	// 外层气泡可能收不到 mouseleave，因此锁定时先清掉指针标记（若之后指针真回到
+	// 气泡或扇钮上，onMouseEnter 会重新置 true），避免浮层关闭后按钮卡死常驻。
 	let wasPinned = false;
 	effect(() => {
 		const pinned = isPinned();
 		if (pinned) {
-			pointerIn = false;
+			bubbleIn = false;
+			fanIn = false;
 			cancelLeave();
 			on.set(true);
 		} else if (wasPinned && !pinned) {
 			cancelLeave();
 			leaveTimer = setTimeout(() => {
-				if (!isPinned() && !pointerIn) {
+				if (!isPinned() && !pointerIn()) {
 					on.set(false);
 				}
 				leaveTimer = null;
@@ -279,11 +282,25 @@ export function ActionFan(props: {
 
 	const closeFan = () => {
 		if (!isPinned()) {
-			pointerIn = false;
+			bubbleIn = false;
+			fanIn = false;
 			cancelLeave();
 			on.set(false);
 		}
 	};
+
+	const usePortal = !touch && !isBelow;
+	const fanAnchor = signal<ViewRef | null>(null);
+	let lastAnchor: ViewRef | null = null;
+	const activeAnchor = () => {
+		const node = fanAnchor();
+		if (node) lastAnchor = node;
+		return node ?? lastAnchor;
+	};
+	const fanPresence = createExitPresence(
+		() => usePortal && on() && !!fanAnchor(),
+		{ duration: still ? 0 : Math.ceil(TDuration.quick + closeGap * n + 40) },
+	);
 
 	// 预先构造每颗按钮的原生插值轨道，按钮节点只挂载一次、动画期间绝不重建。
 	const items = props.acts.slice(0, n).map((a, i) => {
@@ -296,7 +313,9 @@ export function ActionFan(props: {
 				? anim.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] })
 				: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.y, spot.y] }),
 			sc: anim.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }),
-			op: anim.interpolate({ inputRange: [0, 0.32, 1], outputRange: [0, 1, 1] }),
+			op: usePortal
+				? anim.interpolate({ inputRange: [0, 0.25, 0.65, 1], outputRange: [0, 0, 1, 1] })
+				: anim.interpolate({ inputRange: [0, 0.32, 1], outputRange: [0, 1, 1] }),
 		};
 	});
 
@@ -321,7 +340,7 @@ export function ActionFan(props: {
 					}}
 				>
 					<View
-						onMouseEnter={handleEnter}
+						onMouseEnter={handleFanEnter}
 						onMouseLeave={handleFanLeave}
 						style={{
 							position: "absolute",
@@ -360,6 +379,78 @@ export function ActionFan(props: {
 		);
 	}
 
+	if (usePortal) {
+		return (
+			<View
+				style={{ position: "relative", zIndex: on() ? 20 : undefined }}
+				onMouseEnter={handleEnter}
+				onMouseLeave={handleLeave}
+			>
+				<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
+				{/* 锚点与原 fanBoxPos 上沿像素级对齐：Overlay 挂在根 surface 顶层，
+				    跳出原生 List 单元格的独立层级与裁切，相邻行不再遮挡展开的扇钮。 */}
+				<View
+					ref={(node) => fanAnchor.set(node)}
+					style={{
+						position: "absolute",
+						...(props.corner === "tl"
+							? { left: box.l, top: box.t, width: box.r - box.l }
+							: { right: -box.r, top: box.t, width: box.r - box.l }),
+						height: 1,
+						pointerEvents: "none",
+					}}
+				/>
+				<If when={fanPresence.mounted()}>
+					<Overlay
+						anchor={activeAnchor()}
+						placement="bottom"
+						align="start"
+						offset={-1}
+						margin={0}
+						style={{
+							width: box.r - box.l,
+							height: box.d - box.t,
+							pointerEvents: "box-none",
+						}}
+					>
+						<View
+							style={{
+								position: "relative",
+								width: box.r - box.l,
+								height: box.d - box.t,
+								pointerEvents: "box-none",
+							}}
+						>
+							{items.map(({ a, tx, ty, sc, op }) => (
+								<View
+									testID={`action-fan-${a.id}`}
+									accessibilityElementsHidden={!on()}
+									onMouseEnter={handleFanEnter}
+									onMouseLeave={handleFanLeave}
+									style={{
+										position: "absolute",
+										left: -box.l,
+										top: -box.t,
+										width: DOT,
+										height: DOT,
+										marginTop: -R,
+										marginLeft: -R,
+										opacity: op,
+										translate: [tx, ty],
+										scale: sc,
+										pointerEvents: on() ? "auto" : "none",
+									}}
+								>
+									{a.node(closeFan, (v) => internalPinned.set(v))}
+								</View>
+							))}
+						</View>
+					</Overlay>
+				</If>
+			</View>
+		);
+	}
+
 	return (
 		<View
 			style={{ position: "relative", zIndex: on() ? 20 : undefined }}
@@ -369,7 +460,7 @@ export function ActionFan(props: {
 			{/* 卡 / 气泡：zIndex 1 压在扇层上——待命圆钮藏在它后面，滑出才露头。 */}
 			<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
 			<View
-				onMouseEnter={handleEnter}
+				onMouseEnter={handleFanEnter}
 				onMouseLeave={handleFanLeave}
 				style={{
 					position: "absolute",

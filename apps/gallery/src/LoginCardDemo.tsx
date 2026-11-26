@@ -1,6 +1,6 @@
 // 画廊里的 LoginCard 活示例（自带模拟登录态切换，开箱可看跑马灯动效与胶囊按钮反馈）。
 
-import { View, signal } from "nsh";
+import { signal } from "nsh";
 import { LoginCard, type LoginCardProvider } from "../../../shared/components/src/kit/kit-login-card";
 
 const DEMO_PROVIDERS: LoginCardProvider[] = [
@@ -14,22 +14,20 @@ export function LoginCardDemo() {
 	const email = signal<string | null>(null);
 
 	return (
-		<View style={{ alignItems: "flex-start" }}>
-			<LoginCard
-				testID="login-card"
-				providers={DEMO_PROVIDERS}
-				activeProviderId={() => activeProvider()}
-				signedInEmail={() => email()}
-				onSelectProvider={(id) => {
-					activeProvider.set(id);
-					email.set(`${id}@pally.local`);
-				}}
-				onSignOut={() => {
-					activeProvider.set(null);
-					email.set(null);
-				}}
-				onContinue={() => {}}
-			/>
-		</View>
+		<LoginCard
+			testID="login-card"
+			providers={DEMO_PROVIDERS}
+			activeProviderId={() => activeProvider()}
+			signedInEmail={() => email()}
+			onSelectProvider={(id) => {
+				activeProvider.set(id);
+				email.set(`${id}@pally.local`);
+			}}
+			onSignOut={() => {
+				activeProvider.set(null);
+				email.set(null);
+			}}
+			onContinue={() => {}}
+		/>
 	);
 }

@@ -6,7 +6,8 @@
 //! （不抛 `Err`），这样「读不到文件」这类结果也能被幂等缓存与审计如实记录。
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -16,6 +17,7 @@ use crate::engine::{ToolOutcome, ToolRunner};
 use crate::error::Result;
 
 const MAX_READ_BYTES: usize = 512 * 1024;
+const MAX_GREP_FILE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const MAX_MATCHES: usize = 200;
 const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".venv", "dist", "build"];
@@ -125,6 +127,10 @@ fn s(v: &Value, key: &str) -> Option<String> {
 
 fn n(v: &Value, key: &str) -> Option<usize> {
     v.get(key).and_then(|x| x.as_u64()).map(|x| x as usize)
+}
+
+fn b(v: &Value, key: &str) -> Option<bool> {
+    v.get(key).and_then(|x| x.as_bool())
 }
 
 /// read：按行读取文件（offset 1-based、limit 行数）。
@@ -413,7 +419,81 @@ fn relative(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
-/// grep：按正则递归搜索文本行。
+/// 在单个文本文件内按正则检索匹配行（支持上下文行），返回格式化结果与匹配条数。
+fn grep_file(
+    root: &Path,
+    file: &Path,
+    re: &regex::Regex,
+    context: usize,
+    remaining: usize,
+) -> (Vec<String>, usize) {
+    if remaining == 0 {
+        return (Vec::new(), 0);
+    }
+    let Ok(meta) = std::fs::metadata(file) else {
+        return (Vec::new(), 0);
+    };
+    if meta.len() as usize > MAX_GREP_FILE_BYTES {
+        return (Vec::new(), 0);
+    }
+    let Ok(bytes) = std::fs::read(file) else {
+        return (Vec::new(), 0);
+    };
+    if bytes.iter().take(1024).any(|&b| b == 0) {
+        return (Vec::new(), 0); // 二进制
+    }
+    let content = String::from_utf8_lossy(&bytes);
+    let rel = relative(root, file);
+    if context == 0 {
+        let mut out = Vec::new();
+        for (i, line) in content.lines().enumerate() {
+            if re.is_match(line) {
+                out.push(format!("{rel}:{}: {}", i + 1, line.trim_end()));
+                if out.len() >= remaining {
+                    break;
+                }
+            }
+        }
+        let count = out.len();
+        return (out, count);
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let mut matched_idx = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if re.is_match(line) {
+            matched_idx.push(i);
+            if matched_idx.len() >= remaining {
+                break;
+            }
+        }
+    }
+    if matched_idx.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let mut out = Vec::new();
+    let mut emitted_until: Option<usize> = None;
+    let match_set: std::collections::HashSet<usize> = matched_idx.iter().copied().collect();
+    for &idx in &matched_idx {
+        let lo = idx.saturating_sub(context);
+        let hi = (idx + context).min(lines.len().saturating_sub(1));
+        let start = match emitted_until {
+            Some(prev) if lo <= prev + 1 => prev + 1,
+            Some(_) => {
+                out.push("--".to_string());
+                lo
+            }
+            None => lo,
+        };
+        for j in start..=hi {
+            let sep = if match_set.contains(&j) { ':' } else { '-' };
+            out.push(format!("{rel}{sep}{}{sep} {}", j + 1, lines[j].trim_end()));
+        }
+        emitted_until = Some(hi);
+    }
+    (out, matched_idx.len())
+}
+
+/// grep：内建 ripgrep 引擎（基于 `ignore` 并行遍历 + `regex` SIMD 匹配，遵循 `.gitignore`）。
 struct GrepTool {
     root: PathBuf,
 }
@@ -424,14 +504,20 @@ impl ToolRunner for GrepTool {
         "grep"
     }
     fn description(&self) -> &str {
-        "按正则递归搜索文本行，输出 path:line: 文本。"
+        "内建 ripgrep 引擎：并行递归搜索文本行（自动遵循 .gitignore、跳过二进制），输出 path:line: 文本。"
     }
     fn schema(&self) -> Value {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "pattern": { "type": "string" },
-                "path": { "type": "string", "description": "搜索起点（默认工作区）" }
+                "pattern": { "type": "string", "description": "正则表达式（fixed_strings=true 时按字面量匹配）" },
+                "path": { "type": "string", "description": "搜索起点（文件或目录，默认工作区）" },
+                "glob": { "type": "string", "description": "文件名 glob 过滤（如 *.rs、!*.lock）" },
+                "ignore_case": { "type": "boolean", "description": "忽略大小写（类似 rg -i，默认 false）" },
+                "fixed_strings": { "type": "boolean", "description": "按纯文本字面量搜索（类似 rg -F，默认 false）" },
+                "context": { "type": "integer", "description": "匹配行前后附带的上下文行数（类似 rg -C，0–5，默认 0）" },
+                "hidden": { "type": "boolean", "description": "是否包含隐藏文件/目录（类似 rg --hidden，默认 false）" },
+                "max_matches": { "type": "integer", "description": "最多返回的匹配条数（默认 200，上限 500）" }
             },
             "required": ["pattern"]
         })
@@ -440,63 +526,145 @@ impl ToolRunner for GrepTool {
         &self,
         _call_id: &str,
         params: Value,
-        _signal: CancellationToken,
+        signal: CancellationToken,
         _on_update: Arc<dyn Fn(String) + Send + Sync>,
     ) -> Result<ToolOutcome> {
         let Some(pattern) = s(&params, "pattern") else {
             return Ok(err_out("grep 缺少 pattern 参数"));
         };
-        let re = match regex::Regex::new(&pattern) {
-            Ok(re) => re,
+        let ignore_case = b(&params, "ignore_case").unwrap_or(false);
+        let fixed_strings = b(&params, "fixed_strings").unwrap_or(false);
+        let hidden = b(&params, "hidden").unwrap_or(false);
+        let context = n(&params, "context").unwrap_or(0).min(5);
+        let max_matches = n(&params, "max_matches").unwrap_or(MAX_MATCHES).clamp(1, 500);
+        let glob = s(&params, "glob").filter(|g| !g.trim().is_empty());
+
+        let expr = if fixed_strings {
+            regex::escape(&pattern)
+        } else {
+            pattern.clone()
+        };
+        let re = match regex::RegexBuilder::new(&expr)
+            .case_insensitive(ignore_case)
+            .build()
+        {
+            Ok(re) => Arc::new(re),
             Err(e) => return Ok(err_out(format!("非法正则：{e}"))),
         };
         let start = match resolve_checked(&self.root, &s(&params, "path").unwrap_or_default()) {
             Ok(p) => p,
             Err(e) => return Ok(err_out(e)),
         };
-        let mut hits = Vec::new();
-        let mut files: Vec<PathBuf> = Vec::new();
-        if start.is_file() {
-            files.push(start.clone());
-        } else {
-            walk(
-                &start,
-                &mut |p: &Path| {
-                    if p.is_file() {
-                        files.push(p.to_path_buf());
-                    }
-                    true
-                },
-                0,
-            );
-        }
-        for file in files {
-            if hits.len() >= MAX_MATCHES {
-                break;
+        let root = self.root.clone();
+        let pattern_label = pattern.clone();
+
+        let result = tokio::task::spawn_blocking(move || -> std::result::Result<Vec<String>, String> {
+            if start.is_file() {
+                let (lines, _) = grep_file(&root, &start, &re, context, max_matches);
+                return Ok(lines);
             }
-            let Ok(bytes) = std::fs::read(&file) else {
-                continue;
-            };
-            if bytes.iter().take(1024).any(|b| *b == 0) {
-                continue; // 二进制
+
+            let mut builder = ignore::WalkBuilder::new(&start);
+            builder
+                .hidden(!hidden)
+                .follow_links(false)
+                .git_ignore(true)
+                .git_global(true)
+                .git_exclude(true)
+                .ignore(true)
+                .max_depth(Some(16));
+            if let Some(glob_pat) = glob {
+                let mut ov = ignore::overrides::OverrideBuilder::new(&start);
+                ov.add(&glob_pat)
+                    .map_err(|e| format!("非法 glob 规则（{glob_pat}）：{e}"))?;
+                let built = ov
+                    .build()
+                    .map_err(|e| format!("非法 glob 规则（{glob_pat}）：{e}"))?;
+                builder.overrides(built);
             }
-            let content = String::from_utf8_lossy(&bytes);
-            for (i, line) in content.lines().enumerate() {
-                if re.is_match(line) {
-                    hits.push(format!(
-                        "{}:{}: {}",
-                        relative(&self.root, &file),
-                        i + 1,
-                        line.trim_end()
-                    ));
-                    if hits.len() >= MAX_MATCHES {
-                        break;
+            builder.filter_entry(|entry| {
+                if entry.depth() == 0 {
+                    return true;
+                }
+                if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                    let name = entry.file_name().to_str().unwrap_or("");
+                    if SKIP_DIRS.contains(&name) {
+                        return false;
                     }
                 }
+                true
+            });
+
+            let grouped: Arc<Mutex<Vec<(String, Vec<String>, usize)>>> =
+                Arc::new(Mutex::new(Vec::new()));
+            let total_matches = Arc::new(AtomicUsize::new(0));
+
+            builder.build_parallel().run(|| {
+                let root = root.clone();
+                let re = Arc::clone(&re);
+                let grouped = Arc::clone(&grouped);
+                let total_matches = Arc::clone(&total_matches);
+                let signal = signal.clone();
+                Box::new(move |entry| {
+                    if signal.is_cancelled() || total_matches.load(Ordering::Relaxed) >= max_matches
+                    {
+                        return ignore::WalkState::Quit;
+                    }
+                    let Ok(entry) = entry else {
+                        return ignore::WalkState::Continue;
+                    };
+                    let Some(ft) = entry.file_type() else {
+                        return ignore::WalkState::Continue;
+                    };
+                    if ft.is_symlink() || !ft.is_file() {
+                        return ignore::WalkState::Continue;
+                    }
+                    let used = total_matches.load(Ordering::Relaxed);
+                    if used >= max_matches {
+                        return ignore::WalkState::Quit;
+                    }
+                    let remaining = max_matches.saturating_sub(used);
+                    let (lines, count) = grep_file(&root, entry.path(), &re, context, remaining);
+                    if count > 0 {
+                        let prev = total_matches.fetch_add(count, Ordering::Relaxed);
+                        if let Ok(mut guard) = grouped.lock() {
+                            guard.push((relative(&root, entry.path()), lines, count));
+                        }
+                        if prev + count >= max_matches {
+                            return ignore::WalkState::Quit;
+                        }
+                    }
+                    ignore::WalkState::Continue
+                })
+            });
+
+            let mut buckets = grouped.lock().map(|g| g.clone()).unwrap_or_default();
+            buckets.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut hits = Vec::new();
+            let mut kept = 0usize;
+            for (_, lines, count) in buckets {
+                if kept >= max_matches {
+                    break;
+                }
+                if context == 0 && kept + lines.len() > max_matches {
+                    let take = max_matches - kept;
+                    hits.extend(lines.into_iter().take(take));
+                    break;
+                }
+                hits.extend(lines);
+                kept += count;
             }
-        }
+            Ok(hits)
+        })
+        .await;
+
+        let hits = match result {
+            Ok(Ok(hits)) => hits,
+            Ok(Err(e)) => return Ok(err_out(e)),
+            Err(e) => return Ok(err_out(format!("grep 执行异常：{e}"))),
+        };
         if hits.is_empty() {
-            return Ok(outcome(format!("没有匹配：{pattern}"), false));
+            return Ok(outcome(format!("没有匹配：{pattern_label}"), false));
         }
         Ok(outcome(
             truncate_bytes(&hits.join("\n"), MAX_OUTPUT_BYTES),
@@ -749,6 +917,44 @@ mod tests {
         assert!(hit.text.contains("src/lib.rs:1"), "{}", hit.text);
         let found = run_tool(tools[5].as_ref(), serde_json::json!({"pattern": "*.rs"})).await;
         assert!(found.text.contains("src/lib.rs"), "{}", found.text);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn grep_supports_ripgrep_options_and_gitignore() {
+        let dir = tmpdir();
+        // 初始化最小 .git 目录以便 ignore 识别仓库内 .gitignore
+        std::fs::create_dir_all(dir.join(".git")).expect("git dir");
+        std::fs::write(dir.join(".gitignore"), "ignored.txt\n").expect("gitignore");
+        std::fs::write(dir.join("ignored.txt"), "needle_secret\n").expect("ignored");
+        std::fs::write(dir.join("a.rs"), "line1\nHello (needle)\nline3\n").expect("a.rs");
+        std::fs::write(dir.join("b.txt"), "HELLO (needle)\n").expect("b.txt");
+        let tools = toolset(&dir);
+        let grep = tools[4].as_ref();
+
+        // 遵循 .gitignore
+        let out = run_tool(grep, serde_json::json!({"pattern": "needle_secret"})).await;
+        assert!(!out.is_error);
+        assert!(out.text.contains("没有匹配"), "{}", out.text);
+
+        // glob + ignore_case + fixed_strings + context
+        let out = run_tool(
+            grep,
+            serde_json::json!({
+                "pattern": "hello (needle)",
+                "glob": "*.rs",
+                "ignore_case": true,
+                "fixed_strings": true,
+                "context": 1
+            }),
+        )
+        .await;
+        assert!(!out.is_error, "{}", out.text);
+        assert!(out.text.contains("a.rs-1- line1"), "{}", out.text);
+        assert!(out.text.contains("a.rs:2: Hello (needle)"), "{}", out.text);
+        assert!(out.text.contains("a.rs-3- line3"), "{}", out.text);
+        assert!(!out.text.contains("b.txt"), "{}", out.text);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

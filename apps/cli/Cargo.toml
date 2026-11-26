@@ -48,6 +48,8 @@ rustls-native-certs = "0.8"
 rustls-pki-types = "1"
 # 工具参数 JSON Schema 校验（G4）；与 octet 侧 JSON Schema 类型对齐，依赖树零新增
 regex = "1"
+# 内建 ripgrep 引擎目录遍历（.gitignore / 并行遍历 / glob 过滤）；已在 Cargo.lock 中，依赖树零新增
+ignore = "0.4"
 jsonschema = { version = "0.18.3", default-features = false, features = ["draft202012"] }
 
 

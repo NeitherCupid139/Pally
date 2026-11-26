@@ -75,6 +75,10 @@ export interface ThinkingRow {
 	prose?: boolean
 	/** 展开后的明细行（工具执行步骤、diff、输出日志）；空或未提供则不可展开。 */
 	detail?: ToolChipDetail[]
+	/** 初始是否展开明细（默认收起，任务详情页可设为 true 直观展示过程）。 */
+	defaultOpen?: boolean
+	/** 右侧元信息（耗时 / 时间戳），与 chip 共存时排在最右端。 */
+	meta?: string
 	/** 跳转地址（search 档的站点链接）。 */
 	href?: string
 }
@@ -322,7 +326,7 @@ function ThinkingRowView(props: {
 	})
 	const row = () => props.row()
 	const hovered = signal(false)
-	const openRow = signal(false)
+	const openRow = signal(!!props.row().defaultOpen)
 
 	const expandable = () => (row().detail?.length ?? 0) > 0
 	const showsChevron = () => expandable() && (hovered() || openRow())
@@ -439,6 +443,19 @@ function ThinkingRowView(props: {
 						{r.secondary ?? ""}
 					</Text>
 				</If>
+				<If when={!!r.meta}>
+					<Text
+						style={{
+							flexShrink: 0,
+							numberOfLines: 1,
+							fontSize: 11,
+							fontVariant: ["tabular-nums"],
+							color: T.muted,
+						}}
+					>
+						{r.meta ?? ""}
+					</Text>
+				</If>
 				<If when={r.add !== undefined}>
 					<View style={{ flexShrink: 0, flexDirection: "row", gap: 3 }}>
 						<Text
@@ -534,7 +551,8 @@ function ThinkingRowView(props: {
 								<Text
 									style={{
 										flex: 1,
-										numberOfLines: 1,
+										minWidth: 0,
+										numberOfLines: 4,
 										fontSize: 11.5,
 										lineHeight: 18,
 										fontFamily: row().mono ? "monospace" : undefined,

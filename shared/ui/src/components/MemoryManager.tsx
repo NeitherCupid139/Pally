@@ -1,29 +1,37 @@
-// MemoryManager —— 当前助理的记忆书架与双列瀑布流笔记墙（长期记忆 + 人格底稿）。
+// MemoryManager —— 当前助理的记忆入口与双列瀑布流笔记墙（长期记忆 + 人格底稿）。
 //
 // 设计取舍：
-// - 入口区：保留 `MemoryBookshelf` 亚克力书架选本与 `BookOpenStage` 3D 翻书开合转场；
-// - 内页区：柔和冷灰画布（#F4F5F7）+ 真双列瀑布流（Masonry）纯白圆角卡片（#FFFFFF，
-//   圆角 18），支持助理/清单卡与极简文本卡两类呈现态；
-// - 通用组件区：搜索框（KitInput）、卡片更多菜单（KitPopover + MenuBody）、新建/编辑
-//   记忆与编辑人格底稿（Modal + CloseButton + StyledButton）、删除/迁移（AlertDialog）；
-// - 全部读写严格走真实 CLI 桥：`memory.list` / `create` / `update` / `delete` /
-//   `migrate` 以及 `requestSoul` / `saveSoul` / `soulResult`。
+// - 入口区：保留 `MemoryBookshelf` 选本入口，点击直接进入长期记忆或人格底稿的网格视图；
+// - 内页区：双列瀑布流（Masonry）纯白圆角卡片（#FFFFFF，圆角 18），记录来源标签复用
+//   套件 `Chip` 组件；搜索栏复用应用页同款行内展开长条；
+// - 通用组件区：卡片更多菜单（KitPopover + MenuBody）、编辑记忆与编辑人格底稿
+//   （Modal + CloseButton + StyledButton）、删除确认（AlertDialog）；
+// - 全部读写严格走真实 CLI 桥：`memory.list` / `update` / `delete` 以及
+//   `requestSoul` / `saveSoul` / `soulResult`。
 import {
   Text,
   View,
   computed,
+  createMotion,
   effect,
   signal,
   type ViewRef,
 } from "nsh"
-import { Button } from "nsh/base"
-import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { Button, Input as NshInput } from "nsh/base"
+import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
+import { Chip } from "../../../components/src/kit/kit-display"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
+import {
+  FOCUS_RING,
+  MOTION_FEEDBACK,
+  TDuration,
+  TEase,
+  createExitPresence,
+} from "../../../components/src/kit/motion"
 import { Icons } from "../../../components/src/Icons"
 import {
   bridgeOnline,
@@ -33,9 +41,6 @@ import {
   soulResult,
 } from "../bridge"
 import type { Bot } from "../data"
-import { msgTime } from "../lib"
-import Avatar from "./Avatar"
-import JournalSpreadCarousel, { type JournalViewMode } from "./JournalSpreadCarousel"
 import {
   MemoryBookshelf,
   type MemoryBookKind,
@@ -67,15 +72,6 @@ export interface ParsedNoteContent {
   hasMoreChecklist: boolean
 }
 
-type ExpiryChoice = "keep" | "never" | "7" | "30" | "90"
-const EDIT_EXPIRY_OPTIONS: { id: ExpiryChoice; label: string }[] = [
-  { id: "keep", label: "保持当前" },
-  { id: "never", label: "永不过期" },
-  { id: "7", label: "7 天" },
-  { id: "30", label: "30 天" },
-  { id: "90", label: "90 天" },
-]
-const DAY_MS = 86_400_000
 const LEGACY = "legacy_shared"
 const INK_MAIN = "#1E222A"
 const INK_MUTED = "rgba(30,34,42,0.58)"
@@ -213,10 +209,6 @@ function sourceLabel(memory: MemoryItem): string {
   return "记忆"
 }
 
-function isExpired(memory: MemoryItem): boolean {
-  return memory.expires_at != null && memory.expires_at <= Date.now()
-}
-
 function soulBlocks(text: string): { id: string; text: string; order: number }[] {
   const trimmed = text.trim()
   if (!trimmed) return []
@@ -231,9 +223,11 @@ function soulBlocks(text: string): { id: string; text: string; order: number }[]
     }))
 }
 
-/** 书本是否翻开：右侧面板顶栏据此把「记忆」换成可返回的「书架」。 */
+/** 是否已进入具体记忆子页（长期记忆 / 人格底稿）：右侧面板顶栏据此显示独立返回按钮与对应标题。 */
 export const memoryBookOpen = signal(false)
-/** 顶栏「书架」返回钮的触发器（MemoryManager 挂载时递出 closeBook）。 */
+/** 当前打开的记忆子页标题（"长期记忆" / "人格底稿"）。 */
+export const memoryBookTitle = signal("")
+/** 顶栏返回钮的触发器（MemoryManager 挂载时递出 closeBook）。 */
 export const memoryBookBack: { current: (() => void) | null } = { current: null }
 
 export default function MemoryManager(props: {
@@ -244,14 +238,39 @@ export default function MemoryManager(props: {
   const botId = () => bot()?.id ?? ""
 
   const activeBook = signal<MemoryBookKind | null>(null)
+  const stageWidth = signal(420)
 
   const items = signal<MemoryItem[] | null>(null)
   const loading = signal(false)
   const error = signal("")
   const query = signal("")
-  const memoryViewMode = signal<JournalViewMode>("spread")
   const memorySearchOpen = signal(false)
-  const soulViewMode = signal<JournalViewMode>("spread")
+  const searchPresence = createExitPresence(() => memorySearchOpen(), { duration: 150 })
+  const searchMotion = createMotion({
+    enter: {
+      keyframes: { opacity: [0, 1], translateX: [10, 0] },
+      duration: TDuration.fast,
+      easing: TEase.smoothOut,
+    },
+  })
+  let searchWasExiting = false
+  effect(() => {
+    if (searchPresence.exiting()) {
+      searchWasExiting = true
+      void searchMotion.play({
+        keyframes: { opacity: [1, 0], translateX: [0, 8] },
+        duration: 150,
+        easing: TEase.smoothOut,
+      })
+    } else if (searchWasExiting && searchPresence.mounted()) {
+      searchWasExiting = false
+      void searchMotion.play({
+        keyframes: { opacity: [0, 1], translateX: [10, 0] },
+        duration: TDuration.fast,
+        easing: TEase.smoothOut,
+      })
+    }
+  })
 
   const menuTarget = signal<MemoryItem | null>(null)
   const menuAnchor = signal<ViewRef | null>(null)
@@ -259,14 +278,11 @@ export default function MemoryManager(props: {
 
   const editTarget = signal<MemoryItem | null>(null)
   const editDraft = signal("")
-  const editExpiry = signal<ExpiryChoice>("keep")
   const saveError = signal("")
   const saving = signal(false)
 
   const deleteTarget = signal<MemoryItem | null>(null)
   const deleting = signal(false)
-  const migrationTarget = signal<MemoryItem | null>(null)
-  const migrating = signal(false)
 
   const soulContent = signal("")
   const soulLoading = signal(false)
@@ -362,7 +378,6 @@ export default function MemoryManager(props: {
       loading.set(false)
       menuTarget.set(null)
       editTarget.set(null)
-      migrationTarget.set(null)
       soulLoading.set(false)
       soulEditOpen.set(false)
       soulSaving.set(false)
@@ -375,15 +390,12 @@ export default function MemoryManager(props: {
       activeBook.set(null)
       items.set(null)
       query.set("")
-      memoryViewMode.set("spread")
       memorySearchOpen.set(false)
-      soulViewMode.set("spread")
       menuTarget.set(null)
       editTarget.set(null)
       saveError.set("")
       error.set("")
       deleteTarget.set(null)
-      migrationTarget.set(null)
       soulEditOpen.set(false)
       soulSaving.set(false)
       soulError.set("")
@@ -416,9 +428,7 @@ export default function MemoryManager(props: {
 
   const estimateMemoryHeight = (m: MemoryItem): number => {
     const parsed = parseNoteContent(m.content, m.source_task_title)
-    const isAssist = m.source === "assistant" || parsed.checklist.length > 0
     let h = 76
-    if (isAssist) h += 30
     const titleLines = Math.min(2, Math.max(1, Math.ceil(parsed.title.length / 11)))
     h += titleLines * 19
     if (parsed.summary) {
@@ -428,7 +438,6 @@ export default function MemoryManager(props: {
     if (parsed.checklist.length > 0) {
       h += parsed.checklist.length * 20 + (parsed.hasMoreChecklist ? 16 : 0) + 4
     }
-    if (m.agent_id === LEGACY) h += 34
     return h
   }
 
@@ -466,24 +475,18 @@ export default function MemoryManager(props: {
   }
 
   const buildMenuEntries = (memory: MemoryItem): MenuEntry[] => {
-    const isLegacy = memory.agent_id === LEGACY
-    const entries: MenuEntry[] = []
-    if (isLegacy) {
-      entries.push({ label: "迁移到当前助理", icon: "arrow-up-right" })
-    } else {
-      entries.push({ label: "编辑", icon: "pencil" })
-      entries.push({ label: "---", separator: true })
-      entries.push({ label: "删除", icon: "trash", danger: true })
-    }
-    return entries
+    if (memory.agent_id === LEGACY) return []
+    return [
+      { label: "编辑", icon: "pencil" },
+      { label: "---", separator: true },
+      { label: "删除", icon: "trash", danger: true },
+    ]
   }
 
   const pickCardMenu = (memory: MemoryItem, label: string) => {
     menuTarget.set(null)
     if (label === "编辑") {
       openEditModal(memory)
-    } else if (label === "迁移到当前助理") {
-      migrationTarget.set(memory)
     } else if (label === "删除") {
       deleteTarget.set(memory)
     }
@@ -492,7 +495,6 @@ export default function MemoryManager(props: {
   const openEditModal = (memory: MemoryItem) => {
     editTarget.set(memory)
     editDraft.set(memory.content)
-    editExpiry.set("keep")
     saveError.set("")
   }
 
@@ -500,16 +502,6 @@ export default function MemoryManager(props: {
     const memory = editTarget()
     const id = botId()
     if (!memory || !id || saving()) return
-    const keepExpired = editExpiry() === "keep" && memory.expires_at != null && memory.expires_at <= Date.now()
-    if (keepExpired) {
-      saveError.set("这条记忆已过期，请选择新期限或设为永不过期后再保存。")
-      return
-    }
-    const expiresAt = editExpiry() === "keep"
-      ? memory.expires_at ?? null
-      : editExpiry() === "never"
-        ? null
-        : Date.now() + Number(editExpiry()) * DAY_MS
     saving.set(true)
     saveError.set("")
     const result = await settingsCall("memory.update", {
@@ -517,7 +509,7 @@ export default function MemoryManager(props: {
       id: memory.id,
       agent_id: memory.agent_id,
       content: editDraft().trim(),
-      expires_at: expiresAt,
+      expires_at: memory.expires_at ?? null,
       idempotency_key: `memory-update:${memory.id}:${Date.now()}`,
       client: "ui",
     })
@@ -558,51 +550,27 @@ export default function MemoryManager(props: {
     loadMemories(id)
   }
 
-  const migrate = async (memory: MemoryItem) => {
-    const id = botId()
-    if (!id || migrating() || memory.agent_id !== LEGACY) return
-    migrating.set(true)
-    const result = await settingsCall("memory.migrate", {
-      schema_version: 3,
-      id: memory.id,
-      agent_id: id,
-      idempotency_key: `memory-migrate:${memory.id}:${Date.now()}`,
-      client: "ui",
-    })
-    migrating.set(false)
-    if (botId() !== id) return
-    migrationTarget.set(null)
-    if (!result.ok) {
-      error.set(result.error || "迁移失败，请重试。")
-      return
-    }
-    if (!(result.data as { migrated?: boolean } | undefined)?.migrated) {
-      error.set("这条共享记忆已不存在或已迁移。")
-      loadMemories(id)
-      return
-    }
-    loadMemories(id)
-  }
-
   const openBook = (book: MemoryBookKind) => {
     if (book === "memory") {
-      memoryViewMode.set("spread")
       memorySearchOpen.set(false)
-    } else {
-      soulViewMode.set("spread")
-      if (botId()) refreshSoul(botId())
+    } else if (botId()) {
+      refreshSoul(botId())
     }
     activeBook.set(book)
   }
 
   const closeBook = () => {
     menuTarget.set(null)
+    memorySearchOpen.set(false)
+    query.set("")
     activeBook.set(null)
   }
 
   memoryBookBack.current = closeBook
   effect(() => {
-    memoryBookOpen.set(activeBook() !== null)
+    const book = activeBook()
+    memoryBookOpen.set(book !== null)
+    memoryBookTitle.set(book === "memory" ? "长期记忆" : book === "soul" ? "人格底稿" : "")
   })
 
   const openSoulEditModal = () => {
@@ -684,115 +652,26 @@ export default function MemoryManager(props: {
   const renderMemoryCard = (item: () => MemoryItem) => {
     const isLegacy = () => item().agent_id === LEGACY
     const parsed = () => parseNoteContent(item().content, item().source_task_title)
-    const isAssistantCard = () => (item().source === "assistant" || parsed().checklist.length > 0)
-    const expired = () => isExpired(item())
 
     const sourceBadge = () => {
       const m = item()
       if (m.agent_id === LEGACY) {
-        return (
-          <View
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: 999,
-              backgroundColor: "#FEF3C7",
-            }}
-          >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "#92400E" }}>历史共享</Text>
-          </View>
-        )
+        return <Chip color="warning" soft>历史共享</Chip>
       }
       if (m.source === "user") {
-        return (
-          <View
-            style={{
-              paddingHorizontal: 11,
-              paddingVertical: 5,
-              borderRadius: 999,
-              backgroundColor: INK_MAIN,
-            }}
-          >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "#FFFFFF" }}>手动记录</Text>
-          </View>
-        )
+        return <Chip color="accent" soft>手动记录</Chip>
       }
       if (m.source === "assistant") {
-        return (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: 7,
-                backgroundColor: INK_MAIN,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Icons name="sparkles" size={12} color="#FFFFFF" />
-            </View>
-            <View
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4.5,
-                borderRadius: 999,
-                backgroundColor: "#F3F4F6",
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: "600", color: INK_MAIN }}>助理记录</Text>
-            </View>
-          </View>
-        )
+        return <Chip color="default" soft>助理记录</Chip>
       }
-      return (
-        <View
-          style={{
-            paddingHorizontal: 10,
-            paddingVertical: 4.5,
-            borderRadius: 999,
-            backgroundColor: "#F3F4F6",
-          }}
-        >
-          <Text style={{ fontSize: 11, fontWeight: "600", color: INK_MAIN }}>记忆</Text>
-        </View>
-      )
+      return <Chip color="default" soft>记忆</Chip>
     }
 
     const renderBody = () => (
       <View style={{ width: "100%" }}>
         <View style={{ padding: 13, gap: 8 }}>
-          {/* C. 助理 / 清单卡顶行助理头像 */}
-          <If when={isAssistantCard()}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                paddingRight: 28,
-              }}
-            >
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 12,
-                  overflow: "hidden",
-                  backgroundColor: "#F3F4F6",
-                  borderWidth: 1,
-                  borderColor: "rgba(0,0,0,0.06)",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <If when={bot()}>
-                  {(b) => <Avatar look={b()} size={24} />}
-                </If>
-              </View>
-            </View>
-          </If>
-
-          {/* 标题：非助理头像卡时右留白避让右上 ⋮ */}
-          <View style={{ paddingRight: !isAssistantCard() ? 24 : 0 }}>
+          {/* 标题：非只读历史共享卡时右留白避让右上 ⋮ */}
+          <View style={{ paddingRight: !isLegacy() ? 24 : 0 }}>
             <Text
               style={{
                 fontSize: 14,
@@ -832,18 +711,6 @@ export default function MemoryManager(props: {
             }}
           >
             {sourceBadge()}
-            <If when={expired()}>
-              <View
-                style={{
-                  paddingHorizontal: 9,
-                  paddingVertical: 4,
-                  borderRadius: 999,
-                  backgroundColor: "#FEE2E2",
-                }}
-              >
-                <Text style={{ fontSize: 11, fontWeight: "600", color: "#B91C1C" }}>已过期</Text>
-              </View>
-            </If>
           </View>
 
           <Text style={{ fontSize: 11, lineHeight: 15, color: INK_FAINT }}>
@@ -865,79 +732,71 @@ export default function MemoryManager(props: {
           overflow: "hidden",
         }}
       >
-        <>
-              <If
-                when={isLegacy()}
-                else={
-                  <Button
-                    accessibilityLabel={`编辑记忆：${parsed().title}`}
-                    onPress={() => openEditModal(item())}
-                    style={{
-                      width: "100%",
-                      alignItems: "stretch",
-                      ...MOTION_FEEDBACK,
-                    }}
-                    hoverStyle={{ backgroundColor: "#FAFAFB" }}
-                    activeStyle={{ transform: [{ scale: 0.985 }] }}
-                    focusStyle={{ boxShadow: FOCUS_RING }}
-                  >
-                    {renderBody()}
-                  </Button>
-                }
-              >
-                <View style={{ width: "100%", alignItems: "stretch" }}>
-                  {renderBody()}
-                  <View style={{ paddingHorizontal: 13, paddingBottom: 13 }}>
-                    <StyledButton
-                      label="迁移到当前助理"
-                      variant={2}
-                      size="sm"
-                      onPress={() => migrationTarget.set(item())}
-                    />
-                  </View>
-                </View>
-              </If>
+        <If
+          when={isLegacy()}
+          else={
+            <Button
+              accessibilityLabel={`编辑记忆：${parsed().title}`}
+              onPress={() => openEditModal(item())}
+              style={{
+                width: "100%",
+                alignItems: "stretch",
+                ...MOTION_FEEDBACK,
+              }}
+              hoverStyle={{ backgroundColor: "#FAFAFB" }}
+              activeStyle={{ transform: [{ scale: 0.985 }] }}
+              focusStyle={{ boxShadow: FOCUS_RING }}
+            >
+              {renderBody()}
+            </Button>
+          }
+        >
+          <View style={{ width: "100%", alignItems: "stretch" }}>
+            {renderBody()}
+          </View>
+        </If>
 
-              {/* 右上更多菜单钮 */}
-              <View
+        {/* 右上更多菜单钮（历史共享只读，不显示迁移/删除菜单） */}
+        <If when={!isLegacy()}>
+          <View
+            style={{
+              position: "absolute",
+              top: 10,
+              right: 8,
+              zIndex: 2,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 2,
+            }}
+          >
+            <View ref={(node) => { menuNodes[item().id] = node }}>
+              <Button
+                accessibilityLabel="更多操作"
+                onPress={() => openCardMenu(item())}
                 style={{
-                  position: "absolute",
-                  top: 10,
-                  right: 8,
-                  zIndex: 2,
-                  flexDirection: "row",
+                  width: 26,
+                  height: 26,
+                  borderRadius: 999,
                   alignItems: "center",
-                  gap: 2,
+                  justifyContent: "center",
+                  backgroundColor: "transparent",
+                  ...MOTION_FEEDBACK,
                 }}
+                hoverStyle={{
+                  backgroundColor: "rgba(0,0,0,0.06)",
+                }}
+                activeStyle={{ transform: [{ scale: 0.94 }] }}
+                focusStyle={{ boxShadow: FOCUS_RING }}
               >
-                <View ref={(node) => { menuNodes[item().id] = node }}>
-                  <Button
-                    accessibilityLabel="更多操作"
-                    onPress={() => openCardMenu(item())}
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: 999,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: "transparent",
-                      ...MOTION_FEEDBACK,
-                    }}
-                    hoverStyle={{
-                      backgroundColor: "rgba(0,0,0,0.06)",
-                    }}
-                    activeStyle={{ transform: [{ scale: 0.94 }] }}
-                    focusStyle={{ boxShadow: FOCUS_RING }}
-                  >
-                    <Icons
-                      name="ellipsis-vertical"
-                      size={14}
-                      color="rgba(30,34,42,0.48)"
-                    />
-                  </Button>
-                </View>
-              </View>
-        </>
+                <Icons
+                  name="ellipsis-vertical"
+                  size={14}
+                  color="rgba(30,34,42,0.48)"
+                />
+              </Button>
+            </View>
+          </View>
+        </If>
       </View>
     )
   }
@@ -994,31 +853,23 @@ export default function MemoryManager(props: {
         {renderChecklistPreview(parsed)}
 
         <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
-          <View
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 4.5,
-              borderRadius: 999,
-              backgroundColor: isCore() ? INK_MAIN : "#F3F4F6",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 11,
-                fontWeight: "600",
-                color: isCore() ? "#FFFFFF" : INK_MAIN,
-              }}
-            >
-              {isCore() ? "核心设定" : `原则 #${block().order + 1}`}
-            </Text>
-          </View>
+          <Chip color={isCore() ? "accent" : "default"} soft>
+            {isCore() ? "核心设定" : `原则 #${block().order + 1}`}
+          </Chip>
         </View>
       </Button>
     )
   }
 
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
+    <View
+      style={{ flex: 1, minHeight: 0 }}
+      onLayout={({ bounds }) => {
+        if (bounds.size.width > 0 && Math.abs(bounds.size.width - stageWidth()) > 1) {
+          stageWidth.set(bounds.size.width)
+        }
+      }}
+    >
       <If when={!bridgeOnline()}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 22 }}>
           <Icons name="book" size={22} color="rgba(0,0,0,0.32)" />
@@ -1053,316 +904,247 @@ export default function MemoryManager(props: {
         />
       </If>
 
-      {/* 阶段 2A：长期记忆（3D 翻页手帐 + 瀑布流视图切换 + 通用搜索与弹窗） */}
+      {/* 阶段 2A：长期记忆（双列瀑布流网格 + 应用页同款行内展开搜索条） */}
       <If when={bridgeOnline() && !!bot() && activeBook() === "memory"}>
-        <JournalSpreadCarousel
-          title="长期记忆"
-          meta={() => `${filteredMemories().length} 条记忆`}
-          items={() => filteredMemories()}
-          itemKey={(m) => m.id}
-          renderCard={(m) => renderMemoryCard(m)}
-          viewMode={() => memoryViewMode()}
-          onViewModeChange={(mode) => memoryViewMode.set(mode)}
-          searchOpen={() => memorySearchOpen() || query().trim() !== ""}
-          onToggleSearch={() => {
-            if (memorySearchOpen() || query().trim() !== "") {
-              query.set("")
-              memorySearchOpen.set(false)
-            } else {
-              memorySearchOpen.set(true)
-            }
-          }}
-          searchBar={
-            <KitInput
-              value={() => query()}
-              onChange={(v) => query.set(v)}
-              placeholder="搜索记忆…"
-            />
-          }
-          actions={(currentItems, spreadIndex, spreadCount, go) => {
-            const first = currentItems()[0]
-            return [
-              {
-                id: "prev",
-                icon: "chevron-left",
-                label: "上一页",
-                disabled: spreadIndex() <= 0,
-                onPress: () => go(spreadIndex() - 1),
-              },
-              {
-                id: "edit",
-                icon: "pencil",
-                label: first?.agent_id === LEGACY ? "迁移到当前助理" : "编辑当前记忆",
-                disabled: !first,
-                onPress: () => {
-                  if (!first) return
-                  if (first.agent_id === LEGACY) migrationTarget.set(first)
-                  else openEditModal(first)
-                },
-              },
-              {
-                id: "delete",
-                icon: "trash",
-                label: "删除当前记忆",
-                disabled: !first || first.agent_id === LEGACY,
-                onPress: () => {
-                  if (first && first.agent_id !== LEGACY) deleteTarget.set(first)
-                },
-              },
-              {
-                id: "next",
-                icon: "chevron-right",
-                label: "下一页",
-                disabled: spreadIndex() >= spreadCount() - 1,
-                onPress: () => go(spreadIndex() + 1),
-              },
-            ]
-          }}
-          emptyState={
-            <View style={{ alignItems: "center", gap: 10 }}>
-              <If when={loading() && items() === null}>
-                <Text style={{ fontSize: 12.5, color: INK_MUTED }}>
-                  正在读取记忆…
-                </Text>
-              </If>
-
-              <If when={!loading() && error() !== ""}>
-                <View
-                  style={{
-                    borderRadius: 14,
-                    backgroundColor: "#FDF2F0",
-                    borderWidth: 1,
-                    borderColor: "rgba(180,35,24,0.16)",
-                    padding: 12,
-                    gap: 8,
-                    maxWidth: 320,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, lineHeight: 17, color: INK_DANGER }}>{error()}</Text>
-                  <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                    <StyledButton label="重试" variant={2} size="sm" onPress={() => loadMemories()} />
-                  </View>
+        <View style={{ flex: 1, minHeight: 0 }}>
+          {/* 顶部工具条：左计数、右搜索；点击搜索原地展开长条覆盖整行，关闭即恢复。 */}
+          <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingBottom: 8 }}>
+            <View
+              style={{
+                position: "relative",
+                height: 32,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "600",
+                  color: "rgba(0,0,0,0.45)",
+                  opacity: memorySearchOpen() ? 0 : 1,
+                }}
+              >
+                {`${filteredMemories().length} 条记忆`}
+              </Text>
+              <If when={!searchPresence.mounted()}>
+                <View style={{ flexShrink: 0 }}>
+                  <StyledButton
+                    label="搜索"
+                    icon="search"
+                    iconOnly
+                    variant={2}
+                    size="sm"
+                    onPress={() => memorySearchOpen.set(true)}
+                  />
                 </View>
               </If>
-
-              <If when={(!loading() || items() !== null) && error() === "" && filteredMemories().length === 0}>
-                <View style={{ alignItems: "center", gap: 8 }}>
-                  <Icons name={query().trim() ? "search" : "book-open"} size={22} color="rgba(0,0,0,0.26)" />
-                  <Text style={{ fontSize: 13.5, fontWeight: "600", color: INK_MAIN }}>
-                    {query().trim() ? "没有找到匹配的记忆" : "还没有记忆卡片"}
-                  </Text>
-                  <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                    {query().trim() ? "试试换个关键词，或清空搜索。" : "对话中对助理说「记住……」，会自动沉淀到这里。"}
-                  </Text>
+              <If when={searchPresence.mounted()}>
+                <View
+                  style={[
+                    {
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      zIndex: 2,
+                      borderRadius: 999,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      paddingLeft: 10,
+                      paddingRight: 4,
+                      gap: 6,
+                      backgroundColor: T.surface,
+                      boxShadow: TShadow.field,
+                    },
+                    searchMotion.style,
+                  ]}
+                >
+                  <Icons name="search" size={14} color={T.muted} />
+                  <NshInput
+                    autoFocus
+                    value={query()}
+                    onChange={({ value }: { value: string }) => query.set(value)}
+                    placeholder="搜索记忆…"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      height: 30,
+                      fontSize: 13,
+                      color: T.foreground,
+                      backgroundColor: "transparent",
+                    }}
+                  />
+                  <CloseButton
+                    label="收起搜索"
+                    onPress={() => {
+                      query.set("")
+                      memorySearchOpen.set(false)
+                    }}
+                  />
                 </View>
               </If>
             </View>
-          }
-          gridView={(stageWidth) => (
-            <ScrollShadow
-              style={{ flex: 1, minHeight: 0 }}
-              edge={PANEL}
-              scrollbar={false}
-              contentStyle={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 18, gap: 12 }}
-            >
-              <If when={loading() && items() === null}>
-                <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
-                  正在读取记忆…
+          </View>
+
+          <ScrollShadow
+            style={{ flex: 1, minHeight: 0 }}
+            edge={PANEL}
+            scrollbar={false}
+            contentStyle={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 18, gap: 12 }}
+          >
+            <If when={loading() && items() === null}>
+              <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
+                正在读取记忆…
+              </Text>
+            </If>
+
+            <If when={!loading() && error() !== ""}>
+              <View
+                style={{
+                  borderRadius: 14,
+                  backgroundColor: "#FDF2F0",
+                  borderWidth: 1,
+                  borderColor: "rgba(180,35,24,0.16)",
+                  padding: 12,
+                  gap: 8,
+                }}
+              >
+                <Text style={{ fontSize: 12, lineHeight: 17, color: INK_DANGER }}>{error()}</Text>
+                <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                  <StyledButton label="重试" variant={2} size="sm" onPress={() => loadMemories()} />
+                </View>
+              </View>
+            </If>
+
+            <If when={(!loading() || items() !== null) && error() === "" && filteredMemories().length === 0}>
+              <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
+                <Icons name={query().trim() ? "search" : "book-open"} size={20} color="rgba(0,0,0,0.26)" />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>
+                  {query().trim() ? "没有找到匹配的记忆" : "还没有记忆卡片"}
                 </Text>
-              </If>
+                <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
+                  {query().trim() ? "试试换个关键词，或清空搜索。" : "对话中对助理说「记住……」，会自动沉淀到这里。"}
+                </Text>
+              </View>
+            </If>
 
-              <If when={!loading() && error() !== ""}>
-                <View
-                  style={{
-                    borderRadius: 14,
-                    backgroundColor: "#FDF2F0",
-                    borderWidth: 1,
-                    borderColor: "rgba(180,35,24,0.16)",
-                    padding: 12,
-                    gap: 8,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, lineHeight: 17, color: INK_DANGER }}>{error()}</Text>
-                  <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                    <StyledButton label="重试" variant={2} size="sm" onPress={() => loadMemories()} />
-                  </View>
-                </View>
-              </If>
+            <If when={filteredMemories().length > 0 && stageWidth() < 340}>
+              <View style={{ gap: 10 }}>
+                <Each of={filteredMemories()} key={(m) => m.id}>
+                  {(m) => renderMemoryCard(m)}
+                </Each>
+              </View>
+            </If>
 
-              <If when={(!loading() || items() !== null) && filteredMemories().length === 0}>
-                <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
-                  <Icons name={query().trim() ? "search" : "book-open"} size={20} color="rgba(0,0,0,0.26)" />
-                  <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>
-                    {query().trim() ? "没有找到匹配的记忆" : "还没有记忆卡片"}
-                  </Text>
-                  <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                    {query().trim() ? "试试换个关键词，或清空搜索。" : "对话中对助理说「记住……」，会自动沉淀到这里。"}
-                  </Text>
-                </View>
-              </If>
-
-              <If when={filteredMemories().length > 0 && stageWidth() < 340}>
-                <View style={{ gap: 10 }}>
-                  <Each of={filteredMemories()} key={(m) => m.id}>
+            <If when={filteredMemories().length > 0 && stageWidth() >= 340}>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+                  <Each of={memoryColumns().left} key={(m) => m.id}>
                     {(m) => renderMemoryCard(m)}
                   </Each>
                 </View>
-              </If>
-
-              <If when={filteredMemories().length > 0 && stageWidth() >= 340}>
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                  <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-                    <Each of={memoryColumns().left} key={(m) => m.id}>
-                      {(m) => renderMemoryCard(m)}
-                    </Each>
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-                    <Each of={memoryColumns().right} key={(m) => m.id}>
-                      {(m) => renderMemoryCard(m)}
-                    </Each>
-                  </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+                  <Each of={memoryColumns().right} key={(m) => m.id}>
+                    {(m) => renderMemoryCard(m)}
+                  </Each>
                 </View>
-              </If>
-            </ScrollShadow>
-          )}
-        />
+              </View>
+            </If>
+          </ScrollShadow>
+        </View>
       </If>
 
-      {/* 阶段 2B：人格底稿（3D 翻页手帐 + 瀑布流视图切换 + 通用弹窗编辑） */}
+      {/* 阶段 2B：人格底稿（双列瀑布流网格 + 弹窗编辑） */}
       <If when={bridgeOnline() && !!bot() && activeBook() === "soul"}>
-        <JournalSpreadCarousel
-          title="人格底稿"
-          meta={() => `${soulContent().trim().length} 字`}
-          items={() => allSoulBlocks()}
-          itemKey={(b) => b.id}
-          renderCard={(b) => renderSoulCard(b)}
-          viewMode={() => soulViewMode()}
-          onViewModeChange={(mode) => soulViewMode.set(mode)}
-          topRightAction={{
-            icon: "pencil",
-            label: "编辑人格底稿",
-            onPress: openSoulEditModal,
-          }}
-          searchOpen={() => soulError() !== "" && !soulEditOpen()}
-          searchBar={
-            <View
-              style={{
-                borderRadius: 12,
-                backgroundColor: "#FDF2F0",
-                borderWidth: 1,
-                borderColor: "rgba(180,35,24,0.16)",
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-              }}
-            >
-              <Text style={{ fontSize: 11.5, lineHeight: 16, color: INK_DANGER }}>{soulError()}</Text>
-            </View>
-          }
-          actions={(_currentItems, spreadIndex, spreadCount, go) => [
-            {
-              id: "prev",
-              icon: "chevron-left",
-              label: "上一页",
-              disabled: spreadIndex() <= 0,
-              onPress: () => go(spreadIndex() - 1),
-            },
-            {
-              id: "edit",
-              icon: "pencil",
-              label: "编辑人格底稿",
-              onPress: openSoulEditModal,
-            },
-            {
-              id: "next",
-              icon: "chevron-right",
-              label: "下一页",
-              disabled: spreadIndex() >= spreadCount() - 1,
-              onPress: () => go(spreadIndex() + 1),
-            },
-          ]}
-          emptyState={
-            <View style={{ alignItems: "center", gap: 10 }}>
-              <If when={soulLoading() && !soulContent().trim()}>
-                <Text style={{ fontSize: 12.5, color: INK_MUTED }}>
-                  正在读取人格底稿…
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <View
+            style={{
+              flexShrink: 0,
+              paddingHorizontal: 16,
+              paddingBottom: 8,
+              height: 40,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+              {`${soulContent().trim().length} 字`}
+            </Text>
+            <StyledButton
+              label="编辑人格底稿"
+              icon="pencil"
+              iconOnly
+              variant={2}
+              size="sm"
+              onPress={openSoulEditModal}
+            />
+          </View>
+
+          <ScrollShadow
+            style={{ flex: 1, minHeight: 0 }}
+            edge={PANEL}
+            scrollbar={false}
+            contentStyle={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 18, gap: 12 }}
+          >
+            <If when={soulError() !== "" && !soulEditOpen()}>
+              <View
+                style={{
+                  borderRadius: 14,
+                  backgroundColor: "#FDF2F0",
+                  borderWidth: 1,
+                  borderColor: "rgba(180,35,24,0.16)",
+                  padding: 10,
+                }}
+              >
+                <Text style={{ fontSize: 11.5, lineHeight: 16, color: INK_DANGER }}>{soulError()}</Text>
+              </View>
+            </If>
+
+            <If when={soulLoading() && !soulContent().trim()}>
+              <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
+                正在读取人格底稿…
+              </Text>
+            </If>
+
+            <If when={!soulLoading() && !soulContent().trim()}>
+              <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
+                <Icons name="file-text" size={20} color="rgba(0,0,0,0.26)" />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>还没有人格底稿</Text>
+                <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
+                  写下它的性格、口吻和边界，每次对话前都会先翻看。
                 </Text>
-              </If>
+                <StyledButton label="写下底稿" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
+              </View>
+            </If>
 
-              <If when={!soulLoading() && !soulContent().trim()}>
-                <View style={{ alignItems: "center", gap: 8 }}>
-                  <Icons name="file-text" size={22} color="rgba(0,0,0,0.26)" />
-                  <Text style={{ fontSize: 13.5, fontWeight: "600", color: INK_MAIN }}>还没有人格底稿</Text>
-                  <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                    写下它的性格、口吻和边界，每次对话前都会先翻看。
-                  </Text>
-                  <StyledButton label="写下底稿" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
-                </View>
-              </If>
-            </View>
-          }
-          gridView={(stageWidth) => (
-            <ScrollShadow
-              style={{ flex: 1, minHeight: 0 }}
-              edge={PANEL}
-              scrollbar={false}
-              contentStyle={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 18, gap: 12 }}
-            >
-              <If when={soulError() !== "" && !soulEditOpen()}>
-                <View
-                  style={{
-                    borderRadius: 14,
-                    backgroundColor: "#FDF2F0",
-                    borderWidth: 1,
-                    borderColor: "rgba(180,35,24,0.16)",
-                    padding: 10,
-                  }}
-                >
-                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: INK_DANGER }}>{soulError()}</Text>
-                </View>
-              </If>
+            <If when={allSoulBlocks().length > 0 && stageWidth() < 340}>
+              <View style={{ gap: 10 }}>
+                <Each of={allSoulBlocks()} key={(b) => b.id}>
+                  {(b) => renderSoulCard(b)}
+                </Each>
+              </View>
+            </If>
 
-              <If when={soulLoading() && !soulContent().trim()}>
-                <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
-                  正在读取人格底稿…
-                </Text>
-              </If>
-
-              <If when={!soulLoading() && !soulContent().trim()}>
-                <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
-                  <Icons name="file-text" size={20} color="rgba(0,0,0,0.26)" />
-                  <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>还没有人格底稿</Text>
-                  <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                    写下它的性格、口吻和边界，每次对话前都会先翻看。
-                  </Text>
-                  <StyledButton label="写下底稿" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
-                </View>
-              </If>
-
-              <If when={allSoulBlocks().length > 0 && stageWidth() < 340}>
-                <View style={{ gap: 10 }}>
-                  <Each of={allSoulBlocks()} key={(b) => b.id}>
+            <If when={allSoulBlocks().length > 0 && stageWidth() >= 340}>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+                  <Each of={soulColumns().left} key={(b) => b.id}>
                     {(b) => renderSoulCard(b)}
                   </Each>
                 </View>
-              </If>
-
-              <If when={allSoulBlocks().length > 0 && stageWidth() >= 340}>
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                  <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-                    <Each of={soulColumns().left} key={(b) => b.id}>
-                      {(b) => renderSoulCard(b)}
-                    </Each>
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-                    <Each of={soulColumns().right} key={(b) => b.id}>
-                      {(b) => renderSoulCard(b)}
-                    </Each>
-                  </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+                  <Each of={soulColumns().right} key={(b) => b.id}>
+                    {(b) => renderSoulCard(b)}
+                  </Each>
                 </View>
-              </If>
-            </ScrollShadow>
-          )}
-        />
+              </View>
+            </If>
+          </ScrollShadow>
+        </View>
       </If>
 
       {/* 卡片更多操作菜单：复用 KitPopover + MenuBody */}
@@ -1397,29 +1179,6 @@ export default function MemoryManager(props: {
             onChange={(value) => editDraft.set(value)}
             placeholder="记忆内容"
           />
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)" }}>过期设置</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              <Each of={EDIT_EXPIRY_OPTIONS} key={(option) => option.id}>
-                {(option) => (
-                  <StyledButton
-                    label={option().label}
-                    variant={editExpiry() === option().id ? 0 : 2}
-                    size="sm"
-                    onPress={() => {
-                      editExpiry.set(option().id)
-                      saveError.set("")
-                    }}
-                  />
-                )}
-              </Each>
-            </View>
-          </View>
-          <If when={!!editTarget() && isExpired(editTarget()!)}>
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: INK_DANGER }}>
-              此记忆已过期，不会再被检索。保存时请选择新期限或「永不过期」以重新启用。
-            </Text>
-          </If>
           <If when={saveError() !== ""}>
             <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{saveError()}</Text>
           </If>
@@ -1479,7 +1238,7 @@ export default function MemoryManager(props: {
         open={() => deleteTarget() !== null}
         onOpenChange={(open) => { if (!open) deleteTarget.set(null) }}
         heading="删除这条记忆？"
-        body="删除会永久移除当前助理的这条记忆。历史共享记忆请先迁移到当前助理后再编辑或删除。"
+        body="删除会永久移除当前助理的这条记忆，无法恢复。"
         cancel="取消"
         confirm={deleting() ? "删除中…" : "删除"}
         confirmVariant={3}
@@ -1487,19 +1246,6 @@ export default function MemoryManager(props: {
         onConfirm={() => {
           const target = deleteTarget()
           if (target) void remove(target)
-        }}
-      />
-      <AlertDialog
-        open={() => migrationTarget() !== null}
-        onOpenChange={(open) => { if (!open) migrationTarget.set(null) }}
-        heading="迁移这条共享记忆？"
-        body="迁移后，这条内容将从共享区转归当前助理；其他助理将不再看到它。"
-        cancel="取消"
-        confirm={migrating() ? "迁移中…" : "迁移到当前助理"}
-        confirmVariant={0}
-        onConfirm={() => {
-          const target = migrationTarget()
-          if (target) void migrate(target)
         }}
       />
     </View>

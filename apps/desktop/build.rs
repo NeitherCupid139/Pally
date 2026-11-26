@@ -176,7 +176,7 @@ fn main() {
     );
 
     // 主包：App.tsx（主窗口的整个界面）。
-    let status = Command::new(&nsh)
+    let status = nsh_build_cmd(&nsh)
         .arg("build")
         .arg(&ui)
         .arg("--release")
@@ -202,7 +202,7 @@ fn main() {
     let gallery_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh-gallery");
     watch_dir_recursive(&gallery);
     println!("cargo:rerun-if-changed={}", gallery.display());
-    let status = Command::new(&nsh)
+    let status = nsh_build_cmd(&nsh)
         .arg("build")
         .arg(&gallery)
         .arg("--release")
@@ -213,6 +213,29 @@ fn main() {
     assert!(status.success(), "nsh build apps/gallery 失败");
     // 画廊底图与主包资源同目录，合并不清空。
     copy_assets(&gallery_dest.join("assets"), &assets, false);
+}
+
+/// 构造 `nsh build` 子进程命令。
+///
+/// `nsh build` 内部会调用 `cargo` 编译 `nsh.json` 声明的 Rust 依赖（如 `nsh-extra`）。
+/// 清理外层 `cargo` 注入的构建脚本环境变量，并显式将 `CARGO_TARGET_DIR` 指向
+/// `~/.nsh/target`——否则在 `huacnlee/cargo` 等全局重定向 target 目录的环境里，
+/// 嵌套 `cargo` 会把 `nsh-app-nsh-extra-describe` 编到 `~/.cargo/targets/...`，
+/// 而 `nsh` 去 `~/.nsh/target/debug/` 找从而报 `No such file or directory`。
+fn nsh_build_cmd(nsh: &str) -> Command {
+    let mut cmd = Command::new(nsh);
+    for var in [
+        "CARGO_TARGET_DIR",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_MAKEFLAGS",
+        "OUT_DIR",
+    ] {
+        cmd.env_remove(var);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        cmd.env("CARGO_TARGET_DIR", PathBuf::from(home).join(".nsh/target"));
+    }
+    cmd
 }
 
 /// 版本不对时直接失败，别让壳链着一个版本的运行时、加载另一个版本产出的 bundle。
