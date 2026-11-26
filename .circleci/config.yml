@@ -22,6 +22,24 @@ executors:
     resource_class: m4pro.medium
 
 commands:
+  # Rust 工具链 + huacnlee/cargo：CircleCI macOS 镜像未预装 rustup/cargo；
+  # 先装 rustup 并由仓库根 `rust-toolchain.toml` 拉取 stable + rustfmt + clippy，
+  # 再覆盖安装 huacnlee/cargo（保留 cargo.rustup 代理，开启全局共享 target 与自动 GC）。
+  install-rust:
+    steps:
+      - run:
+          name: 安装 Rust 工具链与 huacnlee/cargo
+          command: |
+            set -e
+            if ! command -v rustup >/dev/null 2>&1; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            fi
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup show
+            curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh
+            cargo --version
+
   # NSH（NSH 宿主壳的 TSX 引擎）：版本锁在仓库根 `.nsh-version`，与
   # `apps/desktop` / `apps/cli` 的 nsh-* 依赖必须同版（ADR-0011）。
   install-nsh:
@@ -31,7 +49,7 @@ commands:
           command: |
             set -e
             curl -fsSL https://nsh.dev/install.sh | NSH_VERSION="v$(cat .nsh-version)" sh
-            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+            echo 'export PATH="$HOME/.nsh/bin:$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
 
   # Bun：版本与 apps/server/package.json 的 packageManager 字段一致。
   install-bun:
@@ -56,6 +74,7 @@ jobs:
     executor: macos
     steps:
       - checkout
+      - install-rust
       - install-nsh
       - install-bun
       - restore-cargo
@@ -76,14 +95,14 @@ jobs:
           command: |
             set -e
             cd shared/ui
-            nsh check App.tsx
-            nsh check DevApp.tsx
+            CARGO_TARGET_DIR="$HOME/.nsh/target" nsh check App.tsx
+            CARGO_TARGET_DIR="$HOME/.nsh/target" nsh check DevApp.tsx
       - run:
           name: 界面逻辑测试（headless）
           command: |
             set -e
             cd shared/ui
-            nsh test tests/ui.test.tsx
+            CARGO_TARGET_DIR="$HOME/.nsh/target" nsh test tests/ui.test.tsx
       - run:
           name: server 类型检查
           command: |
@@ -102,6 +121,7 @@ jobs:
           paths:
             - ~/.cargo/registry
             - ~/.cargo/git
+            - ~/.cargo/targets
             - target
 
 workflows:

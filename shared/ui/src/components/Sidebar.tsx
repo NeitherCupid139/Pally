@@ -29,41 +29,42 @@ import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { stripQuotePrefix, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 
-/** 助理头像右下角的 IM 通道徽标：优先用真实品牌图标，缺省回落品牌色块 + 单字
- *  （多个通道叠画太挤，只画第一个；未绑定不画）。环色跟所在底（仿未读红点的做法）。 */
-function ImBadge(props: { botId: string; ring: string; size?: number }) {
+/** 助理名字旁边的 IM 通道徽标：优先用真实品牌图标，缺省回落品牌色块 + 单字；未绑定不画。 */
+function ImNameBadges(props: { botId: string; size?: number }) {
   const providers = () => imProvidersForBot(props.botId)
-  const size = props.size ?? 18
-  const first = () => providers()[0]
-  const icon = () => (first() ? appIcon(first()) : undefined)
+  const size = props.size ?? 15
   return (
     <If when={providers().length > 0}>
-      <View
-        style={{
-          position: "absolute",
-          right: -size / 4,
-          bottom: -size / 4,
-          width: size,
-          height: size,
-          borderRadius: 999,
-          overflow: "hidden",
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: icon() ? props.ring : IM_PROVIDERS[first()].brand,
-          borderWidth: 2,
-          borderColor: props.ring,
-        }}
-      >
-        <If
-          when={!!icon()}
-          else={
-            <Text style={{ fontSize: size * 0.5, fontWeight: "700", color: "#fff" }}>
-              {IM_PROVIDERS[first()].glyph}
-            </Text>
-          }
-        >
-          <Image src={icon()!} style={{ width: size - 4, height: size - 4, borderRadius: 999 }} />
-        </If>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+        <Each of={providers()} key={(p) => p}>
+          {(p) => {
+            const icon = () => appIcon(p())
+            return (
+              <If
+                when={!!icon()}
+                else={
+                  <View
+                    style={{
+                      width: size,
+                      height: size,
+                      borderRadius: 4,
+                      flexShrink: 0,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: IM_PROVIDERS[p()].brand,
+                    }}
+                  >
+                    <Text style={{ fontSize: Math.max(8, Math.round(size * 0.56)), fontWeight: "700", color: "#fff" }}>
+                      {IM_PROVIDERS[p()].glyph}
+                    </Text>
+                  </View>
+                }
+              >
+                <Image src={icon()!} style={{ width: size, height: size, borderRadius: 4, flexShrink: 0 }} />
+              </If>
+            )
+          }}
+        </Each>
       </View>
     </If>
   )
@@ -1121,7 +1122,7 @@ export default function Sidebar(props: {
         edgeBottom={bg().bottom}
         scrollbar={false}
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ paddingLeft: 4, paddingRight: 6, paddingTop: 6, paddingBottom: 88, gap: 2 }}
+        contentStyle={{ paddingLeft: 4, paddingRight: 6, paddingTop: 4, paddingBottom: 88, gap: 1 }}
       >
         {/* 引导态：把正在创建的助理当一行列出来（名称 / 形象随引导实时变）。
             不可点、无更多菜单——它还不是真实助理；引导完成后同一位置变成真实行。
@@ -1130,7 +1131,7 @@ export default function Sidebar(props: {
         <If when={!!props.preview?.()}>
           <Each of={[props.preview?.()]} key={() => "onboarding-preview"}>
             {(b) => (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 15, paddingLeft: 4, paddingRight: 12, paddingVertical: 9 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 15, paddingLeft: 4, paddingRight: 12, paddingVertical: 2 }}>
                 <Avatar look={b()!} size={64} animated />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ numberOfLines: 1, fontSize: 16, letterSpacing: -0.16, fontWeight: "500" }}>
@@ -1184,20 +1185,32 @@ export default function Sidebar(props: {
                     <Bubble bubble={() => bubbleFor(b())} />
                     <View style={{ position: "relative" }}>
                       <Avatar look={b()} size={desktop ? 64 : 76} state={() => (props.typing()[b().id] ? "running" : "idle")} animated />
-                      <ImBadge botId={b().id} ring={bg().base} size={16} />
                       {b().unread && <UnreadDot size={16} top={0} right={-2} border={3} ring={bg().base} />}
                     </View>
-                    <Text
-                      style={{ numberOfLines: 1, marginTop: 8,
+                    <View
+                      style={{
+                        marginTop: 8,
                         width: "100%",
-                        textAlign: "center",
-                        fontSize: desktop ? 12 : 12.5,
-                        fontWeight: b().unread ? "600" : "400",
-                        color: b().unread ? "#141414" : "rgba(0,0,0,0.65)",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 4,
                       }}
                     >
-                      {b().name}
-                    </Text>
+                      <Text
+                        style={{
+                          numberOfLines: 1,
+                          flexShrink: 1,
+                          textAlign: "center",
+                          fontSize: desktop ? 12 : 12.5,
+                          fontWeight: b().unread ? "600" : "400",
+                          color: b().unread ? "#141414" : "rgba(0,0,0,0.65)",
+                        }}
+                      >
+                        {b().name}
+                      </Text>
+                      <ImNameBadges botId={b().id} size={13} />
+                    </View>
                   </View>
                   {/* 桌面悬停才出现的 ⋯ 按钮，精确锚定浮层位置 */}
                   <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
@@ -1267,34 +1280,39 @@ export default function Sidebar(props: {
                     borderRadius: 15,
                     paddingLeft: 4,
                     paddingRight: 12,
-                    paddingVertical: 9,
+                    paddingVertical: 2,
                     backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
                     ...MOTION_COLOR,
                   }}
                 >
                   <View style={{ position: "relative" }}>
                     <Avatar look={b()} size={64} state={() => (isTyping() ? "running" : "idle")} animated />
-                    <ImBadge botId={b().id} ring={bg().base} />
                     {b().unread && <UnreadDot size={14} top={-2} right={-2} border={2.5} ring={bg().base} />}
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View
                       style={{
                         flexDirection: "row",
-                        alignItems: "baseline",
+                        alignItems: "center",
                         justifyContent: "space-between",
                         gap: 8,
                       }}
                     >
-                      <Text
-                        style={{ numberOfLines: 1, fontSize: 16,
-                          letterSpacing: -0.16,
-                          fontWeight: b().unread ? "600" : "500",
-                        }}
-                      >
-                        {b().name}
-                      </Text>
-                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.4)" }}>
+                      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 }}>
+                        <Text
+                          style={{
+                            numberOfLines: 1,
+                            flexShrink: 1,
+                            fontSize: 16,
+                            letterSpacing: -0.16,
+                            fontWeight: b().unread ? "600" : "500",
+                          }}
+                        >
+                          {b().name}
+                        </Text>
+                        <ImNameBadges botId={b().id} />
+                      </View>
+                      <Text style={{ flexShrink: 0, fontSize: 13, color: "rgba(0,0,0,0.4)" }}>
                         {b().time}
                       </Text>
                     </View>
@@ -1374,7 +1392,7 @@ export default function Sidebar(props: {
                       borderRadius: 15,
                       paddingLeft: 4,
                       paddingRight: 12,
-                      paddingVertical: 9,
+                      paddingVertical: 2,
                       backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
                       ...MOTION_COLOR,
                     }}

@@ -37,18 +37,14 @@ import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import {
   bridgeStatus,
-  compactChatContext,
   liveApprovalMode,
   liveApprovals,
   liveTasks,
   refreshApprovalMode,
-  requestUsageDaily,
   setApprovalMode,
-  usageDaily,
   type TaskActivity,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import ContextMeter from "./ContextMeter"
 import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
@@ -2007,20 +2003,10 @@ export default function Chat(props: {
     return () => clearTimeout(t)
   })
 
-  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成项目文件夹与上下文入口之外的其余设置。
+  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成安全锁与项目文件夹设置。
   //（任务行在右侧工作台；执行记录在任务详情页里看。）
   /** 灵动岛展开归 uisdk 的 popup（窄屏 / 切助理会收起）。 */
   const island = createPopup()
-  /** 上下文只认当前助理的回包（切助理后丢弃旧包）。 */
-  const islandContext = () => {
-    const d = usageDaily()
-    return d && d.botId === bot().id ? d.context : null
-  }
-  // 展开态 ContextMeter 按当前助理拉用量，提前热身一次。
-  effect(() => {
-    const id = bot().id
-    if (id && bridgeStatus() === "online") requestUsageDaily(id, 15 * 7)
-  })
   /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。
    *  `computed` 缓存：此前每条消息的 `<Avatar>` 都会重新 filter+sort 全部任务。 */
   const botState = computed(() => botStateFromTasks(liveTasks(), bot().id))
@@ -2235,7 +2221,7 @@ export default function Chat(props: {
       ),
     )
   const openW = () => Math.min(380, windowSize().width - 24)
-  const openH = () => Math.min(500, windowSize().height * 0.78)
+  const openH = () => Math.min(240, windowSize().height * 0.56)
   /** 岛的三个尺寸用信号表达：状态一变就重绘一次（宽度/高度/圆角）。
    *  尺寸过渡交给宿主原生布局动画（animateLayout），UI 线程插值，
    *  不再逐帧从 JS 写这三个数。 */
@@ -2414,23 +2400,8 @@ export default function Chat(props: {
         style={{ flex: 1, minHeight: 0 }}
         edge="#FFFFFF"
         scrollbar={false}
-        contentStyle={{ gap: 12, paddingBottom: 4 }}
+        contentStyle={{ gap: 10, paddingBottom: 4 }}
       >
-        <View
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 12,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: "rgba(0,0,0,0.06)",
-            backgroundColor: "rgba(0,0,0,0.02)",
-          }}
-        >
-          <ContextMeter
-            context={islandContext}
-            onCompact={() => compactChatContext(bot().id)}
-          />
-        </View>
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
             项目文件夹
@@ -2546,7 +2517,6 @@ export default function Chat(props: {
                   : () => {
                       const id = bot().id
                       if (id && bridgeStatus() === "online") {
-                        requestUsageDaily(id, 15 * 7)
                         void refreshApprovalMode()
                       }
                       island.setOpen(true)

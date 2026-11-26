@@ -4,6 +4,7 @@
 // 面板底部放入口（工作台 + 任务 / 记忆 / 应用 / 通讯），点进去像导航栈一样换页。
 
 import {
+  Image,
   PanResponder,
   effect,
   reduceMotion,
@@ -19,6 +20,7 @@ import {
 import { StyledButton, T } from "../../../components/src/kit/kit"
 import { createResize } from "../../../uisdk/src"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
+import { Modal } from "../../../components/src/kit/kit-overlays"
 import {
   SPRING_PANEL,
   TDuration,
@@ -224,6 +226,21 @@ export default function SidePanel(props: {
   const detail = signal<LiveTask | null>(null)
   /** 顶栏返回钮的触发器：TaskDetailPage 挂载时递出带退场动画的 back。 */
   const detailBack: { current: (() => void) | null } = { current: null }
+  /** 全屏弹窗态：保留右侧边栏在底层，由宽幅弹窗承载同一套工作区内容。 */
+  const expanded = signal(false)
+  const modalDetailBack: { current: (() => void) | null } = { current: null }
+  const isSecondary = () => detail() != null || (page() === "memory" && memoryBookOpen())
+  const modalWidth = () => Math.min(960, Math.max(520, windowSize().width - 64))
+  const modalHeight = () => Math.min(700, Math.max(460, windowSize().height - 72))
+  const selectTab = (index: number) => {
+    const item = TABS[index]
+    if (!item) return
+    if (index > lastTabIndex) slideDir.set(1)
+    else if (index < lastTabIndex) slideDir.set(-1)
+    lastTabIndex = index
+    detail.set(null)
+    page.set(item.id === "home" ? null : item.id)
+  }
   let handledNavigation = 0
   effect(() => {
     const request = props.navigation?.()
@@ -295,9 +312,6 @@ export default function SidePanel(props: {
           }}
         >
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {detail() == null && pageMeta() && !(page() === "memory" && memoryBookOpen()) && (
-              <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />
-            )}
             <If when={detail() != null}>
               <StyledButton
                 label="返回"
@@ -318,6 +332,19 @@ export default function SidePanel(props: {
                 onPress={() => memoryBookBack.current?.()}
               />
             </If>
+            <If when={!isSecondary()}>
+              <StyledButton
+                label="全屏查看"
+                icon="maximize-2"
+                iconOnly
+                variant={4}
+                size="sm"
+                onPress={() => expanded.set(true)}
+              />
+            </If>
+            {!isSecondary() && pageMeta() && (
+              <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />
+            )}
             <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
               {detail() != null
                 ? "任务详情"
@@ -352,7 +379,7 @@ export default function SidePanel(props: {
               />
             </PanelPage>
           </If>
-          <If when={!!visited().memory}>
+          <If when={!!visited().memory && !expanded()}>
             <PanelPage id="memory" page={page} dir={slideDir}>
               <MemoryPage bot={props.bot} />
             </PanelPage>
@@ -396,21 +423,207 @@ export default function SidePanel(props: {
               )
               return index < 0 ? 0 : index
             }}
-            onChange={(index) => {
-              const item = TABS[index]
-              if (!item) return
-              // 记录切换方向：页面滑动与底部胶囊严格同向。
-              if (index > lastTabIndex) slideDir.set(1)
-              else if (index < lastTabIndex) slideDir.set(-1)
-              lastTabIndex = index
-              detail.set(null)
-              page.set(item.id === "home" ? null : item.id)
-            }}
+            onChange={selectTab}
             width="100%"
             label="右侧工作面板"
           />
         </View>
         </View>
+
+        {/* 全屏工作区弹窗：右侧边栏保留在底层被遮住，弹窗以左导航 + 右内容宽屏形态展示同一套页面。 */}
+        <Modal
+          open={() => expanded()}
+          onClose={() => expanded.set(false)}
+          width={modalWidth()}
+          padding={0}
+        >
+          <View
+            style={{
+              width: modalWidth(),
+              height: modalHeight(),
+              flexDirection: "row",
+              backgroundColor: PANEL,
+              overflow: "hidden",
+            }}
+          >
+            {/* 左侧导航栏 */}
+            <View
+              style={{
+                width: 184,
+                flexShrink: 0,
+                backgroundColor: T.surface,
+                borderRightWidth: 1,
+                borderRightColor: "rgba(0,0,0,0.06)",
+                padding: 12,
+                gap: 4,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "600",
+                  color: T.muted,
+                  paddingHorizontal: 10,
+                  paddingTop: 4,
+                  paddingBottom: 8,
+                  numberOfLines: 1,
+                }}
+              >
+                {props.bot?.()?.name ?? "工作面板"}
+              </Text>
+              {TABS.map((item, idx) => {
+                const active = () => (item.id === "home" ? page() === null : page() === item.id)
+                const imgIcon = () => tabImageIcons()[idx]
+                const showBadge = () => item.id === "tasks" && (props.taskBadge?.() ?? 0) > 0
+                return (
+                  <View
+                    role="button"
+                    accessibilityLabel={item.label}
+                    onPress={() => selectTab(idx)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 9,
+                      borderRadius: 12,
+                      backgroundColor: active() ? "rgba(0,0,0,0.06)" : "transparent",
+                    }}
+                    hoverStyle={{ backgroundColor: active() ? "rgba(0,0,0,0.07)" : "rgba(0,0,0,0.035)" }}
+                  >
+                    <View style={{ position: "relative", width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
+                      <If
+                        when={!!imgIcon()}
+                        else={
+                          <Icons
+                            name={item.icon}
+                            size={16}
+                            color={active() ? T.foreground : T.muted}
+                          />
+                        }
+                      >
+                        <Image src={imgIcon()!} style={{ width: 20, height: 20, borderRadius: 5 }} />
+                      </If>
+                      <If when={showBadge()}>
+                        <View
+                          style={{
+                            position: "absolute",
+                            top: -2,
+                            right: -2,
+                            width: 7,
+                            height: 7,
+                            borderRadius: 999,
+                            backgroundColor: "#FF3B30",
+                          }}
+                        />
+                      </If>
+                    </View>
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: 13.5,
+                        fontWeight: active() ? "600" : "500",
+                        color: active() ? T.foreground : "rgba(0,0,0,0.68)",
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                )
+              })}
+            </View>
+
+            {/* 右侧主内容区 */}
+            <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column", backgroundColor: PANEL }}>
+              <View
+                style={{
+                  flexShrink: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 16,
+                  paddingTop: 12,
+                  paddingBottom: 10,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <If when={detail() != null}>
+                    <StyledButton
+                      label="返回"
+                      icon="chevron-left"
+                      iconOnly
+                      variant={4}
+                      size="sm"
+                      onPress={() => modalDetailBack.current?.()}
+                    />
+                  </If>
+                  <If when={detail() == null && page() === "memory" && memoryBookOpen()}>
+                    <StyledButton
+                      label="返回"
+                      icon="chevron-left"
+                      iconOnly
+                      variant={4}
+                      size="sm"
+                      onPress={() => memoryBookBack.current?.()}
+                    />
+                  </If>
+                  {!isSecondary() && pageMeta() && (
+                    <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />
+                  )}
+                  <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: "#111" }}>
+                    {detail() != null
+                      ? "任务详情"
+                      : page() === "memory" && memoryBookOpen()
+                        ? memoryBookTitle()
+                        : title()}
+                  </Text>
+                </View>
+                <StyledButton
+                  label="退出全屏"
+                  icon="minimize-2"
+                  iconOnly
+                  variant={2}
+                  size="sm"
+                  onPress={() => expanded.set(false)}
+                />
+              </View>
+
+              <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
+                <If when={page() === null}>
+                  <Overview bot={props.bot} />
+                </If>
+                <If when={page() === "tasks"}>
+                  <TasksPage
+                    bot={props.bot}
+                    onOpen={(t) => detail.set(t)}
+                    onContinue={props.onContinueTask}
+                    onResume={props.onResumeTask}
+                    resumeResult={props.resumeResult}
+                  />
+                </If>
+                <If when={page() === "memory"}>
+                  <MemoryPage bot={props.bot} />
+                </If>
+                <If when={page() === "apps"}>
+                  <AppsPage connections={props.connections} setConnection={props.setConnection} />
+                </If>
+                <If when={page() === "comms"}>
+                  <CommsPage bot={props.bot} />
+                </If>
+
+                <TaskDetailPage
+                  target={() => detail()}
+                  onClose={() => detail.set(null)}
+                  scrollbar={false}
+                  bg={PANEL}
+                  bare
+                  backRef={modalDetailBack}
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
 
         {/* 桌面端左边缘拖拽调宽手柄：与左栏同款（10pt 热区 + 3pt 竖条），
             完整落在面板 bounds 内（left: 0, width: 10），避免 macOS AppKit

@@ -19,9 +19,10 @@ import {
   windowSize,
 } from "nsh"
 import { Alert } from "../../../components/src/kit/kit-feedback"
+import { Chip } from "../../../components/src/kit/kit-display"
 import { Markdown } from "../../../components/src/kit/kit-markdown"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
-import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
+import { StyledButton, T } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { EASE_TRAVEL, TDuration } from "../../../components/src/kit/motion"
 import {
@@ -65,18 +66,27 @@ function planForResult(raw: string): CardPlan {
 const PUSH_IN_MS = TDuration.fast
 const PUSH_OUT_MS = TDuration.quick
 
-/** 任务状态 → 中文标签与色调。 */
-const STATE_LABEL: Record<string, { label: string; fg: string; bg: string; dot: string }> = {
-  queued: { label: "排队中", fg: "#2F6BEA", bg: "#DEEBFA", dot: "#2F6BEA" },
-  running: { label: "运行中", fg: "#2F6BEA", bg: "#DEEBFA", dot: "#2F6BEA" },
-  waiting_approval: { label: "等你确认", fg: "#B45309", bg: "#FBEBDD", dot: "#D97706" },
-  succeeded: { label: "已完成", fg: "#1F8A47", bg: "#DFF0E4", dot: "#16A34A" },
-  failed: { label: "运行失败", fg: "#B91C1C", bg: "#FDE8E8", dot: "#DC2626" },
-  cancelled: { label: "已取消", fg: "rgba(0,0,0,0.55)", bg: "rgba(0,0,0,0.06)", dot: "rgba(0,0,0,0.4)" },
-  timed_out: { label: "已超时", fg: "#B91C1C", bg: "#FDE8E8", dot: "#DC2626" },
-  rejected: { label: "已拒绝", fg: "#B91C1C", bg: "#FDE8E8", dot: "#DC2626" },
-  interrupted: { label: "已中断", fg: "rgba(0,0,0,0.55)", bg: "rgba(0,0,0,0.06)", dot: "rgba(0,0,0,0.4)" },
+/** 任务状态 → 中文标签与套件 Chip 色调。 */
+type StateChipColor = "accent" | "success" | "warning" | "danger" | "default"
+const STATE_LABEL: Record<string, { label: string; color: StateChipColor }> = {
+  queued: { label: "排队中", color: "accent" },
+  running: { label: "运行中", color: "accent" },
+  waiting_approval: { label: "待处理", color: "warning" },
+  succeeded: { label: "已完成", color: "success" },
+  failed: { label: "运行失败", color: "danger" },
+  cancelled: { label: "已取消", color: "default" },
+  timed_out: { label: "已超时", color: "danger" },
+  rejected: { label: "已拒绝", color: "danger" },
+  interrupted: { label: "已中断", color: "default" },
 }
+
+const DETAIL_CARD_STYLE = {
+  borderRadius: 18,
+  backgroundColor: T.surface,
+  borderWidth: 1,
+  borderColor: "rgba(0,0,0,0.05)",
+  boxShadow: "0 2px 10px -6px rgba(0,0,0,0.07)",
+} as const
 
 /** 去掉桥任务标题的内部前缀 `bot:<id>:` / `[steer]:`，只保留用户真正问的内容。 */
 function cleanTaskPrompt(title: string): string {
@@ -118,14 +128,10 @@ export default function TaskDetailPage(props: {
   const promptText = computed(() => cleanTaskPrompt(task()?.title ?? "") || "未命名任务")
   const stateMeta = () => {
     const s = task()?.state ?? ""
-    return (
-      STATE_LABEL[s] ?? {
-        label: s || "处理中",
-        fg: "rgba(0,0,0,0.55)",
-        bg: "rgba(0,0,0,0.06)",
-        dot: "rgba(0,0,0,0.4)",
-      }
-    )
+    if (task()?.needs_human && s !== "succeeded" && s !== "failed" && s !== "cancelled" && s !== "rejected") {
+      return STATE_LABEL.waiting_approval
+    }
+    return STATE_LABEL[s] ?? { label: s || "处理中", color: "default" as StateChipColor }
   }
   const events = computed(() => detail()?.events ?? [])
   const resultPlan = computed(() => planForResult(task()?.result ?? ""))
@@ -264,52 +270,24 @@ export default function TaskDetailPage(props: {
             style={{ flex: 1, minHeight: 0 }}
             edge={props.bg ?? T.background}
             scrollbar={props.scrollbar}
-            contentStyle={{ padding: 14, paddingBottom: 28 }}
+            contentStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 32 }}
           >
-            <View style={{ gap: 12 }}>
-              {/* 1. 用户问的内容 + 状态与操作 */}
-              <View
-                style={{
-                  borderRadius: 16,
-                  backgroundColor: T.surface,
-                  boxShadow: TShadow.surface,
-                  padding: 14,
-                  gap: 10,
-                }}
-              >
+            <View style={{ gap: 14 }}>
+              {/* 1. 任务概览卡：状态标签 + 时间 + 轻量化操作 + 任务标题 + 执行指标 */}
+              <View style={{ ...DETAIL_CARD_STYLE, padding: 16, gap: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 5,
-                      borderRadius: 999,
-                      backgroundColor: stateMeta().bg,
-                      paddingHorizontal: 9,
-                      paddingVertical: 3,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: 999,
-                        backgroundColor: stateMeta().dot,
-                      }}
-                    />
-                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: stateMeta().fg }}>
-                      {stateMeta().label}
-                    </Text>
-                  </View>
+                  <Chip color={stateMeta().color} soft>
+                    {stateMeta().label}
+                  </Chip>
                   <If when={!!(at(task()?.created_at) || at(task()?.updated_at))}>
-                    <Text style={{ fontSize: 11.5, color: T.muted }}>
+                    <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
                       {at(task()?.created_at) || at(task()?.updated_at)}
                     </Text>
                   </If>
                   <View style={{ flex: 1, minWidth: 0 }} />
                   <If when={cancellable()}>
                     <StyledButton
-                      label="取消任务"
+                      label="取消"
                       variant={6}
                       size="sm"
                       onPress={() => confirmCancel.set(true)}
@@ -318,7 +296,9 @@ export default function TaskDetailPage(props: {
                   <If when={clearable()}>
                     <StyledButton
                       label="清除会话"
-                      variant={5}
+                      icon="trash"
+                      iconOnly
+                      variant={4}
                       size="sm"
                       onPress={() => clearTaskSession(task()?.id ?? "")}
                     />
@@ -327,24 +307,31 @@ export default function TaskDetailPage(props: {
 
                 <Text
                   style={{
-                    fontSize: 15,
+                    fontSize: 15.5,
                     fontWeight: "600",
-                    lineHeight: 22,
-                    letterSpacing: -0.2,
+                    lineHeight: 22.5,
+                    letterSpacing: -0.22,
                     color: T.foreground,
                   }}
                 >
                   {promptText()}
                 </Text>
 
-                {/* 执行追踪概览：思考次数、工具数、耗时与用到的工具标签 */}
+                {/* 执行追踪概览：分隔线 + 紧凑指标条 + 套件工具标签 */}
                 <If when={traceSummary().totalSteps > 0 || !!durationText()}>
-                  <View style={{ gap: 8, paddingTop: 2 }}>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+                  <View
+                    style={{
+                      gap: 10,
+                      paddingTop: 10,
+                      borderTopWidth: 1,
+                      borderTopColor: T.surfaceSeparator,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
                       <If when={traceSummary().thinkingCount > 0}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Icons name="sparkles" size={12} color={T.muted} />
-                          <Text style={{ fontSize: 11.5, color: T.muted }}>
+                          <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
                             {`思考 ${traceSummary().thinkingCount} 次`}
                           </Text>
                         </View>
@@ -352,7 +339,7 @@ export default function TaskDetailPage(props: {
                       <If when={traceSummary().toolCount > 0}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Icons name="wrench" size={12} color={T.muted} />
-                          <Text style={{ fontSize: 11.5, color: T.muted }}>
+                          <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
                             {`工具 ${traceSummary().toolCount} 次`}
                           </Text>
                         </View>
@@ -360,7 +347,7 @@ export default function TaskDetailPage(props: {
                       <If when={!!durationText()}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Icons name="clock" size={12} color={T.muted} />
-                          <Text style={{ fontSize: 11.5, color: T.muted }}>
+                          <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
                             {`耗时 ${durationText()}`}
                           </Text>
                         </View>
@@ -370,22 +357,9 @@ export default function TaskDetailPage(props: {
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                         <Each of={traceSummary().tools} key={(t) => t.name}>
                           {(tool) => (
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                gap: 4,
-                                borderRadius: 999,
-                                backgroundColor: T.defaultBg,
-                                paddingHorizontal: 8,
-                                paddingVertical: 3,
-                              }}
-                            >
-                              <Icons name={tool().icon} size={11} color={T.muted} />
-                              <Text style={{ fontSize: 11, fontWeight: "500", color: T.foreground }}>
-                                {tool().name}
-                              </Text>
-                            </View>
+                            <Chip size="sm" color="default" soft icon={tool().icon}>
+                              {tool().name}
+                            </Chip>
                           )}
                         </Each>
                       </View>
@@ -398,79 +372,11 @@ export default function TaskDetailPage(props: {
                 </If>
               </View>
 
-              {/* 2. 完整思考与工具执行轨迹（默认展开各步骤明细，方便追踪全过程） */}
-              <If when={hasTraceSection()}>
-                <View
-                  style={{
-                    borderRadius: 16,
-                    backgroundColor: T.surface,
-                    boxShadow: TShadow.surface,
-                    paddingHorizontal: 14,
-                    paddingVertical: 12,
-                  }}
-                >
-                  <ThoughtTrace
-                    events={events}
-                    extraRows={cardSteps}
-                    working={working}
-                    doneLabel={traceDoneLabel}
-                    loading={loading}
-                  />
-                </View>
-              </If>
-
-              {/* 2.5 关联产出文件 */}
-              <If when={relatedDeliverables().length > 0}>
-                <View
-                  style={{
-                    borderRadius: 16,
-                    backgroundColor: T.surface,
-                    boxShadow: TShadow.surface,
-                    padding: 14,
-                    gap: 8,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: T.muted }}>
-                    {`产出文件 · ${relatedDeliverables().length}`}
-                  </Text>
-                  <Each of={relatedDeliverables()} key={(d) => d.path}>
-                    {(d) => (
-                      <View
-                        role="button"
-                        onPress={() => bridgeCommand("previewArtifact", { path: d().path })}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          borderRadius: 10,
-                          backgroundColor: T.defaultBg,
-                          paddingHorizontal: 10,
-                          paddingVertical: 8,
-                        }}
-                      >
-                        <Icons name="file" size={14} color={T.accent} />
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground, numberOfLines: 1 }}>
-                            {d().name}
-                          </Text>
-                          <Text style={{ fontSize: 11, color: T.muted, numberOfLines: 1 }}>
-                            {d().path}
-                          </Text>
-                        </View>
-                        <Text style={{ fontSize: 11, color: T.muted }}>
-                          {`${Math.max(1, Math.round(d().bytes / 1024))} KB`}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </If>
-
-              {/* 3. 待确认审批（停在审批闸门时嵌入流程中） */}
+              {/* 2. 待确认审批（优先置顶展示，避免被长轨迹挤到下方） */}
               <If when={!!approval()}>
                 <Alert
                   status="warning"
-                  title="等待你确认"
+                  title="需要你确认"
                   description={approvalIntent(approval()!.action, approval()!.resource)}
                   width="100%"
                   action={
@@ -491,7 +397,7 @@ export default function TaskDetailPage(props: {
                 </Alert>
               </If>
 
-              {/* 4. 失败原因 */}
+              {/* 3. 失败原因 */}
               <If when={!!task()?.last_error}>
                 <Alert
                   status="danger"
@@ -513,26 +419,122 @@ export default function TaskDetailPage(props: {
                 />
               </If>
 
-              {/* 5. 最终写出来的正文结果（只留正文，不加标题与复制按钮） */}
+              {/* 4. 执行过程轨迹 */}
+              <If when={hasTraceSection()}>
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted, paddingHorizontal: 4 }}>
+                    执行过程
+                  </Text>
+                  <View style={{ ...DETAIL_CARD_STYLE, paddingHorizontal: 14, paddingVertical: 12 }}>
+                    <ThoughtTrace
+                      events={events}
+                      extraRows={cardSteps}
+                      working={working}
+                      doneLabel={traceDoneLabel}
+                      loading={loading}
+                    />
+                  </View>
+                </View>
+              </If>
+
+              {/* 5. 关联产出文件 */}
+              <If when={relatedDeliverables().length > 0}>
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted, paddingHorizontal: 4 }}>
+                    {`产出文件 · ${relatedDeliverables().length}`}
+                  </Text>
+                  <View style={{ ...DETAIL_CARD_STYLE, padding: 10, gap: 6 }}>
+                    <Each of={relatedDeliverables()} key={(d) => d.path}>
+                      {(d) => (
+                        <View
+                          role="button"
+                          onPress={() => bridgeCommand("previewArtifact", { path: d().path })}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 10,
+                            borderRadius: 12,
+                            backgroundColor: T.defaultSoft,
+                            paddingHorizontal: 10,
+                            paddingVertical: 9,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 9,
+                              backgroundColor: T.accentSoft,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Icons name="file" size={14} color={T.accentSoftFg} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                            <Text style={{ fontSize: 13, fontWeight: "500", color: T.foreground, numberOfLines: 1 }}>
+                              {d().name}
+                            </Text>
+                            <Text style={{ fontSize: 11, color: T.muted, numberOfLines: 1 }}>
+                              {d().path}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 11, color: T.muted, fontVariant: ["tabular-nums"] }}>
+                            {`${Math.max(1, Math.round(d().bytes / 1024))} KB`}
+                          </Text>
+                          <Icons name="chevron-right" size={14} color={T.muted} />
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                </View>
+              </If>
+
+              {/* 6. 最终正文结果 */}
               <If when={hasResultText()}>
-                <View
-                  style={{
-                    borderRadius: 16,
-                    minWidth: 0,
-                    overflow: "hidden",
-                    backgroundColor: T.surface,
-                    boxShadow: TShadow.surface,
-                    padding: 14,
-                  }}
-                >
-                  <Markdown
-                    markdown={resultPlan().text}
-                    selectable
-                    links="open"
-                    fontSize={13.5}
-                    lineHeight={20.5}
-                    color={T.foreground}
-                  />
+                <View style={{ gap: 6 }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      paddingHorizontal: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted }}>
+                      执行结果
+                    </Text>
+                    <StyledButton
+                      label="复制结果"
+                      icon="copy"
+                      iconOnly
+                      variant={4}
+                      size="sm"
+                      onPress={() =>
+                        void Clipboard.writeText(resultPlan().text).then(() =>
+                          announce("已复制执行结果"),
+                        )
+                      }
+                    />
+                  </View>
+                  <View
+                    style={{
+                      ...DETAIL_CARD_STYLE,
+                      minWidth: 0,
+                      overflow: "hidden",
+                      padding: 16,
+                    }}
+                  >
+                    <Markdown
+                      markdown={resultPlan().text}
+                      selectable
+                      links="open"
+                      fontSize={13.5}
+                      lineHeight={21}
+                      color={T.foreground}
+                    />
+                  </View>
                 </View>
               </If>
             </View>
