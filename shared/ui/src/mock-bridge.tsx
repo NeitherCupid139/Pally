@@ -480,6 +480,15 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
   }
   const collabGroups: CollaborationGroup[] = []
   let collabPreviewSeq = 1
+  // 设置页「通知」分节的真实值在 CLI 的 `[proactive]`；预览模式只做内存回写，
+  // 行为与真实链路同形（GET 回四项，POST 合并后原样回）。
+  let mockNotifySettings: {
+    notify_approvals: boolean
+    notify_tasks: boolean
+    merge_digest: boolean
+    quiet_hours: { start: number; end: number } | null
+  } = { notify_approvals: true, notify_tasks: true, merge_digest: true, quiet_hours: null }
+
   let mockSchedules: ScheduledTaskView[] = [
     {
       id: "sch-mock-1",
@@ -604,6 +613,31 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         const next = "/Users/demo/Projects/pally-demo"
         agentWorkspaces.set(bot, next)
         reply(true, workspacePayload(bot))
+        return
+      }
+      case "agent.workspace.files": {
+        const bot = typeof b.bot === "string" && b.bot.trim() ? b.bot.trim() : "default"
+        const q = String(b.q ?? "").trim().toLowerCase()
+        const limit = typeof b.limit === "number" ? Math.min(100, Math.max(1, b.limit)) : 50
+        const sample = [
+          { path: "src", name: "src", kind: "dir" as const },
+          { path: "docs", name: "docs", kind: "dir" as const },
+          { path: "src/components", name: "components", kind: "dir" as const },
+          { path: "README.md", name: "README.md", kind: "file" as const },
+          { path: "package.json", name: "package.json", kind: "file" as const },
+          { path: "src/App.tsx", name: "App.tsx", kind: "file" as const },
+          { path: "src/components/Chat.tsx", name: "Chat.tsx", kind: "file" as const },
+          { path: "docs/ARCHITECTURE.md", name: "ARCHITECTURE.md", kind: "file" as const },
+        ]
+        const entries = (q
+          ? sample.filter((e) => e.name.toLowerCase().includes(q) || e.path.toLowerCase().includes(q))
+          : sample
+        ).slice(0, limit)
+        reply(true, {
+          bot,
+          work_dir: workspacePayload(bot).effective_work_dir,
+          entries,
+        })
         return
       }
       case "memory.list": {
@@ -787,6 +821,26 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         } else {
           reply(true, { phase: "qr_ready", qr_url: `pally-preview://scan/${provider}/${Date.now()}`, expire_in_secs: 180, message: "UI 预览模式：约 4 秒后自动模拟扫码完成" })
         }
+        return
+      }
+      case "notifications.settings":
+        reply(true, { ...mockNotifySettings })
+        return
+      case "notifications.settings.save": {
+        if (typeof b.notify_approvals === "boolean") {
+          mockNotifySettings.notify_approvals = b.notify_approvals
+        }
+        if (typeof b.notify_tasks === "boolean") {
+          mockNotifySettings.notify_tasks = b.notify_tasks
+        }
+        if ("quiet_hours" in b) {
+          const q = b.quiet_hours as { start?: number; end?: number } | null
+          mockNotifySettings.quiet_hours =
+            q && typeof q.start === "number" && typeof q.end === "number"
+              ? { start: q.start, end: q.end }
+              : null
+        }
+        reply(true, { ...mockNotifySettings })
         return
       }
       case "billing.status":

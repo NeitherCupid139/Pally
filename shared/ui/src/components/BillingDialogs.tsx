@@ -11,7 +11,6 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { StyledButton, T } from "../../../components/src/kit/kit"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { Icons } from "../../../components/src/Icons"
 import {
   billingResult,
@@ -23,15 +22,15 @@ import {
   type UsageSummaryView,
 } from "../bridge"
 import { TIERS, type TierId } from "./onboarding/tiers"
+import { PlanStampCard } from "./PlanStampCard"
 
-export type PaidTierId = "plus" | "pro" | "ultra"
+export type PaidTierId = "plus" | "pro"
 
-/** 把 CLI `/v1/billing/status` 归一成当前生效的套餐 ID（未激活一律视为 free）。 */
+/** 把 CLI `/v1/billing/status` 归一成当前生效的套餐 ID（未激活一律视为 free，历史 ultra 归并至 pro）。 */
 export function effectivePlanFromStatus(status: BillingStatusView | null | undefined): TierId {
   if (!status || status.status !== "active") return "free"
-  if (status.plan === "plus" || status.plan === "pro" || status.plan === "ultra") {
-    return status.plan
-  }
+  if (status.plan === "plus") return "plus"
+  if (status.plan === "pro" || status.plan === "ultra") return "pro"
   return "free"
 }
 
@@ -69,7 +68,7 @@ export function UpgradePlanDialog(props: {
       submitted.set(false)
       billingResult.set(null)
       const cur = props.currentPlan()
-      selectedTier.set(cur === "pro" || cur === "ultra" ? "ultra" : "pro")
+      selectedTier.set(cur === "pro" ? "pro" : cur === "plus" ? "pro" : "pro")
     }
     wasOpen = isOpen
   })
@@ -94,7 +93,7 @@ export function UpgradePlanDialog(props: {
   }
 
   return (
-    <Modal open={props.open} onClose={props.onClose} width={720} padding={0}>
+    <Modal open={props.open} onClose={props.onClose} width={760} padding={0}>
       <View style={{ width: "100%", flexDirection: "column" }}>
         {/* 顶栏：标题 + 月/年切换 + 关闭 */}
         <View
@@ -156,103 +155,19 @@ export function UpgradePlanDialog(props: {
           <View
             style={{
               display: "grid",
-              gridTemplateColumns: windowSize().width >= 680 ? "repeat(2, 1fr)" : "1fr",
-              gap: 12,
+              gridTemplateColumns: windowSize().width >= 680 ? "repeat(3, 1fr)" : "1fr",
+              gap: 14,
             }}
           >
-            {TIERS.map((t) => {
-              const isCurrent = () => props.currentPlan() === t.id
-              const isSelected = () => selectedTier() === t.id
-              const monthlyEquivalent = () =>
-                billingInterval() === "monthly" ? t.monthlyPrice : t.annualEquivalentMonthlyPrice
-              const cardBadge = () => (isCurrent() ? "当前套餐" : t.badge)
-              return (
-                <View
-                  onPress={() => selectedTier.set(t.id)}
-                  role="button"
-                  accessibilityLabel={`${t.title} 套餐`}
-                  style={{
-                    borderRadius: 16,
-                    backgroundColor: isSelected() ? T.accentSoft : T.surfaceSecondary,
-                    borderWidth: isSelected() ? 2 : 1,
-                    borderColor: isSelected() ? T.accent : T.border,
-                    padding: 16,
-                    gap: 8,
-                    ...MOTION_FEEDBACK,
-                  }}
-                  hoverStyle={{ borderColor: isSelected() ? T.accent : T.separatorTertiary }}
-                  activeStyle={{ transform: [{ scale: 0.99 }] }}
-                  focusStyle={{ boxShadow: FOCUS_RING }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={{ fontSize: 16, fontWeight: "700", color: T.foreground }}>
-                      {t.title}
-                    </Text>
-                    <If when={!!cardBadge()}>
-                      <View
-                        style={{
-                          paddingHorizontal: 8,
-                          paddingVertical: 2,
-                          borderRadius: 999,
-                          backgroundColor: isCurrent()
-                            ? T.successSoft
-                            : t.recommended
-                              ? T.accent
-                              : T.defaultBg,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 10.5,
-                            fontWeight: "600",
-                            color: isCurrent()
-                              ? T.successSoftFg
-                              : t.recommended
-                                ? T.accentFg
-                                : T.muted,
-                          }}
-                        >
-                          {cardBadge() ?? ""}
-                        </Text>
-                      </View>
-                    </If>
-                  </View>
-
-                  <View style={{ flexDirection: "row", alignItems: "baseline", gap: 3, flexWrap: "wrap" }}>
-                    <Text style={{ fontSize: 13, fontWeight: "600", color: T.foreground }}>US$</Text>
-                    <Text style={{ fontSize: 24, fontWeight: "700", letterSpacing: -0.6, color: T.foreground }}>
-                      {monthlyEquivalent()}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: T.muted }}>/月</Text>
-                    <If when={billingInterval() === "yearly" && t.yearlyPrice > 0}>
-                      <Text style={{ marginLeft: 4, fontSize: 11.5, color: T.muted }}>
-                        {`按年计费 · US$${t.yearlyPrice}/年`}
-                      </Text>
-                    </If>
-                  </View>
-
-                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: T.muted }}>
-                    {t.subtitle}
-                  </Text>
-
-                  <View style={{ gap: 4, marginTop: 2 }}>
-                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted }}>
-                      {t.featuresIntro}
-                    </Text>
-                    {t.features.map((f) => (
-                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-                        <View style={{ marginTop: 2 }}>
-                          <Icons name="check" size={12} color={T.accent} strokeWidth={2.4} />
-                        </View>
-                        <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, color: T.foreground }}>
-                          {f}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              )
-            })}
+            {TIERS.map((t) => (
+              <PlanStampCard
+                tier={t}
+                billingInterval={billingInterval}
+                selected={() => selectedTier() === t.id}
+                current={() => props.currentPlan() === t.id}
+                onPress={() => selectedTier.set(t.id)}
+              />
+            ))}
           </View>
         </ScrollShadow>
 

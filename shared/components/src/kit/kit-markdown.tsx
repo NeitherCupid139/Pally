@@ -1,15 +1,16 @@
 // 套件 · Markdown —— 基于 `nsh/base` 的 `TextView` 统一封装。
 //
-// 通过 `TextView.parse()` 解析 CommonMark + GFM 文档，将告警（Alert）、表格（Table）、
-// 任务列表（Task List）与代码块（CodeBlock）接回套件自有组件与视觉规格：
-// - 告警（`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`）：复用 `kit-feedback` 的 `Alert`
+// 通过 `TextView.parse()` 解析 CommonMark + GFM 文档，将告警（Alert）、普通引用、
+// 表格（Table）、任务列表（Task List）与代码块（CodeBlock）接回套件自有组件与视觉规格：
+// - 告警（`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`）与普通引用（`>`）：都复用
+//   `kit-feedback` 的 `Alert`（普通引用用 default 档 + 引用图标 + 「引用」标题）
 // - 表格（GFM Table）：复用 `kit-display` 的 `Table` 视觉结构（灰底 20 圆角 + 表头 1×16 竖线
 //   + 白卡表体首末行 16 圆角、末行无底边线、行悬停与宽表横向滚动）
 // - 任务列表（`- [x]` / `- [ ]`）：复用 `kit-forms` 的 `Checkbox`（16×16 圆角 6 + 勾选动画）
-// - 代码块（Fenced Code）：保留原生语法高亮与可选中，顶部栏展示语言名与常显「复制」按钮
+// - 代码块（Fenced Code）：复用 `kit-snippet` 的 `SnippetCard`（深色底、行号、语言角标、
+//   常显复制钮），与任务结果的 ```snippet 围栏同一颗组件
 
 import {
-	Clipboard,
 	Scroll,
 	Text,
 	View,
@@ -20,7 +21,6 @@ import {
 	type ViewStyle,
 } from "nsh";
 import {
-	Button,
 	TextView,
 	type MarkdownOptions,
 	type TextViewAlert,
@@ -34,10 +34,11 @@ import {
 	type TextViewStyles,
 	type TextViewTable,
 } from "nsh/base";
-import { Icons, type IconsName } from "../Icons";
+import { type IconsName } from "../Icons";
 import { T } from "./kit";
 import { Alert, type AlertStatus } from "./kit-feedback";
 import { Checkbox } from "./kit-forms";
+import { SnippetCard } from "./kit-snippet";
 import { space, text } from "./tokens";
 
 export interface MarkdownProps {
@@ -70,6 +71,7 @@ const ALERT_MAP: Record<
 
 type CustomPayload =
 	| { kind: "alert"; alert: TextViewAlert; children: TextViewBlock[] }
+	| { kind: "quote"; children: TextViewBlock[] }
 	| { kind: "table"; table: TextViewTable }
 	| {
 			kind: "task-list";
@@ -104,7 +106,14 @@ function transformBlocks(blocks: TextViewBlock[], state: TransformState): TextVi
 					attributes: { id },
 				};
 			}
-			return { ...block, children };
+			// 普通引用（无 `[!NOTE]` 标记）也走套件的 Alert 卡，不再用 TextView 的
+			// 默认竖线：引用与告警在回复里长得是同一族（人工指示 2026-11-26）。
+			const id = registerPayload(state, { kind: "quote", children });
+			return {
+				type: "custom",
+				name: "kit-quote",
+				attributes: { id },
+			};
 		}
 
 		if (block.type === "table") {
@@ -388,152 +397,17 @@ function MarkdownTaskItem(props: {
 	);
 }
 
-/** Markdown 代码块：保留原生语法高亮与可选中，顶部栏提供语言标识与常显复制按钮。 */
-function MarkdownCodeBlock(props: {
-	block: TextViewCodeBlock;
-	selectable?: boolean;
-}) {
-	const copied = signal(false);
-	const failed = signal(false);
-	let resetTimer: ReturnType<typeof setTimeout> | null = null;
-
-	const copy = () => {
-		failed.set(false);
-		void Clipboard.writeText(props.block.code)
-			.then(() => {
-				copied.set(true);
-				if (resetTimer) clearTimeout(resetTimer);
-				resetTimer = setTimeout(() => copied.set(false), 1600);
-			})
-			.catch(() => {
-				copied.set(false);
-				failed.set(true);
-				if (resetTimer) clearTimeout(resetTimer);
-				resetTimer = setTimeout(() => failed.set(false), 2200);
-			});
-	};
-
-	const langLabel = props.block.language?.trim() || "code";
-
+/** Markdown 代码块：直接复用套件的 `SnippetCard`（深底、行号、语言角标、复制钮），
+ *  与任务结果里的 ```snippet 围栏是同一颗组件（人工指示 2026-11-26）。 */
+function MarkdownCodeBlock(props: { block: TextViewCodeBlock }) {
 	return (
-		<View
-			style={{
-				alignSelf: "stretch",
-				maxWidth: "100%",
-				minWidth: 0,
-				borderRadius: 14,
-				backgroundColor: T.surfaceSecondary,
-				borderWidth: 1,
-				borderColor: T.border,
-				overflow: "hidden",
-			}}
-		>
-			{/* 顶部栏：语言名 + 常显复制按钮 */}
-			<View
-				style={{
-					flexDirection: "row",
-					alignItems: "center",
-					justifyContent: "space-between",
-					paddingLeft: 12,
-					paddingRight: 8,
-					paddingVertical: 6,
-					borderBottomWidth: 1,
-					borderBottomColor: T.separator,
-				}}
-			>
-				<Text
-					style={{
-						fontSize: 11,
-						lineHeight: 15,
-						fontWeight: "500",
-						fontFamily: "monospace",
-						color: T.muted,
-					}}
-				>
-					{langLabel}
-				</Text>
-				<Button
-					onPress={copy}
-					accessibilityLabel={copied() ? "已复制" : failed() ? "复制失败" : "复制代码"}
-					style={{
-						height: 24,
-						paddingHorizontal: 8,
-						borderRadius: 8,
-						flexDirection: "row",
-						alignItems: "center",
-						gap: 4,
-						backgroundColor: copied()
-							? T.successSoft
-							: failed()
-								? T.dangerSoft
-								: "transparent",
-					}}
-					hoverStyle={{
-						backgroundColor: copied()
-							? T.successSoft
-							: failed()
-								? T.dangerSoft
-								: T.defaultHover,
-					}}
-				>
-					<Icons
-						name={copied() ? "check" : failed() ? "triangle-alert" : "copy"}
-						size={12}
-						color={copied() ? T.successSoftFg : failed() ? T.dangerSoftFg : T.muted}
-					/>
-					<Text
-						style={{
-							fontSize: 11,
-							lineHeight: 15,
-							fontWeight: "500",
-							color: copied() ? T.successSoftFg : failed() ? T.dangerSoftFg : T.muted,
-						}}
-					>
-						{copied() ? "已复制" : failed() ? "复制失败" : "复制"}
-					</Text>
-				</Button>
-			</View>
-
-			{/* 代码主体：用原生 TextView 保留语法高亮、可选中与横向滚动 */}
-			<View style={{ paddingHorizontal: 12, paddingVertical: 10, maxWidth: "100%", minWidth: 0 }}>
-				<TextView
-					document={{
-						blocks: [
-							{
-								type: "codeBlock",
-								code: props.block.code,
-								language: props.block.language,
-								wrap: props.block.wrap,
-							},
-						],
-					}}
-					selectable={props.selectable}
-					style={{ maxWidth: "100%", minWidth: 0 }}
-					styles={{
-						root: { maxWidth: "100%", minWidth: 0 },
-						codeBlock: {
-							maxWidth: "100%",
-							minWidth: 0,
-							backgroundColor: "transparent",
-							borderWidth: 0,
-							borderRadius: 0,
-							padding: 0,
-							marginTop: 0,
-							marginBottom: 0,
-						},
-						codeBlockScroll: {
-							maxWidth: "100%",
-							minWidth: 0,
-							padding: 0,
-						},
-						codeBlockCode: {
-							fontSize: 12.5,
-							lineHeight: 19,
-						},
-					}}
-				/>
-			</View>
-		</View>
+		<SnippetCard
+			testID="markdown-snippet"
+			size="medium"
+			title="代码"
+			lang={props.block.language?.trim() || undefined}
+			code={props.block.code}
+		/>
 	);
 }
 
@@ -572,6 +446,21 @@ export function Markdown(props: MarkdownProps) {
 							fontSize: text.sm.size,
 							lineHeight: 20,
 							color: T.muted,
+							compactParagraph: true,
+						})}
+					</View>
+				</Alert>
+			);
+		}
+
+		if (payload.kind === "quote") {
+			return (
+				<Alert status="default" indicator="quote" title="引用" width="100%">
+					<View style={{ width: "100%", minWidth: 0 }}>
+						{renderSubDocument({ blocks: payload.children }, payloads, {
+							fontSize: fs,
+							lineHeight: lh,
+							color,
 							compactParagraph: true,
 						})}
 					</View>
@@ -648,7 +537,7 @@ export function Markdown(props: MarkdownProps) {
 				renderCustomNode(node, payloads, overrides.fontSize, overrides.lineHeight, overrides.color)
 			}
 			renderCodeBlock={(block) => (
-				<MarkdownCodeBlock block={block} selectable={props.selectable} />
+				<MarkdownCodeBlock block={block} />
 			)}
 			style={{ maxWidth: "100%", minWidth: 0 }}
 			styles={{
@@ -677,7 +566,7 @@ export function Markdown(props: MarkdownProps) {
 				renderCustomNode(node, parsed().payloads, fontSize(), lineHeight(), fgColor())
 			}
 			renderCodeBlock={(block) => (
-				<MarkdownCodeBlock block={block} selectable={props.selectable} />
+				<MarkdownCodeBlock block={block} />
 			)}
 			style={{ maxWidth: "100%", minWidth: 0, ...props.style }}
 			styles={{

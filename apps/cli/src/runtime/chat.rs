@@ -2150,7 +2150,8 @@ pub async fn compact_bot_context(
         .compact_chat_messages_into_summary(bot, &seqs, &summary_row, now)?;
 
     let after_raw = estimate_context_breakdown(rt, bot);
-    let raw_saved = ((before_raw.chat + before_raw.files) - (after_raw.chat + after_raw.files)).max(0);
+    let raw_saved =
+        ((before_raw.chat + before_raw.files) - (after_raw.chat + after_raw.files)).max(0);
     let after_tokens = if before_raw.total() > 0 && before_tokens > 0 {
         let ratio = (after_raw.total() as f64 / before_raw.total() as f64).clamp(0.05, 1.0);
         ((before_tokens as f64 * ratio).round() as i64)
@@ -2739,10 +2740,8 @@ mod report_tests {
         use crate::config::Config;
 
         std::env::set_var("PALLY_SECRET_BACKEND", "memory");
-        let dir = std::env::temp_dir().join(format!(
-            "pally-compact-{}",
-            uuid::Uuid::now_v7().simple()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("pally-compact-{}", uuid::Uuid::now_v7().simple()));
         let mut cfg = Config::load(Some(dir.clone())).expect("cfg");
         cfg.model_provider = "faux".into();
         cfg.model_id = "faux".into();
@@ -2782,9 +2781,7 @@ mod report_tests {
         assert!(before.chat > 0);
         assert!(before.mem > 0);
 
-        let outcome = compact_bot_context(&rt, "b1", true)
-            .await
-            .expect("compact");
+        let outcome = compact_bot_context(&rt, "b1", true).await.expect("compact");
         assert!(outcome.compacted);
         assert_eq!(outcome.compacted_messages, 4);
         assert_eq!(outcome.kept_messages, 6);

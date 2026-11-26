@@ -2048,16 +2048,18 @@ export function initialsOf(name: string): string {
 
 export const MAX_PINS = 9
 
+/** 免费版置顶位：3 个（付费版 = `MAX_PINS`）。 */
+export const PIN_LIMIT_FREE = 3
+
+/** 置顶位上限：免费版 3，付费版 9。 */
+export const pinLimitFor = (isFree: boolean) => (isFree ? PIN_LIMIT_FREE : MAX_PINS)
+
+/** 助理数量上限。 */
+export const MAX_BOTS = 10
+
 export interface Prefs {
   enterToSend: boolean
   sounds: boolean
-  notifyNeeds: boolean
-  notifyDone: boolean
-  digest: "off" | "8am" | "12pm" | "6pm"
-  quietHours: boolean
-  /** 免打扰起止（HH:MM，24 小时制）。 */
-  quietStart: string
-  quietEnd: string
   approvalEmail: "always" | "new" | "never"
   spendLimit: "0" | "100" | "500"
   autoSignIn: boolean
@@ -2081,12 +2083,6 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   enterToSend: true,
   sounds: true,
-  notifyNeeds: true,
-  notifyDone: true,
-  digest: "8am",
-  quietHours: false,
-  quietStart: "22:00",
-  quietEnd: "07:00",
   approvalEmail: "always",
   spendLimit: "0",
   autoSignIn: false,

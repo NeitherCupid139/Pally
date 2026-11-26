@@ -18,7 +18,8 @@
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/sync/terminal/stream   （任务终态 SSE 推流，桌面桥长连接）
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
-//   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
+//   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用；pending 附带宿主用的 prefs）
+//   GET  /v1/notifications/settings   POST /v1/notifications/settings   （原生专用；写 config.toml [proactive]）
 //   GET  /v1/usage
 //   GET  /v1/usage/daily   （按本地自然日聚合；bot=<id> 过滤单个助理）
 //   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
@@ -47,6 +48,7 @@
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
 //   GET  /v1/agent/workspace?bot=<id>   POST /v1/agent/workspace { bot, work_dir }   （助理工作区，POST 原生专用）
+//   GET  /v1/agent/workspace/files?bot=<id>&q=<q>&limit=<n>   （工作区目录与文件检索，供输入框 @ 提及）
 //   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆视图与显式迁移，右侧面板「记忆」页）
 //   POST /v1/memory/create | /v1/memory/update | /v1/memory/delete
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）

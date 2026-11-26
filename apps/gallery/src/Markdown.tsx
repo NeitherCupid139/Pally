@@ -2,7 +2,8 @@
 //
 // 主 app 的会话回复（`shared/ui/src/components/Messages.tsx`）与任务结果的「结果」卡
 // （`TaskDetailPage.tsx`）都是这一颗：CommonMark + GFM（表格、任务列表、脚注、告警）
-// 与文内 HTML，自带阅读排版（半粗标题、引用侧线、告警染底、代码带框），
+// 与文内 HTML，自带阅读排版（半粗标题；普通引用与告警都走套件 Alert 卡；
+// 代码块复用 SnippetCard 的深底 / 行号 / 复制钮），
 // 表格走 `markdownTableStyles()` 覆盖成套件 Table 的样式（见该文件注释），
 // 颜色走主题令牌，深色外观一并生效。这一页把每种元素各摆一遍；用法照主 app 的那份
 // （`selectable` + `links="open"` + `markdownTableStyles()` + 代码块的宽块覆盖），

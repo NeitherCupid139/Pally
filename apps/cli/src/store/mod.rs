@@ -2272,24 +2272,21 @@ impl Store {
                  ORDER BY seq DESC LIMIT 1",
             )?;
             let row = stmt
-                .query_row(
-                    params![task_id],
-                    |r| {
-                        let kind: String = r.get(2)?;
-                        let payload: String = r.get(3)?;
-                        let parsed = serde_json::from_str::<EventKind>(&payload)
-                            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-                        let _ = kind; // kind 列用于索引查询，payload 才是契约
-                        Ok(TaskEvent {
-                            event_id: r.get(0)?,
-                            task_id: task_id.to_string(),
-                            seq: r.get::<_, i64>(1)? as u64,
-                            kind: parsed,
-                            schema_version: r.get::<_, i64>(4)? as u32,
-                            created_at: r.get(5)?,
-                        })
-                    },
-                )
+                .query_row(params![task_id], |r| {
+                    let kind: String = r.get(2)?;
+                    let payload: String = r.get(3)?;
+                    let parsed = serde_json::from_str::<EventKind>(&payload)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                    let _ = kind; // kind 列用于索引查询，payload 才是契约
+                    Ok(TaskEvent {
+                        event_id: r.get(0)?,
+                        task_id: task_id.to_string(),
+                        seq: r.get::<_, i64>(1)? as u64,
+                        kind: parsed,
+                        schema_version: r.get::<_, i64>(4)? as u32,
+                        created_at: r.get(5)?,
+                    })
+                })
                 .optional()?;
             Ok(row)
         })
@@ -4769,24 +4766,21 @@ impl Store {
                    AND (agent_id = ?2 OR agent_id = ?3)",
             )?;
             let rows = stmt
-                .query_map(
-                    params![now, agent_id, LEGACY_SHARED_AGENT_ID],
-                    |r| {
-                        Ok(ScanRow {
-                            row: MemoryRow {
-                                id: r.get(0)?,
-                                content: r.get(1)?,
-                                created_at: r.get(2)?,
-                                updated_at: r.get(3)?,
-                                source: r.get(4)?,
-                                last_accessed: r.get(5)?,
-                                expires_at: r.get(6)?,
-                                agent_id: r.get(8)?,
-                            },
-                            importance: r.get(7)?,
-                        })
-                    },
-                )?
+                .query_map(params![now, agent_id, LEGACY_SHARED_AGENT_ID], |r| {
+                    Ok(ScanRow {
+                        row: MemoryRow {
+                            id: r.get(0)?,
+                            content: r.get(1)?,
+                            created_at: r.get(2)?,
+                            updated_at: r.get(3)?,
+                            source: r.get(4)?,
+                            last_accessed: r.get(5)?,
+                            expires_at: r.get(6)?,
+                            agent_id: r.get(8)?,
+                        },
+                        importance: r.get(7)?,
+                    })
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })?;

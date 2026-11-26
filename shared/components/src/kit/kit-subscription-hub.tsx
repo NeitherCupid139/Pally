@@ -42,6 +42,10 @@ export interface ConnectAppsCardProps {
 	actionLabel?: string;
 	/** 点击按钮时的回调。 */
 	onAction?: () => void;
+	/** 可选次要按钮文案（如引导流的 "跳过，不连应用"）。 */
+	secondaryActionLabel?: string;
+	/** 点击次要按钮时的回调。 */
+	onSecondaryAction?: () => void;
 	testID?: string;
 }
 
@@ -386,7 +390,7 @@ export function ConnectAppsCard(props: ConnectAppsCardProps) {
 	const actionLabel = () => props.actionLabel ?? "连接应用";
 
 	const actionButton = (
-		<View style={{ alignSelf: "flex-start" }}>
+		<View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
 			<StyledButton
 				label={actionLabel}
 				variant={0}
@@ -396,6 +400,14 @@ export function ConnectAppsCard(props: ConnectAppsCardProps) {
 					props.onAction?.();
 				}}
 			/>
+			{props.secondaryActionLabel && props.onSecondaryAction ? (
+				<StyledButton
+					label={props.secondaryActionLabel}
+					variant={4}
+					size="sm"
+					onPress={props.onSecondaryAction}
+				/>
+			) : null}
 		</View>
 	);
 

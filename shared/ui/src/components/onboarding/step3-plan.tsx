@@ -16,6 +16,7 @@ import {
   requestModelImportScan,
 } from "../../bridge"
 import { TIERS, type TierId, type SubscriptionTier, CHOICES } from "./tiers"
+import { PlanStampCard } from "../PlanStampCard"
 import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IMPORT_SOURCES, importSource, type SignInProviderId } from "./badge-card"
 
 // 第 3 步内容（自 Onboarding.tsx 拆出，纯搬移）。
@@ -108,7 +109,7 @@ export function StepR3(props: {
       </Text>
     </If>
 
-    {/* 4 套餐卡片横向网格（SpaceXSI 经典 4 卡结构：Free / Plus / Pro / Ultra） */}
+    {/* 4 套餐邮票卡片横向网格（Free / Plus / Pro / Ultra） */}
     <View
       style={{
         display: "grid",
@@ -116,108 +117,16 @@ export function StepR3(props: {
         gap: 16,
       }}
     >
-      {TIERS.map((t) => {
-        const isSel = () => selectedTierId() === t.id
-        // 付费档挂账户：未登录只开放 Free（扣费与权益归属都在账户上）
-        const locked = () => !signedIn() && t.id !== "free"
-        const price = () =>
-          billingInterval() === "monthly"
-            ? t.monthlyPrice
-            : t.annualEquivalentMonthlyPrice
-        return (
-          <View
-            onPress={() => pickTier(t.id)}
-            role="button"
-            accessibilityLabel={`${t.title} 套餐`}
-            style={{
-              opacity: locked() ? 0.55 : 1,
-              borderRadius: 20,
-              backgroundColor: "#fff",
-              borderWidth: isSel() ? 2 : 1,
-              borderColor: isSel() ? "#0890ff" : "rgba(0,0,0,0.08)",
-              padding: 22,
-              gap: 14,
-              boxShadow: isSel()
-                ? "0 4px 16px rgba(8,144,255,0.08)"
-                : "0 1px 3px rgba(0,0,0,0.02)",
-            }}
-          >
-            {/* 标题行 + 徽章 */}
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: 20, fontWeight: "700", color: "#050505" }}>
-                {t.title}
-              </Text>
-              {t.badge && (
-                <View
-                  style={{
-                    paddingHorizontal: 9,
-                    paddingVertical: 3,
-                    borderRadius: 999,
-                    backgroundColor: t.recommended ? "#0890ff" : "#F4F4F1",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: "600",
-                      color: t.recommended ? "#fff" : "rgba(0,0,0,0.65)",
-                    }}
-                  >
-                    {t.badge}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* 价格区块 */}
-            <View style={{ gap: 2 }}>
-              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 3 }}>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>US$</Text>
-                <Text style={{ fontSize: 32, fontWeight: "700", letterSpacing: -0.8, color: "#050505" }}>
-                  {price()}
-                </Text>
-                <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>/月</Text>
-              </View>
-              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                {t.monthlyPrice === 0
-                  ? "永久免费，无需信用卡"
-                  : billingInterval() === "yearly"
-                    ? `US$${t.yearlyPrice}/年（相当于 US$${t.annualEquivalentMonthlyPrice}/月）`
-                    : "随时取消，按月续订"}
-              </Text>
-            </View>
-
-            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.55)" }}>
-              {t.subtitle}
-            </Text>
-
-            <If when={locked()}>
-              <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#B42318" }}>
-                需要登录
-              </Text>
-            </If>
-
-            <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.06)" }} />
-
-            {/* 特性清单 */}
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
-                {t.featuresIntro}
-              </Text>
-              {t.features.map((f) => (
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-                  <View style={{ marginTop: 2 }}>
-                    <Icons name="check" size={13} color="#0890ff" strokeWidth={2.4} />
-                  </View>
-                  <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.65)" }}>
-                    {f}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        )
-      })}
+      {TIERS.map((t) => (
+        <PlanStampCard
+          tier={t}
+          billingInterval={billingInterval}
+          selected={() => selectedTierId() === t.id}
+          locked={() => !signedIn() && t.id !== "free"}
+          forceLight
+          onPress={() => pickTier(t.id)}
+        />
+      ))}
     </View>
     <If when={selectedTierId() !== "free" && signedIn()}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16 }}>

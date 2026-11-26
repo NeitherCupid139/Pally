@@ -13,8 +13,9 @@
 // 2. 指针 enter / out = `onMouseEnter` / `onMouseLeave`（NSH 的 mouseleave
 //    已含「离开本视图及子视图 / 窗口」语义）；触屏没有 hover → 扇**常开**
 //    （与消息工具区旧触屏行为「常显」同口径）。
-// 3. 角落只做上侧两档（`tl` / `tr`）：下侧两档的隐藏位会落到卡外，消息行
-//    用不到；要加时按 x 镜像同式推导。
+// 3. 角落支持四档（`tl` / `tr` / `bl` / `br`）：默认上侧两档；传入 `viewport`
+//    时按气泡上下边在当前可视区的可见性动态落角（上角可见落上角，仅下角可见
+//    落下角，上下两边均被遮住则不出现）。
 // 4. 只留一个命中矩形（demo 原是两块拼的 L 形——卡面区域反正被 zIndex 1 的
 //    卡自己盖住，一块等价）。
 
@@ -65,6 +66,47 @@ const hideAt = (corner: number) =>
 
 const gapPx = (reach: number) => 6 + (clamp(reach, 20, 40) / 100) * 24;
 
+export type ActionFanCorner = "tl" | "tr" | "bl" | "br";
+
+export interface ActionFanViewport {
+	/** 可视区顶边（surface / page 坐标系，含顶部遮挡）。 */
+	top: number;
+	/** 可视区底边（surface / page 坐标系，含底部遮挡）。 */
+	bottom: number;
+}
+
+export interface ActionFanScrollSource {
+	/** 当前是否处于滚动中（滚动期间不弹出浮层，避免 Overlay 与原生列表帧差抖动）。 */
+	isScrolling: () => boolean;
+	/** 订阅滚动起止事件（仅在指针悬停或扇展开时订阅，平时零开销）。 */
+	subscribe: (listener: (phase: "start" | "end") => void) => () => void;
+}
+
+/**
+ * 根据气泡纵坐标区间与当前可视区决定 ActionFan 落角：
+ * - 上边在可视区内 → 上角（`tr` / `tl`）；
+ * - 上边被遮住、下边在可视区内 → 下角（`br` / `bl`）；
+ * - 上下两边都被遮住（正看长气泡中段）→ `null`（不出现）。
+ */
+export function resolveActionFanCorner(
+	baseCorner: "tl" | "tr",
+	rect: { top: number; bottom: number },
+	viewport: ActionFanViewport,
+): ActionFanCorner | null {
+	if (
+		!Number.isFinite(viewport.top) ||
+		!Number.isFinite(viewport.bottom) ||
+		viewport.bottom <= viewport.top
+	) {
+		return baseCorner;
+	}
+	const topVisible = rect.top >= viewport.top && rect.top <= viewport.bottom;
+	const bottomVisible = rect.bottom >= viewport.top && rect.bottom <= viewport.bottom;
+	if (topVisible) return baseCorner;
+	if (bottomVisible) return baseCorner === "tl" ? "bl" : "br";
+	return null;
+}
+
 export interface ActionFanAct {
 	/** 稳定 id（testID / 键）。 */
 	id: string
@@ -78,13 +120,14 @@ export interface ActionFanAct {
 }
 
 /** 操作扇：children = 卡片 / 气泡（zIndex 1）；圆钮平时压在它后面，悬停沿
- *  角上圆弧展开（触屏常开）。`corner` 相对 children：`tl` = 左上（用户消息，
- *  操作列在左）、`tr` = 右上（助手消息，操作列在右）。 */
+ *  角上圆弧展开（触屏常开）。`corner` 相对 children：`tl` / `bl` = 左侧
+ *  （用户消息）、`tr` / `br` = 右侧（助手消息 / 卡片）。传入 `viewport` 时
+ *  按当前视角自动在同侧上角 / 下角间切换，上下均被遮住时不出现。 */
 export function ActionFan(props: {
 	/** 卡片 / 气泡（扇钮的宿主；zIndex 1 压在待命圆钮上）。 */
 	children: JSX.Element
 	acts: ActionFanAct[]
-	corner?: "tl" | "tr"
+	corner?: ActionFanCorner
 	/** 排列模式：
 	 * - "fan"：沿圆角弧线展开（适合高卡片）
 	 * - "row"：在气泡旁水平展开
@@ -104,6 +147,10 @@ export function ActionFan(props: {
 	pinned?: () => boolean
 	/** 扇面展开/收起状态变化通知（便于外层容器临时抬高 zIndex）。 */
 	onOpenChange?: (open: boolean) => void
+	/** 可视区纵坐标区间（提供时启用视角自适应落角；上下均被遮住时不出现）。 */
+	viewport?: () => ActionFanViewport | null
+	/** 滚动容器状态源（与 viewport 配合：滚动期间立即隐藏防抖动，停稳后重测可见角）。 */
+	scrollSource?: ActionFanScrollSource
 }) {
 	const reach = props.reach ?? 25;
 	const bounce = props.bounce ?? 20;
@@ -157,6 +204,15 @@ export function ActionFan(props: {
 		};
 	});
 
+	const baseCorner: ActionFanCorner = props.corner ?? "tr";
+	const isLeft = baseCorner === "tl" || baseCorner === "bl";
+	const horizontalBase: "tl" | "tr" = isLeft ? "tl" : "tr";
+	/** 当前视角下的目标落角；`lastCorner` 保留最近一次有效落角，收起动画期间不跳角。 */
+	const resolvedCorner = signal<ActionFanCorner | null>(baseCorner);
+	const lastCorner = signal<ActionFanCorner>(baseCorner);
+	const atBottom = () => lastCorner() === "bl" || lastCorner() === "br";
+	const hostRef = signal<ViewRef | null>(null);
+
 	let leaveTimer: number | null = null;
 	/** 分别记录指针是否在宿主气泡内 / 扇层按钮内：桌面端 fan 模式用根层 Overlay 承载
 	 *  以避开原生 List 行间裁切与遮挡，气泡与扇层不再是父子视图，分开维护状态才能
@@ -171,6 +227,83 @@ export function ActionFan(props: {
 		}
 	};
 
+	const isBelow = props.layout === "below";
+	const isRow = props.layout === "row";
+
+	/** 滚动中强制隐藏 Overlay（零延迟卸载，避免原生 List 滚动时浮层追帧抖动）。 */
+	const scrollHidden = signal(false);
+
+	let measureSeq = 0;
+	const syncCorner = (openIfVisible: boolean) => {
+		if (touch || isBelow) return;
+		if (props.scrollSource?.isScrolling()) return;
+		const vp = props.viewport?.();
+		if (!vp) {
+			resolvedCorner.set(baseCorner);
+			lastCorner.set(baseCorner);
+			if (openIfVisible && pointerIn()) on.set(true);
+			return;
+		}
+		const node = hostRef();
+		if (!node) return;
+		const seq = ++measureSeq;
+		void node.measure().then((m) => {
+			if (seq !== measureSeq) return;
+			if (props.scrollSource?.isScrolling()) return;
+			if (!m) return;
+			const rect = {
+				top: m.pagePosition.y,
+				bottom: m.pagePosition.y + m.bounds.size.height,
+			};
+			const next = resolveActionFanCorner(horizontalBase, rect, vp);
+			resolvedCorner.set(next);
+			if (next !== null) {
+				lastCorner.set(next);
+				if (openIfVisible && pointerIn()) on.set(true);
+			} else if (!isPinned()) {
+				on.set(false);
+			}
+		});
+	};
+
+	let unsubScroll: (() => void) | null = null;
+	const updateScrollSub = () => {
+		const need = !touch && !isBelow && !!props.scrollSource && (pointerIn() || on());
+		if (need && !unsubScroll) {
+			unsubScroll = props.scrollSource!.subscribe((phase) => {
+				if (phase === "start") {
+					if (isPinned()) return;
+					measureSeq += 1;
+					cancelLeave();
+					scrollHidden.set(true);
+					if (on()) on.set(false);
+					anims.forEach((a) => a.set(0));
+					return;
+				}
+				// 滚动停稳后再测量一次静止气泡，指针仍停在气泡上时按可见角平滑展开。
+				scrollHidden.set(false);
+				if (pointerIn()) {
+					syncCorner(true);
+				} else {
+					updateScrollSub();
+				}
+			});
+		} else if (!need && unsubScroll) {
+			unsubScroll();
+			unsubScroll = null;
+		}
+	};
+	effect(() => {
+		void on();
+		updateScrollSub();
+	});
+	effect(() => () => {
+		if (unsubScroll) {
+			unsubScroll();
+			unsubScroll = null;
+		}
+	});
+
 	const scheduleClose = () => {
 		if (touch) return;
 		if (isPinned()) return;
@@ -179,6 +312,7 @@ export function ActionFan(props: {
 		leaveTimer = setTimeout(() => {
 			if (!isPinned() && !pointerIn()) {
 				on.set(false);
+				updateScrollSub();
 			}
 			leaveTimer = null;
 		}, 220);
@@ -187,22 +321,36 @@ export function ActionFan(props: {
 	const handleEnter = () => {
 		bubbleIn = true;
 		cancelLeave();
-		if (!touch) on.set(true);
+		updateScrollSub();
+		if (touch) return;
+		if (!isBelow && props.scrollSource?.isScrolling()) {
+			scrollHidden.set(true);
+			return;
+		}
+		scrollHidden.set(false);
+		if (props.viewport && !isBelow) {
+			syncCorner(true);
+		} else {
+			on.set(true);
+		}
 	};
 
 	const handleLeave = () => {
 		bubbleIn = false;
+		updateScrollSub();
 		scheduleClose();
 	};
 
 	const handleFanEnter = () => {
 		fanIn = true;
 		cancelLeave();
-		if (!touch) on.set(true);
+		updateScrollSub();
+		if (!touch && resolvedCorner() !== null) on.set(true);
 	};
 
 	const handleFanLeave = () => {
 		fanIn = false;
+		updateScrollSub();
 		scheduleClose();
 	};
 
@@ -222,6 +370,7 @@ export function ActionFan(props: {
 			leaveTimer = setTimeout(() => {
 				if (!isPinned() && !pointerIn()) {
 					on.set(false);
+					updateScrollSub();
 				}
 				leaveTimer = null;
 			}, 140);
@@ -232,53 +381,63 @@ export function ActionFan(props: {
 		};
 	});
 
-	const isBelow = props.layout === "below";
-	const isRow = props.layout === "row";
 	const off = gapPx(reach) + R;
 	const mid = ((c + off) * Math.PI) / 4;
 	const ROW_GAP = 6;
 	const ROW_Y = R + 2;
-	const spots = isRow
+	const spotsTop = isRow
 		? Array.from({ length: n }, (_, i) => {
 			const x = ROW_GAP + R + i * (DOT + ROW_GAP);
-			return { x: props.corner === "tl" ? -x : x, y: ROW_Y };
+			return { x: isLeft ? -x : x, y: ROW_Y };
 		})
 		: Array.from({ length: n }, (_, i) =>
 			ride(mid + (i - (n - 1) / 2) * SPACING, c, off),
-		).map((s) => (props.corner === "tl" ? { x: -s.x, y: s.y } : s));
+		).map((s) => (isLeft ? { x: -s.x, y: s.y } : s));
+	const spotsBottom = spotsTop.map((s) => ({ x: s.x, y: -s.y }));
 
 	const deep = hideAt(c) / Math.SQRT2;
-	const hid = isRow
-		? { x: props.corner === "tl" ? R : -R, y: ROW_Y }
-		: props.corner === "tl" ? { x: deep, y: deep } : { x: -deep, y: deep };
+	const hidTop = isRow
+		? { x: isLeft ? R : -R, y: ROW_Y }
+		: isLeft ? { x: deep, y: deep } : { x: -deep, y: deep };
+	const hidBottom = { x: hidTop.x, y: -hidTop.y };
 
 	// 扇层外接盒："row" 模式严格限制在 y ∈ [0, 40] 内（不向上探出到上一行气泡里）；
 	// "fan" 模式含 16pt 余量，确保所有扇钮都在父视图命中范围内可正常点击。
+	// 下角盒是上角盒的严格垂直镜像（boxBottom.d - boxBottom.t === boxTop.d - boxTop.t）。
 	const BLEED = 16;
-	const box = isRow
-		? spots.reduce(
+	const boxTop = isRow
+		? spotsTop.reduce(
 			(b, s) => ({
 				l: Math.min(b.l, s.x - R - 8),
 				r: Math.max(b.r, s.x + R + 8),
 				t: 0,
 				d: Math.max(b.d, s.y + R + 2),
 			}),
-			{ l: Math.min(0, hid.x - R), r: Math.max(0, hid.x + R), t: 0, d: ROW_Y + R + 2 },
+			{ l: Math.min(0, hidTop.x - R), r: Math.max(0, hidTop.x + R), t: 0, d: ROW_Y + R + 2 },
 		)
-		: spots.reduce(
+		: spotsTop.reduce(
 			(b, s) => ({
 				l: Math.min(b.l, s.x - R - BLEED),
 				r: Math.max(b.r, s.x + R + BLEED),
 				t: Math.min(b.t, s.y - R - BLEED),
 				d: Math.max(b.d, s.y + R + BLEED),
 			}),
-			{ l: Math.min(0, hid.x - R), r: Math.max(0, hid.x + R), t: Math.min(0, hid.y - R), d: Math.max(0, hid.y + R) },
+			{ l: Math.min(0, hidTop.x - R), r: Math.max(0, hidTop.x + R), t: Math.min(0, hidTop.y - R), d: Math.max(0, hidTop.y + R) },
 		);
+	const boxBottom = { l: boxTop.l, r: boxTop.r, t: -boxTop.d, d: -boxTop.t };
+	const boxW = boxTop.r - boxTop.l;
+	const boxH = boxTop.d - boxTop.t;
 
-	const fanBoxPos =
-		props.corner === "tl"
-			? { left: box.l, top: box.t, width: box.r - box.l, height: box.d - box.t }
-			: { right: -box.r, top: box.t, width: box.r - box.l, height: box.d - box.t };
+	const fanBoxPos = () => {
+		const bottom = atBottom();
+		const b = bottom ? boxBottom : boxTop;
+		return {
+			...(isLeft ? { left: b.l } : { right: -b.r }),
+			...(bottom ? { bottom: -b.d } : { top: b.t }),
+			width: boxW,
+			height: boxH,
+		};
+	};
 
 	const closeFan = () => {
 		if (!isPinned()) {
@@ -286,32 +445,36 @@ export function ActionFan(props: {
 			fanIn = false;
 			cancelLeave();
 			on.set(false);
+			updateScrollSub();
 		}
 	};
 
 	const usePortal = !touch && !isBelow;
-	const fanAnchor = signal<ViewRef | null>(null);
+	const topAnchor = signal<ViewRef | null>(null);
+	const bottomAnchor = signal<ViewRef | null>(null);
 	let lastAnchor: ViewRef | null = null;
 	const activeAnchor = () => {
-		const node = fanAnchor();
+		const node = atBottom() ? bottomAnchor() : topAnchor();
 		if (node) lastAnchor = node;
 		return node ?? lastAnchor;
 	};
 	const fanPresence = createExitPresence(
-		() => usePortal && on() && !!fanAnchor(),
+		() => usePortal && on() && !scrollHidden() && !!(atBottom() ? bottomAnchor() : topAnchor()),
 		{ duration: still ? 0 : Math.ceil(TDuration.quick + closeGap * n + 40) },
 	);
 
-	// 预先构造每颗按钮的原生插值轨道，按钮节点只挂载一次、动画期间绝不重建。
+	// 预先构造每颗按钮的原生插值轨道（上/下两角各一份 y 轨道），按钮节点只挂载一次、动画期间绝不重建。
 	const items = props.acts.slice(0, n).map((a, i) => {
-		const spot = spots[i];
+		const spotT = spotsTop[i];
+		const spotB = spotsBottom[i];
 		const anim = anims[i];
 		return {
 			a,
-			tx: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.x, spot.x] }),
-			ty: isBelow
+			tx: anim.interpolate({ inputRange: [0, 1], outputRange: [hidTop.x, spotT.x] }),
+			tyTop: isBelow
 				? anim.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] })
-				: anim.interpolate({ inputRange: [0, 1], outputRange: [hid.y, spot.y] }),
+				: anim.interpolate({ inputRange: [0, 1], outputRange: [hidTop.y, spotT.y] }),
+			tyBottom: anim.interpolate({ inputRange: [0, 1], outputRange: [hidBottom.y, spotB.y] }),
 			sc: anim.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }),
 			op: usePortal
 				? anim.interpolate({ inputRange: [0, 0.25, 0.65, 1], outputRange: [0, 0, 1, 1] })
@@ -320,7 +483,7 @@ export function ActionFan(props: {
 	});
 
 	if (isBelow) {
-		const alignRight = props.corner === "tl";
+		const alignRight = isLeft;
 		return (
 			<View
 				style={{ position: "relative", zIndex: on() ? 20 : undefined }}
@@ -356,7 +519,7 @@ export function ActionFan(props: {
 						}}
 					>
 						{alignRight ? props.meta : null}
-						{items.map(({ a, ty, sc, op }) => (
+						{items.map(({ a, tyTop, sc, op }) => (
 							<View
 								testID={`action-fan-${a.id}`}
 								accessibilityElementsHidden={!on()}
@@ -365,7 +528,7 @@ export function ActionFan(props: {
 									height: DOT,
 									flexShrink: 0,
 									opacity: op,
-									translate: [0, ty],
+									translate: [0, tyTop],
 									scale: sc,
 								}}
 							>
@@ -382,46 +545,58 @@ export function ActionFan(props: {
 	if (usePortal) {
 		return (
 			<View
+				ref={(node) => hostRef.set(node)}
 				style={{ position: "relative", zIndex: on() ? 20 : undefined }}
 				onMouseEnter={handleEnter}
 				onMouseLeave={handleLeave}
 			>
 				<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
-				{/* 锚点与原 fanBoxPos 上沿像素级对齐：Overlay 挂在根 surface 顶层，
-				    跳出原生 List 单元格的独立层级与裁切，相邻行不再遮挡展开的扇钮。 */}
+				{/* 上角与下角锚点分别与 boxTop 上沿 / boxBottom 下沿像素级对齐：
+				    上角向下铺（placement="bottom"），下角向上铺（placement="top"），避免 Overlay 贴边误翻。 */}
 				<View
-					ref={(node) => fanAnchor.set(node)}
+					ref={(node) => topAnchor.set(node)}
 					style={{
 						position: "absolute",
-						...(props.corner === "tl"
-							? { left: box.l, top: box.t, width: box.r - box.l }
-							: { right: -box.r, top: box.t, width: box.r - box.l }),
+						...(isLeft ? { left: boxTop.l } : { right: -boxTop.r }),
+						top: boxTop.t,
+						width: boxW,
 						height: 1,
 						pointerEvents: "none",
 					}}
 				/>
-				<If when={fanPresence.mounted()}>
+				<View
+					ref={(node) => bottomAnchor.set(node)}
+					style={{
+						position: "absolute",
+						...(isLeft ? { left: boxBottom.l } : { right: -boxBottom.r }),
+						bottom: -boxBottom.d,
+						width: boxW,
+						height: 1,
+						pointerEvents: "none",
+					}}
+				/>
+				<If when={fanPresence.mounted() && !scrollHidden()}>
 					<Overlay
 						anchor={activeAnchor()}
-						placement="bottom"
+						placement={atBottom() ? "top" : "bottom"}
 						align="start"
 						offset={-1}
 						margin={0}
 						style={{
-							width: box.r - box.l,
-							height: box.d - box.t,
+							width: boxW,
+							height: boxH,
 							pointerEvents: "box-none",
 						}}
 					>
 						<View
 							style={{
 								position: "relative",
-								width: box.r - box.l,
-								height: box.d - box.t,
+								width: boxW,
+								height: boxH,
 								pointerEvents: "box-none",
 							}}
 						>
-							{items.map(({ a, tx, ty, sc, op }) => (
+							{items.map(({ a, tx, tyTop, tyBottom, sc, op }) => (
 								<View
 									testID={`action-fan-${a.id}`}
 									accessibilityElementsHidden={!on()}
@@ -429,14 +604,14 @@ export function ActionFan(props: {
 									onMouseLeave={handleFanLeave}
 									style={{
 										position: "absolute",
-										left: -box.l,
-										top: -box.t,
+										left: -boxTop.l,
+										top: atBottom() ? -boxBottom.t : -boxTop.t,
 										width: DOT,
 										height: DOT,
 										marginTop: -R,
 										marginLeft: -R,
 										opacity: op,
-										translate: [tx, ty],
+										translate: [tx, atBottom() ? tyBottom : tyTop],
 										scale: sc,
 										pointerEvents: on() ? "auto" : "none",
 									}}
@@ -453,6 +628,7 @@ export function ActionFan(props: {
 
 	return (
 		<View
+			ref={(node) => hostRef.set(node)}
 			style={{ position: "relative", zIndex: on() ? 20 : undefined }}
 			onMouseEnter={handleEnter}
 			onMouseLeave={handleLeave}
@@ -467,23 +643,23 @@ export function ActionFan(props: {
 					zIndex: on() ? 2 : 0,
 					backgroundColor: on() ? "rgba(0,0,0,0.001)" : undefined,
 					pointerEvents: on() ? "auto" : "none",
-					...fanBoxPos,
+					...fanBoxPos(),
 				}}
 			>
-				{items.map(({ a, tx, ty, sc, op }) => (
+				{items.map(({ a, tx, tyTop, tyBottom, sc, op }) => (
 					<View
 						testID={`action-fan-${a.id}`}
 						accessibilityElementsHidden={!on()}
 						style={{
 							position: "absolute",
-							left: -box.l,
-							top: -box.t,
+							left: -boxTop.l,
+							top: atBottom() ? -boxBottom.t : -boxTop.t,
 							width: DOT,
 							height: DOT,
 							marginTop: -R,
 							marginLeft: -R,
 							opacity: op,
-							translate: [tx, ty],
+							translate: [tx, atBottom() ? tyBottom : tyTop],
 							scale: sc,
 						}}
 					>

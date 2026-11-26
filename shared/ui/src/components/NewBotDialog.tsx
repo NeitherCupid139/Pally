@@ -16,7 +16,6 @@ import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"
 import type { FaceId, Look } from "../data"
 import { DEFAULT_LOOK } from "../data"
-import Avatar from "./Avatar"
 import FacePicker from "./FacePicker"
 
 export default function NewBotDialog(props: {
@@ -84,36 +83,9 @@ export default function NewBotDialog(props: {
           </View>
         </View>
 
-        {/* 形象预览 + 肖像选择 */}
-        <View
-          style={{
-            marginTop: 20,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 16,
-            borderRadius: 20,
-            backgroundColor: "#F4F4F1",
-            padding: 16,
-            overflow: "hidden",
-          }}
-        >
-          <View
-            style={{
-              width: 72,
-              height: 72,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 20,
-              backgroundColor: "#fff",
-              boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
-              flexShrink: 0,
-            }}
-          >
-            <Avatar look={{ face: face(), expression: DEFAULT_LOOK.expression }} size={52} animated />
-          </View>
-          <View style={{ flex: 1 }}>
-            <FacePicker face={() => face()} onChange={(next) => face.set(next)} size={40} />
-          </View>
+        {/* 蜂窝气泡头像选择 */}
+        <View style={{ marginTop: 18 }}>
+          <FacePicker face={() => face()} onChange={(next) => face.set(next)} size={56} />
         </View>
 
         <View style={{ marginTop: 20, gap: 6 }}>

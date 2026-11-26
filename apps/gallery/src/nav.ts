@@ -208,7 +208,10 @@ export const CATEGORY_NAV: NavGroup[] = [
 		section: "components",
 		icon: "sparkles",
 		// 图标桌面与移动同一张页（没有两种形态）→ 不给 `mobile` 指针。
-		items: [{ id: "icons", label: "Icons", mono: true }],
+		items: [
+			{ id: "icons", label: "Icons", mono: true },
+			{ id: "soft-icons", label: "SoftIcon", mono: true },
+		],
 	},
 	{
 		title: "交互",
@@ -222,6 +225,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
 			{ id: "sticker", label: "Sticker", mono: true },
+			{ id: "stamp-stack", label: "StampStack", mono: true },
 			{ id: "kit-category-picker", label: "CategoryPicker", mono: true },
 			{ id: "cassette", label: "CassettePlayer", mono: true },
 			{ id: "radio-widget", label: "RadioWidget", mono: true },
@@ -252,6 +256,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "create-assistant-card", label: "CreateAssistantCard", mono: true },
 			{ id: "login-card", label: "LoginCard", mono: true },
 			{ id: "connect-apps-card", label: "ConnectAppsCard", mono: true },
+			{ id: "plan-stamp-card", label: "PlanStampCard", mono: true },
 			{ id: "todo-card", label: "TodoCard", mono: true },
 			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },

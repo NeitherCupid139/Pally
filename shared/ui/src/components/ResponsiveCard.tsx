@@ -18,7 +18,7 @@ import {
   type JSX,
   type ViewRef,
 } from "nsh"
-import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
+import { ActionFan, ActionFanButton, type ActionFanAct, type ActionFanScrollSource, type ActionFanViewport } from "../../../components/src/kit/kit-action-node"
 import { WIDGET_SIZE, type WidgetSize } from "../../../components/src/kit/kit-widget"
 import { TDuration, TEase } from "../../../components/src/kit/motion"
 import { canFitMediumCard, resolveWidgetCardSize } from "../message-layout"
@@ -46,6 +46,10 @@ export function ResponsiveWidgetCard(props: {
   onMouseLeave?: () => void
   /** 扇面展开态回传（会话行据此临时抬高 zIndex，同 Onboarding 做法）。 */
   onFanOpenChange?: (open: boolean) => void
+  /** 会话可视区纵坐标区间（供 ActionFan 按视角决定落上角 / 落下角 / 隐藏）。 */
+  viewport?: () => ActionFanViewport | null
+  /** 会话滚动状态源（供 ActionFan 滚动期间防抖动并在停稳后重测）。 */
+  scrollSource?: ActionFanScrollSource
 }): JSX.Element {
   const resizable = props.resizable !== false
   const padLeft = props.paddingLeft ?? 0
@@ -199,7 +203,14 @@ export function ResponsiveWidgetCard(props: {
         else={<View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>{renderBody()}</View>}
       >
         <View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>
-          <ActionFan corner="tr" cornerRadius={cornerRadius} acts={acts()} onOpenChange={props.onFanOpenChange}>
+          <ActionFan
+            corner="tr"
+            cornerRadius={cornerRadius}
+            acts={acts()}
+            onOpenChange={props.onFanOpenChange}
+            viewport={props.viewport}
+            scrollSource={props.scrollSource}
+          >
             {renderBody()}
           </ActionFan>
         </View>

@@ -173,7 +173,7 @@ sequenceDiagram
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
 | `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`GET /v1/sync/terminal/stream`（任务终态 SSE 推流）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条）；终态推流只是 `state_changed` 落库点的即时旁路，不另写库 |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
-| `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。 |
+| `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack`、`GET/POST /v1/notifications/settings` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。`settings` 读写 `config.toml [proactive]` 的四个通知键（审批 / 任务通知开关、免打扰窗口、摘要合并），写盘成功即生效；见 §6.3.11.1。 |
 | `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`GET /v1/federation/rules`（权限中心最小规则视图）、`POST /v1/federation/rule/revoke`、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` / `rules` / `rule/revoke` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /v1/usage`、`GET /v1/usage/daily`（按本地自然日聚合，`bot=<id>` 过滤单个助理） | 用量记账：只含数字（前者按 provider+model 聚合、后者按天，均不含提示词/正文） |
 | `browser` | `GET /v1/browser/status`、`GET /v1/browser/sessions` | agent-browser 观察面（ADR-0029）：安装状态 + 活跃会话与最新帧路径；帧落盘前压到最长边 960 / JPEG 75，每会话只留最近 3 帧；帧字节不过 API，浏览器操作本身走 agent-browser 的 MCP server（R2 闸门） |
@@ -775,10 +775,23 @@ brief 时 CLI 不从库里读 `prompt` 与 `result` 全文（`result` 只取前 
 { "status": "ok", "schema_version": 1, "data": {
   "notifications": [ { "id": "ntf_...", "kind": "suggestion", "ref_id": "sug_...",
                        "title": "新建议", "body": "来自 mail",
-                       "created_at": 1761000000000 } ] } }
+                       "created_at": 1761000000000 } ],
+  "prefs": { "notify_approvals": true, "notify_tasks": true } } }
 ```
 
+`prefs` 是宿主做快照差分时的开关：`notify_approvals = false` 表示审批 / 提问不弹系统通知，`notify_tasks = false` 表示任务完成 / 失败 / 中断不弹；应用内列表与 Dock 徽标不受影响。判定在 CLI，宿主只执行。
+
 `POST /v1/notifications/ack`（需鉴权 **+ 原生专用**）——请求 `{ "ids": ["ntf_..."] }`；宿主弹完通知后确认，响应 `{ "acked": 1 }`。重复 ack 幂等；`pending` 只返回 `ack_at IS NULL` 的行。免打扰窗口、每小时上限、建议投递时机全部在 `apps/cli/src/proactive.rs` 判定；壳不做业务判断。
+
+`GET /v1/notifications/settings`（需鉴权 **+ 原生专用**）——设置页「通知」分节的真实值，来源是 `config.toml` 的 `[proactive]`（未配置时为默认值）：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "notify_approvals": true, "notify_tasks": true, "merge_digest": false,
+  "quiet_hours": { "start": 14, "end": 23 } } }
+```
+
+`POST /v1/notifications/settings`（需鉴权 **+ 原生专用**）——请求体的四个字段都可缺省（缺省 = 不改）：`notify_approvals` / `notify_tasks` / `merge_digest` 为布尔；`quiet_hours` 传 `null` 关闭免打扰、传 `{ start, end }`（0–23 的 UTC 整点小时）设置窗口，其他形状 `400 bad_quiet_hours`。响应同 `GET`。写入只改 `[proactive]` 的这四个键，`enabled` / 轮询间隔 / `mail_watch` 与注释原样保留；写盘成功后即时生效（免重启），与 `policy.mode` 同纪律。
 
 #### 6.3.12 `federation.*`
 
@@ -976,7 +989,7 @@ flowchart LR
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ tasks, task_inbox, approvals, asks, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **全量快照（首帧与显式 resync；桌面同形，iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0033/0045）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
+| `snapshot` | `{ tasks, task_inbox, approvals, asks, suggestions, notifications, notification_prefs, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **全量快照（首帧与显式 resync；桌面同形，iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0033/0045）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
 | `snapshotDelta` | 只含变化字段的 `snapshot` 子集 | 桌面壳在首帧全量之后按段哈希比对，只下发真正变化的段（各段只序列化一次：同一份字节既算哈希也拼载荷）；模块合并到本地缓存后按全量快照同一套 diff 更新信号。iOS 仍只发全量 `snapshot`。 |
 | `chatMessages` | `{ messages: ChatFeedRow[], userSeq? }` | `chatSend` 的即时回复（ADR-0033/0045）：`chat/send` 响应里的 `reply` 数组原样转发，`userSeq` 为本轮 user 行 seq（v4 加法，壳回填编辑锚点）；与快照 `chat` 段同源，模块按持久化游标 `seq` 去重 |
 | `collaborationResult` | `{ requestId, method, ok, data?, code?, retryable?, error? }` | typed collaboration host command 的关联响应。服务端 API 错误保留其 `code/retryable`；无权威响应的传输故障用 `network_failure/retryable=true`。`preview_stale` 为 `409/retryable=false`，需刷新预览和幂等键；网络失败写重试只能复用原 key |

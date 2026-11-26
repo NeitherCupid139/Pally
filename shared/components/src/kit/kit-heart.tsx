@@ -1,4 +1,4 @@
-// HeartRateCard —— 心率卡：实时心电波形扫过网格、bpm 逐位弹入、区间菜单
+// HeartRateCard —— 心率卡：实时心电波形扫过网格、bpm 逐位弹入、区间 Tabs 切换
 //（transitions.dev「Heart Rate Monitor」的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状
@@ -8,21 +8,14 @@
 //    `createAnimatedValue().keyframes()`（线性无限循环），宿主逐帧重放、不跑 JS。
 // 2. `filter` 不参与原生过渡：bpm 数字的 blur 用「清晰层 + 静态模糊层反向淡入」
 //    近似（同 C-74 / C-75），时长、错峰与曲线不变。
-// 3. 下拉菜单用套件 `KitPopover`（层 1 Overlay，点外部 / ESC 收起），内容层自己
-//    做 250ms 打开（scale .97 → 1）与 150ms 收起（scale → .99）的缩放 + 淡出；
-//    原 CSS 的 pointer-events 档在关闭动画期间同步关掉。
-// 4. 按钮按压沿用 NSH 原生按压态（`activeStyle`），缩放 0.95 与 150ms 曲线保留；
-//    减少动态时不动画、不缩放。
-// 5. `--stage-*` 映射到 Pally 令牌（`HR_STAGE`）：卡片拿 `surface`、文字拿
+// 3. 区间切换使用套件 `Tabs`（静息 / 活动分段胶囊），不再保留返回按钮与更多弹出菜单。
+// 4. `--stage-*` 映射到 Pally 令牌（`HR_STAGE`）：卡片拿 `surface`、文字拿
 //    `foreground` / `muted`、网格拿 `border`、焦点环拿 `accent`；心跳色是组件
 //    自身的 `--pulse`，保留 `#EC4A4A`。
 //
 // 原 CSS 的 `@motion` 契约（数值逐条落地在 `HR_MOTION` / `HR_EASE`）：
-//  [Menu open] 250ms / cubic-bezier(.22,1,.36,1) / scale .97
-//  [Menu close] 150ms / cubic-bezier(.22,1,.36,1) / scale .99
 //  [Number pop-in] 500ms / cubic-bezier(.34,1.45,.64,1) / 8px / 70ms / blur 2px
 //  [ECG sweep] 2.4s（静息）/ 1.4s（活动）/ linear
-//  [Button press] 150ms / cubic-bezier(.22,1,.36,1) / scale .95
 
 import {
 	Canvas,
@@ -36,12 +29,10 @@ import {
 	type AnimatedValue,
 	type CanvasRenderingContext2D,
 	type TextStyle,
-	type ViewRef,
 	type ViewStyle,
 } from "nsh";
-import { Button } from "nsh/base";
-import { DemoBlock, KitPopover, T } from "./kit";
-import { Icons } from "../Icons";
+import { T } from "./kit";
+import { Tabs } from "./kit-navigation";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 // ---------------------------------------------------------------------------
@@ -110,10 +101,6 @@ export const HR_PULSE = "#EC4A4A";
 
 const HR_CARD_SHADOW =
 	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
-const HR_BTN_SHADOW =
-	"0 1px 3px 0 rgba(0,0,0,0.04), inset 0 0 0 1px rgba(0,0,0,0.08), inset 0 -1px 0 0 rgba(0,0,0,0.08)";
-const HR_MENU_SHADOW =
-	"0 4px 42px rgba(0,0,0,0.06), 0 2px 6px rgba(0,0,0,0.05), 0 0 0 1px rgba(0,0,0,0.06)";
 
 const HR_CARD: ViewStyle = {
 	width: 300,
@@ -129,22 +116,13 @@ const HR_TOP: ViewStyle = {
 	flexDirection: "row",
 	alignItems: "center",
 	justifyContent: "space-between",
+	gap: 8,
 };
 const HR_TITLE: TextStyle = {
-	flex: 1,
-	textAlign: "center",
-	fontSize: 13,
+	fontSize: 14,
 	lineHeight: 20,
-	color: HR_STAGE.muted,
-};
-const HR_BTN: ViewStyle = {
-	width: 32,
-	height: 32,
-	borderRadius: 16,
-	alignItems: "center",
-	justifyContent: "center",
-	backgroundColor: HR_STAGE.surface,
-	boxShadow: HR_BTN_SHADOW,
+	fontWeight: "600",
+	color: HR_STAGE.fg,
 };
 const HR_NUM: ViewStyle = {
 	flexDirection: "row",
@@ -330,7 +308,6 @@ function drawTrail(cx: CanvasRenderingContext2D, dash: AnimatedValue | null, w: 
 export type HeartRange = "resting" | "active";
 
 export interface HeartRateCardProps {
-	onBack?: () => void;
 	/** 初始区间（默认静息）。 */
 	initialMode?: HeartRange;
 	/** 初始 bpm（默认 72，落在静息区间）。 */
@@ -349,12 +326,7 @@ export function HeartRateCard(props: HeartRateCardProps) {
 	const mode = signal<HeartRange>(props.initialMode ?? "resting");
 	const bpm = signal(props.defaultBpm ?? 72);
 	const ecgGen = signal(0);
-	const menuMounted = signal(false);
-	const menuClosing = signal(false);
-	const menuP = createAnimatedValue(0);
-	const menuAnchor = signal<ViewRef | null>(null);
 	const still = () => reduceMotion();
-	let closeTimer: any;
 
 	const range = () => RANGES[mode()];
 	const tick = () => {
@@ -370,7 +342,6 @@ export function HeartRateCard(props: HeartRateCardProps) {
 		const timer = setInterval(tick, 3200);
 		return () => clearInterval(timer);
 	});
-	effect(() => () => clearTimeout(closeTimer));
 
 	const pick = (next: HeartRange) => {
 		if (next !== mode()) {
@@ -378,86 +349,7 @@ export function HeartRateCard(props: HeartRateCardProps) {
 			ecgGen.update((g) => g + 1);
 		}
 		tick();
-		closeMenu();
 	};
-
-	const openMenu = () => {
-		clearTimeout(closeTimer);
-		menuClosing.set(false);
-		menuMounted.set(true);
-		if (still()) {
-			menuP.set(1);
-			return;
-		}
-		menuP.set(0);
-		void menuP.timing(1, { duration: HR_MOTION.menuOpenDur, easing: HR_MOTION.menuEase });
-	};
-	const closeMenu = () => {
-		if (!menuMounted()) return;
-		clearTimeout(closeTimer);
-		menuClosing.set(true);
-		if (still()) {
-			menuP.set(0);
-			menuMounted.set(false);
-			menuClosing.set(false);
-			return;
-		}
-		void menuP.timing(0, { duration: HR_MOTION.menuCloseDur, easing: HR_MOTION.menuEase });
-		closeTimer = setTimeout(() => {
-			menuMounted.set(false);
-			menuClosing.set(false);
-		}, HR_MOTION.menuCloseDur);
-	};
-
-	/** 圆形图标钮：按压 0.95 / 150ms，减少动态时不缩放。 */
-	const iconBtn = (icon: "chevron-left" | "ellipsis", label: string, onPress: () => void, expanded?: boolean) => (
-		<Button
-			onPress={onPress}
-			accessibilityLabel={label}
-			selected={expanded}
-			style={{
-				...HR_BTN,
-				...(still()
-					? {}
-					: {
-							transitionProperty: "transform",
-							transitionDuration: HR_MOTION.pressDur,
-							transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-						}),
-			}}
-			activeStyle={{ transform: [{ scale: still() ? 1 : HR_MOTION.pressScale }] }}
-			focusStyle={{ boxShadow: `0 0 0 2px ${HR_STAGE.surface}, 0 0 0 4px ${HR_STAGE.accent}` }}
-		>
-			<Icons name={icon} size={16} color={HR_STAGE.fg} />
-		</Button>
-	);
-
-	const menuItem = (next: HeartRange, label: string) => (
-		<Button
-			onPress={() => pick(next)}
-			accessibilityLabel={label}
-			style={{
-				width: "100%",
-				height: 32,
-				paddingHorizontal: 8,
-				borderRadius: 8,
-				alignItems: "center",
-				flexDirection: "row",
-				...(still()
-					? {}
-					: {
-							transitionProperty: "background-color",
-							transitionDuration: HR_MOTION.pressDur,
-							transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-						}),
-			}}
-			hoverStyle={{ backgroundColor: T.hoverTint }}
-		>
-			<Text style={{ flex: 1, textAlign: "left", fontSize: 13, lineHeight: 20, color: HR_STAGE.fg }}>
-				{label}
-			</Text>
-		</Button>
-	);
 
 	const medium = isMediumWidget(props.size);
 	const ecgW = medium ? 316 : 260;
@@ -493,19 +385,15 @@ export function HeartRateCard(props: HeartRateCardProps) {
 
 	const topBar = (
 		<View style={HR_TOP}>
-			{iconBtn("chevron-left", "返回", () => props.onBack?.())}
 			<Text style={HR_TITLE}>心率</Text>
-			<View
-				ref={(node) => menuAnchor.set(node)}
-				style={{ position: "relative" }}
-			>
-				{iconBtn(
-					"ellipsis",
-					menuMounted() ? "收起心率区间菜单" : "心率区间菜单",
-					() => (menuMounted() ? closeMenu() : openMenu()),
-					menuMounted(),
-				)}
-			</View>
+			<Tabs
+				size="sm"
+				width={116}
+				tabs={["静息", "活动"]}
+				active={() => (mode() === "resting" ? 0 : 1)}
+				onChange={(index) => pick(index === 0 ? "resting" : "active")}
+				label="心率区间"
+			/>
 		</View>
 	);
 
@@ -598,42 +486,6 @@ export function HeartRateCard(props: HeartRateCardProps) {
 					{ecg()}
 				</View>
 			</If>
-
-			{/* 区间菜单：Overlay 承载（点外部 / ESC 收起），内容层自己做开合缩放 */}
-			<KitPopover
-				open={menuMounted}
-				anchor={menuAnchor}
-				width={120}
-				placement="bottom"
-				align="end"
-				offset={6}
-				onClose={closeMenu}
-			>
-				<View
-					style={{
-						width: 120,
-						padding: 6,
-						borderRadius: 12,
-						backgroundColor: HR_STAGE.surface,
-						boxShadow: HR_MENU_SHADOW,
-						transformOrigin: "100% 0%",
-						opacity: menuP,
-						transform: [
-							{
-								scale: menuClosing()
-									? menuP.mul(1 - HR_MOTION.menuClosingScale).add(HR_MOTION.menuClosingScale)
-									: menuP
-											.mul(1 - HR_MOTION.menuPreScale)
-											.add(HR_MOTION.menuPreScale),
-							},
-						],
-						pointerEvents: menuClosing() ? "none" : "auto",
-					}}
-				>
-					{menuItem("resting", "静息")}
-					{menuItem("active", "活动")}
-				</View>
-			</KitPopover>
 		</View>
 	);
 }

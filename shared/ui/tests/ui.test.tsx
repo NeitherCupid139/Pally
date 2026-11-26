@@ -24,6 +24,14 @@ import {
 } from "../src/weather-directive"
 import { parseCardReply } from "../src/card-directive"
 import { layoutMermaid, parseMermaidSource } from "../../components/src/kit/kit-mermaid"
+import { resolveActionFanCorner } from "../../components/src/kit/kit-action-node"
+import {
+  filterMentionItems,
+  formatMentionPrompt,
+  parseActiveMention,
+  stripActiveMention,
+  type ComposerMentionItem,
+} from "../src/composer-mention"
 import { cardToText, messageSearchText } from "../src/card-text"
 import { splitSettle } from "../../components/src/kit/kit-split"
 import { expenseTotal } from "../../components/src/kit/kit-expense"
@@ -3306,21 +3314,23 @@ test("日期分隔线与引用头：按本地日历日分组，引用块折行�
 })
 
 
-test("侧栏账户菜单按顺序显示用户、订阅、额度、设置与退出，连接手机入口独立", async () => {
+test("侧栏账户菜单按顺序显示当前套餐、升级、设置与退出，额度改为进度条且不再有查看额度", async () => {
   const app = await open(ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passOnboarding(app)
 
   expect(app.shows("账户菜单")).toBe(true)
   expect(app.shows("连接手机")).toBe(true)
   await app.press("账户菜单")
-  await app.waitFor("订阅计划")
+  await app.waitFor("当前套餐 · Free")
   const menu = app.texts().join(" ")
-  for (const label of ["升级", "查看额度", "设置", "退出登录"]) {
+  for (const label of ["升级", "设置", "退出登录"]) {
     expect(menu.includes(label)).toBe(true)
   }
-  const order = ["订阅计划", "升级", "查看额度", "设置", "退出登录"].map((label) => menu.indexOf(label))
+  expect(menu.includes("查看额度")).toBe(false)
+  expect(menu.includes("订阅计划")).toBe(false)
+  const order = ["当前套餐 · Free", "升级", "设置", "退出登录"].map((label) => menu.indexOf(label))
   expect(order.every((index) => index >= 0)).toBe(true)
-  expect(order[0] < order[1] && order[1] < order[2] && order[2] < order[3] && order[3] < order[4]).toBe(true)
+  expect(order[0] < order[1] && order[1] < order[2] && order[2] < order[3]).toBe(true)
 })
 
 async function passDevOnboarding(app: { waitFor: (s: string, opts?: { timeout?: number }) => Promise<void>; press: (s: string) => Promise<void>; type: (sel: string, t: string) => Promise<void>; wait: (ms: number) => Promise<void> }, name = "Alex") {
@@ -3372,11 +3382,16 @@ test("账户菜单点击升级先弹出套餐选择弹窗，选定档位与计�
   await app.waitFor("已在浏览器打开 DodoPay 收银台，完成支付后点击「查看额度」刷新即可生效", { timeout: 3000 })
 })
 
-test("账户菜单点击查看额度展示当前套餐、任务配额与模型用量，并可跳转升级", async () => {
+test("设置账户页的查看额度展示当前套餐、任务配额与模型用量，并可跳转升级", async () => {
   const app = await open(DEV_ENTRY, { width: 1440, height: 900, network: {}, reducedMotion: true })
   await passDevOnboarding(app)
 
+  // 账户菜单不再提供「查看额度」，额度入口收在设置 → 账户 → 套餐。
   await app.press("账户菜单")
+  await app.waitFor("设置")
+  await app.press("设置")
+  // 设置左栏的账户入口是头像 + 名字行（副标题是当前套餐），点它进账户分节。
+  await app.press("Free 套餐")
   await app.waitFor("查看额度")
   await app.press("查看额度")
   await app.waitFor("额度与用量")
@@ -4122,4 +4137,56 @@ test("记忆翻页手帐：打开长期记忆与人格底稿可切换翻页与�
 
   await app.press("瀑布流视图")
   await app.press("翻页视图")
+})
+
+test("ActionFan 视角落角：上边可见落上角，仅下边可见落下角，上下均被遮住时不出现", () => {
+  const vp = { top: 52, bottom: 728 }
+
+  // 上下都完整在可视区内 → 默认上角
+  expect(resolveActionFanCorner("tr", { top: 120, bottom: 260 }, vp)).toBe("tr")
+  expect(resolveActionFanCorner("tl", { top: 120, bottom: 260 }, vp)).toBe("tl")
+
+  // 长气泡上边可见、下边超出底栏 → 仍落上角
+  expect(resolveActionFanCorner("tr", { top: 80, bottom: 1200 }, vp)).toBe("tr")
+  expect(resolveActionFanCorner("tl", { top: 80, bottom: 1200 }, vp)).toBe("tl")
+
+  // 长气泡上边被顶栏遮住、下边仍在可视区内 → 切到下角
+  expect(resolveActionFanCorner("tr", { top: -240, bottom: 640 }, vp)).toBe("br")
+  expect(resolveActionFanCorner("tl", { top: -240, bottom: 640 }, vp)).toBe("bl")
+
+  // 长气泡上下两边都被遮住（正看中段）→ 不出现
+  expect(resolveActionFanCorner("tr", { top: -300, bottom: 1100 }, vp)).toBe(null)
+  expect(resolveActionFanCorner("tl", { top: -300, bottom: 1100 }, vp)).toBe(null)
+
+  // 未量到有效视口时回落基准角
+  expect(resolveActionFanCorner("tr", { top: -300, bottom: 1100 }, { top: 0, bottom: 0 })).toBe("tr")
+})
+
+test("Composer @ 提及：识别目录/文件/技能/应用触发词、排除邮箱、过滤排序与提示词序列化", () => {
+  expect(parseActiveMention("@")).toEqual({ start: 0, end: 1, query: "" })
+  expect(parseActiveMention("帮我看看 @src/App")).toEqual({ start: 5, end: 13, query: "src/App" })
+  expect(parseActiveMention("请用@邮件")).toEqual({ start: 2, end: 5, query: "邮件" })
+  // 邮箱与已结束的 @ 片段不误触发
+  expect(parseActiveMention("发给 alice@example.com")).toBe(null)
+  expect(parseActiveMention("@src 看看这个")).toBe(null)
+
+  const match = parseActiveMention("帮我读 @Chat")!
+  expect(stripActiveMention("帮我读 @Chat", match)).toBe("帮我读 ")
+
+  const items: ComposerMentionItem[] = [
+    { key: "dir:src", kind: "dir", id: "src", label: "src" },
+    { key: "file:src/Chat.tsx", kind: "file", id: "src/Chat.tsx", label: "Chat.tsx", detail: "src/Chat.tsx" },
+    { key: "skill:s1", kind: "skill", id: "s1", label: "代码审查", detail: "检查安全与边界" },
+    { key: "app:mail", kind: "app", id: "mail", label: "Apple 邮件", detail: "本机与邮件", appId: "mail" },
+  ]
+  expect(filterMentionItems(items, "all", "").length).toBe(4)
+  expect(filterMentionItems(items, "files", "").map((x) => x.kind)).toEqual(["dir", "file"])
+  expect(filterMentionItems(items, "skills", "").map((x) => x.label)).toEqual(["代码审查"])
+  expect(filterMentionItems(items, "apps", "邮件").map((x) => x.id)).toEqual(["mail"])
+  expect(filterMentionItems(items, "all", "chat").map((x) => x.id)).toEqual(["src/Chat.tsx"])
+
+  expect(formatMentionPrompt(items[0])).toBe("[引用目录: src]")
+  expect(formatMentionPrompt(items[1])).toBe("[引用文件: src/Chat.tsx]")
+  expect(formatMentionPrompt(items[2])).toBe("[使用技能: 代码审查]")
+  expect(formatMentionPrompt(items[3])).toBe("[使用应用: Apple 邮件]")
 })

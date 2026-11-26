@@ -15,6 +15,8 @@ import { createPopup, createResize } from "../../../uisdk/src"
 import { FOCUS_RING, MOTION_COLOR, MOTION_FEEDBACK, SPRING_SNAPPY, TDuration, TEase } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
+import { ButtonGroup } from "../../../components/src/kit/kit-buttons"
+import { Track } from "../../../components/src/kit/kit-feedback"
 import { Avatar as KitAvatar } from "../../../components/src/kit/kit-display"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { MenuBody, Tabs, type MenuEntry } from "../../../components/src/kit/kit-navigation"
@@ -24,6 +26,9 @@ import type { GroupView } from "./AssistantGroupsPage"
 import type { Task } from "./Tasks"
 import Home from "./Home"
 import { initialsOf, MAX_PINS } from "../data"
+import { effectivePlanFromStatus } from "./BillingDialogs"
+import { TIERS } from "./onboarding/tiers"
+import type { BillingStatusView } from "../bridge"
 import { appIcon } from "../asset-registry"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { stripQuotePrefix, useIsDesktop } from "../lib"
@@ -601,13 +606,16 @@ export default function Sidebar(props: {
   onCreateGroup: () => void
   onSettings: () => void
   onUpgrade?: () => void
-  onQuota?: () => void
+  /** 当前订阅状态：账户菜单里展示套餐名与 24 小时任务额度进度。 */
+  billingStatus?: () => BillingStatusView | null
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
   /** 重命名会话（设置页同源回调；不传则菜单里不给入口）。 */
   onRename?: (id: string, name: string) => void
   userName: () => string
+  /** 置顶位上限（按套餐：免费版 3 / 付费版 9）。缺省 = `MAX_PINS`。 */
+  pinLimit?: () => number
   appearance?: () => "system" | "light" | "dark"
   onAppearanceChange?: (mode: "system" | "light" | "dark") => void
   /** 侧栏背景档位（设置 → 通用 → 外观）。缺省 = 纯色档。 */
@@ -859,6 +867,25 @@ export default function Sidebar(props: {
     if (acc?.email?.trim()) return acc.email.trim()
     return acc?.authenticated ? "已登录" : "本地账户"
   }
+  /** 账户菜单里的套餐与 24 小时任务额度（与设置页「套餐」同口径）。 */
+  const planTitle = () => {
+    const id = effectivePlanFromStatus(props.billingStatus?.())
+    return (TIERS.find((t) => t.id === id) ?? TIERS[0]!).title
+  }
+  const quotaSub = () => {
+    const st = props.billingStatus?.()
+    if (st?.daily_tasks_limit != null) {
+      return `24 小时已用 ${st.daily_tasks_used} / ${st.daily_tasks_limit} 个任务`
+    }
+    if (st) return `24 小时已创建 ${st.daily_tasks_used} 个任务 · 不限次`
+    return "24 小时任务额度"
+  }
+  const quotaRatio = () => {
+    const st = props.billingStatus?.()
+    const limit = st?.daily_tasks_limit
+    if (limit == null || limit <= 0) return 0
+    return Math.min(1, Math.max(0, (st?.daily_tasks_used ?? 0) / limit))
+  }
   const menuAlign = (): Align => {
     const id = menuId()
     if (!id) return "end"
@@ -874,7 +901,8 @@ export default function Sidebar(props: {
   const dangerBot = () => bots().find((b) => b.id === dangerId()) ?? undefined
   const renameBot = () => bots().find((b) => b.id === renameId()) ?? undefined
 
-  const canPinBot = (b: Bot) => b.pinned || pinCount() < MAX_PINS
+  const pinCap = () => (props.pinLimit ? props.pinLimit() : MAX_PINS)
+  const canPinBot = (b: Bot) => b.pinned || pinCount() < pinCap()
 
 
   const menuEntries = (): MenuEntry[] => {
@@ -882,7 +910,7 @@ export default function Sidebar(props: {
     if (!b) return []
     return [
       {
-        label: b.pinned ? "取消置顶" : canPinBot(b) ? "置顶" : `置顶位已满（${MAX_PINS}）`,
+        label: b.pinned ? "取消置顶" : canPinBot(b) ? "置顶" : `置顶位已满（${pinCap()}）`,
         icon: "pin",
         disabled: !canPinBot(b),
       },
@@ -1563,38 +1591,38 @@ export default function Sidebar(props: {
                 </View>
               </View>
 
-              {/* 订阅计划与额度：卡内条目同样走画廊组件 */}
+              {/* 当前套餐与 24 小时额度：进度条与设置页「套餐」同口径，不再另放「查看额度」。 */}
               <View style={{ marginHorizontal: 8, borderRadius: 14, backgroundColor: T.defaultBg, padding: 10, gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: T.foreground }}>订阅计划</Text>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: T.foreground }}>
+                      {`当前套餐 · ${planTitle()}`}
+                    </Text>
+                    <Text style={{ numberOfLines: 1, fontSize: 12, color: T.muted }}>{quotaSub()}</Text>
                   </View>
-                  <StyledButton
-                    label="升级"
+                  <ButtonGroup
                     size="sm"
-                    variant={2}
-                    onPress={() => {
-                      closeAccountMenu()
-                      if (props.onUpgrade) props.onUpgrade()
-                      else openBillingCheckout("pro")
-                    }}
+                    variant={0}
+                    items={[
+                      {
+                        label: "升级",
+                        icon: "sparkles",
+                        onPress: () => {
+                          closeAccountMenu()
+                          if (props.onUpgrade) props.onUpgrade()
+                          else openBillingCheckout("pro")
+                        },
+                      },
+                    ]}
                   />
                 </View>
-
-                <View style={{ height: 1, backgroundColor: T.surfaceSeparator }} />
-
-                <StyledButton
-                  label="查看额度"
-                  icon="gauge"
-                  size="sm"
-                  variant={2}
-                  stretch
-                  onPress={() => {
-                    closeAccountMenu()
-                    if (props.onQuota) props.onQuota()
-                    else openBillingCheckout()
-                  }}
-                />
+                <If when={props.billingStatus?.()?.daily_tasks_limit != null}>
+                  <Track
+                    value={quotaRatio()}
+                    height={6}
+                    color={quotaRatio() >= 0.9 ? "warning" : "accent"}
+                  />
+                </If>
               </View>
             </View>
           }

@@ -265,7 +265,9 @@ fn main() -> std::process::ExitCode {
 /// 屏蔽 `NshView` 上的右键 / Ctrl+左键系统文本菜单（复制 / 全选 / 查询 / 服务等），
 /// 同时保留原生输入框（`NSTextView` / `NSTextField`）与 `WKWebView` 的右键菜单，
 /// 以及左键划词选中与 `Cmd+C` 复制。
-fn install_text_context_menu_guard(mtm: MainThreadMarker) -> Option<Retained<objc2::runtime::AnyObject>> {
+fn install_text_context_menu_guard(
+    mtm: MainThreadMarker,
+) -> Option<Retained<objc2::runtime::AnyObject>> {
     use block2::RcBlock;
     use core::ptr::NonNull;
     use objc2_app_kit::{NSEvent, NSEventMask, NSEventType};
@@ -276,7 +278,9 @@ fn install_text_context_menu_guard(mtm: MainThreadMarker) -> Option<Retained<obj
         let ty = event.r#type();
         let is_secondary = ty == NSEventType::RightMouseDown
             || (ty == NSEventType::LeftMouseDown
-                && event.modifierFlags().contains(NSEventModifierFlags::Control));
+                && event
+                    .modifierFlags()
+                    .contains(NSEventModifierFlags::Control));
         if is_secondary {
             if let Some(window) = event.window(mtm) {
                 if let Some(content) = window.contentView() {

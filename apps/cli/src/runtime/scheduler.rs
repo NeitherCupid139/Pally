@@ -323,21 +323,20 @@ pub fn spawn_cron_ticker(rt: std::sync::Arc<crate::runtime::Runtime>) {
             ticker.tick().await;
             let now_ms = crate::util::now_ms();
             let store = rt.store.clone();
-            let due = match tokio::task::spawn_blocking(move || {
-                store.list_due_scheduled_tasks(now_ms)
-            })
-            .await
-            {
-                Ok(Ok(rows)) => rows,
-                Ok(Err(e)) => {
-                    tracing::warn!(target: "pally::cron", "读取到期定时任务失败：{e}");
-                    continue;
-                }
-                Err(e) => {
-                    tracing::warn!(target: "pally::cron", "定时任务后台读取异常：{e}");
-                    continue;
-                }
-            };
+            let due =
+                match tokio::task::spawn_blocking(move || store.list_due_scheduled_tasks(now_ms))
+                    .await
+                {
+                    Ok(Ok(rows)) => rows,
+                    Ok(Err(e)) => {
+                        tracing::warn!(target: "pally::cron", "读取到期定时任务失败：{e}");
+                        continue;
+                    }
+                    Err(e) => {
+                        tracing::warn!(target: "pally::cron", "定时任务后台读取异常：{e}");
+                        continue;
+                    }
+                };
             for job in due {
                 let next_run = next_fire_ms(&job.cron_expr, now_ms).ok();
                 let title = match job.bot_id.as_deref().filter(|b| !b.is_empty()) {

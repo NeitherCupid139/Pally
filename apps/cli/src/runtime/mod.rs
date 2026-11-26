@@ -96,6 +96,8 @@ pub struct Runtime {
     current_agent_context: std::sync::Mutex<Option<String>>,
     /// 审批模式句柄（与 `Executor` 里的 Policy Engine 共享，切换免重启）。
     policy_mode: Arc<AtomicU8>,
+    /// 通知偏好（`[proactive]` 的运行时覆盖）：设置页保存后立即生效，免重启。
+    notify_prefs: std::sync::Mutex<crate::config::NotificationSettings>,
     /// Relay 出站隧道当前运行态（仅用于诊断快照，不持久化）。
     pub relay_state: AtomicU8,
 }
@@ -202,6 +204,8 @@ impl Runtime {
         let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals, &approvals));
         let dual_tasks = std::sync::Mutex::new(std::collections::HashSet::new());
         let ask_hub = Arc::new(ask::AskHub::new());
+        let notify_prefs =
+            std::sync::Mutex::new(crate::config::NotificationSettings::from(&config.proactive));
         let runtime = Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
@@ -225,12 +229,29 @@ impl Runtime {
             model_override: std::sync::Mutex::new(None),
             current_agent_context: std::sync::Mutex::new(None),
             policy_mode,
+            notify_prefs,
             relay_state: AtomicU8::new(0),
         };
         let runtime = Arc::new(runtime);
         // IM 监听任务回填运行时弱引用：入站消息据此走绑定助理的聊天管线自动回复。
         runtime.im.bind_runtime(Arc::downgrade(&runtime));
         Ok(Arc::into_inner(runtime).expect("Runtime 构造后无其他强引用"))
+    }
+
+    /// 当前通知偏好（先看运行时覆盖，锁中毒时回落启动时的 config）。
+    pub fn notification_settings(&self) -> crate::config::NotificationSettings {
+        self.notify_prefs
+            .lock()
+            .map(|g| *g)
+            .unwrap_or_else(|e| *e.into_inner())
+    }
+
+    /// 更新内存里的通知偏好；持久化由调用方（设置端点）先写 `config.toml`。
+    pub fn set_notification_settings(&self, next: crate::config::NotificationSettings) {
+        match self.notify_prefs.lock() {
+            Ok(mut g) => *g = next,
+            Err(e) => *e.into_inner() = next,
+        }
     }
 
     /// 当前审批模式（`ask` / `allow_all`）。

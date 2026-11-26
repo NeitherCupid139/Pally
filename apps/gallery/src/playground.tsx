@@ -723,24 +723,26 @@ registerPlayground("fx-card", {
 });
 
 registerPlayground("expense-card", {
-	defaults: { title: "本月支出", variant: "1" },
+	defaults: { title: "Expenses" },
 	controls: [
 		{ key: "title", label: "标题", type: "text" },
-		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
 		<Live
-			deps={() => `exp:${s.title()}:${s.variant()}`}
+			deps={() => `exp:${s.title()}`}
 			make={() => (
 				<ExpenseCard
 					title={String(s.title())}
-					currency="¥"
+					currency="$"
 					items={[
-						{ name: "午餐", amount: 32, category: "餐饮" },
-						{ name: "地铁", amount: 6, category: "通勤" },
-						{ name: "咖啡", amount: 28, category: "餐饮" },
+						{ name: "Travel", amount: 612, category: "travel" },
+						{ name: "Housing", amount: 423, category: "home" },
+						{ name: "Shopping", amount: 110, category: "shopping" },
+						{ name: "Work", amount: 38, category: "work" },
+						{ name: "Bills", amount: 26, category: "bills" },
+						{ name: "Deliveries", amount: 55, category: "delivery" },
+						{ name: "Dining", amount: 816, category: "dining" },
 					]}
-					variant={variant123(s)}
 				/>
 			)}
 		/>

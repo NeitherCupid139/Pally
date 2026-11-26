@@ -83,7 +83,9 @@ pub fn list(tasks: &[Task], work_dir: &Path, data_dir: &Path, limit: usize) -> V
             };
             // 允许默认托管工作区（`<data_dir>/workspace`）内的交付物，但仍拒绝
             // 任何落在 `task_work` 之外的 `data_dir` 内部文件（如 `pally.db`）。
-            if !path.starts_with(&task_work) || (path.starts_with(&data) && !task_work.starts_with(&data)) {
+            if !path.starts_with(&task_work)
+                || (path.starts_with(&data) && !task_work.starts_with(&data))
+            {
                 continue;
             }
             let Ok(meta) = std::fs::metadata(&path) else {

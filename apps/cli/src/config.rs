@@ -115,7 +115,7 @@ pub struct AccountConfig {
 }
 
 /// 主动服务流水线配置（PRD §7.2：免打扰、分级、摘要合并、频率上限）。
-#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 #[serde(default)]
 pub struct ProactiveConfig {
     /// 总开关。默认关。
@@ -135,6 +135,46 @@ pub struct ProactiveConfig {
     /// mail Source 不启用（邮件噪音大，必须显式白名单才打扰用户）。
     #[serde(default)]
     pub mail_watch: Vec<String>,
+    /// 审批 / 提问的系统通知：宿主做快照差分时据此决定弹不弹（默认开）。
+    pub notify_approvals: bool,
+    /// 任务完成 / 失败 / 中断的系统通知（默认开）。
+    pub notify_tasks: bool,
+}
+
+impl Default for ProactiveConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            poll_interval_secs: 0,
+            quiet_hours: None,
+            max_notifications_per_hour: 0,
+            merge_digest: false,
+            mail_watch: Vec::new(),
+            notify_approvals: true,
+            notify_tasks: true,
+        }
+    }
+}
+
+/// 设置页「通知」分节写进 `[proactive]` 的四项（业务判定仍在 CLI）。
+#[derive(Debug, Clone, Copy)]
+pub struct NotificationSettings {
+    pub notify_approvals: bool,
+    pub notify_tasks: bool,
+    pub merge_digest: bool,
+    /// UTC 小时窗口；None = 不开免打扰。
+    pub quiet_hours: Option<(u8, u8)>,
+}
+
+impl From<&ProactiveConfig> for NotificationSettings {
+    fn from(p: &ProactiveConfig) -> Self {
+        Self {
+            notify_approvals: p.notify_approvals,
+            notify_tasks: p.notify_tasks,
+            merge_digest: p.merge_digest,
+            quiet_hours: p.quiet_hours,
+        }
+    }
 }
 
 impl Default for Config {
@@ -697,6 +737,79 @@ impl Config {
         Ok(())
     }
 
+    /// 持久化通知偏好到 `[proactive]` 段（只改这四个键，别的行原样保留）。
+    ///
+    /// 文本级编辑而不是整段重写：`config.toml` 里还有 `enabled` / 轮询间隔 /
+    /// 白名单等手写项，不能因为设置页一次开关就被清掉；注释同样保留。
+    pub fn save_notification_settings(data_dir: &Path, s: &NotificationSettings) -> Result<()> {
+        let path = data_dir.join("config.toml");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut out = String::with_capacity(existing.len() + 160);
+        let mut in_proactive = false;
+        let mut has_section = false;
+        let mut seen = [false; 4];
+        let lines = [
+            format!("notify_approvals = {}\n", s.notify_approvals),
+            format!("notify_tasks = {}\n", s.notify_tasks),
+            format!("merge_digest = {}\n", s.merge_digest),
+            s.quiet_hours
+                .map(|(a, b)| format!("quiet_hours = [{a}, {b}]\n"))
+                .unwrap_or_default(),
+        ];
+        let keys = [
+            "notify_approvals",
+            "notify_tasks",
+            "merge_digest",
+            "quiet_hours",
+        ];
+        let missing = |seen: &[bool; 4]| -> String {
+            seen.iter()
+                .enumerate()
+                .filter(|(_, written)| !**written)
+                .map(|(i, _)| lines[i].clone())
+                .collect()
+        };
+        for line in existing.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                if in_proactive {
+                    out.push_str(&missing(&seen));
+                }
+                in_proactive = trimmed == "[proactive]";
+                has_section |= in_proactive;
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            if in_proactive {
+                let key = line
+                    .split_once('=')
+                    .map(|(k, _)| k.trim())
+                    .filter(|k| !k.starts_with('#'));
+                if let Some(i) = key.and_then(|k| keys.iter().position(|want| *want == k)) {
+                    if !seen[i] {
+                        out.push_str(&lines[i]);
+                        seen[i] = true;
+                    }
+                    continue;
+                }
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        if in_proactive {
+            out.push_str(&missing(&seen));
+        } else if !has_section {
+            out.push_str("\n[proactive]\n");
+            out.push_str(&missing(&seen));
+        }
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        crate::util::write_atomic(&path, out.as_bytes())?;
+        Ok(())
+    }
+
     /// 相对路径一律以 `work_dir` 为根，且禁止逃逸（见 `tools/`）。
     pub fn resolve(&self, p: impl AsRef<Path>) -> PathBuf {
         let p = p.as_ref();
@@ -934,6 +1047,76 @@ mod tests {
         cfg.load_file().expect("保存后的文件必须能被解析");
         assert_eq!(cfg.model_provider, "openai-compatible");
         assert_eq!(cfg.model_id, "m-2");
+    }
+
+    // 设置页「通知」分节写的是 `[proactive]` 的四个键：别的键（enabled /
+    // 上限 / 白名单）与注释必须原样活着，关掉免打扰时旧键要被移除而不是留下
+    // 一个过期窗口。
+    #[test]
+    fn notification_settings_edit_only_their_own_keys() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "# 手写注释\nmodel_id = \"m\"\n\n[proactive]\nenabled = true\nmax_notifications_per_hour = 3\nmail_watch = [\"boss@example.com\"]\n",
+        )
+        .expect("write config");
+        let mut settings = NotificationSettings {
+            notify_approvals: false,
+            notify_tasks: true,
+            merge_digest: true,
+            quiet_hours: Some((14, 23)),
+        };
+        Config::save_notification_settings(dir.path(), &settings).expect("save");
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("# 手写注释"), "{text}");
+        assert!(text.contains("enabled = true"), "{text}");
+        assert!(text.contains("max_notifications_per_hour = 3"), "{text}");
+        assert!(text.contains("mail_watch"), "{text}");
+        assert!(text.contains("notify_approvals = false"), "{text}");
+        assert!(text.contains("quiet_hours = [14, 23]"), "{text}");
+        let parsed: toml::Value = toml::from_str(&text).expect("toml");
+        assert_eq!(
+            parsed["proactive"]["notify_approvals"].as_bool(),
+            Some(false)
+        );
+        assert_eq!(parsed["proactive"]["enabled"].as_bool(), Some(true));
+        assert_eq!(
+            parsed["proactive"]["quiet_hours"]
+                .as_array()
+                .map(|a| a.len()),
+            Some(2)
+        );
+
+        settings.quiet_hours = None;
+        Config::save_notification_settings(dir.path(), &settings).expect("save off");
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(!text.contains("quiet_hours"), "{text}");
+        assert_eq!(text.matches("notify_tasks").count(), 1, "{text}");
+
+        let mut cfg = Config {
+            data_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
+        cfg.load_file().expect("保存后的文件必须能被解析");
+        assert!(!cfg.proactive.notify_approvals);
+        assert!(cfg.proactive.notify_tasks);
+        assert_eq!(cfg.proactive.quiet_hours, None);
+    }
+
+    // 老 config.toml 没有 notify_* 键时必须继续弹通知（默认开），不能因为
+    // serde 缺省变成 false 而静默关掉审批 / 任务通知。
+    #[test]
+    fn notification_defaults_stay_on_for_old_configs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[proactive]\nenabled = true\n",
+        )
+        .expect("write config");
+        let cfg = Config::load(Some(dir.path().to_path_buf())).expect("load");
+        assert!(cfg.proactive.notify_approvals);
+        assert!(cfg.proactive.notify_tasks);
     }
 
     #[test]

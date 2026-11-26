@@ -439,9 +439,10 @@ export default function SidePanel(props: {
         >
           <View
             style={{
-              width: modalWidth(),
+              width: "100%",
               height: modalHeight(),
               flexDirection: "row",
+              borderRadius: 24,
               backgroundColor: PANEL,
               overflow: "hidden",
             }}

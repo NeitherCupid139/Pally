@@ -684,7 +684,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 | `log_body` | bool | `false` | 是否把工具输出全文与 assistant 回复全文落 debug 日志 |
 | `retention_days` | int | `30` | 事件与幂等记录保留期（`pally serve` 每天清理一次，启动即清一次） |
 | `relay` | string | 空 | Relay 基址；空 = 不出站 |
-| `[proactive]` | table | 全零（`enabled = false`） | 主动服务开关、轮询间隔（`pally serve` 常驻轮询，实际取 `max(配置值, 30)` 秒）、免打扰窗口（UTC 小时）、每小时通知上限、摘要合并、`mail_watch` 白名单 |
+| `[proactive]` | table | `enabled = false`；`notify_approvals` / `notify_tasks` 默认 `true` | 主动服务开关、轮询间隔（`pally serve` 常驻轮询，实际取 `max(配置值, 30)` 秒）、免打扰窗口（UTC 小时）、每小时通知上限、摘要合并、`mail_watch` 白名单；`notify_approvals` / `notify_tasks` 随 `notifications/pending` 下发给宿主，决定审批 / 任务通知弹不弹（设置页可改，写入后即时生效） |
 | `[plugins]` | table | 空 | **已下线**（ADR-0014）：字段仅为兼容旧配置保留，没有可启用的插件 |
 
 `save_model_selection` 只改写 `model_provider` / `model_id` / `model_base_url` 三行，其余行（含注释）原样保留；密钥不会写进 `config.toml`。

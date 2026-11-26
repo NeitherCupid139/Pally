@@ -107,12 +107,14 @@ import {
 } from "../../../shared/components/src/kit/kit-controls";
 import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
 import { CelebrationDemo, FlashcardDemo } from "../../../shared/components/src/kit/kit-interactive";
+import { StampStackDemo } from "../../../shared/components/src/kit/kit-stamp-stack";
 import { FocusTimeDemo } from "../../../shared/components/src/kit/kit-focus";
 import { HeartRateCardDemo } from "../../../shared/components/src/kit/kit-heart";
 import { EventCardDemo } from "../../../shared/components/src/kit/kit-event";
 import { CalendarDayCardDemo } from "../../../shared/components/src/kit/kit-calendar-day";
 import { MapDemo } from "../../../shared/components/src/kit/kit-map";
 import { IconsDemo } from "./demos-icons";
+import { SoftIconsDemo } from "./SoftIconsDemo";
 import { ActionNodeDemo } from "./ActionNode";
 import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
@@ -125,6 +127,7 @@ import { StepPlayerDemo } from "./StepPlayer";
 import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
 import { LoginCardDemo } from "./LoginCardDemo";
 import { SubscriptionHubCardDemo } from "./SubscriptionHubCardDemo";
+import { PlanStampCardDemo } from "./PlanStampCardDemo";
 import { CategoryPickerDemo } from "../../../shared/components/src/kit/kit-category-picker";
 import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
@@ -604,8 +607,12 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"create-assistant-card": CreateAssistantCardDemo,
 	// ---- Login Card ----
 	"login-card": LoginCardDemo,
+	// ---- Soft Icons ----
+	"soft-icons": SoftIconsDemo,
 	// ---- Connect Apps Card ----
 	"connect-apps-card": SubscriptionHubCardDemo,
+	// ---- Plan Stamp Card ----
+	"plan-stamp-card": PlanStampCardDemo,
 	// ---- Category Picker ----
 	"kit-category-picker": CategoryPickerDemo,
 	// ---- Weather Day Switcher ----
@@ -672,6 +679,7 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-flashcard": FlashcardDemo,
 	"kit-focus": FocusTimeDemo,
 	"kit-celebration": CelebrationDemo,
+	"stamp-stack": StampStackDemo,
 	// ---- Cassette（磁带播放机） ----
 	"cassette": CassetteDemo,
 	// ---- RadioWidget（复古收音机） ----

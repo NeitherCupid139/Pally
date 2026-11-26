@@ -1211,6 +1211,9 @@ impl NativeComponent for PallyBridge {
                     "billing.status" => ("GET", "/v1/billing/status".into()),
                     "billing.status.refresh" => ("GET", "/v1/billing/status?refresh=true".into()),
                     "usage.summary" => ("GET", "/v1/usage?days=30".into()),
+                    // 设置页「通知」分节：真实值在 CLI 的 `[proactive]`，改成后免重启生效。
+                    "notifications.settings" => ("GET", "/v1/notifications/settings".into()),
+                    "notifications.settings.save" => ("POST", "/v1/notifications/settings".into()),
                     "schedules.list" => ("GET", "/v1/schedules".into()),
                     "schedules.save" => ("POST", "/v1/schedules/save".into()),
                     "schedules.delete" => ("POST", "/v1/schedules/delete".into()),
@@ -1240,6 +1243,24 @@ impl NativeComponent for PallyBridge {
                         )
                     }
                     "agent.workspace.set" => ("POST", "/v1/agent/workspace".into()),
+                    "agent.workspace.files" => {
+                        let bot = body["bot"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("default");
+                        let q = body["q"].as_str().unwrap_or("");
+                        let limit = body["limit"].as_u64().unwrap_or(50).clamp(1, 100);
+                        (
+                            "GET",
+                            format!(
+                                "/v1/agent/workspace/files?bot={}&q={}&limit={}",
+                                percent_encode(bot),
+                                percent_encode(q),
+                                limit
+                            ),
+                        )
+                    }
                     "memory.list" => ("GET", "/v1/memory/list".into()),
                     "memory.create" => ("POST", "/v1/memory/create".into()),
                     "memory.update" => ("POST", "/v1/memory/update".into()),
@@ -2094,7 +2115,7 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
         (asks_data, task_inbox_data, suggestions_data),
         (mail_data, reminders_data, calendar_data),
         (fed_inbox_data, fed_peers_data, resources_data, deliverables_data),
-        (account_data, mut connectors_data, notifications_data, chat_data),
+        (account_data, mut connectors_data, notifications_data, notification_prefs_data, chat_data),
     ) = std::thread::scope(|s| {
         let g1 = s.spawn(|| {
             let asks = match ipc::request(ep, "GET", "/v1/ask/pending", None, false) {
@@ -2175,13 +2196,19 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
                 Ok(mut res) => res["data"].take(),
                 Err(_) => serde_json::Value::Null,
             };
-            let notifications =
+            // 通知 feed 与宿主弹窗的两个开关同一轮取得：pending 的 `prefs`
+            // 决定审批 / 任务通知弹不弹（判定在 CLI，宿主只执行）。
+            let (notifications, notification_prefs) =
                 match ipc::request(ep, "GET", "/v1/notifications/pending?limit=20", None, true) {
-                    Ok(mut res) => match res["data"]["notifications"].take() {
-                        serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
-                        _ => serde_json::Value::Array(Vec::new()),
-                    },
-                    Err(_) => serde_json::Value::Null,
+                    Ok(mut res) => {
+                        let prefs = res["data"]["prefs"].take();
+                        let list = match res["data"]["notifications"].take() {
+                            serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+                            _ => serde_json::Value::Array(Vec::new()),
+                        };
+                        (list, prefs)
+                    }
+                    Err(_) => (serde_json::Value::Null, serde_json::Value::Null),
                 };
             let chat = match ipc::request(ep, "GET", "/v1/chat/messages?limit=50", None, false) {
                 Ok(mut res) => match res["data"]["messages"].take() {
@@ -2190,7 +2217,7 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
                 },
                 Err(_) => serde_json::Value::Null,
             };
-            (account, connectors, notifications, chat)
+            (account, connectors, notifications, notification_prefs, chat)
         });
         (
             g1.join().unwrap_or((
@@ -2214,6 +2241,7 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
                 serde_json::Value::Null,
                 serde_json::Value::Null,
                 serde_json::Value::Null,
+                serde_json::Value::Null,
             )),
         )
     });
@@ -2226,6 +2254,10 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
             serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
             _ => serde_json::Value::Array(Vec::new()),
         },
+    };
+    let notification_prefs_data = match notification_prefs_data {
+        serde_json::Value::Null => serde_json::Value::Null,
+        v => v,
     };
     let approvals_data = match approvals["data"].take() {
         serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
@@ -2250,6 +2282,7 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
         "connectors": connectors_data,
         "deliverables": deliverables_data,
         "notifications": notifications_data,
+        "notification_prefs": notification_prefs_data,
         "chat": chat_data,
     }))
 }

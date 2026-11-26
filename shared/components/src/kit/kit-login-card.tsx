@@ -25,6 +25,7 @@ import {
 import { Button } from "nsh/base";
 import { Icons } from "../Icons";
 import { StyledButton, T } from "./kit";
+import { SOFT_ICON_LABELS, drawSoftIcon, type SoftIconName } from "./kit-soft-icons";
 import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";
 
 export interface LoginCardProvider {
@@ -94,20 +95,6 @@ interface CachedPaths {
 	emblemEarRight: Path2D;
 	emblemEyeLeft: Path2D;
 	emblemEyeRight: Path2D;
-	botHead: Path2D;
-	botEarLeft: Path2D;
-	botEarRight: Path2D;
-	botEyeLeft: Path2D;
-	botEyeRight: Path2D;
-	shield: Path2D;
-	gearTooth: Path2D;
-	bubbleBody: Path2D;
-	bubbleTail: Path2D;
-	bubbleEyeLeft: Path2D;
-	bubbleEyeRight: Path2D;
-	sparkle: Path2D;
-	termBody: Path2D;
-	termCursor: Path2D;
 }
 
 let cachedPaths: CachedPaths | null = null;
@@ -148,80 +135,12 @@ function getPaths(): CachedPaths {
 	const emblemEyeLeft = buildCapsule(8.8, 13.4, 3.0, 5.8);
 	const emblemEyeRight = buildCapsule(16.2, 13.4, 3.0, 5.8);
 
-	// 1. 亮蓝 Pally 个人助理头像（以 (0, 0) 为中心，绘制前先平移旋转）
-	const botHead = buildRoundedRect(-25.5, -17.5, 51, 43, 18.5);
-	const botEarLeft = buildRoundedRect(-31.5, -2.5, 9, 15.5, 4.5);
-	const botEarRight = buildRoundedRect(22.5, -2.5, 9, 15.5, 4.5);
-	const botEyeLeft = buildCapsule(-13.2, -4.5, 7.4, 15.2);
-	const botEyeRight = buildCapsule(5.8, -4.5, 7.4, 15.2);
-
-	// 2. 翠绿圆润安全审批护盾（基于 76×76 视框）
-	const shield = new Path2D();
-	shield.moveTo(38, 10);
-	shield.quadraticCurveTo(50, 10, 61, 16.5);
-	shield.quadraticCurveTo(64.5, 18.6, 64.5, 23);
-	shield.bezierCurveTo(64.5, 43, 55.5, 57.5, 41.2, 65.5);
-	shield.quadraticCurveTo(38, 67.4, 34.8, 65.5);
-	shield.bezierCurveTo(20.5, 57.5, 11.5, 43, 11.5, 23);
-	shield.quadraticCurveTo(11.5, 18.6, 15, 16.5);
-	shield.quadraticCurveTo(26, 10, 38, 10);
-	shield.closePath();
-
-	// 3. 亮紫圆润六齿齿轮（单齿围绕 (0, 0) 旋转复用）
-	const gearTooth = buildRoundedRect(-7.2, -30, 14.4, 60, 7.2);
-
-	// 4. 糖果粉萌眼对话气泡（以 (0, 0) 为中心，绘制前先平移旋转）
-	const bubbleBody = buildRoundedRect(-28, -22, 56, 42, 19);
-	const bubbleTail = new Path2D();
-	bubbleTail.moveTo(-18, 14);
-	bubbleTail.quadraticCurveTo(-24, 23.5, -25.5, 26.5);
-	bubbleTail.quadraticCurveTo(-26.5, 28.5, -23.5, 28);
-	bubbleTail.quadraticCurveTo(-13, 25.5, -5, 19);
-	bubbleTail.closePath();
-	const bubbleEyeLeft = buildCapsule(-11.5, -8, 6.2, 13.5);
-	const bubbleEyeRight = buildCapsule(5.3, -8, 6.2, 13.5);
-
-	// 5. 暖金 AI 星芒（基于 76×76 视框）
-	const sparkle = new Path2D();
-	sparkle.moveTo(36, 12);
-	sparkle.quadraticCurveTo(39, 12, 40, 16);
-	sparkle.quadraticCurveTo(42, 32, 58, 35);
-	sparkle.quadraticCurveTo(63, 36, 63, 40);
-	sparkle.quadraticCurveTo(63, 44, 58, 45);
-	sparkle.quadraticCurveTo(42, 48, 40, 64);
-	sparkle.quadraticCurveTo(39, 68, 36, 68);
-	sparkle.quadraticCurveTo(33, 68, 32, 64);
-	sparkle.quadraticCurveTo(30, 48, 14, 45);
-	sparkle.quadraticCurveTo(9, 44, 9, 40);
-	sparkle.quadraticCurveTo(9, 36, 14, 35);
-	sparkle.quadraticCurveTo(30, 32, 32, 16);
-	sparkle.quadraticCurveTo(33, 12, 36, 12);
-	sparkle.closePath();
-
-	// 6. 天蓝本地终端窗口（以 (0, 0) 为中心，绘制前先平移旋转）
-	const termBody = buildRoundedRect(-28, -22, 56, 44, 14);
-	const termCursor = buildRoundedRect(1, 9.5, 14.5, 5.2, 2.6);
-
 	cachedPaths = {
 		emblemHead,
 		emblemEarLeft,
 		emblemEarRight,
 		emblemEyeLeft,
 		emblemEyeRight,
-		botHead,
-		botEarLeft,
-		botEarRight,
-		botEyeLeft,
-		botEyeRight,
-		shield,
-		gearTooth,
-		bubbleBody,
-		bubbleTail,
-		bubbleEyeLeft,
-		bubbleEyeRight,
-		sparkle,
-		termBody,
-		termCursor,
 	};
 	return cachedPaths;
 }
@@ -267,146 +186,18 @@ function drawBrandEmblem(cx: CanvasRenderingContext2D, size: CanvasSize) {
 	cx.restore();
 }
 
+const MARQUEE_ICONS: readonly SoftIconName[] = [
+	"assistant",
+	"shield",
+	"gear",
+	"bubble",
+	"sparkle",
+	"terminal",
+] as const;
+
 function drawMarqueeIcon(index: number, cx: CanvasRenderingContext2D, size: CanvasSize) {
-	const w = size.width;
-	const h = size.height;
-	cx.clearRect(0, 0, w, h);
-	const paths = getPaths();
-	cx.save();
-	cx.scale(w / ICON_SIZE, h / ICON_SIZE);
-
-	switch (index) {
-		case 0: {
-			// 个人助理：亮蓝圆润助理头像 + 暖金天线珠
-			cx.save();
-			cx.translate(38, 40);
-			cx.rotate(-0.06);
-			cx.strokeStyle = "#1467DB";
-			cx.lineWidth = 5.2;
-			cx.lineCap = "round";
-			cx.beginPath();
-			cx.moveTo(0, -17);
-			cx.lineTo(0, -25.5);
-			cx.stroke();
-			cx.fillStyle = "#FFB423";
-			cx.beginPath();
-			cx.arc(0, -27.5, 6.0, 0, Math.PI * 2);
-			cx.fill();
-			cx.fillStyle = "#1467DB";
-			cx.fill(paths.botEarLeft);
-			cx.fill(paths.botEarRight);
-			cx.fillStyle = "#1D82F6";
-			cx.fill(paths.botHead);
-			cx.fillStyle = "#FFFFFF";
-			cx.fill(paths.botEyeLeft);
-			cx.fill(paths.botEyeRight);
-			cx.restore();
-			break;
-		}
-		case 1: {
-			// 安全审批：翠绿圆润护盾 + 白色对勾
-			cx.fillStyle = "#34C992";
-			cx.fill(paths.shield);
-			cx.save();
-			cx.clip(paths.shield);
-			cx.fillStyle = "#25B680";
-			cx.fillRect(38, 8, 30, 62);
-			cx.restore();
-			cx.strokeStyle = "#FFFFFF";
-			cx.lineWidth = 7.2;
-			cx.lineCap = "round";
-			cx.lineJoin = "round";
-			cx.beginPath();
-			cx.moveTo(25.5, 38.5);
-			cx.lineTo(34.5, 47.5);
-			cx.lineTo(51.5, 29.5);
-			cx.stroke();
-			break;
-		}
-		case 2: {
-			// 工具执行：亮紫圆润六齿齿轮
-			cx.save();
-			cx.translate(38, 38);
-			cx.fillStyle = "#8E5CF6";
-			for (let k = 0; k < 3; k++) {
-				cx.save();
-				cx.rotate((k * Math.PI) / 3);
-				cx.fill(paths.gearTooth);
-				cx.restore();
-			}
-			cx.beginPath();
-			cx.arc(0, 0, 21.5, 0, Math.PI * 2);
-			cx.fill();
-			cx.fillStyle = "#7C3AED";
-			cx.beginPath();
-			cx.arc(0, 0, 14.2, 0, Math.PI * 2);
-			cx.fill();
-			cx.fillStyle = "#FFFFFF";
-			cx.beginPath();
-			cx.arc(0, 0, 8.8, 0, Math.PI * 2);
-			cx.fill();
-			cx.restore();
-			break;
-		}
-		case 3: {
-			// 贴心对话：糖果粉萌眼对话气泡
-			cx.save();
-			cx.translate(38, 37);
-			cx.rotate(-0.08);
-			cx.fillStyle = "#F571B6";
-			cx.fill(paths.bubbleBody);
-			cx.fill(paths.bubbleTail);
-			cx.fillStyle = "#FFFFFF";
-			cx.fill(paths.bubbleEyeLeft);
-			cx.fill(paths.bubbleEyeRight);
-			cx.restore();
-			break;
-		}
-		case 4: {
-			// 智能规划：暖金 AI 星芒
-			cx.fillStyle = "#FFB423";
-			cx.fill(paths.sparkle);
-			cx.fillStyle = "#FDE047";
-			cx.beginPath();
-			cx.arc(58, 18, 5.5, 0, Math.PI * 2);
-			cx.fill();
-			break;
-		}
-		case 5: {
-			// 本地运行：天蓝圆润终端窗口 >_
-			cx.save();
-			cx.translate(38, 38);
-			cx.rotate(0.06);
-			cx.fillStyle = "#38BDF8";
-			cx.fill(paths.termBody);
-			cx.save();
-			cx.clip(paths.termBody);
-			cx.fillStyle = "#0EA5E9";
-			cx.fillRect(-30, -24, 60, 15.5);
-			cx.restore();
-			cx.fillStyle = "#E0F2FE";
-			for (const dotX of [-16.5, -10, -3.5]) {
-				cx.beginPath();
-				cx.arc(dotX, -15, 2.2, 0, Math.PI * 2);
-				cx.fill();
-			}
-			cx.strokeStyle = "#FFFFFF";
-			cx.lineWidth = 5.4;
-			cx.lineCap = "round";
-			cx.lineJoin = "round";
-			cx.beginPath();
-			cx.moveTo(-15.5, -1);
-			cx.lineTo(-6.5, 5.5);
-			cx.lineTo(-15.5, 12);
-			cx.stroke();
-			cx.fillStyle = "#FFFFFF";
-			cx.fill(paths.termCursor);
-			cx.restore();
-			break;
-		}
-	}
-
-	cx.restore();
+	const name = MARQUEE_ICONS[index] ?? "assistant";
+	drawSoftIcon(name, cx, size);
 }
 
 function drawGoogleMark(cx: CanvasRenderingContext2D, size: CanvasSize) {
@@ -484,14 +275,7 @@ function DefaultProviderLead(props: { id: string; dark: () => boolean; active: (
 // 中部无缝横向跑马灯
 // ---------------------------------------------------------------------------
 
-const MARQUEE_LABELS = [
-	"个人助理",
-	"安全审批",
-	"工具执行",
-	"贴心对话",
-	"智能规划",
-	"本地运行",
-] as const;
+const MARQUEE_LABELS = MARQUEE_ICONS.map((name) => SOFT_ICON_LABELS[name]);
 
 function LoginCardMarquee() {
 	const still = reduceMotion();

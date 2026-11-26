@@ -196,9 +196,17 @@ fn diff(st: &mut NotifyState, v: &Value) -> (Vec<NotificationPost>, usize, Vec<S
         .map(|(id, state, _)| (id.clone(), state.clone()))
         .collect();
 
+    // 设置页「通知」开关：CLI 随 pending 下发；缺省（老服务 / 测试快照）= 弹。
+    let notify_approvals = v["notification_prefs"]["notify_approvals"]
+        .as_bool()
+        .unwrap_or(true);
+    let notify_tasks = v["notification_prefs"]["notify_tasks"]
+        .as_bool()
+        .unwrap_or(true);
+
     if st.primed {
         for (id, action, risk) in &approvals {
-            if !st.approvals.contains(id) {
+            if notify_approvals && !st.approvals.contains(id) {
                 posts.push((
                     "approval".into(),
                     id.clone(),
@@ -209,9 +217,10 @@ fn diff(st: &mut NotifyState, v: &Value) -> (Vec<NotificationPost>, usize, Vec<S
         }
         for (id, state, title) in &tasks {
             // 状态变化才通知；同一状态不重复弹。首次见到该任务（列表上限导致
-            // 之前没出现过）也算变化。
+            // 之前没出现过）也算变化。关掉任务通知时仍要更新内部状态，
+            // 否则再次打开会把早已结束的任务重新弹一遍。
             let changed = st.tasks.get(id).map(|prev| prev != state).unwrap_or(true);
-            if changed {
+            if changed && notify_tasks {
                 let (headline, body) = match state.as_str() {
                     "interrupted" => ("任务中断", "需要恢复或放弃"),
                     "succeeded" => ("任务完成", "点击查看结果"),
@@ -315,6 +324,15 @@ mod tests {
         json!({ "approvals": approvals, "tasks": tasks, "notifications": notifications })
     }
 
+    fn snap_with_prefs(needs: bool, done: bool) -> Value {
+        json!({
+            "approvals": [{ "id": "a1", "action": "shell.exec", "risk": "R2" }],
+            "tasks": [{ "id": "t1", "state": "succeeded", "title": "整理日程" }],
+            "notifications": [],
+            "notification_prefs": { "notify_approvals": needs, "notify_tasks": done },
+        })
+    }
+
     #[test]
     fn first_round_establishes_baseline_without_notifying_history() {
         let mut st = NotifyState::default();
@@ -388,5 +406,31 @@ mod tests {
         );
         assert!(posts.is_empty());
         assert!(ack.is_empty());
+    }
+
+    // 设置页关掉的两个开关必须真的拦住弹窗，且状态仍推进：再打开时
+    // 不会把关着期间已经结束的任务重新弹一遍。
+    #[test]
+    fn notification_prefs_gate_posts_without_losing_state() {
+        let mut st = NotifyState::default();
+        diff(&mut st, &snap(json!([]), json!([]), json!([])));
+        let (posts, badge, _) = diff(&mut st, &snap_with_prefs(false, false));
+        assert!(posts.is_empty(), "两项都关着不应弹：{posts:?}");
+        assert_eq!(badge, 1, "徽标只算待审批，不受通知开关影响");
+
+        // 打开通知：同一快照不补发（状态已在关闭期间记住）。
+        let (posts, _, _) = diff(&mut st, &snap_with_prefs(true, true));
+        assert!(posts.is_empty(), "不补发关闭期间的历史：{posts:?}");
+
+        // 新任务状态变化则正常弹。
+        let next = json!({
+            "approvals": [],
+            "tasks": [{ "id": "t1", "state": "failed", "title": "整理日程" }],
+            "notifications": [],
+            "notification_prefs": { "notify_approvals": true, "notify_tasks": true },
+        });
+        let (posts, _, _) = diff(&mut st, &next);
+        assert_eq!(posts.len(), 1, "{posts:?}");
+        assert!(posts[0].2.contains("任务失败"));
     }
 }

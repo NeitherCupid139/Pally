@@ -290,7 +290,9 @@ async fn memory_create_writes_to_current_agent() {
         "POST",
         "/v1/agents/register",
         &token,
-        Some(&serde_json::json!({ "schema_version": 3, "agent_id": "assistantA", "name": "助手 A" })),
+        Some(
+            &serde_json::json!({ "schema_version": 3, "agent_id": "assistantA", "name": "助手 A" }),
+        ),
         true,
     )
     .await;
@@ -1319,7 +1321,10 @@ async fn schedules_crud_and_validation() {
     // 列表。
     let (status, listed) = http(&addr, "GET", "/v1/schedules", &token, None, false).await;
     assert_eq!(status, 200);
-    assert_eq!(listed["data"]["schedules"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        listed["data"]["schedules"].as_array().map(Vec::len),
+        Some(1)
+    );
 
     // 编辑更新。
     let (status, updated) = http(

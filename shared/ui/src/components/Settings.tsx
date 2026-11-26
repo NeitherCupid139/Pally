@@ -26,13 +26,14 @@ import { FOCUS_RING, MOTION_FEEDBACK, TDuration, enterMotion } from "../../../co
 import { Input as MaskedInput } from "nsh/base"
 import { platform } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
-import { APP_SCOPES, APP_VERSION, APPS, connectorApps, initialsOf, MAX_PINS, USER } from "../data"
+import { APP_SCOPES, APP_VERSION, APPS, connectorApps, initialsOf, MAX_BOTS, MAX_PINS, PIN_LIMIT_FREE, pinLimitFor, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
 import { FONT_SCALE_ORDER } from "../theme"
 import { DiagnosticsSection, PermissionsCenter } from "./AccessDiagnostics"
 import SidebarBgPicker from "./SidebarBgPicker"
 import WorkspacePicker from "./WorkspacePicker"
-import { Icons, type IconsName } from "../../../components/src/Icons"
+import { Icons } from "../../../components/src/Icons"
+import { SoftIcon, type SoftIconName } from "../../../components/src/kit/kit-soft-icons"
 import {
   bridgeCommand,
   bridgeReady,
@@ -90,19 +91,18 @@ export interface SettingsProps {
 const SECTIONS: {
   id: Exclude<SectionId, "account">
   label: string
-  tint: string
-  icon: IconsName
+  icon: SoftIconName
 }[] = [
-  { id: "general", label: "通用", tint: "#8E8E93", icon: "sliders-horizontal" },
-  { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
-  { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
-  { id: "apps", label: "连接器", tint: "#1F6FF2", icon: "plug" },
-  { id: "permissions", label: "权限中心", tint: "#7057C8", icon: "shield" },
-  { id: "diagnostics", label: "诊断与修复", tint: "#147D76", icon: "circle-question-mark" },
-  { id: "mcp", label: "MCP", tint: "#5B54C4", icon: "terminal" },
-  { id: "skills", label: "技能", tint: "#B4520F", icon: "layers" },
-  { id: "bots", label: "助理", tint: "#F7953B", icon: "sparkle" },
-  { id: "about", label: "关于", tint: "#7C7C86", icon: "circle-question-mark" },
+  { id: "general", label: "通用", icon: "sliders" },
+  { id: "notifications", label: "通知", icon: "bell" },
+  { id: "approvals", label: "审批与安全", icon: "shield" },
+  { id: "apps", label: "连接器", icon: "plug" },
+  { id: "permissions", label: "权限中心", icon: "lock" },
+  { id: "diagnostics", label: "诊断与修复", icon: "diagnostics" },
+  { id: "mcp", label: "MCP", icon: "terminal" },
+  { id: "skills", label: "技能", icon: "layers" },
+  { id: "bots", label: "助理", icon: "assistant" },
+  { id: "about", label: "关于", icon: "info" },
 ]
 const label = (id: SectionId) =>
   id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
@@ -241,24 +241,6 @@ function Segmented<T extends string>(props: {
   )
 }
 
-function Tile(props: { tint: string; children: JSX.Element }) {
-  return (
-    <View
-      style={{
-        width: 30,
-        height: 30,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 9,
-        backgroundColor: props.tint,
-      }}
-    >
-      {props.children}
-    </View>
-  )
-}
-
 function Initials(props: { size: number; name?: string }) {
   return (
     <KitAvatar sizePx={props.size} fontPx={Math.round(props.size * 0.36)}>
@@ -315,12 +297,6 @@ function Meter(props: { value: number }) {
   return <Track value={props.value} height={6} />
 }
 
-function PinMeter(props: { value: () => number }) {
-  // Kit Track 只吃静态 number：以当前值作 key，值变时重挂、挂载时读到的就是最新值。
-  const v = props.value()
-  return <Track value={v} height={6} />
-}
-
 /** 分节派发：`when` 里直接读 `props.id`，切分组时才**挂载**那一节的组件
  *  （`switch (id)` 会在挂载时定死，2026-10-27 前设置左栏点了不换内容就是这个原因）。 */
 export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
@@ -365,20 +341,14 @@ export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
 
 /** 设置各组的分节体：都收 `props`（访问器版），挂载后再改偏好也会跟着走。 */
 function AccountSection(props: SettingsProps) {
-    // 名字优先取已登录账户，缺省回落本机 prefs；邮箱优先取真实会话，未登录回落本地占位。
-    const editing = signal(false)
-    const draft = signal("")
+    // 名字优先取已登录账户，缺省回落本机 prefs。名字与邮箱不在设置页里改（账户信息
+    // 以登录账户为准），这里只做展示。
     const acc = () => liveAccount()
     const displayName = () => acc()?.name?.trim() || props.prefs().userName
     const accountSub = () => {
       const e = acc()?.email?.trim()
       if (e) return e
       return acc()?.authenticated ? "已登录账户" : `${USER.email} · 本机账户`
-    }
-    const emailValue = () => {
-      const e = acc()?.email?.trim()
-      if (e) return e
-      return acc()?.authenticated ? "已登录" : `${USER.email} · 未登录`
     }
     const planId = () => effectivePlanFromStatus(props.billingStatus?.())
     const activeTier = () => TIERS.find((t) => t.id === planId()) ?? TIERS[0]!
@@ -405,16 +375,14 @@ function AccountSection(props: SettingsProps) {
       if (st) return `24 小时已创建 ${st.daily_tasks_used} 个任务 · 不限次`
       return "查看 24 小时任务配额与近 30 天模型用量"
     }
-    const startEdit = () => {
-      draft.set(props.prefs().userName)
-      editing.set(true)
-    }
-    const save = () => {
-      const next = draft().trim()
-      if (next) props.setPref("userName", next)
-      editing.set(false)
-    }
     const pins = () => props.bots().filter((b) => b.pinned).length
+    const pinLimit = () => pinLimitFor(planId() === "free")
+    const quotaRatio = () => {
+      const st = props.billingStatus?.()
+      const limit = st?.daily_tasks_limit
+      if (limit == null || limit <= 0) return 0
+      return Math.min(1, Math.max(0, (st?.daily_tasks_used ?? 0) / limit))
+    }
     return (
       <>
         <View style={{ flexDirection: "column", alignItems: "center", paddingBottom: 8, paddingTop: 8 }}>
@@ -424,45 +392,6 @@ function AccountSection(props: SettingsProps) {
           </Text>
           <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{accountSub()}</Text>
         </View>
-        <Group title="个人资料">
-          <Row
-            divider={false}
-            title="名字"
-            sub={editing() ? undefined : "左上角与主页问候用的名字"}
-            right={
-              <If
-                when={!editing()}
-                else={
-                  <View style={{ flexDirection: "row", gap: 6 }}>
-                    <StyledButton label="取消" variant={4} size="sm" onPress={() => editing.set(false)} />
-                    <StyledButton label="保存" variant={0} size="sm" onPress={save} />
-                  </View>
-                }
-              >
-                <StyledButton label="修改" variant={2} size="sm" onPress={startEdit} />
-              </If>
-            }
-            below={
-              <If when={editing()}>
-                <Below>
-                  <KitInput
-                    value={() => draft()}
-                    onChange={(next) => draft.set(next)}
-                    placeholder="你的名字"
-                  />
-                </Below>
-              </If>
-            }
-          />
-          <Row
-            title="邮箱"
-            right={
-              <Text style={{ numberOfLines: 1, fontSize: 15, color: "rgba(0,0,0,0.5)" }}>
-                {emailValue()}
-              </Text>
-            }
-          />
-        </Group>
         <Group title="套餐">
           <Row
             divider={false}
@@ -501,28 +430,34 @@ function AccountSection(props: SettingsProps) {
                 onPress={() => (props.onQuota ? props.onQuota() : openBillingCheckout())}
               />
             }
+            below={
+              <If when={props.billingStatus?.()?.daily_tasks_limit != null}>
+                <Below>
+                  <Track
+                    value={quotaRatio()}
+                    height={6}
+                    color={quotaRatio() >= 0.9 ? "warning" : "accent"}
+                  />
+                </Below>
+              </If>
+            }
           />
           <Row
             title="助理"
-            sub="已招募"
+            sub={`最多 ${MAX_BOTS} 个`}
             right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                {props.bots().length} 个
+                {props.bots().length} / {MAX_BOTS} 个
               </Text>
             }
           />
           <Row
             title="置顶位"
-            sub={`最多 ${MAX_PINS} 个`}
+            sub={planId() === "free" ? `免费版最多 ${PIN_LIMIT_FREE} 个` : `最多 ${MAX_PINS} 个`}
             right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                {pins()} / {MAX_PINS}
+                {pins()} / {pinLimit()}
               </Text>
-            }
-            below={
-              <Below>
-                <PinMeter value={() => pins() / MAX_PINS} />
-              </Below>
             }
           />
         </Group>
@@ -605,48 +540,6 @@ function GeneralSection(props: SettingsProps) {
             }
           />
         </Group>
-        <Group
-          title="语言与地区"
-        >
-          <Row
-            divider={false}
-            title="界面语言"
-            right={
-              <Select
-                secondary
-                width={130}
-                panelWidth={160}
-                sections={selectFlat([
-                  { id: "zh-CN", label: "简体中文" },
-                  { id: "zh-TW", label: "繁體中文" },
-                  { id: "en-US", label: "English" },
-                  { id: "ja-JP", label: "日本語" },
-                ])}
-                selected={() => new Set([props.prefs().language ?? "zh-CN"])}
-                onToggle={(id) => props.setPref("language", id)}
-              />
-            }
-          />
-          <Row
-            title="时区"
-            right={
-              <Select
-                secondary
-                width={170}
-                panelWidth={210}
-                sections={selectFlat([
-                  { id: "system", label: "系统时区 (UTC+8)" },
-                  { id: "UTC", label: "UTC (UTC+0)" },
-                  { id: "America/New_York", label: "纽约 (UTC-5)" },
-                  { id: "Europe/London", label: "伦敦 (UTC+0)" },
-                  { id: "Asia/Tokyo", label: "东京 (UTC+9)" },
-                ])}
-                selected={() => new Set([props.prefs().timeZone ?? "system"])}
-                onToggle={(id) => props.setPref("timeZone", id)}
-              />
-            }
-          />
-        </Group>
         <Group title="帮助">
           <Row
             divider={false}
@@ -693,52 +586,120 @@ function ResetGroup(props: { onResetAll: () => void }) {
   )
 }
 
-function NotificationsSection(props: SettingsProps) {
+/** 通知分节的偏好真源在 CLI 的 `[proactive]`：本页只读写，弹不弹、何时弹
+ *  都由 CLI（免打扰 / 频率）与宿主（审批 / 任务通知）执行。`quiet_hours`
+ *  在 CLI 里按 UTC 整点小时存，这里按本机时区换算后展示。 */
+const QUIET_START_HOURS = ["20:00", "21:00", "22:00", "23:00"] as const
+const QUIET_END_HOURS = ["06:00", "07:00", "08:00", "09:00"] as const
 
+function hourOf(hhmm: string): number {
+  return Number.parseInt(hhmm.slice(0, 2), 10) || 0
+}
+
+function hhmmOf(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`
+}
+
+/** 本机与 UTC 的整点差（东八区 = 8）。 */
+function utcOffsetHours(): number {
+  return -new Date().getTimezoneOffset() / 60
+}
+
+function toLocalHour(utc: number): number {
+  return (((utc + utcOffsetHours()) % 24) + 24) % 24
+}
+
+function toUtcHour(local: number): number {
+  return (((local - utcOffsetHours()) % 24) + 24) % 24
+}
+
+interface NotifySettingsView {
+  notify_approvals?: boolean
+  notify_tasks?: boolean
+  quiet_hours?: { start: number; end: number } | null
+}
+
+function NotificationsSection(props: SettingsProps) {
+    const needs = signal(true)
+    const done = signal(true)
+    const quiet = signal(false)
+    const quietStart = signal("22:00")
+    const quietEnd = signal("07:00")
+    const notice = signal("")
+    const apply = (d: NotifySettingsView) => {
+      if (typeof d.notify_approvals === "boolean") needs.set(d.notify_approvals)
+      if (typeof d.notify_tasks === "boolean") done.set(d.notify_tasks)
+      const q = d.quiet_hours
+      quiet.set(!!q)
+      if (q) {
+        quietStart.set(hhmmOf(toLocalHour(q.start)))
+        quietEnd.set(hhmmOf(toLocalHour(q.end)))
+      }
+    }
+    const save = (patch: Record<string, unknown>) => {
+      void settingsCall("notifications.settings.save", patch).then((r) => {
+        if (!r.ok || !r.data || typeof r.data !== "object") {
+          notice.set(r.error || "保存通知设置失败")
+          return
+        }
+        notice.set("")
+        apply(r.data as NotifySettingsView)
+      })
+    }
+    const saveQuiet = (start: string, end: string, enabled: boolean) => {
+      save({
+        quiet_hours: enabled
+          ? { start: toUtcHour(hourOf(start)), end: toUtcHour(hourOf(end)) }
+          : null,
+      })
+    }
+    effect(() => {
+      void bridgeReady()
+    })
+    effect(() => {
+      void settingsCall("notifications.settings").then((r) => {
+        if (!r.ok || !r.data || typeof r.data !== "object") {
+          notice.set(r.error || "读取通知设置失败")
+          return
+        }
+        apply(r.data as NotifySettingsView)
+      })
+    })
     return (
       <>
+        <If when={!!notice()}>
+          <Text style={{ paddingHorizontal: 4, fontSize: 12, lineHeight: 17, color: "#B45309" }}>
+            {notice()}
+          </Text>
+        </If>
         <Group
           title="在这些时候通知我"
         >
           <Row
             divider={false}
             title="有助理需要我"
-            sub="登录、审批和提问"
+            sub="审批与提问：关闭后只在应用内提醒"
             right={
               <Switch
-                checked={() => props.prefs().notifyNeeds}
-                onChange={(v) => props.setPref("notifyNeeds", v)}
+                checked={() => needs()}
+                onChange={(v) => {
+                  needs.set(v)
+                  save({ notify_approvals: v })
+                }}
                 />
             }
           />
           <Row
             title="任务完成"
-            sub="附上简要结果说明"
+            sub="完成、失败与中断：关闭后只在应用内提醒"
             right={
               <Switch
-                checked={() => props.prefs().notifyDone}
-                onChange={(v) => props.setPref("notifyDone", v)}
+                checked={() => done()}
+                onChange={(v) => {
+                  done.set(v)
+                  save({ notify_tasks: v })
+                }}
                 />
-            }
-          />
-        </Group>
-        <Group title="每日汇总">
-          <Row
-            divider={false}
-            title="把助理当天做的事合并成一条消息"
-            below={
-              <Below>
-                <Segmented
-                  value={props.prefs().digest}
-                  onChange={(v) => props.setPref("digest", v)}
-                  options={[
-                    ["off", "关闭"],
-                    ["8am", "8:00"],
-                    ["12pm", "12:00"],
-                    ["6pm", "18:00"],
-                  ]}
-                />
-              </Below>
             }
           />
         </Group>
@@ -746,11 +707,18 @@ function NotificationsSection(props: SettingsProps) {
           <Row
             divider={false}
             title="免打扰时段"
-            sub={`${props.prefs().quietStart} – ${props.prefs().quietEnd}。助理照常干活，只是不打扰你。`}
+            sub={
+              quiet()
+                ? `${quietStart()} – ${quietEnd()}。助理照常干活，只是不弹新建议通知。`
+                : "开着时新建议只累积，窗口结束后再通知"
+            }
             right={
               <Switch
-                checked={() => props.prefs().quietHours}
-                onChange={(v) => props.setPref("quietHours", v)}
+                checked={() => quiet()}
+                onChange={(v) => {
+                  quiet.set(v)
+                  saveQuiet(quietStart(), quietEnd(), v)
+                }}
                 />
             }
             below={
@@ -758,25 +726,21 @@ function NotificationsSection(props: SettingsProps) {
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                   <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>从</Text>
                   <Segmented
-                    value={props.prefs().quietStart}
-                    onChange={(v) => props.setPref("quietStart", v)}
-                    options={[
-                      ["20:00", "20:00"],
-                      ["21:00", "21:00"],
-                      ["22:00", "22:00"],
-                      ["23:00", "23:00"],
-                    ]}
+                    value={quietStart()}
+                    onChange={(v) => {
+                      quietStart.set(v)
+                      saveQuiet(v, quietEnd(), quiet())
+                    }}
+                    options={QUIET_START_HOURS.map((h) => [h, h] as [string, string])}
                   />
                   <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>到</Text>
                   <Segmented
-                    value={props.prefs().quietEnd}
-                    onChange={(v) => props.setPref("quietEnd", v)}
-                    options={[
-                      ["06:00", "6:00"],
-                      ["07:00", "7:00"],
-                      ["08:00", "8:00"],
-                      ["09:00", "9:00"],
-                    ]}
+                    value={quietEnd()}
+                    onChange={(v) => {
+                      quietEnd.set(v)
+                      saveQuiet(quietStart(), v, quiet())
+                    }}
+                    options={QUIET_END_HOURS.map((h) => [h, h.slice(0, 1) + h.slice(2)] as [string, string])}
                   />
                 </View>
               </Below>
@@ -1028,6 +992,7 @@ function AppsSection(props: SettingsProps) {
 
 function BotsSection(props: SettingsProps) {
     const pinCount = () => props.bots().filter((b) => b.pinned).length
+    const pinLimit = () => pinLimitFor(effectivePlanFromStatus(props.billingStatus?.()) === "free")
     const renamingId = signal<string | null>(null)
     const draft = signal("")
     const deletingId = signal<string | null>(null)
@@ -1066,7 +1031,7 @@ function BotsSection(props: SettingsProps) {
           title={`你的助理 · ${props.bots().length}`}
         >
           {props.bots().map((b, i) => {
-            const full = !b.pinned && pinCount() >= MAX_PINS
+            const full = !b.pinned && pinCount() >= pinLimit()
             return (
               <Row
                 divider={i === 0 ? false : undefined}
@@ -1761,8 +1726,6 @@ function summary(id: SectionId, p: SettingsProps) {
   if (id === "permissions") return "应用、设备与共享规则"
   if (id === "diagnostics") return "服务、Relay 与授权状态"
   if (id === "bots") return `已置顶 ${p.bots().filter((b) => b.pinned).length} 个`
-  if (id === "notifications")
-    return p.prefs().notifyNeeds || p.prefs().notifyDone ? "开" : "关"
   if (id === "about") return `v${APP_VERSION}`
   if (id === "approvals") {
     const mode = p.prefs().approvalEmail
@@ -1778,6 +1741,8 @@ function summary(id: SectionId, p: SettingsProps) {
 // Modal 的 ESC。
 export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
   const sec = signal<SectionId>("general")
+  const planTitle = () =>
+    (TIERS.find((t) => t.id === effectivePlanFromStatus(props.billingStatus?.())) ?? TIERS[0]!).title
 
   return (
     <View
@@ -1831,12 +1796,12 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                 {props.prefs().userName}
               </Text>
               <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                Pro 套餐
+                {`${planTitle()} 套餐`}
               </Text>
             </View>
           </View>
           <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ gap: 3, paddingBottom: 8 }}>
-            {SECTIONS.map(({ id, label, tint, icon }) => (
+            {SECTIONS.map(({ id, label, icon }) => (
               <View
                 onPress={() => sec.set(id)}
                 role="button"
@@ -1854,9 +1819,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                 activeStyle={NAV_ACTIVE}
                 focusStyle={{ boxShadow: FOCUS_RING }}
               >
-                <Tile tint={tint}>
-                  <Icons name={icon} size={16} strokeWidth={2} color="#fff" />
-                </Tile>
+                <SoftIcon name={icon} size={30} />
                 <Text
                   style={{
                     fontSize: 14.5,
@@ -2000,15 +1963,11 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
       </View>
       <View style={{ marginTop: 24 }}>
         <Group>
-          {SECTIONS.map(({ id, label, tint, icon }, i) => (
+          {SECTIONS.map(({ id, label, icon }, i) => (
             <Row
               divider={i === 0 ? false : undefined}
               onClick={() => props.onOpen(id)}
-              icon={
-                <Tile tint={tint}>
-                  <Icons name={icon} size={16} strokeWidth={2} color="#fff" />
-                </Tile>
-              }
+              icon={<SoftIcon name={icon} size={30} />}
               title={label}
               right={
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

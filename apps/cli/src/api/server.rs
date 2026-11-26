@@ -297,7 +297,10 @@ impl Server {
                 post(a2ui_renderer_event_handler),
             )
             .route("/v1/chat/messages", get(chat_messages_handler))
-            .route("/v1/chat/messages/delete", post(chat_messages_delete_handler))
+            .route(
+                "/v1/chat/messages/delete",
+                post(chat_messages_delete_handler),
+            )
             .route("/v1/chat/compact", post(chat_compact_handler))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
@@ -317,6 +320,10 @@ impl Server {
             .route("/v1/suggest/decide", post(suggest_decide))
             .route("/v1/notifications/pending", get(notifications_pending))
             .route("/v1/notifications/ack", post(notifications_ack))
+            .route(
+                "/v1/notifications/settings",
+                get(notifications_settings).post(notifications_settings_save),
+            )
             .route("/v1/federation/send", post(federation_send))
             .route("/v1/federation/inbox", get(federation_inbox))
             .route("/v1/federation/deliver", post(federation_deliver))
@@ -373,6 +380,7 @@ impl Server {
                 "/v1/agent/workspace",
                 get(agent_workspace_get).post(agent_workspace_set),
             )
+            .route("/v1/agent/workspace/files", get(agent_workspace_files))
             .route("/v1/memory/list", get(memory_list))
             .route("/v1/memory/create", post(memory_create))
             .route("/v1/memory/update", post(memory_update))
@@ -2865,7 +2873,10 @@ async fn schedules_save(
     } else {
         None
     };
-    let req_id = req.id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let req_id = req
+        .id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let req_bot = req
         .bot_id
         .map(|s| s.trim().to_string())
@@ -2950,7 +2961,10 @@ async fn schedules_toggle(
     item.enabled = enabled;
     item.updated_at = now_ms;
     item.next_run_at = if enabled {
-        Some(crate::runtime::scheduler::next_fire_ms(&item.cron_expr, now_ms).map_err(bad_request)?)
+        Some(
+            crate::runtime::scheduler::next_fire_ms(&item.cron_expr, now_ms)
+                .map_err(bad_request)?,
+        )
     } else {
         None
     };
@@ -3311,7 +3325,13 @@ async fn usage_daily(
     let context = db({
         let rt = Arc::clone(&st.runtime);
         let bot_for_ctx = bot.clone();
-        move || Ok(crate::runtime::chat::build_context_snapshot(&rt, bot_for_ctx.as_deref(), &ctx_rows))
+        move || {
+            Ok(crate::runtime::chat::build_context_snapshot(
+                &rt,
+                bot_for_ctx.as_deref(),
+                &ctx_rows,
+            ))
+        }
     })
     .await?;
     api_ok(serde_json::json!({ "days": days, "bot": bot, "daily": rows, "context": context }))
@@ -3568,7 +3588,7 @@ async fn suggest_list(
     // merge_digest 是展示策略（同 source 是否合并渲染）——CLI 只把开关
     // 交给 UI，UI 层按它渲染（铁律 1：UI 不判定，但渲染形态归 UI）。
     api_ok(serde_json::json!({
-        "merge_digest": st.runtime.config.proactive.merge_digest,
+        "merge_digest": st.runtime.notification_settings().merge_digest,
         "suggestions": list,
     }))
 }
@@ -3591,7 +3611,83 @@ async fn notifications_pending(
         move || store.pending_notifications(limit)
     })
     .await?;
-    api_ok(serde_json::json!({ "notifications": list }))
+    // 宿主做快照差分时用这两项决定弹不弹审批 / 任务通知（设置页可改，
+    // 判定点仍由 CLI 下发，宿主不自己拍）。
+    let prefs = st.runtime.notification_settings();
+    api_ok(serde_json::json!({
+        "notifications": list,
+        "prefs": {
+            "notify_approvals": prefs.notify_approvals,
+            "notify_tasks": prefs.notify_tasks,
+        },
+    }))
+}
+
+/// `notifications.settings` 的响应形状（原生专用）。
+fn notification_settings_view(s: &crate::config::NotificationSettings) -> serde_json::Value {
+    serde_json::json!({
+        "notify_approvals": s.notify_approvals,
+        "notify_tasks": s.notify_tasks,
+        "merge_digest": s.merge_digest,
+        "quiet_hours": s
+            .quiet_hours
+            .map(|(start, end)| serde_json::json!({ "start": start, "end": end })),
+    })
+}
+
+/// `GET /v1/notifications/settings`：设置页「通知」分节的真实值。
+async fn notifications_settings(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(notification_settings_view(
+        &st.runtime.notification_settings(),
+    ))
+}
+
+#[derive(serde::Deserialize)]
+struct NotificationSettingsBody {
+    notify_approvals: Option<bool>,
+    notify_tasks: Option<bool>,
+    merge_digest: Option<bool>,
+    /// 缺省 = 不改；`null` = 关闭免打扰；`{ start, end }` = UTC 整点小时窗口。
+    quiet_hours: Option<serde_json::Value>,
+}
+
+/// `POST /v1/notifications/settings`：写 `config.toml` 的 `[proactive]` 并
+/// 即时生效（与 `policy.mode` 同纪律：先落盘成功，再换运行时句柄）。
+async fn notifications_settings_save(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<NotificationSettingsBody>,
+) -> ApiResult {
+    let mut next = st.runtime.notification_settings();
+    if let Some(v) = req.notify_approvals {
+        next.notify_approvals = v;
+    }
+    if let Some(v) = req.notify_tasks {
+        next.notify_tasks = v;
+    }
+    if let Some(v) = req.merge_digest {
+        next.merge_digest = v;
+    }
+    match req.quiet_hours {
+        None => {}
+        Some(serde_json::Value::Null) => next.quiet_hours = None,
+        Some(v) => match (v["start"].as_u64(), v["end"].as_u64()) {
+            (Some(start), Some(end)) if start <= 23 && end <= 23 => {
+                next.quiet_hours = Some((start as u8, end as u8));
+            }
+            _ => {
+                return Err(err_json(
+                    StatusCode::BAD_REQUEST,
+                    "bad_quiet_hours",
+                    "quiet_hours 需要 { start, end }，且是 0–23 的 UTC 整点小时",
+                ));
+            }
+        },
+    }
+    crate::config::Config::save_notification_settings(&st.runtime.config.data_dir, &next)
+        .map_err(bad_request)?;
+    st.runtime.set_notification_settings(next);
+    api_ok(notification_settings_view(&next))
 }
 
 #[derive(serde::Deserialize)]
@@ -4188,6 +4284,179 @@ async fn agent_workspace_get(
         "effective_work_dir": effective_work_dir,
         "default_work_dir": default_work_dir,
         "is_custom": bound.is_some(),
+    }))
+}
+
+#[derive(Deserialize)]
+struct AgentWorkspaceFilesQuery {
+    #[serde(default)]
+    bot: Option<String>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct WorkspaceFileEntry {
+    path: String,
+    name: String,
+    kind: &'static str,
+}
+
+fn should_skip_workspace_entry(name: &str) -> bool {
+    matches!(
+        name,
+        ".git"
+            | "node_modules"
+            | "target"
+            | "dist"
+            | "build"
+            | ".next"
+            | ".nuxt"
+            | ".venv"
+            | "__pycache__"
+            | ".idea"
+            | ".vscode"
+            | ".cache"
+            | ".nsh"
+            | ".DS_Store"
+    )
+}
+
+fn collect_workspace_files(
+    root: &std::path::Path,
+    query: &str,
+    limit: usize,
+) -> Vec<WorkspaceFileEntry> {
+    const MAX_DEPTH: usize = 4;
+    const MAX_VISITED: usize = 1200;
+
+    if !root.is_dir() || limit == 0 {
+        return Vec::new();
+    }
+
+    let q_lower = query.trim().to_lowercase();
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back((root.to_path_buf(), String::new(), 0usize));
+
+    let mut visited = 0usize;
+    let mut scored: Vec<(u8, String, WorkspaceFileEntry)> = Vec::new();
+
+    while let Some((dir, rel_prefix, depth)) = queue.pop_front() {
+        if depth >= MAX_DEPTH || visited >= MAX_VISITED {
+            break;
+        }
+        let Ok(read_dir) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut children: Vec<_> = read_dir.flatten().collect();
+        children.sort_by_key(|e| e.file_name());
+
+        for entry in children {
+            if visited >= MAX_VISITED {
+                break;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.is_empty() || should_skip_workspace_entry(&name) {
+                continue;
+            }
+            visited += 1;
+            let is_dir = ft.is_dir();
+            let is_file = ft.is_file();
+            if !is_dir && !is_file {
+                continue;
+            }
+            let rel_path = if rel_prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+
+            if is_dir && depth + 1 < MAX_DEPTH {
+                queue.push_back((entry.path(), rel_path.clone(), depth + 1));
+            }
+
+            let rank = if q_lower.is_empty() {
+                if is_dir {
+                    0
+                } else {
+                    1
+                }
+            } else {
+                let name_lower = name.to_lowercase();
+                let path_lower = rel_path.to_lowercase();
+                if name_lower == q_lower {
+                    0
+                } else if name_lower.starts_with(&q_lower) {
+                    1
+                } else if name_lower.contains(&q_lower) {
+                    2
+                } else if path_lower.contains(&q_lower) {
+                    3
+                } else {
+                    continue;
+                }
+            };
+
+            scored.push((
+                rank,
+                rel_path.to_lowercase(),
+                WorkspaceFileEntry {
+                    path: rel_path,
+                    name,
+                    kind: if is_dir { "dir" } else { "file" },
+                },
+            ));
+        }
+    }
+
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, item)| item)
+        .collect()
+}
+
+/// `GET /v1/agent/workspace/files?bot=<id>&q=<query>&limit=<n>` —— 列出助理当前工作区的目录与文件（供输入框 `@` 补全）。
+async fn agent_workspace_files(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<AgentWorkspaceFilesQuery>,
+) -> ApiResult {
+    let bot = q
+        .bot
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+        .to_string();
+    let query = q.q.unwrap_or_default();
+    let limit = q.limit.unwrap_or(50).clamp(1, 100);
+    let bound = db({
+        let rt = Arc::clone(&st.runtime);
+        let bot = bot.clone();
+        move || rt.agent_work_dir(&bot)
+    })
+    .await?;
+    let effective_work_dir =
+        bound.unwrap_or_else(|| absolute_path_string(&st.runtime.config.work_dir));
+    let root = std::path::PathBuf::from(&effective_work_dir);
+    let entries =
+        tokio::task::spawn_blocking(move || collect_workspace_files(&root, &query, limit))
+            .await
+            .map_err(|e| internal(Error::store(format!("后台线程失败：{e}"))))?;
+    api_ok(serde_json::json!({
+        "bot": bot,
+        "work_dir": effective_work_dir,
+        "entries": entries,
     }))
 }
 
@@ -6206,7 +6475,8 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/sync/terminal/stream   （任务终态 SSE 推流，桌面桥长连接）
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
-//   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
+//   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用；pending 附带宿主用的 prefs）
+//   GET  /v1/notifications/settings   POST /v1/notifications/settings   （原生专用；写 config.toml [proactive]）
 //   GET  /v1/usage
 //   GET  /v1/usage/daily   （按本地自然日聚合；bot=<id> 过滤单个助理）
 //   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
@@ -6235,6 +6505,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
 //   GET  /v1/agent/workspace?bot=<id>   POST /v1/agent/workspace { bot, work_dir }   （助理工作区，POST 原生专用）
+//   GET  /v1/agent/workspace/files?bot=<id>&q=<q>&limit=<n>   （工作区目录与文件检索，供输入框 @ 提及）
 //   GET  /v1/memory/list | POST /v1/memory/migrate   （长期记忆视图与显式迁移，右侧面板「记忆」页）
 //   POST /v1/memory/create | /v1/memory/update | /v1/memory/delete
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）

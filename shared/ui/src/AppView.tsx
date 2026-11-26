@@ -1333,6 +1333,16 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
   const rename = (id: string, name: string) =>
     update(id, (b) => ({ ...b, name: name.trim() || b.name }))
 
+  const updateBot = (id: string, patch: { name: string; desc: string; look: Look }) => {
+    update(id, (b) => ({
+      ...b,
+      name: patch.name.trim() || b.name,
+      desc: patch.desc.trim(),
+      ...patch.look,
+    }))
+    persistBotsNow()
+  }
+
   /** 删除单个助理的一条或多条消息：立刻更新本地列表并落盘，同时把有 feed seq 的行同步删掉。 */
   const deleteMessages = (botId: string, msgIds: string[]) => {
     if (!botId || msgIds.length === 0) return
@@ -1810,7 +1820,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
         onCreateGroup={openCreateGroup}
         onSettings={() => openDialog("settings")}
         onUpgrade={() => openDialog("upgrade")}
-        onQuota={() => openDialog("quota")}
+        billingStatus={billingStatus}
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}
@@ -1870,6 +1880,10 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
           enterToSend={() => prefs().enterToSend}
           actions={actions}
           onDeleteMessages={(ids) => deleteMessages(activeId(), ids)}
+          onUpdateBot={(patch) => {
+            const cur = bot()
+            if (cur) updateBot(cur.id, patch)
+          }}
           onBack={openList}
           onSend={(text) => {
             if (onboarded() === false) {

@@ -33,6 +33,7 @@ import { sleep, useIsDesktop } from "../lib"
 import { fontScale } from "../theme"
 import { StyledButton, T } from "../../../components/src/kit/kit"
 import { CreateAssistantCard } from "../../../components/src/kit/kit-create-assistant"
+import { ConnectAppsCard } from "../../../components/src/kit/kit-subscription-hub"
 import { LoginCard, type LoginCardProvider } from "../../../components/src/kit/kit-login-card"
 import { CategoryPicker, type CategoryOption } from "../../../components/src/kit/kit-category-picker"
 import { FlameBurn } from "../../../components/src/kit/kit-dissolve"
@@ -51,6 +52,7 @@ import { AppTile } from "./Avatar"
 import { TypingBubble } from "./Messages"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import NewBotDialog from "./NewBotDialog"
+import { PlanStampCard } from "./PlanStampCard"
 import { ResponsiveWidgetCard } from "./ResponsiveCard"
 import {
   DEFAULT_APPS,
@@ -970,139 +972,30 @@ export default function Onboarding(props: {
         </If>
 
         <If when={stepHasCard(1)}>
-          <StepCard maxWidth={580}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                连接你的应用
-              </Text>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <KitInput
-                value={() => appQuery()}
-                onChange={(v: string) => appQuery.set(v)}
-                placeholder="搜索应用、MCP 或技能…"
-              />
-              <CategoryPicker
-                options={appCategoryChips}
-                value={appCategory}
-                onChange={(next) => appCategory.set(next)}
-              />
-            </View>
-
-            <If when={filteredApps().length === 0}>
-                <View
-                  style={{
-                    alignItems: "center",
-                    gap: 4,
-                    paddingVertical: 28,
-                    paddingHorizontal: 12,
-                    borderRadius: 14,
-                    backgroundColor: "#FAFAF8",
+          <CardReveal>
+            <ResponsiveWidgetCard
+              paddingLeft={8}
+              paddingTop={4}
+              paddingBottom={8}
+              cornerRadius={32}
+              render={(size) => (
+                <ConnectAppsCard
+                  size={size}
+                  title="连接你的应用"
+                  actionLabel="连接应用"
+                  onAction={() => {
+                    if (apps().length === 0) apps.set(DEFAULT_APPS)
+                    goStep(2)
                   }}
-                >
-                  <Icons name="search" size={18} color="rgba(0,0,0,0.3)" />
-                  <Text style={{ fontSize: 13, fontWeight: "600", color: "rgba(0,0,0,0.65)" }}>
-                    没有找到匹配的应用
-                  </Text>
-                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                    试试换个关键词或切换分类
-                  </Text>
-                </View>
-            </If>
-            <If when={filteredApps().length > 0}>
-            <List
-              each={filteredApps()}
-              keyExtractor={(id) => id}
-              estimatedItemSize={52}
-              scrollbar={false}
-              style={{ height: Math.min(300, Math.max(180, Math.round(windowSize().height * 0.38))) }}
-              contentStyle={{ gap: 8, paddingVertical: 2 }}
-            >
-              {(id) => {
-                  const appId = id()
-                  const isConn = () => apps().includes(appId)
-                  return (
-                    <View
-                      onPress={() => toggleApp(appId)}
-                      role="button"
-                      accessibilityLabel={APPS[appId].name}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 12,
-                        borderRadius: 14,
-                        backgroundColor: isConn() ? "#FAFAF8" : "#fff",
-                        borderWidth: 1,
-                        borderColor: isConn() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.06)",
-                        paddingHorizontal: 14,
-                        paddingVertical: 10,
-                        ...MOTION_FEEDBACK,
-                      }}
-                      hoverStyle={{ backgroundColor: "#F7F7F6" }}
-                      activeStyle={{ transform: [{ scale: 0.99 }] }}
-                      focusStyle={{ boxShadow: FOCUS_RING }}
-                    >
-                      <AppTile app={appId} size={36} />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: "#050505" }}>
-                          {APPS[appId].name}
-                        </Text>
-                        <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                          {APP_SCOPES[appId]}
-                        </Text>
-                      </View>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 4,
-                          paddingHorizontal: 10,
-                          paddingVertical: 5,
-                          borderRadius: 999,
-                          backgroundColor: isConn() ? "#050505" : "transparent",
-                          borderWidth: isConn() ? 0 : 1,
-                          borderColor: "rgba(0,0,0,0.12)",
-                        }}
-                      >
-                        <If
-                          when={isConn()}
-                          else={
-                            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                              + 连接
-                            </Text>
-                          }
-                        >
-                          <>
-                            <Icons name="check" size={12} color="#fff" strokeWidth={2.4} />
-                            <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>已连接</Text>
-                          </>
-                        </If>
-                      </View>
-                    </View>
-                  )
-              }}
-            </List>
-            </If>
-
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
-              <StyledButton
-                label="跳过，不连应用"
-                variant={4}
-                size="sm"
-                onPress={() => {
-                  apps.set([])
-                  goStep(2)
-                }}
-              />
-              <StyledButton
-                label={() => (apps().length ? `使用 ${apps().length} 个应用继续` : "继续")}
-                variant={0}
-                size="md"
-                onPress={() => goStep(2)}
-              />
-            </View>
-          </StepCard>
+                  secondaryActionLabel="跳过，不连应用"
+                  onSecondaryAction={() => {
+                    apps.set([])
+                    goStep(2)
+                  }}
+                />
+              )}
+            />
+          </CardReveal>
         </If>
 
         <If when={step() > 1}>
@@ -1222,95 +1115,21 @@ export default function Onboarding(props: {
             <View
               style={{
                 display: "grid",
-                gridTemplateColumns: desktop() ? "repeat(2, 1fr)" : "1fr",
-                gap: 10,
+                gridTemplateColumns: desktop() ? "repeat(3, 1fr)" : "1fr",
+                gap: 12,
               }}
             >
-              {TIERS.map((t) => {
-                const isSel = () => selectedTierId() === t.id
-                const locked = () => !signIn() && t.id !== "free"
-                const price = () =>
-                  billingInterval() === "monthly"
-                    ? t.monthlyPrice
-                    : t.annualEquivalentMonthlyPrice
-                return (
-                  <View
-                    onPress={() => pickTier(t.id)}
-                    role="button"
-                    accessibilityLabel={`${t.title} 套餐`}
-                    style={{
-                      opacity: locked() ? 0.58 : 1,
-                      borderRadius: 16,
-                      backgroundColor: isSel() ? "#F8FBFF" : "#FAFAF8",
-                      borderWidth: isSel() ? 2 : 1,
-                      borderColor: isSel() ? "#0890ff" : "rgba(0,0,0,0.08)",
-                      padding: 14,
-                      gap: 8,
-                      ...MOTION_FEEDBACK,
-                    }}
-                    hoverStyle={{ borderColor: isSel() ? "#0890ff" : "rgba(0,0,0,0.18)" }}
-                    activeStyle={{ transform: [{ scale: 0.99 }] }}
-                    focusStyle={{ boxShadow: FOCUS_RING }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 16, fontWeight: "700", color: "#050505" }}>
-                        {t.title}
-                      </Text>
-                      {t.badge && (
-                        <View
-                          style={{
-                            paddingHorizontal: 8,
-                            paddingVertical: 2,
-                            borderRadius: 999,
-                            backgroundColor: t.recommended ? "#0890ff" : "rgba(0,0,0,0.06)",
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: "600",
-                              color: t.recommended ? "#fff" : "rgba(0,0,0,0.65)",
-                            }}
-                          >
-                            {t.badge}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    <View style={{ flexDirection: "row", alignItems: "baseline", gap: 2 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "600", color: "#050505" }}>US$</Text>
-                      <Text style={{ fontSize: 24, fontWeight: "700", letterSpacing: -0.6, color: "#050505" }}>
-                        {price()}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)" }}>/月</Text>
-                    </View>
-
-                    <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.55)" }}>
-                      {t.subtitle}
-                    </Text>
-
-                    <If when={locked()}>
-                      <Text style={{ fontSize: 11.5, fontWeight: "500", color: "#B42318" }}>
-                        需要登录
-                      </Text>
-                    </If>
-
-                    <View style={{ gap: 4, marginTop: 2 }}>
-                      {t.features.slice(0, 3).map((f) => (
-                        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-                          <View style={{ marginTop: 2 }}>
-                            <Icons name="check" size={12} color="#0890ff" strokeWidth={2.4} />
-                          </View>
-                          <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.65)" }}>
-                            {f}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                )
-              })}
+              {TIERS.map((t) => (
+                <PlanStampCard
+                  tier={t}
+                  billingInterval={billingInterval}
+                  selected={() => selectedTierId() === t.id}
+                  locked={() => !signIn() && t.id !== "free"}
+                  compact
+                  forceLight
+                  onPress={() => pickTier(t.id)}
+                />
+              ))}
             </View>
 
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>

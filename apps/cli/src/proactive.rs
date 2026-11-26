@@ -385,7 +385,15 @@ pub async fn run_cycle(rt: &Arc<Runtime>, sources: &[Box<dyn Source>]) -> Result
 /// 桌面只负责取 `GET /v1/notifications/pending` 并弹系统通知。
 fn publish_pending_notifications(rt: &Runtime, now_ms: i64) -> Result<()> {
     let cfg = &rt.config.proactive;
-    if in_quiet_hours(cfg, now_ms / 1000) {
+    // 免打扰窗口可在设置页改（运行时覆盖），其余频率配置仍来自 config.toml。
+    let prefs = rt.notification_settings();
+    if in_quiet_hours(
+        &ProactiveConfig {
+            quiet_hours: prefs.quiet_hours,
+            ..cfg.clone()
+        },
+        now_ms / 1000,
+    ) {
         return Ok(());
     }
     let recent = rt.store.recent_notification_count(now_ms - 3_600_000)?;
@@ -451,6 +459,7 @@ mod tests {
             max_notifications_per_hour: 5,
             merge_digest: true,
             mail_watch: vec![],
+            ..ProactiveConfig::default()
         };
         // 直接测判定函数的窗口逻辑（hour 由调用方给）。这里换算成秒。
         // 22..7 跨午夜：23 点在窗内，12 点不在。
@@ -530,6 +539,7 @@ mod tests {
             max_notifications_per_hour: 5,
             merge_digest: true,
             mail_watch: vec![],
+            ..ProactiveConfig::default()
         };
         let rt = runtime_with(base.clone());
         seed_suggestion(&rt, "s1");
@@ -575,6 +585,7 @@ mod tests {
             max_notifications_per_hour: 1,
             merge_digest: true,
             mail_watch: vec![],
+            ..ProactiveConfig::default()
         });
         seed_suggestion(&rt, "a");
         seed_suggestion(&rt, "b");

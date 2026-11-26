@@ -426,6 +426,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | `model.import.scan` / `apply` | 读取他工具配置中的密钥并写入 Keychain | 不经过 Policy | `NativeOnly`（`scan` 同样强制） |
 | `import.scan` / `apply` | 读取他 agent 的技能与 MCP 配置（含密钥），写本机技能软连接 / `mcp.json` | 不经过 Policy | `NativeOnly`（`scan` 同样强制；扫描结果不含密钥值） |
 | `model.profiles` | 读自己实例的模型建档（全局默认 + 各助理可指派的清单） | 不经过 Policy | 仅会话鉴权，**不要求**原生头（均不含密钥） |
+| `notifications.settings` | 读写审批 / 任务通知开关与免打扰窗口（改的是本机通知行为） | 不经过 Policy：只写 `config.toml [proactive]` 的四个通知键，不涉及审批、密钥或执行 | `NativeOnly`（读与写都强制） |
 | `browser.status` / `browser.sessions` | agent-browser 观察面只读事实（ADR-0029：装没装、活跃会话、最新帧路径） | 不经过 Policy（浏览器**操作**走 agent-browser MCP server，`mcp.call` R2 逐次审批）；帧只落本机 `data_dir`，不进日志与审计正文 | 仅会话鉴权，**不要求**原生头 |
 | `desktop.status` / `desktop.sessions` | agent-desktop 观察面只读事实（ADR-0029：装没装、macOS 辅助功能/屏幕录制权限、活跃目标与最新帧路径） | 不经过 Policy（桌面**操作**走 agent-desktop MCP server，`mcp.call` R2 逐次审批）；目标来自 MCP 客户层瞬时通报不落盘；帧只落本机 `data_dir` | 仅会话鉴权，**不要求**原生头 |
 | `federation.*` | 跨用户共享与投递 | **已下线**（ADR-0005）：不再对外共享，端点随代码清理移除 | — |

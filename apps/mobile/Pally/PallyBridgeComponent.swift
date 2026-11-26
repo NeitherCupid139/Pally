@@ -534,6 +534,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "im.scan.cancel": ("POST", "v1/im/scan/cancel"),
                 "browser.status": ("GET", "v1/browser/status"),
                 "desktop.status": ("GET", "v1/desktop/status"),
+                "notifications.settings": ("GET", "v1/notifications/settings"),
+                "notifications.settings.save": ("POST", "v1/notifications/settings"),
             ]
             var route = mapping[op]
             guard let (method, path) = route else {

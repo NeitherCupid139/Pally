@@ -258,17 +258,19 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 	),
 	"expense-card": () => {
 		const items = [
-			{ name: "午饭", amount: 35, category: "餐饮" },
-			{ name: "地铁", amount: 12, category: "通勤" },
-			{ name: "咖啡", amount: 28, category: "餐饮" },
+			{ name: "Travel", amount: 612, category: "travel" },
+			{ name: "Housing", amount: 423, category: "home" },
+			{ name: "Shopping", amount: 110, category: "shopping" },
+			{ name: "Work", amount: 38, category: "work" },
+			{ name: "Bills", amount: 26, category: "bills" },
+			{ name: "Deliveries", amount: 55, category: "delivery" },
+			{ name: "Dining", amount: 816, category: "dining" },
 		];
 		return (
-			<Variants
-				designs={[
-					{ label: "方案 A · 深色账本", render: (size) => <ExpenseCard size={size} title="今日支出" currency="¥" items={items} note="合计由界面累加" variant={1} /> },
-					{ label: "方案 B · 小票", render: (size) => <ExpenseCard size={size} title="今日支出" currency="¥" items={items} note="合计由界面累加" variant={2} /> },
-					{ label: "方案 C · 占比条", render: (size) => <ExpenseCard size={size} title="今日支出" currency="¥" items={items} note="合计由界面累加" variant={3} /> },
-				]}
+			<CardSizes
+				render={(size) => (
+					<ExpenseCard size={size} title="Expenses" currency="$" items={items} />
+				)}
 			/>
 		);
 	},

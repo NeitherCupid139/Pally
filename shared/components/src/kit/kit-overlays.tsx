@@ -73,13 +73,11 @@ function OverlayCard(props: {
 		<View
 			style={[
 				{
-					gap: space.x2,
 					width: cardWidth(),
 					maxWidth: "100%",
 					maxHeight: "100%",
 					minHeight: 0,
 					height: props.cover ? "100%" : undefined,
-					padding: props.padding ?? space.x6,
 					borderRadius: 24,
 					backgroundColor: T.surface,
 					boxShadow: TShadow.overlay,
@@ -87,7 +85,19 @@ function OverlayCard(props: {
 				enter.style,
 			]}
 		>
-			{props.children}
+			<View
+				style={{
+					flex: props.cover ? 1 : undefined,
+					flexShrink: 1,
+					minHeight: 0,
+					gap: space.x2,
+					padding: props.padding ?? space.x6,
+					borderRadius: 24,
+					overflow: "hidden",
+				}}
+			>
+				{props.children}
+			</View>
 		</View>
 	);
 }

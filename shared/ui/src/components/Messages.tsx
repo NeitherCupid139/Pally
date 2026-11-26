@@ -135,7 +135,7 @@ import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
 import { ResponsiveWidgetCard } from "./ResponsiveCard"
 import type { WidgetSize } from "../../../components/src/kit/kit-widget"
-import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
+import { ActionFan, ActionFanButton, type ActionFanAct, type ActionFanScrollSource, type ActionFanViewport } from "../../../components/src/kit/kit-action-node"
 import { BubbleTail, FloatingBubbleRow, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { INK_BODY, INK_MUTED, fontScale } from "../theme"
 
@@ -486,6 +486,8 @@ export function WorkingStatus(props: {
   reply: () => Extract<Message, { kind: "bot" }> | null
   bot: Bot | (() => Bot)
   actions: Actions
+  viewport?: () => ActionFanViewport | null
+  scrollSource?: ActionFanScrollSource
 }) {
   const enter = enterMotion(6, 240)
   const dropScale = createAnimatedValue(0.45)
@@ -569,7 +571,13 @@ export function WorkingStatus(props: {
               }}
             />
             <View style={{ width: "100%", opacity: bubbleOpacity, transform: [{ scale: bubbleScale }] }}>
-              <MessageView m={() => props.reply()!} bot={props.bot} a={props.actions} />
+              <MessageView
+                m={() => props.reply()!}
+                bot={props.bot}
+                a={props.actions}
+                viewport={props.viewport}
+                scrollSource={props.scrollSource}
+              />
             </View>
           </View>
         </If>
@@ -1955,6 +1963,10 @@ export function CardMessageView(props: {
   spotlight?: () => boolean
   /** 扇面展开态回传，外层行据此抬 zIndex。 */
   onFanOpenChange?: (open: boolean) => void
+  /** 会话可视区纵坐标区间（供 ActionFan 按视角决定落上角 / 落下角 / 隐藏）。 */
+  viewport?: () => ActionFanViewport | null
+  /** 会话滚动通知订阅（供 ActionFan 悬停时响应滚动重测）。 */
+  scrollSource?: ActionFanScrollSource
 }): JSX.Element {
   const m = props.m
   const reveal = createMetaReveal()
@@ -2051,6 +2063,8 @@ export function CardMessageView(props: {
                   <ResponsiveWidgetCard
                     resizable={resizable}
                     extraActs={extraActs}
+                    viewport={props.viewport}
+                    scrollSource={props.scrollSource}
                     onFanOpenChange={(open) => {
                       fanOpen.set(open)
                       props.onFanOpenChange?.(open)
@@ -2067,6 +2081,8 @@ export function CardMessageView(props: {
                   resizable={resizable}
                   showFan={weatherReady}
                   extraActs={extraActs}
+                  viewport={props.viewport}
+                  scrollSource={props.scrollSource}
                   onFanOpenChange={(open) => {
                     fanOpen.set(open)
                     props.onFanOpenChange?.(open)
@@ -2102,6 +2118,10 @@ export default function MessageView(props: {
   selected?: () => boolean
   /** 切换当前消息的勾选态。 */
   onToggleSelect?: (id: string) => void
+  /** 会话可视区纵坐标区间（供 ActionFan 按视角决定落上角 / 落下角 / 隐藏）。 */
+  viewport?: () => ActionFanViewport | null
+  /** 会话滚动通知订阅（供 ActionFan 悬停时响应滚动重测）。 */
+  scrollSource?: ActionFanScrollSource
 }): JSX.Element {
   // List 虚拟化会复用同一个 cell 并更新 m()；必须按 m().kind 响应式切换分支，
   // 绝不能在挂载时用 const kind = m().kind 静态 switch（会导致用户消息复用成助理气泡）。
@@ -2194,6 +2214,8 @@ export default function MessageView(props: {
           onJumpQuote={props.onJumpQuote}
           spotlight={focused}
           onFanOpenChange={(open) => fanOpen.set(open)}
+          viewport={props.viewport}
+          scrollSource={props.scrollSource}
         />
       </If>
       <If when={m().kind === "system"}>
@@ -2207,6 +2229,8 @@ export default function MessageView(props: {
           spotlight={focused}
           onFanOpenChange={(open) => fanOpen.set(open)}
           menuActions={menuActions}
+          viewport={props.viewport}
+          scrollSource={props.scrollSource}
         />
       </If>
       <If when={m().kind === "approval"}>
@@ -2228,6 +2252,8 @@ export default function MessageView(props: {
           onStartSelect={props.a.startSelect}
           spotlight={focused}
           onFanOpenChange={(open) => fanOpen.set(open)}
+          viewport={props.viewport}
+          scrollSource={props.scrollSource}
         />
       </If>
       <If when={m().kind === "card"}>
@@ -2239,6 +2265,8 @@ export default function MessageView(props: {
           onStartSelect={props.a.startSelect}
           spotlight={focused}
           onFanOpenChange={(open) => fanOpen.set(open)}
+          viewport={props.viewport}
+          scrollSource={props.scrollSource}
         />
       </If>
     </>
@@ -2315,6 +2343,8 @@ function UserView(props: {
   spotlight?: () => boolean
   /** 扇面展开态回传，外层行据此抬 zIndex。 */
   onFanOpenChange?: (open: boolean) => void
+  viewport?: () => ActionFanViewport | null
+  scrollSource?: ActionFanScrollSource
 }) {
   const reveal = createMetaReveal()
   const fanOpen = signal(false)
@@ -2368,6 +2398,8 @@ function UserView(props: {
             <ActionFan
               corner="tl"
               layout="fan"
+              viewport={props.viewport}
+              scrollSource={props.scrollSource}
               onOpenChange={(open) => {
                 fanOpen.set(open)
                 props.onFanOpenChange?.(open)
@@ -2642,6 +2674,8 @@ function BotView(props: {
   menuActions?: () => MessageMenuAction[]
   /** 扇面展开态回传，外层行据此抬 zIndex。 */
   onFanOpenChange?: (open: boolean) => void
+  viewport?: () => ActionFanViewport | null
+  scrollSource?: ActionFanScrollSource
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("bot", windowSize().width)
@@ -2764,6 +2798,8 @@ function BotView(props: {
             corner="tr"
             layout="fan"
             acts={botFanActs()}
+            viewport={props.viewport}
+            scrollSource={props.scrollSource}
             onOpenChange={(open) => {
               fanOpen.set(open)
               props.onFanOpenChange?.(open)

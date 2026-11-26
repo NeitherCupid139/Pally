@@ -14,7 +14,13 @@ export const CHOICES: AppId[] = ["mail", "calendar", "reminders"]
 export const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 export const STEPS = 6
 
-export type TierId = "free" | "plus" | "pro" | "ultra"
+export type TierId = "free" | "plus" | "pro"
+
+export interface StampCallout {
+  pos: "tl" | "bl" | "tr" | "br"
+  label: string
+  detail: string
+}
 
 export interface SubscriptionTier {
   id: TierId
@@ -27,9 +33,11 @@ export interface SubscriptionTier {
   subtitle: string
   featuresIntro: string
   features: string[]
+  /** 邮票放大详情四周的手写感标注（左上 / 左下 / 右上 / 右下）。 */
+  callouts: [StampCallout, StampCallout, StampCallout, StampCallout]
 }
 
-/** 四档订阅：Free（0）/ Plus（US$5）/ Pro（US$15，推荐）/ Ultra（US$40）。
+/** 三档订阅：Free（0）/ Plus（US$5）/ Pro（US$15，推荐）。
  *  年付按十个月计价（省两个月），`annualEquivalentMonthlyPrice` 是折回月价的整数。 */
 export const TIERS: SubscriptionTier[] = [
   {
@@ -46,6 +54,12 @@ export const TIERS: SubscriptionTier[] = [
       "本地优先，数据默认不出本机",
       "单设备使用，无需信用卡",
     ],
+    callouts: [
+      { pos: "tl", label: "每日智能问答", detail: "日常查资料、写文案随问随答" },
+      { pos: "bl", label: "本地优先隐私", detail: "密钥与正文默认不出本机" },
+      { pos: "tr", label: "提醒与便签整理", detail: "随手记事自动归类不遗漏" },
+      { pos: "br", label: "零门槛免费上手", detail: "无需绑卡，打开即可开始" },
+    ],
   },
   {
     id: "plus",
@@ -57,9 +71,15 @@ export const TIERS: SubscriptionTier[] = [
     featuresIntro: "Free 中的所有内容，以及：",
     features: [
       "5x 智能体使用量",
-      "Grok Chat 与语音速记",
+      "语音速记与流畅对话",
       "基础日历行程与待办事项自动规划",
       "跨设备同步与离线模式",
+    ],
+    callouts: [
+      { pos: "tl", label: "5 倍智能体用量", detail: "高频对话与工具调用更从容" },
+      { pos: "bl", label: "语音速记 & 对话", detail: "开口即记，自动转成清晰待办" },
+      { pos: "tr", label: "日程与待办规划", detail: "结合日历自动排期与提醒" },
+      { pos: "br", label: "跨设备同步可用", detail: "桌面与移动端无缝接力" },
     ],
   },
   {
@@ -73,27 +93,17 @@ export const TIERS: SubscriptionTier[] = [
     subtitle: "全能型日常与办公管家，深度邮件决策、日程调解与主动汇总",
     featuresIntro: "Plus 中的所有内容，以及：",
     features: [
-      "4x Plus 的智能体使用量",
-      "最新高级模型接入（Claude / GPT-4o / Grok）",
+      "20x 智能体使用量",
+      "最新旗舰大模型接入",
       "深度解析未读邮件并智能草稿拟写",
       "智能冲突日程调解与会议出行建议",
       "后台任务静默排队与本地审计跟踪",
     ],
-  },
-  {
-    id: "ultra",
-    title: "Ultra",
-    monthlyPrice: 40,
-    yearlyPrice: 400,
-    annualEquivalentMonthlyPrice: 33,
-    subtitle: "旗舰全能智能体，跨应用调度、多助理编排与全权桌面托管",
-    featuresIntro: "Pro 中的所有内容，以及：",
-    features: [
-      "8x Pro 的智能体使用量",
-      "最强大的深度思考与长思维链模型",
-      "跨系统应用协同与多助理编排",
-      "终端命令安全沙箱执行与全程审计",
-      "零保留隐私策略与确定性策略引擎",
+    callouts: [
+      { pos: "tl", label: "20 倍超大用量", detail: "重度办公与长任务不限速" },
+      { pos: "bl", label: "最新旗舰大模型", detail: "深度推理与复杂任务更稳准" },
+      { pos: "tr", label: "深度邮件与草稿", detail: "自动提炼重点并起草回复" },
+      { pos: "br", label: "日程调解 · 静默后台", detail: "多任务后台排队并全程可审计" },
     ],
   },
 ]

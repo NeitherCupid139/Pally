@@ -536,7 +536,9 @@ impl ToolRunner for GrepTool {
         let fixed_strings = b(&params, "fixed_strings").unwrap_or(false);
         let hidden = b(&params, "hidden").unwrap_or(false);
         let context = n(&params, "context").unwrap_or(0).min(5);
-        let max_matches = n(&params, "max_matches").unwrap_or(MAX_MATCHES).clamp(1, 500);
+        let max_matches = n(&params, "max_matches")
+            .unwrap_or(MAX_MATCHES)
+            .clamp(1, 500);
         let glob = s(&params, "glob").filter(|g| !g.trim().is_empty());
 
         let expr = if fixed_strings {
@@ -558,105 +560,108 @@ impl ToolRunner for GrepTool {
         let root = self.root.clone();
         let pattern_label = pattern.clone();
 
-        let result = tokio::task::spawn_blocking(move || -> std::result::Result<Vec<String>, String> {
-            if start.is_file() {
-                let (lines, _) = grep_file(&root, &start, &re, context, max_matches);
-                return Ok(lines);
-            }
-
-            let mut builder = ignore::WalkBuilder::new(&start);
-            builder
-                .hidden(!hidden)
-                .follow_links(false)
-                .git_ignore(true)
-                .git_global(true)
-                .git_exclude(true)
-                .ignore(true)
-                .max_depth(Some(16));
-            if let Some(glob_pat) = glob {
-                let mut ov = ignore::overrides::OverrideBuilder::new(&start);
-                ov.add(&glob_pat)
-                    .map_err(|e| format!("非法 glob 规则（{glob_pat}）：{e}"))?;
-                let built = ov
-                    .build()
-                    .map_err(|e| format!("非法 glob 规则（{glob_pat}）：{e}"))?;
-                builder.overrides(built);
-            }
-            builder.filter_entry(|entry| {
-                if entry.depth() == 0 {
-                    return true;
+        let result =
+            tokio::task::spawn_blocking(move || -> std::result::Result<Vec<String>, String> {
+                if start.is_file() {
+                    let (lines, _) = grep_file(&root, &start, &re, context, max_matches);
+                    return Ok(lines);
                 }
-                if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
-                    let name = entry.file_name().to_str().unwrap_or("");
-                    if SKIP_DIRS.contains(&name) {
-                        return false;
-                    }
+
+                let mut builder = ignore::WalkBuilder::new(&start);
+                builder
+                    .hidden(!hidden)
+                    .follow_links(false)
+                    .git_ignore(true)
+                    .git_global(true)
+                    .git_exclude(true)
+                    .ignore(true)
+                    .max_depth(Some(16));
+                if let Some(glob_pat) = glob {
+                    let mut ov = ignore::overrides::OverrideBuilder::new(&start);
+                    ov.add(&glob_pat)
+                        .map_err(|e| format!("非法 glob 规则（{glob_pat}）：{e}"))?;
+                    let built = ov
+                        .build()
+                        .map_err(|e| format!("非法 glob 规则（{glob_pat}）：{e}"))?;
+                    builder.overrides(built);
                 }
-                true
-            });
-
-            let grouped: Arc<Mutex<Vec<(String, Vec<String>, usize)>>> =
-                Arc::new(Mutex::new(Vec::new()));
-            let total_matches = Arc::new(AtomicUsize::new(0));
-
-            builder.build_parallel().run(|| {
-                let root = root.clone();
-                let re = Arc::clone(&re);
-                let grouped = Arc::clone(&grouped);
-                let total_matches = Arc::clone(&total_matches);
-                let signal = signal.clone();
-                Box::new(move |entry| {
-                    if signal.is_cancelled() || total_matches.load(Ordering::Relaxed) >= max_matches
-                    {
-                        return ignore::WalkState::Quit;
+                builder.filter_entry(|entry| {
+                    if entry.depth() == 0 {
+                        return true;
                     }
-                    let Ok(entry) = entry else {
-                        return ignore::WalkState::Continue;
-                    };
-                    let Some(ft) = entry.file_type() else {
-                        return ignore::WalkState::Continue;
-                    };
-                    if ft.is_symlink() || !ft.is_file() {
-                        return ignore::WalkState::Continue;
-                    }
-                    let used = total_matches.load(Ordering::Relaxed);
-                    if used >= max_matches {
-                        return ignore::WalkState::Quit;
-                    }
-                    let remaining = max_matches.saturating_sub(used);
-                    let (lines, count) = grep_file(&root, entry.path(), &re, context, remaining);
-                    if count > 0 {
-                        let prev = total_matches.fetch_add(count, Ordering::Relaxed);
-                        if let Ok(mut guard) = grouped.lock() {
-                            guard.push((relative(&root, entry.path()), lines, count));
+                    if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                        let name = entry.file_name().to_str().unwrap_or("");
+                        if SKIP_DIRS.contains(&name) {
+                            return false;
                         }
-                        if prev + count >= max_matches {
+                    }
+                    true
+                });
+
+                let grouped: Arc<Mutex<Vec<(String, Vec<String>, usize)>>> =
+                    Arc::new(Mutex::new(Vec::new()));
+                let total_matches = Arc::new(AtomicUsize::new(0));
+
+                builder.build_parallel().run(|| {
+                    let root = root.clone();
+                    let re = Arc::clone(&re);
+                    let grouped = Arc::clone(&grouped);
+                    let total_matches = Arc::clone(&total_matches);
+                    let signal = signal.clone();
+                    Box::new(move |entry| {
+                        if signal.is_cancelled()
+                            || total_matches.load(Ordering::Relaxed) >= max_matches
+                        {
                             return ignore::WalkState::Quit;
                         }
-                    }
-                    ignore::WalkState::Continue
-                })
-            });
+                        let Ok(entry) = entry else {
+                            return ignore::WalkState::Continue;
+                        };
+                        let Some(ft) = entry.file_type() else {
+                            return ignore::WalkState::Continue;
+                        };
+                        if ft.is_symlink() || !ft.is_file() {
+                            return ignore::WalkState::Continue;
+                        }
+                        let used = total_matches.load(Ordering::Relaxed);
+                        if used >= max_matches {
+                            return ignore::WalkState::Quit;
+                        }
+                        let remaining = max_matches.saturating_sub(used);
+                        let (lines, count) =
+                            grep_file(&root, entry.path(), &re, context, remaining);
+                        if count > 0 {
+                            let prev = total_matches.fetch_add(count, Ordering::Relaxed);
+                            if let Ok(mut guard) = grouped.lock() {
+                                guard.push((relative(&root, entry.path()), lines, count));
+                            }
+                            if prev + count >= max_matches {
+                                return ignore::WalkState::Quit;
+                            }
+                        }
+                        ignore::WalkState::Continue
+                    })
+                });
 
-            let mut buckets = grouped.lock().map(|g| g.clone()).unwrap_or_default();
-            buckets.sort_by(|a, b| a.0.cmp(&b.0));
-            let mut hits = Vec::new();
-            let mut kept = 0usize;
-            for (_, lines, count) in buckets {
-                if kept >= max_matches {
-                    break;
+                let mut buckets = grouped.lock().map(|g| g.clone()).unwrap_or_default();
+                buckets.sort_by(|a, b| a.0.cmp(&b.0));
+                let mut hits = Vec::new();
+                let mut kept = 0usize;
+                for (_, lines, count) in buckets {
+                    if kept >= max_matches {
+                        break;
+                    }
+                    if context == 0 && kept + lines.len() > max_matches {
+                        let take = max_matches - kept;
+                        hits.extend(lines.into_iter().take(take));
+                        break;
+                    }
+                    hits.extend(lines);
+                    kept += count;
                 }
-                if context == 0 && kept + lines.len() > max_matches {
-                    let take = max_matches - kept;
-                    hits.extend(lines.into_iter().take(take));
-                    break;
-                }
-                hits.extend(lines);
-                kept += count;
-            }
-            Ok(hits)
-        })
-        .await;
+                Ok(hits)
+            })
+            .await;
 
         let hits = match result {
             Ok(Ok(hits)) => hits,

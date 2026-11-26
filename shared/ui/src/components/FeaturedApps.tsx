@@ -8,6 +8,7 @@
 
 import {
   Canvas,
+  Image,
   Path2D,
   Text,
   View,
@@ -16,6 +17,7 @@ import {
 } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import type { FaceId } from "../../../components/src/kit/agent-face-portraits"
+import { appIcon } from "../asset-registry"
 import { APPS, type AppCategory, type AppId } from "../data"
 
 export type FeaturedGlyphKind =
@@ -660,6 +662,7 @@ function FeaturedAppCard(props: {
   onConnect: () => void
 }) {
   const appName = () => APPS[props.item().appId].name
+  const iconSrc = () => appIcon(props.item().appId)
   const buttonLabel = () =>
     props.pending() ? "授权中…" : props.connected() ? "已连接" : "连接"
 
@@ -691,10 +694,32 @@ function FeaturedAppCard(props: {
           overflow: "hidden",
         }}
       >
-        <Canvas
-          style={{ width: 68, height: 68 }}
-          draw={(cx, size) => drawFeaturedSquircle(props.item(), cx, size)}
-        />
+        <If
+          when={!!iconSrc()}
+          else={
+            <Canvas
+              style={{ width: 68, height: 68 }}
+              draw={(cx, size) => drawFeaturedSquircle(props.item(), cx, size)}
+            />
+          }
+        >
+          <View
+            style={{
+              width: 50,
+              height: 50,
+              borderRadius: 13,
+              backgroundColor: "#FFFFFF",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 2px 8px -2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04)",
+            }}
+          >
+            <Image
+              src={iconSrc()!}
+              style={{ width: 34, height: 34, borderRadius: 6 }}
+            />
+          </View>
+        </If>
       </View>
 
       <View style={{ paddingHorizontal: 6, gap: 6 }}>
