@@ -34,12 +34,17 @@ import {
 
 export type StampVariant = "replay" | "manifesto" | "emblem";
 
+/** 城市地标专属邮票内画（可选；给出时优先替代默认 variant 几何）。 */
+export type StampArtwork = "oriental-pearl" | "wukang" | "bund";
+
 export interface StampItem {
 	id: string;
 	serial: string;
 	issued: string;
 	verified?: boolean;
 	variant: StampVariant;
+	/** 城市地标专属内画（如上海三地标：东方明珠 / 武康大楼 / 外滩）。 */
+	artwork?: StampArtwork;
 	title?: string;
 	subtitle?: string;
 	/** 001 钴蓝邮票底栏左下微字（可选，缺省使用 Replay 默认文案）。 */
@@ -492,6 +497,265 @@ function drawEmblemArt(
 	cx.fillText(`ISSUED/${item.issued}`, x + padX, y + h - barH - h * 0.045);
 }
 
+/* ------------------------------------------------------------------ 上海地标波点简约邮票内画 */
+
+/** 固定逻辑画布尺寸：所有地标内画均在此坐标系绘制并统一按 `iw / REF_W` 缩放，
+ *  确保扇形小图与点击放大后的字号、字距、波点半径与构图比例 100% 一致。 */
+const STAMP_REF_W = 280;
+const STAMP_REF_H = 368;
+
+/** 绘制波点矩阵：在 `(gridX, gridY, gridW, gridH)` 内按等距网格铺点，
+ *  由 `sample(nx, ny)` 返回该格的波点权重 `0..1`（0 仅画极浅底点，>0 按权重放大波点）。 */
+function drawDotMatrix(
+	cx: CanvasRenderingContext2D,
+	gridX: number,
+	gridY: number,
+	gridW: number,
+	gridH: number,
+	cols: number,
+	rows: number,
+	bgDotColor: string,
+	fgDotColor: string,
+	accentDotColor: string,
+	sample: (nx: number, ny: number) => { level: number; accent?: boolean },
+) {
+	const stepX = gridW / (cols - 1);
+	const stepY = gridH / (rows - 1);
+	const baseR = Math.min(stepX, stepY) * 0.13;
+	const maxR = Math.min(stepX, stepY) * 0.43;
+
+	for (let r = 0; r < rows; r++) {
+		const ny = r / (rows - 1);
+		const py = gridY + r * stepY;
+		for (let c = 0; c < cols; c++) {
+			const nx = c / (cols - 1);
+			const px = gridX + c * stepX;
+			const res = sample(nx, ny);
+			if (res.level > 0.01) {
+				const radius = baseR + (maxR - baseR) * Math.min(1, res.level);
+				cx.fillStyle = res.accent ? accentDotColor : fgDotColor;
+				cx.beginPath();
+				cx.arc(px, py, radius, 0, Math.PI * 2);
+				cx.fill();
+			} else {
+				cx.fillStyle = bgDotColor;
+				cx.beginPath();
+				cx.arc(px, py, baseR, 0, Math.PI * 2);
+				cx.fill();
+			}
+		}
+	}
+}
+
+/** 001 · 东方明珠（无文字纯波点简约风：克莱因蓝平涂底 + 纯白/冰蓝波点矩阵东方明珠塔）。 */
+function drawOrientalPearlArt(
+	cx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	_lx: number,
+	_ly: number,
+	_active: boolean,
+	_item: StampItem,
+) {
+	cx.save();
+	cx.translate(x, y);
+	cx.scale(w / STAMP_REF_W, h / STAMP_REF_H);
+
+	cx.fillStyle = "#1A56D6";
+	cx.fillRect(0, 0, STAMP_REF_W, STAMP_REF_H);
+
+	drawDotMatrix(
+		cx,
+		18,
+		20,
+		STAMP_REF_W - 36,
+		STAMP_REF_H - 40,
+		23,
+		29,
+		"rgba(255, 255, 255, 0.14)",
+		"#FFFFFF",
+		"#93D5FF",
+		(nx, ny) => {
+			const dx = nx - 0.5;
+			// 发射天线尖顶
+			if (ny >= 0.06 && ny < 0.25 && Math.abs(dx) < 0.032) {
+				return { level: 0.72 };
+			}
+			// 太空舱小球
+			if (Math.hypot(dx, (ny - 0.28) * 1.15) < 0.068) {
+				return { level: 0.9, accent: true };
+			}
+			// 上球
+			if (Math.hypot(dx, (ny - 0.42) * 1.15) < 0.135) {
+				return { level: 1.0, accent: Math.abs(ny - 0.42) < 0.024 };
+			}
+			// 塔身立柱（上球到下球）
+			if (ny >= 0.49 && ny <= 0.65 && Math.abs(dx) < 0.056) {
+				return { level: 0.78 };
+			}
+			// 下大球
+			if (Math.hypot(dx, (ny - 0.69) * 1.15) < 0.18) {
+				return { level: 1.0, accent: Math.abs(ny - 0.69) < 0.026 };
+			}
+			// 底座斜撑三脚架
+			if (ny > 0.77 && ny <= 0.90) {
+				const t = (ny - 0.77) / 0.13;
+				const legX = 0.07 + t * 0.21;
+				if (Math.abs(Math.abs(dx) - legX) < 0.048 || Math.abs(dx) < 0.036) {
+					return { level: 0.82 };
+				}
+			}
+			// 黄浦江简约波点水平线
+			if (ny >= 0.94 && Math.abs(dx) < 0.42) {
+				return { level: 0.45, accent: true };
+			}
+			return { level: 0 };
+		},
+	);
+	cx.restore();
+}
+
+/** 002 · 武康大楼（无文字纯波点简约风：暖象牙平涂纸底 + 陶砖红波点船头立面）。 */
+function drawWukangArt(
+	cx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	_lx: number,
+	_ly: number,
+	_active: boolean,
+	_item: StampItem,
+) {
+	cx.save();
+	cx.translate(x, y);
+	cx.scale(w / STAMP_REF_W, h / STAMP_REF_H);
+
+	cx.fillStyle = "#F5F2EB";
+	cx.fillRect(0, 0, STAMP_REF_W, STAMP_REF_H);
+
+	drawDotMatrix(
+		cx,
+		18,
+		20,
+		STAMP_REF_W - 36,
+		STAMP_REF_H - 40,
+		23,
+		29,
+		"rgba(42, 34, 28, 0.10)",
+		"#CF563B",
+		"#2C2420",
+		(nx, ny) => {
+			// 右上角极简暖阳波点圆
+			if (Math.hypot(nx - 0.78, (ny - 0.16) * 1.15) < 0.12) {
+				return { level: 0.55 };
+			}
+			// 武康大楼 30° 船头屋脊（中轴 prowX = 0.42）
+			const prowX = 0.42;
+			const roofY =
+				nx >= prowX
+					? 0.20 + ((nx - prowX) / 0.52) * 0.11
+					: 0.20 + ((prowX - nx) / 0.36) * 0.14;
+			if (nx >= 0.08 && nx <= 0.92 && ny >= roofY && ny <= 0.91) {
+				// 底层骑楼拱廊（墨色波点）
+				if (ny >= 0.77) {
+					const arch = Math.sin((nx - prowX) * 26) > 0.35 && ny > 0.81;
+					return { level: arch ? 0.25 : 0.92, accent: true };
+				}
+				// 中段立面规律留白窗格
+				const inWinRow = (ny > 0.36 && ny < 0.43) || (ny > 0.50 && ny < 0.57) || (ny > 0.64 && ny < 0.71);
+				const inWinCol = Math.abs(((nx - prowX) * 9) % 1) > 0.35 && Math.abs(((nx - prowX) * 9) % 1) < 0.68;
+				if (inWinRow && inWinCol && Math.abs(nx - prowX) > 0.05) {
+					return { level: 0 };
+				}
+				// 船头脊线加深强调
+				if (Math.abs(nx - prowX) < 0.032) {
+					return { level: 1.0, accent: true };
+				}
+				// 左斜翼略轻，形成极简明暗体块
+				return { level: nx < prowX ? 0.72 : 0.96 };
+			}
+			return { level: 0 };
+		},
+	);
+	cx.restore();
+}
+
+/** 003 · 外滩（无文字纯波点简约风：哑光深炭底 + 暖金波点海关钟楼与古典穹顶）。 */
+function drawBundArt(
+	cx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	_lx: number,
+	_ly: number,
+	_active: boolean,
+	_item: StampItem,
+) {
+	cx.save();
+	cx.translate(x, y);
+	cx.scale(w / STAMP_REF_W, h / STAMP_REF_H);
+
+	cx.fillStyle = "#16181D";
+	cx.fillRect(0, 0, STAMP_REF_W, STAMP_REF_H);
+
+	drawDotMatrix(
+		cx,
+		18,
+		20,
+		STAMP_REF_W - 36,
+		STAMP_REF_H - 40,
+		23,
+		29,
+		"rgba(255, 255, 255, 0.09)",
+		"#E8C468",
+		"#FFF4D2",
+		(nx, ny) => {
+			// 右上极简圆月波点
+			if (Math.hypot(nx - 0.79, (ny - 0.16) * 1.15) < 0.10) {
+				return { level: 0.9, accent: true };
+			}
+			// 海关大楼钟楼锥顶
+			const towerDx = Math.abs(nx - 0.34);
+			if (ny >= 0.16 && ny < 0.29) {
+				const halfW = ((ny - 0.16) / 0.13) * 0.10;
+				if (towerDx <= halfW) return { level: 0.92 };
+			}
+			// 钟楼方塔（中间钟面留白）
+			if (ny >= 0.29 && ny < 0.56 && towerDx <= 0.105) {
+				if (Math.hypot(nx - 0.34, (ny - 0.40) * 1.15) < 0.055) {
+					return { level: 0.3, accent: true };
+				}
+				return { level: 0.96 };
+			}
+			// 万国建筑底座主体（左侧）
+			if (ny >= 0.56 && ny <= 0.80 && nx >= 0.06 && nx <= 0.54) {
+				const win = ny > 0.63 && ny < 0.72 && Math.abs((nx * 14) % 1 - 0.5) < 0.18;
+				return { level: win ? 0 : 0.88 };
+			}
+			// 汇丰古典穹顶（右侧）
+			const domeDx = nx - 0.74;
+			if (ny >= 0.45 && ny < 0.60 && Math.hypot(domeDx, (ny - 0.60) * 1.2) < 0.155) {
+				return { level: 0.9, accent: ny < 0.50 };
+			}
+			if (ny >= 0.60 && ny <= 0.80 && nx >= 0.56 && nx <= 0.94) {
+				const win = ny > 0.66 && ny < 0.73 && Math.abs((nx * 14) % 1 - 0.5) < 0.18;
+				return { level: win ? 0 : 0.82 };
+			}
+			// 黄浦江水波波点倒影
+			if (ny >= 0.87 && ny <= 0.96) {
+				const wave = Math.abs(nx - 0.5) < (ny < 0.92 ? 0.42 : 0.28);
+				if (wave) return { level: ny < 0.92 ? 0.55 : 0.38, accent: true };
+			}
+			return { level: 0 };
+		},
+	);
+	cx.restore();
+}
+
 /** 渲染整枚带齿孔的邮票到 Canvas。 */
 function drawStampCanvas(
 	cx: CanvasRenderingContext2D,
@@ -554,7 +818,13 @@ function drawStampCanvas(
 	cx.rect(ix, iy, iw, ih);
 	cx.clip();
 
-	if (item.variant === "replay") {
+	if (item.artwork === "oriental-pearl") {
+		drawOrientalPearlArt(cx, ix, iy, iw, ih, lx, ly, active, item);
+	} else if (item.artwork === "wukang") {
+		drawWukangArt(cx, ix, iy, iw, ih, lx, ly, active, item);
+	} else if (item.artwork === "bund") {
+		drawBundArt(cx, ix, iy, iw, ih, lx, ly, active, item);
+	} else if (item.variant === "replay") {
 		drawReplayArt(cx, ix, iy, iw, ih, lx, ly, active, item);
 	} else if (item.variant === "manifesto") {
 		drawManifestoArt(cx, ix, iy, iw, ih, lx, ly, active, item);
@@ -696,13 +966,12 @@ function StampInspectOverlay(props: {
 	const presence = createExitPresence(open, { duration: 310 });
 	const lastPayload = signal<InspectPayload | null>(props.payload());
 
-	// 共享元素 FLIP 过渡动画值：位移、缩放、旋转角 + 暗场透明度 + 底部频谱条滑入
+	// 共享元素 FLIP 过渡动画值：位移、缩放、旋转角 + 遮罩透明度
 	const flyX = createAnimatedValue(0);
 	const flyY = createAnimatedValue(0);
 	const flyScale = createAnimatedValue(1);
 	const flyRot = createAnimatedValue(0);
 	const backdropAlpha = createAnimatedValue(0);
-	const barY = createAnimatedValue(18);
 
 	// 3D 倾角与全息光标坐标
 	const tiltX = createAnimatedValue(0);
@@ -742,7 +1011,6 @@ function StampInspectOverlay(props: {
 			flyScale.set(1);
 			flyRot.set(0);
 			backdropAlpha.set(1);
-			barY.set(0);
 			return;
 		}
 
@@ -752,14 +1020,12 @@ function StampInspectOverlay(props: {
 		flyScale.set(sc);
 		flyRot.set(rot);
 		backdropAlpha.set(0);
-		barY.set(18);
 
 		void flyX.timing(0, { duration: 420, easing: TEase.smoothOut });
 		void flyY.timing(0, { duration: 420, easing: TEase.smoothOut });
 		void flyScale.timing(1, { duration: 420, easing: TEase.smoothOut });
 		void flyRot.timing(0, { duration: 420, easing: TEase.smoothOut });
 		void backdropAlpha.timing(1, { duration: 300, easing: TEase.smoothOut });
-		void barY.timing(0, { duration: 340, delay: 70, easing: TEase.smoothOut });
 	});
 
 	effect(() => {
@@ -773,7 +1039,6 @@ function StampInspectOverlay(props: {
 		void flyScale.timing(sc, { duration: 300, easing: TEase.smoothOut });
 		void flyRot.timing(rot, { duration: 300, easing: TEase.smoothOut });
 		void backdropAlpha.timing(0, { duration: 250, easing: TEase.smoothOut });
-		void barY.timing(18, { duration: 180, easing: TEase.smoothOut });
 	});
 
 	const rotZ = flyRot.interpolate({ inputRange: [-45, 45], outputRange: ["-45deg", "45deg"] });
@@ -803,7 +1068,7 @@ function StampInspectOverlay(props: {
 						justifyContent: "center",
 					}}
 				>
-					{/* 纯黑暗场背景幕（zIndex: 0；邮票容器位于 zIndex: 200，彻底避免 3D 倾角切入背景幕） */}
+					{/* 半透明柔和遮罩（与全站 ModalBackdrop 同口径 T.backdrop；zIndex: 0，邮票容器位于 zIndex: 200） */}
 					<View
 						role="button"
 						accessibilityLabel="关闭邮票检视"
@@ -816,7 +1081,7 @@ function StampInspectOverlay(props: {
 								bottom: 0,
 								left: 0,
 								zIndex: 0,
-								backgroundColor: "rgba(5, 6, 8, 0.96)",
+								backgroundColor: T.backdrop,
 							},
 							{ opacity: backdropAlpha },
 						]}
@@ -884,7 +1149,7 @@ function StampInspectOverlay(props: {
 												const it = lastPayload()?.item;
 												if (!it) return;
 												const p = pointer();
-												drawStampCanvas(cx, size, it, p.x, p.y, p.active, true, false);
+												drawStampCanvas(cx, size, it, p.x, p.y, p.active, false, false);
 											}}
 										/>
 									</View>
@@ -892,29 +1157,6 @@ function StampInspectOverlay(props: {
 							</View>
 						);
 					})()}
-
-					{/* 底部全宽频谱色带（随暗场滑入与退场） */}
-					<View
-						style={{
-							position: "absolute",
-							left: 0,
-							right: 0,
-							bottom: 0,
-							height: 16,
-							zIndex: 300,
-							transform: [{ translateY: barY }],
-							opacity: backdropAlpha,
-							pointerEvents: "none",
-						}}
-					>
-						<Canvas
-							style={{ width: windowSize().width, height: 16 }}
-							draw={(cx, size) => {
-								cx.clearRect(0, 0, size.width, size.height);
-								drawSpectrumBar(cx, 0, 0, size.width, size.height);
-							}}
-						/>
-					</View>
 				</View>
 			</Overlay>
 		</If>

@@ -4017,6 +4017,18 @@ impl Store {
         })
     }
 
+    /// `since_ms` 之后累计消耗的 token 总量（隐藏周 token pool 配额判定用）。
+    pub fn sum_usage_tokens_since(&self, since_ms: i64) -> Result<u64> {
+        self.with_read(|conn| {
+            let total: i64 = conn.query_row(
+                "SELECT COALESCE(SUM(total_tokens), 0) FROM usage_records WHERE created_at >= ?1",
+                [since_ms],
+                |r| r.get(0),
+            )?;
+            Ok(total.max(0) as u64)
+        })
+    }
+
     /// 用量汇总（按 provider+model 分组），`since_ms` 之后。成本表可复算的
     /// 原料：条数 / tokens / 供应商自报成本。
     pub fn usage_summary(&self, since_ms: i64) -> Result<Vec<UsageSummary>> {

@@ -18,8 +18,6 @@ import {
   openBillingCheckout,
   settingsCall,
   type BillingStatusView,
-  type UsageModelSummary,
-  type UsageSummaryView,
 } from "../bridge"
 import { TIERS, type TierId } from "./onboarding/tiers"
 import { PlanStampCard } from "./PlanStampCard"
@@ -39,14 +37,13 @@ export function planTitleFor(planId: string | undefined): string {
   return found ? found.title : "Free"
 }
 
-function formatNumber(n: number): string {
-  return Math.max(0, Math.round(n)).toLocaleString("en-US")
-}
-
-function formatCostUsd(v: number): string {
-  if (!Number.isFinite(v) || v <= 0) return "$0.00"
-  if (v < 0.01) return `$${v.toFixed(4)}`
-  return `$${v.toFixed(2)}`
+function formatResetDate(tsMs: number | null | undefined): string {
+  if (typeof tsMs !== "number" || !Number.isFinite(tsMs) || tsMs <= 0) return "每周一重置"
+  const d = new Date(tsMs)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `将于 ${y}/${m}/${day} 重置`
 }
 
 /** 升级订阅计划弹窗：先展示各档权益与金额，选定后再点「前往 DodoPay 付款」跳转。 */
@@ -224,7 +221,7 @@ export function UpgradePlanDialog(props: {
   )
 }
 
-/** 额度与用量弹窗：展示当前套餐、24 小时任务配额与近 30 天模型调用统计。 */
+/** 额度与用量弹窗：展示当前套餐与本周剩余额度（底层由 CLI 隐藏 token pool 计算，不暴露池容量与原始耗量）。 */
 export function QuotaDialog(props: {
   open: () => boolean
   onClose: () => void
@@ -232,7 +229,6 @@ export function QuotaDialog(props: {
   onStatusLoaded?: (s: BillingStatusView) => void
 }) {
   const status = signal<BillingStatusView | null>(null)
-  const usage = signal<UsageSummaryView | null>(null)
   const loading = signal(false)
   const error = signal<string | null>(null)
   let reqSeq = 0
@@ -243,29 +239,15 @@ export function QuotaDialog(props: {
     loading.set(true)
     error.set(null)
     try {
-      const [billingRes, usageRes] = await Promise.all([
-        settingsCall(refresh ? "billing.status.refresh" : "billing.status"),
-        settingsCall("usage.summary"),
-      ])
+      const billingRes = await settingsCall(refresh ? "billing.status.refresh" : "billing.status")
       if (seq !== reqSeq) return
 
-      const errs: string[] = []
       if (billingRes.ok && billingRes.data && typeof billingRes.data === "object") {
         const nextStatus = billingRes.data as BillingStatusView
         status.set(nextStatus)
         props.onStatusLoaded?.(nextStatus)
       } else {
-        errs.push(billingRes.error || "读取订阅状态失败")
-      }
-
-      if (usageRes.ok && usageRes.data && typeof usageRes.data === "object") {
-        usage.set(usageRes.data as UsageSummaryView)
-      } else {
-        errs.push(usageRes.error || "读取用量汇总失败")
-      }
-
-      if (errs.length > 0) {
-        error.set(errs[0]!)
+        error.set(billingRes.error || "读取周额度状态失败")
       }
     } catch {
       if (seq === reqSeq) error.set("读取额度与用量失败")
@@ -302,19 +284,17 @@ export function QuotaDialog(props: {
     return "accent" as const
   }
 
-  const quotaRatio = () => {
-    const s = status()
-    if (!s || !s.daily_tasks_limit || s.daily_tasks_limit <= 0) return 0
-    return Math.min(1, Math.max(0, s.daily_tasks_used / s.daily_tasks_limit))
+  const weeklyRemaining = (): number | null => {
+    const pct = status()?.weekly_remaining_percent
+    return typeof pct === "number" ? Math.min(100, Math.max(0, Math.round(pct))) : null
+  }
+  const remainingRatio = () => {
+    const pct = weeklyRemaining()
+    return pct == null ? 0 : pct / 100
   }
 
-  const usageModels = (): UsageModelSummary[] => usage()?.models ?? []
-  const totalCalls = () => usageModels().reduce((sum, m) => sum + (m.calls || 0), 0)
-  const totalTokens = () => usageModels().reduce((sum, m) => sum + (m.total || 0), 0)
-  const totalCost = () => usageModels().reduce((sum, m) => sum + (m.cost_usd || 0), 0)
-
   return (
-    <Modal open={props.open} onClose={props.onClose} width={560} padding={0}>
+    <Modal open={props.open} onClose={props.onClose} width={520} padding={0}>
       <View style={{ width: "100%", flexDirection: "column" }}>
         <View
           style={{
@@ -334,7 +314,7 @@ export function QuotaDialog(props: {
               额度与用量
             </Text>
             <Text style={{ fontSize: 13, color: T.muted }}>
-              来自本机 pally CLI 的真实任务配额与模型调用记录
+              按周自动重置，展示当前周额度剩余比例
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -350,7 +330,7 @@ export function QuotaDialog(props: {
         </View>
 
         <ScrollShadow
-          maxHeight={Math.max(240, windowSize().height - 190)}
+          maxHeight={Math.max(220, windowSize().height - 190)}
           contentStyle={{ padding: 24, gap: 16 }}
         >
           <If when={!!error()}>
@@ -395,8 +375,8 @@ export function QuotaDialog(props: {
                 </View>
                 <Text style={{ fontSize: 12.5, color: T.muted }}>
                   {effectivePlan() === "free"
-                    ? "免费版 · 登录后每 24 小时最多创建 20 个任务"
-                    : `US$${tierInfo().monthlyPrice}/月 · 不限任务数量`}
+                    ? "免费版 · 含基础周额度，升级可享更高周额度"
+                    : `US$${tierInfo().monthlyPrice}/月 · 含更高周额度`}
                 </Text>
               </View>
               <StyledButton
@@ -411,7 +391,7 @@ export function QuotaDialog(props: {
             </View>
           </View>
 
-          {/* 2. 24 小时任务额度 */}
+          {/* 2. 本周剩余额度 */}
           <View
             style={{
               borderRadius: 16,
@@ -424,101 +404,42 @@ export function QuotaDialog(props: {
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <Text style={{ fontSize: 14, fontWeight: "600", color: T.foreground }}>
-                24 小时任务额度
+                本周剩余额度
               </Text>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: T.foreground, fontVariant: ["tabular-nums"] }}>
-                {status()?.daily_tasks_limit != null
-                  ? `${status()!.daily_tasks_used} / ${status()!.daily_tasks_limit} 个任务`
-                  : `已创建 ${status()?.daily_tasks_used ?? 0} 个任务 · 不限次`}
+              <Text style={{ fontSize: 14, fontWeight: "700", color: T.foreground, fontVariant: ["tabular-nums"] }}>
+                {weeklyRemaining() != null
+                  ? weeklyRemaining()! <= 0
+                    ? "已用完"
+                    : `剩余 ${weeklyRemaining()}%`
+                  : status() && !status()!.authenticated
+                    ? "不限额"
+                    : loading()
+                      ? "读取中…"
+                      : "—"}
               </Text>
             </View>
             <If
-              when={status()?.daily_tasks_limit != null}
+              when={weeklyRemaining() != null}
               else={
                 <Text style={{ fontSize: 12, color: T.muted }}>
-                  {status()?.authenticated
-                    ? "当前订阅方案不限制 24 小时内创建的任务总数"
-                    : "未登录本机离线模式不设每日任务上限"}
+                  {status() && !status()!.authenticated
+                    ? "未登录本机离线模式不设周额度上限"
+                    : "正在获取本周剩余额度…"}
                 </Text>
               }
             >
-              <Each of={[quotaRatio()]} key={(v) => String(v)}>
+              <Each of={[remainingRatio()]} key={(v) => String(v)}>
                 {(v) => (
                   <Track
                     value={v()}
                     height={6}
-                    color={v() >= 0.9 ? "warning" : "accent"}
+                    color={v() <= 0.15 ? "warning" : "accent"}
                   />
                 )}
               </Each>
-            </If>
-          </View>
-
-          {/* 3. 近 30 天模型用量 */}
-          <View
-            style={{
-              borderRadius: 16,
-              backgroundColor: T.surfaceSecondary,
-              borderWidth: 1,
-              borderColor: T.border,
-              padding: 16,
-              gap: 12,
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ fontSize: 14, fontWeight: "600", color: T.foreground }}>
-                {`近 ${usage()?.days ?? 30} 天模型用量`}
+              <Text style={{ fontSize: 12, color: T.muted }}>
+                {formatResetDate(status()?.weekly_resets_at)}
               </Text>
-              <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
-                {`${formatNumber(totalCalls())} 次调用 · ${formatNumber(totalTokens())} tokens`}
-                {totalCost() > 0 ? ` · ${formatCostUsd(totalCost())}` : ""}
-              </Text>
-            </View>
-
-            <If
-              when={usageModels().length > 0}
-              else={
-                <Text style={{ fontSize: 12.5, color: T.muted, paddingVertical: 6 }}>
-                  {loading() ? "正在加载模型用量…" : "近 30 天暂无模型调用记录"}
-                </Text>
-              }
-            >
-              <View style={{ gap: 8 }}>
-                <Each of={usageModels()} key={(m) => `${m.provider}:${m.model}`}>
-                  {(m) => (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 12,
-                        borderRadius: 12,
-                        backgroundColor: T.surface,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                      }}
-                    >
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600", color: T.foreground }}>
-                          {m().model}
-                        </Text>
-                        <Text style={{ numberOfLines: 1, fontSize: 11.5, color: T.muted }}>
-                          {m().provider}
-                        </Text>
-                      </View>
-                      <View style={{ alignItems: "flex-end", gap: 2 }}>
-                        <Text style={{ fontSize: 12.5, fontWeight: "600", color: T.foreground, fontVariant: ["tabular-nums"] }}>
-                          {`${formatNumber(m().total)} tokens`}
-                        </Text>
-                        <Text style={{ fontSize: 11.5, color: T.muted, fontVariant: ["tabular-nums"] }}>
-                          {`${formatNumber(m().calls)} 次`}
-                          {m().cost_usd > 0 ? ` · ${formatCostUsd(m().cost_usd)}` : ""}
-                        </Text>
-                      </View>
-                    </View>
-                  )}
-                </Each>
-              </View>
             </If>
           </View>
         </ScrollShadow>

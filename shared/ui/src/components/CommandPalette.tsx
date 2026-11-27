@@ -306,6 +306,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
   }
 
   const filtered = computed(() => {
+    // 面板关闭时直接短路，避免后台 bots / tasks / inbox 更新反复全量扫表。
+    if (!props.open()) return []
     const list = allItems()
     const query = q().trim().toLowerCase()
     if (!query) return list
@@ -352,6 +354,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
         overflow: "hidden",
       }}
     >
+      <If when={props.open()}>
       {/* 顶部搜索栏 */}
       <View
         style={{
@@ -572,6 +575,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
           {`${filtered().length} 项结果`}
         </Text>
       </View>
+      </If>
     </Dialog>
   )
 }

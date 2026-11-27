@@ -12,7 +12,7 @@ import { Clipboard, Image, PanResponder, Text, View, announce, computed, createA
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { createPopup, createResize } from "../../../uisdk/src"
-import { FOCUS_RING, MOTION_COLOR, MOTION_FEEDBACK, SPRING_SNAPPY, TDuration, TEase } from "../../../components/src/kit/motion"
+import { FOCUS_RING, MOTION_FEEDBACK, SPRING_SNAPPY, TDuration, TEase, pageSlideSpec } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { ButtonGroup } from "../../../components/src/kit/kit-buttons"
@@ -575,6 +575,40 @@ function UnreadDot(props: { size: number; top: number; right: number; border: nu
   )
 }
 
+/** 左栏两屏（对话列表 / 负一屏）切换页：与右侧面板 `PanelPage` 同口径，
+ *  每次成为当前屏按切换方向播 ±8pt 水平平移淡入（与底部 Tabs 胶囊同向）。 */
+function SidebarScreenPane(props: {
+  id: "list" | "home"
+  screen: () => "list" | "home"
+  dir: () => 1 | -1
+  children: JSX.Element | JSX.Element[]
+}) {
+  const enter = createMotion({ enter: pageSlideSpec(props.dir()) })
+  let first = true
+  effect(() => {
+    const active = props.screen() === props.id
+    if (!active) return
+    if (first) {
+      first = false
+      return
+    }
+    if (reduceMotion()) return
+    void enter.play(pageSlideSpec(props.dir()))
+  })
+  const active = () => props.screen() === props.id
+  return (
+    <View
+      style={[
+        { flex: 1, minHeight: 0, flexDirection: "column" },
+        enter.style,
+        { display: active() ? "flex" : "none" },
+      ]}
+    >
+      {props.children}
+    </View>
+  )
+}
+
 export default function Sidebar(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
   bots: () => Bot[]
@@ -606,7 +640,7 @@ export default function Sidebar(props: {
   onCreateGroup: () => void
   onSettings: () => void
   onUpgrade?: () => void
-  /** 当前订阅状态：账户菜单里展示套餐名与 24 小时任务额度进度。 */
+  /** 当前订阅状态：账户菜单里展示套餐名与本周剩余额度进度。 */
   billingStatus?: () => BillingStatusView | null
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
@@ -675,6 +709,18 @@ export default function Sidebar(props: {
     else if (label === "创建群组") props.onCreateGroup()
   }
   const desktop = useIsDesktop()
+
+  /** 左栏两屏（对话 / 负一屏）切换方向与懒挂载状态：与底部 Tabs 胶囊同向滑动。 */
+  const screenDir = signal<1 | -1>(1)
+  const visitedHome = signal(props.screen() === "home")
+  let lastScreen = props.screen()
+  effect(() => {
+    const next = props.screen()
+    if (next === "home" && !visitedHome()) visitedHome.set(true)
+    if (next === lastScreen) return
+    screenDir.set(next === "home" ? 1 : -1)
+    lastScreen = next
+  })
 
   const MIN_SIDEBAR_WIDTH = 220
   const MAX_SIDEBAR_WIDTH = 500
@@ -867,24 +913,27 @@ export default function Sidebar(props: {
     if (acc?.email?.trim()) return acc.email.trim()
     return acc?.authenticated ? "已登录" : "本地账户"
   }
-  /** 账户菜单里的套餐与 24 小时任务额度（与设置页「套餐」同口径）。 */
+  /** 账户菜单里的套餐与本周剩余额度（底层隐藏 token pool，前端只展示周额度剩余百分比）。 */
   const planTitle = () => {
     const id = effectivePlanFromStatus(props.billingStatus?.())
     return (TIERS.find((t) => t.id === id) ?? TIERS[0]!).title
   }
+  const weeklyRemaining = () => {
+    const pct = props.billingStatus?.()?.weekly_remaining_percent
+    return typeof pct === "number" ? Math.min(100, Math.max(0, Math.round(pct))) : null
+  }
   const quotaSub = () => {
-    const st = props.billingStatus?.()
-    if (st?.daily_tasks_limit != null) {
-      return `24 小时已用 ${st.daily_tasks_used} / ${st.daily_tasks_limit} 个任务`
+    const pct = weeklyRemaining()
+    if (pct != null) {
+      return pct <= 0 ? "本周额度已用完" : `本周额度剩余 ${pct}%`
     }
-    if (st) return `24 小时已创建 ${st.daily_tasks_used} 个任务 · 不限次`
-    return "24 小时任务额度"
+    const st = props.billingStatus?.()
+    if (st && !st.authenticated) return "本地模式 · 不限周额度"
+    return "本周剩余额度"
   }
   const quotaRatio = () => {
-    const st = props.billingStatus?.()
-    const limit = st?.daily_tasks_limit
-    if (limit == null || limit <= 0) return 0
-    return Math.min(1, Math.max(0, (st?.daily_tasks_used ?? 0) / limit))
+    const pct = weeklyRemaining()
+    return pct == null ? 0 : pct / 100
   }
   const menuAlign = (): Align => {
     const id = menuId()
@@ -1036,66 +1085,72 @@ export default function Sidebar(props: {
         </View>
       )}
 
+      {/* 左栏两屏内容容器：负一屏懒挂载 + 保活隐藏，切屏按方向播 ±8pt 平移淡入。 */}
+      <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
       {/* 负一屏（原主页内容，2026-11-14 人工指示搬进左栏）：桌面不画任何 chrome——
           标题、返回、右侧面板钮都不要，对话页那枚「负一屏」钮再按一次就切回列表。
           移动端没有那枚钮（列表页上会话是卸载的），留一枚返回 + 搜索 / 新建。 */}
-      <If when={props.screen() === "home"}>
-        <If when={!desktop}>
-          <View
-            style={{
-              flexShrink: 0,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingHorizontal: 8,
-              paddingTop: 10,
-              paddingBottom: 2,
-            }}
-          >
-            <StyledButton
-              label="助理列表"
-              icon="chevron-left"
-              iconOnly
-              variant={2}
-              size="sm"
-              onPress={() => props.onScreen("list")}
-            />
-            <View style={{ flex: 1 }} />
-            <StyledButton
-              label="搜索"
-              icon="search"
-              iconOnly
-              variant={2}
-              size="sm"
-              onPress={props.onSearch}
-            />
-            <View ref={newButtonRef}>
+      <If when={visitedHome()}>
+        <SidebarScreenPane id="home" screen={props.screen} dir={screenDir}>
+          <If when={!desktop}>
+            <View
+              style={{
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 8,
+                paddingTop: 10,
+                paddingBottom: 2,
+              }}
+            >
               <StyledButton
-                label="新建助理或群组"
-                icon="plus"
+                label="助理列表"
+                icon="chevron-left"
                 iconOnly
-                variant={0}
+                variant={2}
                 size="sm"
-                onPress={openNewMenu}
+                onPress={() => props.onScreen("list")}
               />
+              <View style={{ flex: 1 }} />
+              <StyledButton
+                label="搜索"
+                icon="search"
+                iconOnly
+                variant={2}
+                size="sm"
+                onPress={props.onSearch}
+              />
+              <View ref={newButtonRef}>
+                <StyledButton
+                  label="新建助理或群组"
+                  icon="plus"
+                  iconOnly
+                  variant={0}
+                  size="sm"
+                  onPress={openNewMenu}
+                />
+              </View>
             </View>
-          </View>
-        </If>
-        <Home
-          tasks={props.tasks}
-          connections={props.connections}
-          visible={() => true}
-          compact={() => true}
-          fade={() => ({ edge: bg().base, top: bg().top, bottom: bg().bottom })}
-          onConnect={props.onConnect}
-          onOpen={props.onSelect}
-          onSidePanel={props.onSidePanel}
-          sideOpen={props.sideOpen}
-        />
+          </If>
+          <Home
+            tasks={props.tasks}
+            connections={props.connections}
+            visible={() => props.screen() === "home"}
+            compact={() => true}
+            fade={() => ({ edge: bg().base, top: bg().top, bottom: bg().bottom })}
+            onConnect={props.onConnect}
+            onOpen={props.onSelect}
+            onSidePanel={props.onSidePanel}
+            sideOpen={props.sideOpen}
+          />
+        </SidebarScreenPane>
       </If>
 
+      {/* 助理列表这一屏 */}
+      <SidebarScreenPane id="list" screen={props.screen} dir={screenDir}>
       {/* 移动端大标题（只在助理列表这一屏；负一屏有自己的标题行） */}
-      <If when={!desktop && props.screen() === "list"}>
+      <If when={!desktop}>
         <View style={{ flexShrink: 0, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10 }}>
           <View
             style={{
@@ -1142,8 +1197,6 @@ export default function Sidebar(props: {
         </View>
       </If>
 
-      {/* 助理列表这一屏：负一屏时整块不挂载（列表滚动区与底栏都不该占位）。 */}
-      <If when={props.screen() === "list"}>
       <ScrollShadow
         edge={bg().base}
         edgeTop={bg().top}
@@ -1208,11 +1261,13 @@ export default function Sidebar(props: {
                     style={{
                       alignItems: "center",
                       width: "100%",
+                      ...MOTION_FEEDBACK,
                     }}
+                    activeStyle={{ transform: [{ scale: 0.96 }] }}
                   >
                     <Bubble bubble={() => bubbleFor(b())} />
                     <View style={{ position: "relative" }}>
-                      <Avatar look={b()} size={desktop ? 64 : 76} state={() => (props.typing()[b().id] ? "running" : "idle")} animated />
+                      <Avatar look={b()} size={desktop ? 64 : 76} state={() => (props.typing()[b().id] ? "running" : "idle")} />
                       {b().unread && <UnreadDot size={16} top={0} right={-2} border={3} ring={bg().base} />}
                     </View>
                     <View
@@ -1310,11 +1365,13 @@ export default function Sidebar(props: {
                     paddingRight: 12,
                     paddingVertical: 2,
                     backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
-                    ...MOTION_COLOR,
+                    ...MOTION_FEEDBACK,
                   }}
+                  hoverStyle={{ backgroundColor: active() ? "rgba(0,0,0,0.075)" : "rgba(0,0,0,0.035)" }}
+                  activeStyle={{ backgroundColor: "rgba(0,0,0,0.09)", transform: [{ scale: 0.99 }] }}
                 >
                   <View style={{ position: "relative" }}>
-                    <Avatar look={b()} size={64} state={() => (isTyping() ? "running" : "idle")} animated />
+                    <Avatar look={b()} size={64} state={() => (isTyping() ? "running" : "idle")} />
                     {b().unread && <UnreadDot size={14} top={-2} right={-2} border={2.5} ring={bg().base} />}
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -1422,8 +1479,10 @@ export default function Sidebar(props: {
                       paddingRight: 12,
                       paddingVertical: 2,
                       backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
-                      ...MOTION_COLOR,
+                      ...MOTION_FEEDBACK,
                     }}
+                    hoverStyle={{ backgroundColor: active() ? "rgba(0,0,0,0.075)" : "rgba(0,0,0,0.035)" }}
+                    activeStyle={{ backgroundColor: "rgba(0,0,0,0.09)", transform: [{ scale: 0.99 }] }}
                   >
                     <View
                       style={{
@@ -1466,7 +1525,8 @@ export default function Sidebar(props: {
           </Text>
         )}
       </ScrollShadow>
-      </If>
+      </SidebarScreenPane>
+      </View>
 
       {/* 底部操作区：桌面放头像菜单 + 对话/负一屏切换 Tabs + 连接手机；移动端居中放对话/负一屏切换 Tabs。 */}
       <If
@@ -1616,11 +1676,11 @@ export default function Sidebar(props: {
                     ]}
                   />
                 </View>
-                <If when={props.billingStatus?.()?.daily_tasks_limit != null}>
+                <If when={weeklyRemaining() != null}>
                   <Track
                     value={quotaRatio()}
                     height={6}
-                    color={quotaRatio() >= 0.9 ? "warning" : "accent"}
+                    color={quotaRatio() <= 0.15 ? "warning" : "accent"}
                   />
                 </If>
               </View>
@@ -1820,6 +1880,7 @@ export default function Sidebar(props: {
               : isHoveringHandle()
                 ? "rgba(0,0,0,0.04)"
                 : "transparent",
+            ...MOTION_FEEDBACK,
           }}
         >
           <View
@@ -1833,6 +1894,7 @@ export default function Sidebar(props: {
                 : isHoveringHandle()
                   ? "rgba(0,0,0,0.24)"
                   : "rgba(0,0,0,0.12)",
+              ...MOTION_FEEDBACK,
             }}
           />
         </View>

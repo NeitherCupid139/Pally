@@ -1128,7 +1128,7 @@ function ScrollShadow(props: {
 	const edge = () => props.edge ?? T.surface;
 	const edgeTop = () => props.edgeTop ?? edge();
 	const edgeBottom = () => props.edgeBottom ?? edge();
-	const offset = signal(0);
+	let offsetVal = 0;
 	const viewLen = signal(0);
 	const contentLen = signal(0);
 	/** 纵向自适应高度上限（props.maxHeight 或 style.maxHeight 为数值时生效）。 */
@@ -1154,18 +1154,19 @@ function ScrollShadow(props: {
 	let lastEndVal = -1;
 	// 初始视为「在底部」（首帧未滚动），只在离底时首次汇报 false。
 	let lastNearBottom = true;
-	effect(() => {
-		const view = viewLen();
-		const content = contentLen();
+
+	/** 同步渐隐层透明度与边沿回调：直接由 onScroll / 尺寸 effect 调用，避免每像素滚动都触发响应式 signal 调度与数组分配。 */
+	const syncFades = (view: number, content: number, rawPos: number) => {
 		const max = Math.max(0, content - view);
-		const rawPos = offset();
+		let clampedPos = rawPos;
 		// 内容变短或切到短会话后若偏移悬在末尾之外，立即收回到合法上限（仅在 content 已实测时校正，避免首帧未量到内容高度误拉回 0）。
 		if (view > 0 && content > 0 && rawPos > max + 1) {
-			offset.set(max);
+			offsetVal = max;
+			clampedPos = max;
 			props.onOffsetChange?.(max);
 			scrollNode?.scrollTo?.(vertical ? { y: max, animated: false } : { x: max, animated: false });
 		}
-		const pos = Math.min(rawPos, max);
+		const pos = clampedPos < max ? clampedPos : max;
 		const vis = props.visibility ?? "auto";
 		const startName = vertical ? "top" : "left";
 		const endName = vertical ? "bottom" : "right";
@@ -1180,19 +1181,33 @@ function ScrollShadow(props: {
 			lastEndVal = targetEnd;
 			endFade.set(targetEnd);
 		}
-		const label =
-			vis !== "auto"
-				? vis
-				: [pos > 0 ? startName : "", max - pos > 0 ? endName : ""].filter(Boolean).join(" ") || "none";
-		if (label !== lastVisibility) {
-			lastVisibility = label;
-			props.onVisibilityChange?.(label);
+		if (props.onVisibilityChange) {
+			const label =
+				vis !== "auto"
+					? vis
+					: pos > 0 && max - pos > 0
+						? `${startName} ${endName}`
+						: pos > 0
+							? startName
+							: max - pos > 0
+								? endName
+								: "none";
+			if (label !== lastVisibility) {
+				lastVisibility = label;
+				props.onVisibilityChange(label);
+			}
 		}
-		const near = max - pos <= NEAR_BOTTOM_PX;
-		if (near !== lastNearBottom) {
-			lastNearBottom = near;
-			props.onNearBottomChange?.(near);
+		if (props.onNearBottomChange) {
+			const near = max - pos <= NEAR_BOTTOM_PX;
+			if (near !== lastNearBottom) {
+				lastNearBottom = near;
+				props.onNearBottomChange(near);
+			}
 		}
+	};
+
+	effect(() => {
+		syncFades(viewLen(), contentLen(), offsetVal);
 	});
 	return (
 		<View
@@ -1219,12 +1234,21 @@ function ScrollShadow(props: {
 				onScroll={(e) => {
 					const nextView = vertical ? e.size.height : e.size.width;
 					const nextContent = vertical ? e.contentSize.height : e.contentSize.width;
-					if (nextView > 0 && Math.abs(nextView - viewLen()) >= 1) viewLen.set(nextView);
-					if (nextContent > 0 && Math.abs(nextContent - contentLen()) >= 1) contentLen.set(nextContent);
+					let curView = viewLen();
+					let curContent = contentLen();
+					if (nextView > 0 && Math.abs(nextView - curView) >= 1) {
+						curView = nextView;
+						viewLen.set(nextView);
+					}
+					if (nextContent > 0 && Math.abs(nextContent - curContent) >= 1) {
+						curContent = nextContent;
+						contentLen.set(nextContent);
+					}
 					const next = Math.max(0, vertical ? e.offset.y : e.offset.x);
-					if (Math.abs(next - offset()) >= 1) {
-						offset.set(next);
+					if (Math.abs(next - offsetVal) >= 1) {
+						offsetVal = next;
 						props.onOffsetChange?.(next);
+						syncFades(curView, curContent, next);
 					}
 				}}
 				onLayout={({ bounds }) => viewLen.set(vertical ? bounds.size.height : bounds.size.width)}

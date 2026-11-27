@@ -89,6 +89,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
 			{ id: "action-node", label: "ActionNode", mono: true },
 			{ id: "magnetic-select", label: "MagneticSelect", mono: true },
+			{ id: "gooey-tabs", label: "GooeyTabs", mono: true },
 			{ id: "dynamic-island", label: "DynamicIsland", mono: true },
 			{ id: "context-meter", label: "ContextMeter", mono: true },
 			{ id: "step-player", label: "StepPlayer", mono: true },
@@ -425,14 +426,28 @@ export function sidebarItems(): NavItem[] {
 	);
 }
 
-/** 在树里按 id 找条目（查双形态组件的 `mobile` 页 id 用）。 */
-export function navItemOf(id: string): NavItem | undefined {
-	for (const group of CATEGORY_NAV) {
-		for (const item of group.items) {
-			if (item.id === id) return item;
+/** 预建 O(1) 索引：避免 CanvasStage / Inspector / App 每次切换都线性扫整棵导航树。 */
+const NAV_ITEM_BY_ID = new Map<string, NavItem>();
+const NAV_GROUP_BY_ID = new Map<string, string>();
+for (const group of CATEGORY_NAV) {
+	const indexList = (list: NavItem[]) => {
+		for (const item of list) {
+			NAV_ITEM_BY_ID.set(item.id, item);
+			NAV_GROUP_BY_ID.set(item.id, group.title);
+			if (item.children) indexList(item.children);
 		}
-	}
-	return undefined;
+	};
+	indexList(group.items);
+}
+
+/** 在树里按 id 找条目（O(1)，查双形态组件的 `mobile` 页 id 用）。 */
+export function navItemOf(id: string): NavItem | undefined {
+	return NAV_ITEM_BY_ID.get(id);
+}
+
+/** 按 id 查所属分类组标题（O(1)）。 */
+export function navGroupOf(id: string): string {
+	return NAV_GROUP_BY_ID.get(id) ?? CATEGORY_NAV[0]?.title ?? "";
 }
 
 /** 扁平化后的顺序：用于 ⌘K 搜索与 `pageFor` 的条目查找。 */

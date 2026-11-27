@@ -844,15 +844,22 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         return
       }
       case "billing.status":
-      case "billing.status.refresh":
+      case "billing.status.refresh": {
+        const weekMs = 7 * 24 * 60 * 60 * 1000
+        const epochToMon = 4 * 24 * 60 * 60 * 1000
+        const now = Date.now()
+        const elapsed = ((now - epochToMon) % weekMs + weekMs) % weekMs
         reply(true, {
           authenticated: true,
           plan: "free",
           status: "none",
+          weekly_remaining_percent: 82,
+          weekly_resets_at: now - elapsed + weekMs,
           daily_tasks_used: 3,
-          daily_tasks_limit: 20,
+          daily_tasks_limit: null,
         })
         return
+      }
       case "usage.summary":
         reply(true, {
           days: 30,

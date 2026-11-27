@@ -10,6 +10,7 @@ import { color, radius, space } from "../../../shared/components/src/kit/tokens"
 import { Icons } from "../../../shared/components/src/Icons";
 import { Badge } from "../../../shared/components/src/kit/kit-display";
 import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
+import { MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
 import { CATEGORY_NAV, type NavGroup, type NavItem, type NavSection } from "./nav";
 
 export interface LayersPanelProps {
@@ -17,8 +18,10 @@ export interface LayersPanelProps {
 	section: () => NavSection;
 	/** 当前画布分组（它的分类默认展开、组头高亮）。 */
 	pageTitle: () => string;
+	/** 当前选中的单个组件 id（零数组分配快速路径）。 */
+	selectedId?: () => string;
 	/** 当前选中的组件 id 集合（框选可多选）。 */
-	selected: () => string[];
+	selected?: () => string[];
 	/** 打开组件：直接进入该组件的单组件页。 */
 	onOpen: (id: string) => void;
 }
@@ -31,10 +34,10 @@ const CARD_GROUPS = CATEGORY_NAV.filter((g) => g.section === "cards");
 
 function LayerRow(props: {
 	item: NavItem;
-	selected: () => string[];
+	isSelected: (id: string) => boolean;
 	onOpen: (id: string) => void;
 }) {
-	const active = () => props.selected().includes(props.item.id);
+	const active = () => props.isSelected(props.item.id);
 	return (
 		<Button
 			onPress={() => props.onOpen(props.item.id)}
@@ -48,8 +51,10 @@ function LayerRow(props: {
 				paddingVertical: 5,
 				borderRadius: radius.md,
 				backgroundColor: active() ? color.rowActive : "transparent",
+				...MOTION_FEEDBACK,
 			}}
 			hoverStyle={{ backgroundColor: active() ? color.rowActive : color.accent }}
+			activeStyle={{ transform: [{ scale: 0.985 }] }}
 		>
 			<Icons name="component" size={11} color={active() ? color.icon : color.iconMuted} />
 			<Text
@@ -71,7 +76,7 @@ function LayerRow(props: {
 function GroupBlock(props: {
 	group: NavGroup;
 	pageTitle: () => string;
-	selected: () => string[];
+	isSelected: (id: string) => boolean;
 	onOpen: (id: string) => void;
 	open: () => boolean;
 	onToggle: () => void;
@@ -90,8 +95,10 @@ function GroupBlock(props: {
 					paddingVertical: 6,
 					borderRadius: radius.md,
 					backgroundColor: active() ? color.rowActive : "transparent",
+					...MOTION_FEEDBACK,
 				}}
 				hoverStyle={{ backgroundColor: active() ? color.rowActive : color.accent }}
+				activeStyle={{ transform: [{ scale: 0.985 }] }}
 			>
 				<If when={props.open()} else={<Icons name="chevron-right" size={12} color={color.iconMuted} />}>
 					<Icons name="chevron-down" size={12} color={color.iconMuted} />
@@ -130,7 +137,7 @@ function GroupBlock(props: {
 						{(item) => (
 							<LayerRow
 								item={item()}
-								selected={props.selected}
+								isSelected={props.isSelected}
 								onOpen={props.onOpen}
 							/>
 						)}
@@ -142,6 +149,8 @@ function GroupBlock(props: {
 }
 
 export function LayersPanel(props: LayersPanelProps) {
+	const isSelected = (id: string) =>
+		props.selectedId ? props.selectedId() === id : (props.selected?.().includes(id) ?? false);
 	const groupOpen = (title: string) => {
 		const v = expandedGroups()[title];
 		return v !== undefined ? v : title === props.pageTitle();
@@ -168,7 +177,7 @@ export function LayersPanel(props: LayersPanelProps) {
 						<GroupBlock
 							group={group()}
 							pageTitle={props.pageTitle}
-							selected={props.selected}
+							isSelected={isSelected}
 							onOpen={props.onOpen}
 							open={() => groupOpen(group().title)}
 							onToggle={() => toggleGroup(group().title)}

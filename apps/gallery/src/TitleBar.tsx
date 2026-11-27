@@ -5,6 +5,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
 import { StyledButton } from "../../../shared/components/src/kit/kit";
+import { MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
 import { titleBar } from "nsh/desktop";
 
 export type GalleryTab = "components" | "cards" | "pages" | "architecture";
@@ -57,8 +58,10 @@ export function TitleBar(props: TitleBarProps) {
 							justifyContent: "center",
 							borderRadius: radius.md,
 							backgroundColor: active() ? color.rowActive : "transparent",
+							...MOTION_FEEDBACK,
 						}}
 						hoverStyle={{ backgroundColor: active() ? color.rowActive : color.accent }}
+						activeStyle={{ transform: [{ scale: 0.97 }] }}
 					>
 						<Text
 							style={{

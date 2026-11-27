@@ -895,11 +895,15 @@ export async function setApprovalMode(mode: ApprovalMode): Promise<boolean> {
   return true
 }
 
-/** `GET /v1/billing/status`：当前订阅档位与 24 小时任务配额。 */
+/** `GET /v1/billing/status`：当前订阅档位与周额度剩余状态（底层隐藏 token pool 不对外暴露）。 */
 export interface BillingStatusView {
   authenticated: boolean
   plan: "free" | "plus" | "pro" | "ultra" | string
   status: string
+  /** 本周剩余额度百分比（0–100）；未登录本机离线模式为 null（不设限）。 */
+  weekly_remaining_percent?: number | null
+  /** 下一次周额度重置时间戳（epoch ms）。 */
+  weekly_resets_at?: number | null
   daily_tasks_used: number
   daily_tasks_limit: number | null
 }

@@ -1648,14 +1648,14 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     mobileView.set("list")
   }
 
-  const unreadCount = () => bots().filter((b) => b.unread).length
+  const unreadCount = computed(() => bots().filter((b) => b.unread).length)
   // 派生任务全仓算一次：TabBar 徽标 / 首页看板各自全扫太浪费（C-47）。
   // 本机 CLI 任务（宿主桥快照）与 bot 派生任务同表：本机任务排前面（它们是真的）。
   const derivedTasks = computed<Task[]>(() => [
     ...cliTasks(liveTasks(), (id) => bots().find((b) => b.id === id)),
     ...deriveTasks(bots(), typing()),
   ])
-  const needsCount = () => derivedTasks().filter((t) => t.kind === "needs").length
+  const needsCount = computed(() => derivedTasks().filter((t) => t.kind === "needs").length)
   const onList = () => mobileView() === "list"
   // 主内容区只放会话 / 群聊 / 面板（主页内容已搬进左栏「负一屏」，C-123）：
   // 桌面恒显会话，移动端由 `mobileView` 管「列表 / 会话」两态。
@@ -1665,7 +1665,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
   // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
   const bot = () => activeBot()
   /** 左栏当前选中的群组。 */
-  const activeGroup = () => groupState().groups.find((g) => g.id === activeGroupId())
+  const activeGroup = computed(() => groupState().groups.find((g) => g.id === activeGroupId()))
   return (
     <View style={{ flex: 1, backgroundColor: CANVAS_BG }}>
       {/* 隐形宿主组件必须挂在**引导页之外**（宿主未注册时是空视图）：

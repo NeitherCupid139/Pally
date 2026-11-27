@@ -162,7 +162,10 @@ function Row(props: {
         backgroundColor: "transparent",
         borderTopWidth: divider() ? 1 : 0,
         borderTopColor: "rgba(0,0,0,0.06)",
+        ...(props.onClick ? MOTION_FEEDBACK : {}),
       }}
+      hoverStyle={props.onClick ? { backgroundColor: "rgba(0,0,0,0.025)" } : undefined}
+      activeStyle={props.onClick ? { backgroundColor: "rgba(0,0,0,0.05)" } : undefined}
     >
       <View style={{ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
         {props.icon}
@@ -297,43 +300,49 @@ function Meter(props: { value: number }) {
   return <Track value={props.value} height={6} />
 }
 
+/** 分节切换入场：切分组时轻淡入 + 6pt 上浮（150ms smooth-out），消除硬切感。 */
+function SectionTransition(props: { children: JSX.Element }) {
+  const enter = enterMotion(6, TDuration.quick)
+  return <View style={[{ gap: 28 }, enter.style]}>{props.children}</View>
+}
+
 /** 分节派发：`when` 里直接读 `props.id`，切分组时才**挂载**那一节的组件
  *  （`switch (id)` 会在挂载时定死，2026-10-27 前设置左栏点了不换内容就是这个原因）。 */
 export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
   return (
     <>
       <If when={props.id === "account"}>
-        <AccountSection {...props.p} />
+        <SectionTransition><AccountSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "general"}>
-        <GeneralSection {...props.p} />
+        <SectionTransition><GeneralSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "notifications"}>
-        <NotificationsSection {...props.p} />
+        <SectionTransition><NotificationsSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "approvals"}>
-        <ApprovalsSection {...props.p} />
+        <SectionTransition><ApprovalsSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "apps"}>
-        <AppsSection {...props.p} />
+        <SectionTransition><AppsSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "permissions"}>
-        <PermissionsCenter {...props.p} />
+        <SectionTransition><PermissionsCenter {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "diagnostics"}>
-        <DiagnosticsSection {...props.p} />
+        <SectionTransition><DiagnosticsSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "mcp"}>
-        <McpSection />
+        <SectionTransition><McpSection /></SectionTransition>
       </If>
       <If when={props.id === "skills"}>
-        <SkillsSection />
+        <SectionTransition><SkillsSection /></SectionTransition>
       </If>
       <If when={props.id === "bots"}>
-        <BotsSection {...props.p} />
+        <SectionTransition><BotsSection {...props.p} /></SectionTransition>
       </If>
       <If when={props.id === "about"}>
-        <AboutSection {...props.p} />
+        <SectionTransition><AboutSection {...props.p} /></SectionTransition>
       </If>
     </>
   )
@@ -355,10 +364,10 @@ function AccountSection(props: SettingsProps) {
     const planSub = () => {
       const st = props.billingStatus?.()
       if (planId() === "free") {
-        if (st?.status === "canceled") return "订阅已取消 · 每 24 小时最多 20 个任务"
-        return st?.authenticated ? "免费版 · 每 24 小时最多 20 个任务" : "免费版 · 本地模式不限制任务数"
+        if (st?.status === "canceled") return "订阅已取消 · 当前按免费版周额度计算"
+        return st?.authenticated ? "免费版 · 含基础周额度" : "免费版 · 本地模式不限周额度"
       }
-      return `US$${activeTier().monthlyPrice} / 月 · 不限任务数量`
+      return `US$${activeTier().monthlyPrice} / 月 · 含更高周额度`
     }
     const planBadge = () => {
       const st = props.billingStatus?.()
@@ -367,21 +376,24 @@ function AccountSection(props: SettingsProps) {
       if (st.status === "canceled") return "已取消"
       return "当前"
     }
+    const weeklyRemaining = () => {
+      const pct = props.billingStatus?.()?.weekly_remaining_percent
+      return typeof pct === "number" ? Math.min(100, Math.max(0, Math.round(pct))) : null
+    }
     const quotaSub = () => {
-      const st = props.billingStatus?.()
-      if (st?.daily_tasks_limit != null) {
-        return `24 小时已用 ${st.daily_tasks_used} / ${st.daily_tasks_limit} 个任务`
+      const pct = weeklyRemaining()
+      if (pct != null) {
+        return pct <= 0 ? "本周额度已用完" : `本周额度剩余 ${pct}%`
       }
-      if (st) return `24 小时已创建 ${st.daily_tasks_used} 个任务 · 不限次`
-      return "查看 24 小时任务配额与近 30 天模型用量"
+      const st = props.billingStatus?.()
+      if (st && !st.authenticated) return "本地模式 · 不限周额度"
+      return "查看本周剩余额度"
     }
     const pins = () => props.bots().filter((b) => b.pinned).length
     const pinLimit = () => pinLimitFor(planId() === "free")
     const quotaRatio = () => {
-      const st = props.billingStatus?.()
-      const limit = st?.daily_tasks_limit
-      if (limit == null || limit <= 0) return 0
-      return Math.min(1, Math.max(0, (st?.daily_tasks_used ?? 0) / limit))
+      const pct = weeklyRemaining()
+      return pct == null ? 0 : pct / 100
     }
     return (
       <>
@@ -431,12 +443,12 @@ function AccountSection(props: SettingsProps) {
               />
             }
             below={
-              <If when={props.billingStatus?.()?.daily_tasks_limit != null}>
+              <If when={weeklyRemaining() != null}>
                 <Below>
                   <Track
                     value={quotaRatio()}
                     height={6}
-                    color={quotaRatio() >= 0.9 ? "warning" : "accent"}
+                    color={quotaRatio() <= 0.15 ? "warning" : "accent"}
                   />
                 </Below>
               </If>

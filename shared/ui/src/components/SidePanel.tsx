@@ -22,6 +22,8 @@ import { createResize } from "../../../uisdk/src"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import {
+  FOCUS_RING,
+  MOTION_FEEDBACK,
   SPRING_PANEL,
   TDuration,
   TEase,
@@ -489,8 +491,11 @@ export default function SidePanel(props: {
                       paddingVertical: 9,
                       borderRadius: 12,
                       backgroundColor: active() ? "rgba(0,0,0,0.06)" : "transparent",
+                      ...MOTION_FEEDBACK,
                     }}
-                    hoverStyle={{ backgroundColor: active() ? "rgba(0,0,0,0.07)" : "rgba(0,0,0,0.035)" }}
+                    hoverStyle={{ backgroundColor: active() ? "rgba(0,0,0,0.085)" : "rgba(0,0,0,0.035)" }}
+                    activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)", transform: [{ scale: 0.985 }] }}
+                    focusStyle={{ boxShadow: FOCUS_RING }}
                   >
                     <View style={{ position: "relative", width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
                       <If
@@ -591,26 +596,36 @@ export default function SidePanel(props: {
               </View>
 
               <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
-                <If when={page() === null}>
-                  <Overview bot={props.bot} />
+                <If when={!!visited().home}>
+                  <PanelPage id="home" page={page} dir={slideDir}>
+                    <Overview bot={props.bot} />
+                  </PanelPage>
                 </If>
-                <If when={page() === "tasks"}>
-                  <TasksPage
-                    bot={props.bot}
-                    onOpen={(t) => detail.set(t)}
-                    onContinue={props.onContinueTask}
-                    onResume={props.onResumeTask}
-                    resumeResult={props.resumeResult}
-                  />
+                <If when={!!visited().tasks}>
+                  <PanelPage id="tasks" page={page} dir={slideDir}>
+                    <TasksPage
+                      bot={props.bot}
+                      onOpen={(t) => detail.set(t)}
+                      onContinue={props.onContinueTask}
+                      onResume={props.onResumeTask}
+                      resumeResult={props.resumeResult}
+                    />
+                  </PanelPage>
                 </If>
-                <If when={page() === "memory"}>
-                  <MemoryPage bot={props.bot} />
+                <If when={!!visited().memory}>
+                  <PanelPage id="memory" page={page} dir={slideDir}>
+                    <MemoryPage bot={props.bot} />
+                  </PanelPage>
                 </If>
-                <If when={page() === "apps"}>
-                  <AppsPage connections={props.connections} setConnection={props.setConnection} />
+                <If when={!!visited().apps}>
+                  <PanelPage id="apps" page={page} dir={slideDir}>
+                    <AppsPage connections={props.connections} setConnection={props.setConnection} />
+                  </PanelPage>
                 </If>
-                <If when={page() === "comms"}>
-                  <CommsPage bot={props.bot} />
+                <If when={!!visited().comms}>
+                  <PanelPage id="comms" page={page} dir={slideDir}>
+                    <CommsPage bot={props.bot} />
+                  </PanelPage>
                 </If>
 
                 <TaskDetailPage
@@ -650,6 +665,7 @@ export default function SidePanel(props: {
                 : isHoveringHandle()
                   ? "rgba(0,0,0,0.04)"
                   : "transparent",
+              ...MOTION_FEEDBACK,
             }}
           >
             <View
@@ -663,6 +679,7 @@ export default function SidePanel(props: {
                   : isHoveringHandle()
                     ? "rgba(0,0,0,0.24)"
                     : "rgba(0,0,0,0.12)",
+                ...MOTION_FEEDBACK,
               }}
             />
           </View>

@@ -8,6 +8,7 @@
 // - Composer 的「添加」菜单是画廊 KitPopover 等宽能力面板（C-8 已解除：点外部 / ESC 收起）。
 
 import { Input } from "nsh/base"
+import CaveatFont from "../assets/fonts/Caveat.ttf"
 import {
   Image,
   List,
@@ -2402,7 +2403,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "东方明珠",
     manifesto: "东方明珠\n外滩江风",
     coords: "31.23°N · 121.47°E",
-    greeting: "你在上海 · 东方明珠与外滩江风正轻",
+    greeting: "东方明珠与外滩江风正轻",
     bg: "#E8F4FF",
     border: "#B7DCFF",
     accent: "#1677FF",
@@ -2416,7 +2417,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "自由女神像",
     manifesto: "自由女神\n曼哈顿海风",
     coords: "40.71°N · 74.00°W",
-    greeting: "你在纽约 · 自由女神像正迎着海风",
+    greeting: "自由女神像正迎着海风",
     bg: "#E6FAF5",
     border: "#A7E8D8",
     accent: "#0D9488",
@@ -2430,7 +2431,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "故宫",
     manifesto: "故宫红墙\n胡同烟火",
     coords: "39.90°N · 116.40°E",
-    greeting: "你在北京 · 故宫红墙与胡同烟火",
+    greeting: "故宫红墙与胡同烟火",
     bg: "#FFF1EC",
     border: "#FFC9B8",
     accent: "#D9480F",
@@ -2444,7 +2445,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "东京塔",
     manifesto: "东京铁塔\n街头霓虹",
     coords: "35.67°N · 139.65°E",
-    greeting: "你在东京 · 东京塔与街头霓虹",
+    greeting: "东京塔与街头霓虹",
     bg: "#FFF0F3",
     border: "#FFC2CE",
     accent: "#E11D48",
@@ -2458,7 +2459,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "大阪城",
     manifesto: "大阪城楼\n道顿堀夜色",
     coords: "34.69°N · 135.50°E",
-    greeting: "你在大阪 · 大阪城与道顿堀美味",
+    greeting: "大阪城与道顿堀美味",
     bg: "#FFF7E6",
     border: "#FFE0A3",
     accent: "#D97706",
@@ -2472,7 +2473,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "伦敦眼",
     manifesto: "泰晤士河\n伦敦之眼",
     coords: "51.50°N · 0.12°W",
-    greeting: "你在伦敦 · 泰晤士河与伦敦眼",
+    greeting: "泰晤士河与伦敦眼",
     bg: "#EEF2FF",
     border: "#C7D2FE",
     accent: "#4F46E5",
@@ -2486,7 +2487,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "埃菲尔铁塔",
     manifesto: "埃菲尔塔\n塞纳河畔",
     coords: "48.85°N · 2.35°E",
-    greeting: "你在巴黎 · 埃菲尔铁塔与塞纳河",
+    greeting: "埃菲尔铁塔与塞纳河",
     bg: "#F5F3FF",
     border: "#DDD6FE",
     accent: "#7C3AED",
@@ -2500,7 +2501,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "金门大桥",
     manifesto: "金门大桥\n海湾微风",
     coords: "37.77°N · 122.41°W",
-    greeting: "你在旧金山 · 金门大桥与海湾微风",
+    greeting: "金门大桥与海湾微风",
     bg: "#FFF3EB",
     border: "#FFD2B5",
     accent: "#EA580C",
@@ -2514,7 +2515,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "维多利亚港",
     manifesto: "维多利亚港\n璀璨海景",
     coords: "22.31°N · 114.16°E",
-    greeting: "你在香港 · 维多利亚港璀璨海景",
+    greeting: "维多利亚港璀璨海景",
     bg: "#ECFEFF",
     border: "#A5F3FC",
     accent: "#0891B2",
@@ -2528,7 +2529,7 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
     landmark: "鱼尾狮",
     manifesto: "滨海湾畔\n鱼尾狮影",
     coords: "1.35°N · 103.81°E",
-    greeting: "你在新加坡 · 滨海湾与鱼尾狮",
+    greeting: "滨海湾与鱼尾狮",
     bg: "#ECFDF5",
     border: "#A7F3D0",
     accent: "#059669",
@@ -2536,8 +2537,57 @@ const RECOMMEND_CITIES: RecommendCityMeta[] = [
   },
 ]
 
-/** 为当前自动定位城市生成三枚扇形邮票（适配左侧横排头图的方向与收紧错落）。 */
+/** 为当前自动定位城市生成三枚扇形邮票（上海使用三枚专属地标插画：外滩 / 武康大楼 / 东方明珠）。 */
 function cityStampsFor(city: RecommendCityMeta): StampItem[] {
+  if (city.id === "shanghai") {
+    return [
+      {
+        id: "shanghai-stamp-bund",
+        serial: "SH-2026-003",
+        issued: "003",
+        verified: true,
+        variant: "emblem",
+        artwork: "bund",
+        title: "外滩",
+        subtitle: "THE BUND",
+        footerLeft: "HUANGPU RIVERFRONT",
+        footerRight: "SHANGHAI",
+        fanAngle: -10.5,
+        fanOffsetX: -48,
+        fanOffsetY: 14,
+      },
+      {
+        id: "shanghai-stamp-wukang",
+        serial: "SH-2026-002",
+        issued: "002",
+        verified: true,
+        variant: "manifesto",
+        artwork: "wukang",
+        title: "武康大楼",
+        subtitle: "WUKANG MANSION",
+        footerLeft: "HUAIHAI RD · 1924",
+        footerRight: "SHANGHAI",
+        fanAngle: -2.2,
+        fanOffsetX: -4,
+        fanOffsetY: -4,
+      },
+      {
+        id: "shanghai-stamp-pearl",
+        serial: "SH-2026-001",
+        issued: "001",
+        verified: true,
+        variant: "replay",
+        artwork: "oriental-pearl",
+        title: "东方明珠",
+        subtitle: "ORIENTAL PEARL",
+        footerLeft: "SHANGHAI · 31.24°N 121.50°E",
+        footerRight: "POST 2026",
+        fanAngle: 8.2,
+        fanOffsetX: 44,
+        fanOffsetY: 6,
+      },
+    ]
+  }
   return [
     {
       id: `${city.id}-stamp-003`,
@@ -2757,49 +2807,31 @@ function RecommendVeil(props: {
               style={{
                 flex: compact() ? undefined : 1,
                 alignItems: compact() ? "center" : "flex-start",
-                gap: 8,
+                gap: 4,
               }}
             >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 5,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  borderRadius: 999,
-                  backgroundColor: currentCity().bg,
-                  borderWidth: 1,
-                  borderColor: currentCity().border,
-                }}
-              >
-                <Icons name="map-pin" size={11.5} color={currentCity().accent} />
-                <Text style={{ fontSize: 12, fontWeight: "600", color: currentCity().accent }}>
-                  {`你在${currentCity().name}`}
-                </Text>
-              </View>
-
               <Text
                 style={{
-                  fontSize: compact() ? 18 : 21,
-                  lineHeight: compact() ? 25 : 29,
+                  fontFamily: CaveatFont,
+                  fontSize: compact() ? 32 : 38,
+                  lineHeight: compact() ? 36 : 42,
                   fontWeight: "600",
                   color: "#111111",
                   textAlign: compact() ? "center" : "left",
                 }}
               >
-                {currentCity().greeting}
+                {currentCity().enName}
               </Text>
-
               <Text
                 style={{
-                  fontSize: 12.5,
-                  lineHeight: 18,
-                  color: "rgba(17, 17, 17, 0.48)",
+                  fontSize: compact() ? 15 : 16,
+                  lineHeight: compact() ? 22 : 24,
+                  fontWeight: "500",
+                  color: "rgba(17, 17, 17, 0.62)",
                   textAlign: compact() ? "center" : "left",
                 }}
               >
-                {`${currentCity().landmark} · ${currentCity().coords} · 点击左侧邮票可放大检视`}
+                {currentCity().greeting}
               </Text>
             </View>
           </View>

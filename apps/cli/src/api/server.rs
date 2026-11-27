@@ -1300,7 +1300,7 @@ async fn billing_checkout(
     }
 }
 
-/// `GET /v1/billing/status?refresh=true|false` —— 当前账户订阅档位与 24 小时任务配额（只读）。
+/// `GET /v1/billing/status?refresh=true|false` —— 当前账户订阅档位与周额度剩余状态（只读，底层隐藏 token pool 不对外暴露）。
 async fn billing_status(
     _auth: Authed,
     Query(q): Query<BillingStatusQuery>,
@@ -6484,7 +6484,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/diagnostics   （原生专用；只返回脱敏状态与安全恢复提示）
 //   GET  /v1/plugins
 //   GET  /v1/billing/checkout?plan=plus|pro|ultra   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
-//   GET  /v1/billing/status?refresh=true|false      （当前订阅档位与 24 小时任务配额，只读）
+//   GET  /v1/billing/status?refresh=true|false      （当前订阅档位与周额度剩余状态，底层隐藏 token pool 不对外暴露，只读）
 //   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
 //   GET  /v1/resources
 //   GET  /v1/deliverables
@@ -7081,7 +7081,7 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
- *   GET  /v1/billing/status?refresh=       -> { authenticated, plan, status, daily_tasks_used, daily_tasks_limit }
+ *   GET  /v1/billing/status?refresh=       -> { authenticated, plan, status, weekly_remaining_percent, weekly_resets_at, daily_tasks_used, daily_tasks_limit }
  *   GET  /v1/schedules                     -> { schedules: ScheduledTask[] }
  *   POST /v1/schedules/save { id?, title, prompt, bot_id?, cron_expr, enabled? } -> { schedule: ScheduledTask }
  *   POST /v1/schedules/delete { id }       -> { deleted: bool }

@@ -1263,6 +1263,17 @@ async fn billing_status_returns_schema_fields() {
     assert!(data["authenticated"].is_boolean(), "{data}");
     assert!(data["plan"].is_string(), "{data}");
     assert!(data["status"].is_string(), "{data}");
+    assert!(
+        data["weekly_remaining_percent"].is_null() || data["weekly_remaining_percent"].is_u64(),
+        "{data}"
+    );
+    assert!(
+        data["weekly_resets_at"].is_null() || data["weekly_resets_at"].is_i64(),
+        "{data}"
+    );
+    // 隐藏 token pool 不得暴露在响应体中。
+    assert!(data.get("weekly_token_pool").is_none(), "{data}");
+    assert!(data.get("weekly_tokens_used").is_none(), "{data}");
     assert!(data["daily_tasks_used"].is_u64(), "{data}");
     assert!(
         data["daily_tasks_limit"].is_null() || data["daily_tasks_limit"].is_u64(),

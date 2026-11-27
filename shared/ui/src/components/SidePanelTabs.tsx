@@ -25,11 +25,11 @@ import {
   type TaskResumeResult,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import { Image, Text, View, computed, createMotion, effect, keymap, platform, signal } from "nsh"
+import { Image, Text, View, computed, createMotion, effect, keymap, platform, reduceMotion, signal, type JSX } from "nsh"
 import { Input as NshInput } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
-import { TEase, TDuration, createExitPresence } from "../../../components/src/kit/motion"
+import { TEase, TDuration, createExitPresence, pageSlideSpec } from "../../../components/src/kit/motion"
 import { createPopup } from "../../../uisdk/src"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
@@ -226,6 +226,39 @@ function taskDisplayTitle(task: LiveTask): string {
   return parseCliTaskTitle(task.title).text.trim() || "未命名任务"
 }
 
+/** 任务子页切换容器：与顶部 Tabs 胶囊同向播 ±8pt 平移淡入。 */
+function TasksTabPane(props: {
+  id: "normal" | "scheduled"
+  activeTab: () => "normal" | "scheduled"
+  dir: () => 1 | -1
+  children: JSX.Element
+}) {
+  const enter = createMotion({ enter: pageSlideSpec(props.dir()) })
+  let first = true
+  effect(() => {
+    const active = props.activeTab() === props.id
+    if (!active) return
+    if (first) {
+      first = false
+      return
+    }
+    if (reduceMotion()) return
+    void enter.play(pageSlideSpec(props.dir()))
+  })
+  const active = () => props.activeTab() === props.id
+  return (
+    <View
+      style={[
+        { flex: 1, minHeight: 0 },
+        enter.style,
+        { display: active() ? "flex" : "none" },
+      ]}
+    >
+      {props.children}
+    </View>
+  )
+}
+
 /** 顶部 Tabs 在「普通任务」与「定时任务」间切换：定时任务页支持新建、启停与编辑；
  *  普通任务页是 Run 收件箱（只读 task.inbox v3）+ 旧 task/list（仅展示清理后的任务名称）。 */
 export function TasksPage(props: {
@@ -236,6 +269,7 @@ export function TasksPage(props: {
   resumeResult: () => TaskResumeResult | null
 }) {
   const activeTab = signal<"normal" | "scheduled">("normal")
+  const tabDir = signal<1 | -1>(1)
   const schedules = signal<ScheduledTaskView[]>([])
   const schedulesLoading = signal(false)
   const scheduleError = signal("")
@@ -390,12 +424,48 @@ export function TasksPage(props: {
           label="任务类型"
           tabs={["普通任务", "定时任务"]}
           active={() => (activeTab() === "normal" ? 0 : 1)}
-          onChange={(index) => activeTab.set(index === 0 ? "normal" : "scheduled")}
+          onChange={(index) => {
+            const next = index === 0 ? "normal" : "scheduled"
+            if (next === activeTab()) return
+            tabDir.set(next === "scheduled" ? 1 : -1)
+            activeTab.set(next)
+          }}
         />
       </View>
-      <If
-        when={activeTab() === "normal"}
-        else={
+      <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
+      <TasksTabPane id="normal" activeTab={activeTab} dir={tabDir}>
+        <If
+          when={tasks().length > 0}
+          else={
+            <EmptyBlock
+              icon="list-checks"
+              title="还没有任务"
+              body={
+                bridgeOnline()
+                  ? "助理开始执行任务后，会按最近更新出现在这里。"
+                  : "连接 pally 后，任务会出现在这里。"
+              }
+            />
+          }
+        >
+          <ScrollShadow
+            style={{ flex: 1, minHeight: 0 }}
+            edge={PANEL}
+            scrollbar={false}
+            contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
+              全部任务 · {tasks().length}
+            </Text>
+            <TaskList
+              tasks={tasks}
+              title={taskDisplayTitle}
+              onOpen={props.onOpen}
+            />
+          </ScrollShadow>
+        </If>
+      </TasksTabPane>
+      <TasksTabPane id="scheduled" activeTab={activeTab} dir={tabDir}>
           <If
             when={bridgeOnline() || schedules().length > 0}
             else={
@@ -475,39 +545,8 @@ export function TasksPage(props: {
             </Each>
             </ScrollShadow>
           </If>
-        }
-      >
-        <If
-          when={tasks().length > 0}
-          else={
-            <EmptyBlock
-              icon="list-checks"
-              title="还没有任务"
-              body={
-                bridgeOnline()
-                  ? "助理开始执行任务后，会按最近更新出现在这里。"
-                  : "连接 pally 后，任务会出现在这里。"
-              }
-            />
-          }
-        >
-          <ScrollShadow
-            style={{ flex: 1, minHeight: 0 }}
-            edge={PANEL}
-            scrollbar={false}
-            contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
-          >
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
-              全部任务 · {tasks().length}
-            </Text>
-            <TaskList
-              tasks={tasks}
-              title={taskDisplayTitle}
-              onOpen={props.onOpen}
-            />
-          </ScrollShadow>
-        </If>
-      </If>
+      </TasksTabPane>
+      </View>
       <Modal
         open={() => editingSchedule() !== null}
         onClose={() => {

@@ -180,7 +180,7 @@ sequenceDiagram
 | `desktop` | `GET /v1/desktop/status`、`GET /v1/desktop/sessions` | agent-desktop 观察面（ADR-0029）：安装/权限状态 + 活跃目标与最新帧路径；同 browser 做缩略与 3 帧环形清理；形状同 browser，宿主合并双源 |
 | `diagnostics` | `GET /v1/diagnostics`（原生专用） | 按需检查本机服务、Relay、设备配对、连接器读取授权及桌面权限；只回状态、固定说明与恢复动作，不回原始错误、密钥、账号详情或消息正文 |
 | `plugins` | `GET /v1/plugins`（**已下线**：固定返回空列表） | 插件挂点已下线（ADR-0014）；端点保留为空壳，不再扩展 |
-| `billing` | `GET /v1/billing/checkout?plan=plus\|pro\|ultra` | 只回 Dodo 托管收银台的 https 跳转地址：`plan` 可选，Worker 按档位选静态收款链接并写入 `metadata_pally_user_id` / `metadata_pally_plan`；CLI 不跟随重定向、不代收，宿主拿地址走 `openExternal` 白名单。`GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，优先按用户 ID、旧账号回落 email 匹配权益；CLI 的权益闸门（`plugin::entitlement`）按 Free / Paid 收紧任务创建（ADR-0016） |
+| `billing` | `GET /v1/billing/checkout?plan=plus\|pro\|ultra`、`GET /v1/billing/status?refresh=` | `checkout` 只回 Dodo 托管收银台的 https 跳转地址：`plan` 可选，Worker 按档位选静态收款链接并写入 `metadata_pally_user_id` / `metadata_pally_plan`；CLI 不跟随重定向、不代收，宿主拿地址走 `openExternal` 白名单。`status` 只读（`refresh=true` 清缓存重读权益），回 `{ authenticated, plan, status, weekly_remaining_percent, weekly_resets_at, daily_tasks_used, daily_tasks_limit }`：`weekly_*` 是本周剩余百分比（0–100）与 UTC 周一 00:00 重置时刻（epoch ms），未登录离线模式为 `null`；底层隐藏周 token pool 的容量与原始耗量不出现在响应体，`daily_tasks_*` 仅作 v4 兼容字段、不再是配额口径。`GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，优先按用户 ID、旧账号回落 email 匹配权益；CLI 的权益闸门（`plugin::entitlement`）按权益档位执行周 token 额度准入，只拒不放（ADR-0016） |
 | `teach` | `POST /v1/teach/start`、`POST /v1/teach/stop` | 「教它一个任务」演示录制（ADR-0029）：start 只记起点，stop 把录制窗口内 `tool_started` 事件的工具名归纳成技能草稿 `{draft, steps}`，不落盘；用户确认后经 `skills.save` 存成技能。只取工具名，不带参数明文与模型正文 |
 | `x.*`（插件端点） | `/v1/x/<plugin_id>/…` | **已下线**（ADR-0014）：当前不存在任何此类端点，也不会再挂载新端点 |
 

@@ -65,6 +65,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-switch": "开关：即时切换某项功能的开与关。",
 	"action-node": "动作节点：自动化流程里的一步，操作悬停才展开。",
 	"magnetic-select": "磁吸选择：选中的圆盘膨胀并推开邻居。",
+	"gooey-tabs": "液态融球切换器：悬停圆点磁吸拉出液态融桥，点击后弹簧融合展开为图标胶囊。",
 	"dynamic-island": "灵动岛：点开展成活动卡，再点收回。",
 	"context-meter": "上下文用量：用点阵展示上下文窗的占用。",
 	"step-player": "步进条：圆点步进指示，当前步拉长成胶囊。",

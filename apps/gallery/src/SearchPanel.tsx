@@ -4,7 +4,7 @@
 //   页面 → 页面清单（点选切到那页）
 //   架构 → 子系统（点选右栏看详情）
 
-import { effect, keymap, signal, Text, View, type Signal } from "nsh";
+import { computed, effect, keymap, signal, Text, View, type Signal } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
@@ -53,6 +53,7 @@ const PLACEHOLDER: Record<GalleryTab, string> = {
 };
 
 interface SearchRow {
+	key: string;
 	label: string;
 	subtitle: string;
 	category: string;
@@ -75,15 +76,19 @@ export function SearchPanel(props: SearchPanelProps) {
 		}
 	});
 
-	const hit = (value: string) => value.toLowerCase().includes(query().trim().toLowerCase());
-
-	const results = (): SearchRow[] => {
+	const results = computed<SearchRow[]>(() => {
+		// 面板关闭时短路，避免后台保留与反复构建 30 项带 Canvas 图标的结果行。
+		if (!props.open()) return [];
+		const q = query().trim().toLowerCase();
+		const hit = (value: string) => q === "" || value.toLowerCase().includes(q);
 		const tab = props.tab();
 		if (tab === "components" || tab === "cards") {
 			const list = tab === "cards" ? CARD_NAV : COMPONENT_NAV;
-			return list.filter(({ item, group }) => hit(item.label) || hit(item.id) || hit(group))
+			return list
+				.filter(({ item, group }) => hit(item.label) || hit(item.id) || hit(group))
 				.slice(0, 30)
 				.map(({ item, group }) => ({
+					key: `${tab}:${item.id}`,
 					label: item.label,
 					subtitle: item.id,
 					category: group,
@@ -93,6 +98,7 @@ export function SearchPanel(props: SearchPanelProps) {
 		}
 		if (tab === "pages") {
 			return PAGES.filter((page) => hit(page.label)).map((page) => ({
+				key: `page:${page.id}`,
 				label: page.label,
 				subtitle: page.ready ? "shared/ui 真组件预览" : "待接（要会话管线状态）",
 				category: "页面",
@@ -103,13 +109,14 @@ export function SearchPanel(props: SearchPanelProps) {
 		return ARCH_GROUPS.flatMap((group) => group.nodes)
 			.filter((node) => hit(node.title) || hit(node.path))
 			.map((node) => ({
+				key: `arch:${node.id}`,
 				label: node.title,
 				subtitle: node.path,
 				category: "架构",
 				icon: "box",
 				pick: () => props.onPickArch(node.id),
 			}));
-	};
+	});
 
 	const runRow = (row: SearchRow) => {
 		row.pick();
@@ -153,6 +160,7 @@ export function SearchPanel(props: SearchPanelProps) {
 				overflow: "hidden",
 			}}
 		>
+			<If when={props.open()}>
 			{/* 顶部搜索栏 */}
 			<View
 				style={{
@@ -205,71 +213,73 @@ export function SearchPanel(props: SearchPanelProps) {
 						</Text>
 					</View>
 				</If>
-				{results().map((row, index) => {
-					const isHighlighted = () => selected() === index;
-					return (
-						<View
-							onMouseEnter={() => pointer.set(index)}
-							onMouseLeave={() => pointer.set(-1)}
-						>
-							<Button
-								onPress={() => runRow(row)}
-								accessibilityLabel={`搜索 ${row.label}`}
-								style={{
-									flexDirection: "row",
-									alignItems: "center",
-									gap: 12,
-									paddingHorizontal: 12,
-									paddingVertical: 10,
-									borderRadius: 14,
-									backgroundColor: isHighlighted() ? color.rowActive : "transparent",
-									...MOTION_FEEDBACK,
-								}}
-								hoverStyle={{ backgroundColor: color.rowActive }}
-								activeStyle={{ backgroundColor: color.accent, transform: [{ scale: 0.99 }] }}
-								focusStyle={{ boxShadow: FOCUS_RING }}
+				<Each of={results()} key={(row) => row.key}>
+					{(row, index) => {
+						const isHighlighted = () => selected() === index();
+						return (
+							<View
+								onMouseEnter={() => pointer.set(index())}
+								onMouseLeave={() => pointer.set(-1)}
 							>
-								<View
+								<Button
+									onPress={() => runRow(row())}
+									accessibilityLabel={`搜索 ${row().label}`}
 									style={{
-										width: 30,
-										height: 30,
-										borderRadius: 8,
-										backgroundColor: color.accent,
+										flexDirection: "row",
 										alignItems: "center",
-										justifyContent: "center",
+										gap: 12,
+										paddingHorizontal: 12,
+										paddingVertical: 10,
+										borderRadius: 14,
+										backgroundColor: isHighlighted() ? color.rowActive : "transparent",
+										...MOTION_FEEDBACK,
 									}}
+									hoverStyle={{ backgroundColor: color.rowActive }}
+									activeStyle={{ backgroundColor: color.accent, transform: [{ scale: 0.99 }] }}
+									focusStyle={{ boxShadow: FOCUS_RING }}
 								>
-									<Icons name={row.icon} size={15} color={color.secondaryForeground} />
-								</View>
-								<View style={{ flex: 1, minWidth: 0 }}>
-									<Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "500", color: color.foreground }}>
-										{row.label}
-									</Text>
-									<Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 12, color: color.mutedForeground }}>
-										{row.subtitle}
-									</Text>
-								</View>
-								<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
 									<View
 										style={{
-											paddingHorizontal: 6,
-											paddingVertical: 2,
-											borderRadius: 6,
+											width: 30,
+											height: 30,
+											borderRadius: 8,
 											backgroundColor: color.accent,
+											alignItems: "center",
+											justifyContent: "center",
 										}}
 									>
-										<Text style={{ fontSize: 11, color: color.mutedForeground }}>
-											{row.category}
+										<Icons name={row().icon} size={15} color={color.secondaryForeground} />
+									</View>
+									<View style={{ flex: 1, minWidth: 0 }}>
+										<Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "500", color: color.foreground }}>
+											{row().label}
+										</Text>
+										<Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 12, color: color.mutedForeground }}>
+											{row().subtitle}
 										</Text>
 									</View>
-									<Text style={[MOTION_REVEAL, { opacity: isHighlighted() ? 1 : 0, fontSize: 12, color: color.mutedForeground, fontWeight: "500" }]}>
-										↵
-									</Text>
-								</View>
-							</Button>
-						</View>
-					);
-				})}
+									<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+										<View
+											style={{
+												paddingHorizontal: 6,
+												paddingVertical: 2,
+												borderRadius: 6,
+												backgroundColor: color.accent,
+											}}
+										>
+											<Text style={{ fontSize: 11, color: color.mutedForeground }}>
+												{row().category}
+											</Text>
+										</View>
+										<Text style={[MOTION_REVEAL, { opacity: isHighlighted() ? 1 : 0, fontSize: 12, color: color.mutedForeground, fontWeight: "500" }]}>
+											↵
+										</Text>
+									</View>
+								</Button>
+							</View>
+						);
+					}}
+				</Each>
 			</ScrollShadow>
 
 			{/* 底部按键提示 */}
@@ -303,6 +313,7 @@ export function SearchPanel(props: SearchPanelProps) {
 					{`${results().length} 项结果`}
 				</Text>
 			</View>
+			</If>
 		</Dialog>
 	);
 }

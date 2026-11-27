@@ -628,8 +628,15 @@ pub mod entitlement {
     use crate::error::{Error, Result};
     use crate::store::Store;
 
-    /// 免费档每 24 小时可创建的任务数；付费档不设限。
-    pub const FREE_DAILY_TASKS: u64 = 20;
+    /// 隐藏周 token pool：各档位容量仅在 CLI 内部用于计算周剩余百分比与准入判定，
+    /// 永不通过 API 或 UI 向用户暴露池大小与原始耗量（Free 1x / Plus 5x / Pro 20x / Ultra 50x）。
+    const FREE_WEEKLY_TOKEN_POOL: u64 = 250_000;
+    const PLUS_WEEKLY_TOKEN_POOL: u64 = FREE_WEEKLY_TOKEN_POOL * 5;
+    const PRO_WEEKLY_TOKEN_POOL: u64 = FREE_WEEKLY_TOKEN_POOL * 20;
+    const ULTRA_WEEKLY_TOKEN_POOL: u64 = FREE_WEEKLY_TOKEN_POOL * 50;
+    const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+    /// Unix epoch（1970-01-01 00:00 UTC，周四）到首个周一（1970-01-05 00:00 UTC）的偏移。
+    const EPOCH_TO_MONDAY_MS: i64 = 4 * 24 * 60 * 60 * 1000;
     const CACHE_TTL: Duration = Duration::from_secs(300);
     const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -639,12 +646,19 @@ pub mod entitlement {
         Paid,
     }
 
-    /// 账户当前订阅权益与 24 小时任务配额状态（`GET /v1/billing/status`）。
+    /// 账户当前订阅权益与周额度剩余状态（`GET /v1/billing/status`）。
+    ///
+    /// 隐藏 token pool 的总容量与消耗量不出现在此结构中；调用方只能拿到周额度剩余百分比与重置时间。
     #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
     pub struct BillingStatus {
         pub authenticated: bool,
         pub plan: String,
         pub status: String,
+        /// 本周剩余额度百分比（0–100）；未登录本地离线模式无上限（`None`）。
+        pub weekly_remaining_percent: Option<u8>,
+        /// 下一次周额度重置时刻（UTC 周一 00:00，epoch ms）。
+        pub weekly_resets_at: Option<i64>,
+        /// 兼容 v4 契约保留字段（不再作为配额口径）。
         pub daily_tasks_used: u64,
         pub daily_tasks_limit: Option<u64>,
     }
@@ -654,6 +668,33 @@ pub mod entitlement {
         tier: Tier,
         plan: String,
         status: String,
+    }
+
+    fn current_week_bounds(now_ms: i64) -> (i64, i64) {
+        let elapsed = (now_ms - EPOCH_TO_MONDAY_MS).rem_euclid(WEEK_MS);
+        let start = now_ms - elapsed;
+        (start, start + WEEK_MS)
+    }
+
+    fn weekly_pool_for(snap: &EntitlementSnapshot) -> u64 {
+        if snap.tier == Tier::Free {
+            return FREE_WEEKLY_TOKEN_POOL;
+        }
+        match snap.plan.as_str() {
+            "plus" => PLUS_WEEKLY_TOKEN_POOL,
+            "pro" => PRO_WEEKLY_TOKEN_POOL,
+            "ultra" => ULTRA_WEEKLY_TOKEN_POOL,
+            _ => PRO_WEEKLY_TOKEN_POOL,
+        }
+    }
+
+    fn remaining_percent(used: u64, pool: u64) -> u8 {
+        if pool == 0 || used >= pool {
+            return 0;
+        }
+        let remaining = pool - used;
+        let pct = ((remaining as f64 / pool as f64) * 100.0).round() as u8;
+        pct.clamp(1, 100)
     }
 
     struct Cached {
@@ -697,16 +738,19 @@ pub mod entitlement {
         Some(resolve(&session).tier)
     }
 
-    /// 查询当前订阅档位、状态与最近 24 小时任务配额。
+    /// 查询当前订阅档位、状态与周额度剩余百分比（底层按隐藏 token pool 计算，不返回池容量）。
     pub fn status(store: &Store, refresh: bool) -> BillingStatus {
-        let since = crate::util::now_ms() - 24 * 60 * 60 * 1000;
-        let daily_tasks_used = store.count_tasks_since(since).unwrap_or(0);
+        let now_ms = crate::util::now_ms();
+        let since_day = now_ms - 24 * 60 * 60 * 1000;
+        let daily_tasks_used = store.count_tasks_since(since_day).unwrap_or(0);
         let session = crate::account::stored().ok().flatten();
         let Some(session) = session.filter(|s| !s.token.is_empty() && !s.base.is_empty()) else {
             return BillingStatus {
                 authenticated: false,
                 plan: "free".into(),
                 status: "none".into(),
+                weekly_remaining_percent: None,
+                weekly_resets_at: None,
                 daily_tasks_used,
                 daily_tasks_limit: None,
             };
@@ -715,17 +759,17 @@ pub mod entitlement {
             invalidate_cache();
         }
         let snap = resolve(&session);
-        let daily_tasks_limit = if snap.tier == Tier::Paid {
-            None
-        } else {
-            Some(FREE_DAILY_TASKS)
-        };
+        let (week_start, week_reset) = current_week_bounds(now_ms);
+        let pool = weekly_pool_for(&snap);
+        let used_tokens = store.sum_usage_tokens_since(week_start).unwrap_or(0);
         BillingStatus {
             authenticated: true,
             plan: snap.plan,
             status: snap.status,
+            weekly_remaining_percent: Some(remaining_percent(used_tokens, pool)),
+            weekly_resets_at: Some(week_reset),
             daily_tasks_used,
-            daily_tasks_limit,
+            daily_tasks_limit: None,
         }
     }
 
@@ -790,24 +834,27 @@ pub mod entitlement {
         })
     }
 
-    /// 核心内置准入闸门：只拒不放。限额按本地 store 的任务创建时间窗口计数，
-    /// 与插件准入同走 `Denial` 审计口径（风险等级与审批不受影响）。
+    /// 核心内置准入闸门：只拒不放。限额按本地 store 的本周累计 token 对照隐藏 token pool 判定，
+    /// 与插件准入同走 `Denial` 审计口径（风险等级与审批不受影响），拒绝文案不暴露池容量。
     pub fn admit(req: &AdmissionRequest, store: &Store) -> Option<Denial> {
         if req.kind != AdmissionKind::TaskCreate {
             return None;
         }
-        if tier() != Some(Tier::Free) {
+        let session = crate::account::stored().ok().flatten()?;
+        if session.token.is_empty() || session.base.is_empty() {
             return None;
         }
-        let since = crate::util::now_ms() - 24 * 60 * 60 * 1000;
-        let used = store.count_tasks_since(since).unwrap_or(u64::MAX);
-        if used < FREE_DAILY_TASKS {
+        let snap = resolve(&session);
+        let (week_start, _) = current_week_bounds(crate::util::now_ms());
+        let pool = weekly_pool_for(&snap);
+        let used = store.sum_usage_tokens_since(week_start).unwrap_or(u64::MAX);
+        if used < pool {
             return None;
         }
         Some(Denial {
             plugin: "entitlement".into(),
-            code: "free_daily_limit".into(),
-            reason: format!("免费档每 24 小时最多 {FREE_DAILY_TASKS} 个任务，升级后不限量"),
+            code: "weekly_quota_exceeded".into(),
+            reason: "本周额度已用完，等待下周重置或升级套餐后继续".into(),
         })
     }
 
@@ -889,6 +936,37 @@ pub mod entitlement {
             assert_eq!(empty.tier, Tier::Free);
             assert_eq!(empty.plan, "free");
             assert_eq!(empty.status, "none");
+        }
+
+        #[test]
+        fn weekly_token_pool_and_remaining_percent_scale_by_plan() {
+            let free = EntitlementSnapshot {
+                tier: Tier::Free,
+                plan: "free".into(),
+                status: "none".into(),
+            };
+            let plus = EntitlementSnapshot {
+                tier: Tier::Paid,
+                plan: "plus".into(),
+                status: "active".into(),
+            };
+            let pro = EntitlementSnapshot {
+                tier: Tier::Paid,
+                plan: "pro".into(),
+                status: "active".into(),
+            };
+            assert_eq!(weekly_pool_for(&plus), weekly_pool_for(&free) * 5);
+            assert_eq!(weekly_pool_for(&pro), weekly_pool_for(&free) * 20);
+
+            assert_eq!(remaining_percent(0, FREE_WEEKLY_TOKEN_POOL), 100);
+            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL / 4, FREE_WEEKLY_TOKEN_POOL), 75);
+            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL - 1, FREE_WEEKLY_TOKEN_POOL), 1);
+            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL, FREE_WEEKLY_TOKEN_POOL), 0);
+            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL + 999, FREE_WEEKLY_TOKEN_POOL), 0);
+
+            let (start, reset) = current_week_bounds(1_764_200_000_000);
+            assert_eq!(reset - start, WEEK_MS);
+            assert_eq!((start - EPOCH_TO_MONDAY_MS).rem_euclid(WEEK_MS), 0);
         }
     }
 }

@@ -123,6 +123,7 @@ import { StickerDemo } from "./Sticker";
 import { AgentFaceEyesDemo } from "./AgentFaceEyesDemo";
 import { AgentHead3DDemo } from "./AgentHead3DDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
+import { GooeyTabsDemo } from "../../../shared/components/src/kit/kit-gooey-tabs";
 import { StepPlayerDemo } from "./StepPlayer";
 import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
 import { LoginCardDemo } from "./LoginCardDemo";
@@ -597,6 +598,7 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"agent-face-eyes": AgentFaceEyesDemo,
 	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,
+	"gooey-tabs": GooeyTabsDemo,
 	// ---- Step player ----
 	"step-player": StepPlayerDemo,
 	// ---- Thinking trace ----

@@ -26,7 +26,7 @@ import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
-import { TCssEase, TDuration, TEase, badgePopMotion, enterMotion } from "./motion";
+import { MOTION_FEEDBACK, TCssEase, TDuration, TEase, badgePopMotion, enterMotion } from "./motion";
 
 // ---------------------------------------------------------------------------
 // Breadcrumbs
@@ -423,64 +423,57 @@ function Tabs(props: {
 
 	/** 各段在 list 内的 x；null 表示该段尚未完成首次 onLayout。 */
 	const origins = props.tabs.map(() => signal<number | null>(null));
+	let lastXs: (number | null)[] = props.tabs.map(() => null);
 	const shift = createAnimatedValue(0);
-	/** 文字色进度：0 = muted、1 = 选中色。 */
+	/** 文字色 / 图标缩放进度：0 = 未选中、1 = 选中。 */
 	const tone = props.tabs.map((_, index) => createAnimatedValue(index === initial ? 1 : 0));
 	/** hover 透明度（非选中段 hover → .7）。 */
 	const dim = props.tabs.map(() => createAnimatedValue(1));
 
-	// 段位就位 / 变化 → 指示器直接对齐当前段（读全部 x，谁变都重跑）。
+	// 段位就位 / 选中项变化 / 容器宽度变化 → 统一在这里驱动指示器与段内动效，
+	// 避免 select() 与 effect() 双写把正在播的 shift.timing 拍断。
 	effect(() => {
 		const xs = origins.map((origin) => origin());
 		const target = getActive();
 		const allMeasured = xs.every((x) => x !== null);
+		if (!allMeasured || target < 0 || target >= props.tabs.length) return;
+		const layoutChanged = xs.some((x, i) => x !== lastXs[i]);
+		lastXs = xs;
 		if (!mounted) {
 			// 初始选中项可能不是第一段。等每段都完成 onLayout，再用真实坐标定位；
 			// 把尚未测量的 0 当真值会让胶囊留在左段，直到用户点击才校正。
-			if (allMeasured && target >= 0 && target < props.tabs.length) {
-				shift.set(xs[target]! - xs[0]!);
-				mounted = true;
+			shift.set(xs[target]! - xs[0]!);
+			for (let i = 0; i < tone.length; i++) {
+				tone[i].set(i === target ? 1 : 0);
 			}
-		} else if (allMeasured && target >= 0 && target < props.tabs.length) {
-			if (target !== current) {
-				const previous = current;
-				current = target;
-				if (reduceMotion()) {
-					shift.set(xs[target]! - xs[0]!);
-					tone[previous]?.set(0);
-					tone[target]?.set(1);
-					dim[target]?.set(1);
-				} else {
-					shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
-					tone[previous]?.timing(0, TAB_MOTION);
-					tone[target]?.timing(1, TAB_MOTION);
-					dim[target]?.timing(1, TAB_MOTION);
-				}
+			current = target;
+			mounted = true;
+			return;
+		}
+		if (target !== current) {
+			const previous = current;
+			current = target;
+			if (reduceMotion()) {
+				shift.set(xs[target]! - xs[0]!);
+				tone[previous]?.set(0);
+				tone[target]?.set(1);
+				dim[target]?.set(1);
 			} else {
-				// 容器宽度变化（如拖宽右侧边栏）导致各段 x 重排时，立即同步指示器偏移避免错位。
-				shift.set(xs[target]! - xs[0]!);
+				void shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
+				void tone[previous]?.timing(0, TAB_MOTION);
+				void tone[target]?.timing(1, TAB_MOTION);
+				void dim[target]?.timing(1, TAB_MOTION);
 			}
+		} else if (layoutChanged) {
+			// 容器宽度变化（如拖宽左侧栏 / 右侧边栏）导致各段 x 重排时，立即同步指示器偏移避免错位。
+			shift.set(xs[target]! - xs[0]!);
 		}
 	});
 
 	const select = (index: number) => {
 		if (index === current) return;
-		const previous = current;
-		current = index;
-		internalActive.set(index);
-		const xs = origins.map((origin) => origin());
-		if (xs.every((x) => x !== null) && xs[index] !== undefined) {
-			if (reduceMotion()) {
-				shift.set(xs[index]! - xs[0]!);
-				tone[previous]?.set(0);
-				tone[index]?.set(1);
-				dim[index]?.set(1);
-			} else {
-				shift.timing(xs[index]! - xs[0]!, INDICATOR_MOTION);
-				tone[previous]?.timing(0, TAB_MOTION);
-				tone[index]?.timing(1, TAB_MOTION);
-				dim[index]?.timing(1, TAB_MOTION);
-			}
+		if (!isControlled) {
+			internalActive.set(index);
 		}
 		props.onChange?.(index);
 	};
@@ -521,9 +514,14 @@ function Tabs(props: {
 				if (origins[index]() !== bounds.origin.x) origins[index].set(bounds.origin.x);
 			}}
 			onMouseEnter={() => {
-				if (current !== index) dim[index].timing(0.7, TAB_MOTION);
+				if (current === index) return;
+				if (reduceMotion()) dim[index].set(0.7);
+				else void dim[index].timing(0.7, TAB_MOTION);
 			}}
-			onMouseLeave={() => dim[index].timing(1, TAB_MOTION)}
+			onMouseLeave={() => {
+				if (reduceMotion()) dim[index].set(1);
+				else void dim[index].timing(1, TAB_MOTION);
+			}}
 		>
 			{index === 0 && indicator}
 			<Button
@@ -537,11 +535,30 @@ function Tabs(props: {
 					alignItems: "center",
 					justifyContent: "center",
 					borderRadius: secondary ? 0 : (isSm ? 12 : 16),
+					transitionProperty: "transform",
+					transitionDuration: TDuration.quick,
+					transitionTimingFunction: TCssEase.smoothOut,
 				}}
 				hoverStyle={{}}
+				activeStyle={{ transform: [{ scale: 0.96 }] }}
 			>
 				{props.imageIcons?.[index] ? (
-					<View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
+					<View
+						style={{
+							position: "relative",
+							alignItems: "center",
+							justifyContent: "center",
+							opacity: dim[index],
+							transform: [
+								{
+									scale: tone[index].interpolate({
+										inputRange: [0, 1],
+										outputRange: [0.92, 1.05],
+									}),
+								},
+							],
+						}}
+					>
 						<Image
 							src={props.imageIcons[index]!}
 							style={{ width: isSm ? 18 : 20, height: isSm ? 18 : 20, objectFit: "contain" }}
@@ -551,7 +568,22 @@ function Tabs(props: {
 						</If>
 					</View>
 				) : props.icons?.[index] ? (
-					<View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
+					<View
+						style={{
+							position: "relative",
+							alignItems: "center",
+							justifyContent: "center",
+							opacity: dim[index],
+							transform: [
+								{
+									scale: tone[index].interpolate({
+										inputRange: [0, 1],
+										outputRange: [0.94, 1.05],
+									}),
+								},
+							],
+						}}
+					>
 						<Icons
 							name={props.icons[index]!}
 							size={isSm ? 16 : 18}
@@ -717,8 +749,10 @@ export function MenuBody(props: {
 								paddingVertical: space.x1_5,
 								borderRadius: 16,
 								opacity: item.disabled ? 0.4 : 1,
+								...MOTION_FEEDBACK,
 							}}
 							hoverStyle={item.disabled ? {} : { backgroundColor: T.defaultBg }}
+							activeStyle={item.disabled ? {} : { backgroundColor: T.defaultHover, transform: [{ scale: 0.985 }] }}
 						>
 							<View style={{ width: 16, alignItems: "center" }}>
 								<If when={!!item.icon}>

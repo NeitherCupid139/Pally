@@ -10,7 +10,7 @@
 import { effect, keymap, mount, signal, View } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { color } from "../../shared/components/src/kit/tokens";
-import { CATEGORY_NAV, type NavGroup, type Preview } from "./src/nav";
+import { CATEGORY_NAV, navGroupOf, type Preview } from "./src/nav";
 import { TitleBar, TITLEBAR_HEIGHT, type GalleryTab } from "./src/TitleBar";
 import { LayersPanel } from "./src/LayersPanel";
 import { ArchitectureView, resetArchitectureSelection, selectArchNode } from "./src/Architecture";
@@ -23,16 +23,6 @@ import { ComponentsCapabilityView } from "../../shared/components/src/native";
 
 export { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./src/canvas-constants";
 
-/** 组件 id → 所属分类组（左栏默认展开用）。 */
-function groupOf(id: string): string {
-	for (const group of CATEGORY_NAV) {
-		const has = (list: NavGroup["items"]): boolean =>
-			list.some((item) => item.id === id || (item.children ? has(item.children) : false));
-		if (has(group.items)) return group.title;
-	}
-	return CATEGORY_NAV[0]?.title ?? "";
-}
-
 function App() {
 	// ---- 标签 ----
 	const tab = signal<GalleryTab>("components");
@@ -42,8 +32,8 @@ function App() {
 	const firstCardId = CATEGORY_NAV.find((g) => g.section === "cards")?.items[0]?.id ?? "create-assistant-card";
 	const activeCompId = signal(firstCompId);
 	const activeCardId = signal(firstCardId);
-	const compGroupTitle = signal(groupOf(firstCompId));
-	const cardGroupTitle = signal(groupOf(firstCardId));
+	const compGroupTitle = signal(navGroupOf(firstCompId));
+	const cardGroupTitle = signal(navGroupOf(firstCardId));
 	const preview = signal<Preview>("desktop");
 	const canvasBg = signal("");
 	const searchOpen = signal(false);
@@ -61,7 +51,7 @@ function App() {
 
 	/** 选中某个组件或卡片在居中舞台查看。 */
 	const pickComponent = (id: string) => {
-		const group = groupOf(id);
+		const group = navGroupOf(id);
 		if (tab() === "cards") {
 			if (group && group !== cardGroupTitle()) cardGroupTitle.set(group);
 			activeCardId.set(id);
@@ -113,7 +103,7 @@ function App() {
 						<LayersPanel
 							section={activeSection}
 							pageTitle={pageTitle}
-							selected={() => [activeId()]}
+							selectedId={activeId}
 							onOpen={(id) => pickComponent(id)}
 						/>
 						<CanvasStage

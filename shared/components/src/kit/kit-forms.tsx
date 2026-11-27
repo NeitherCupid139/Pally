@@ -1685,30 +1685,19 @@ function Radio(props: {
 	/** ✓ 字符指示（Custom Indicator 档）。 */
 	indicatorCheck?: boolean;
 }) {
-	const control = (on: boolean) => (
-		<View
-			style={{
-				width: 16,
-				height: 16,
-				alignItems: "center",
-				justifyContent: "center",
-				borderRadius: 8,
-				backgroundColor: on ? T.accent : T.surface,
-				boxShadow: on || props.variant === "secondary" ? undefined : TShadow.field,
-			}}
-		>
-			<If when={on}>
-				<If
-					when={props.indicatorCheck !== true}
-					else={
-						<Text style={{ fontSize: text.xs.size, lineHeight: 16, color: T.background }}>✓</Text>
-					}
-				>
-					<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: T.accentFg }} />
-				</If>
-			</If>
-		</View>
-	);
+	const initOn = props.selected?.() ?? false;
+	const progress = createAnimatedValue(initOn ? 1 : 0);
+	const dotScale = createAnimatedValue(initOn ? 1 : 0);
+	effect(() => {
+		const on = props.selected?.() ?? false;
+		if (reduceMotion()) {
+			progress.set(on ? 1 : 0);
+			dotScale.set(on ? 1 : 0);
+			return;
+		}
+		void progress.timing(on ? 1 : 0, { duration: TDuration.quick, easing: TEase.smoothOut });
+		void dotScale.timing(on ? 1 : 0, { duration: TDuration.fast, easing: on ? TEase.toggle : TEase.smoothOut });
+	});
 	return (
 		<Button
 			onPress={props.disabled ? () => {} : props.onSelect}
@@ -1716,9 +1705,39 @@ function Radio(props: {
 			style={{ flexDirection: "row", alignItems: "center", gap: space.x3, opacity: props.disabled ? 0.5 : 1 }}
 			hoverStyle={{}}
 		>
-			<If when={props.selected?.() ?? false} else={control(false)}>
-				{control(true)}
-			</If>
+			<View
+				style={{
+					width: 16,
+					height: 16,
+					alignItems: "center",
+					justifyContent: "center",
+					borderRadius: 8,
+					backgroundColor: progress.interpolate({
+						inputRange: [0, 1],
+						outputRange: [T.surface, T.accent],
+					}),
+					boxShadow: (props.selected?.() ?? false) || props.variant === "secondary" ? undefined : TShadow.field,
+				}}
+			>
+				<View
+					style={{
+						alignItems: "center",
+						justifyContent: "center",
+						opacity: progress,
+						transform: [{ scale: dotScale }],
+						pointerEvents: "none",
+					}}
+				>
+					<If
+						when={props.indicatorCheck !== true}
+						else={
+							<Text style={{ fontSize: text.xs.size, lineHeight: 16, color: T.background }}>✓</Text>
+						}
+					>
+						<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: T.accentFg }} />
+					</If>
+				</View>
+			</View>
 			<If when={!!props.children}>
 				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 					{props.children ?? ""}
