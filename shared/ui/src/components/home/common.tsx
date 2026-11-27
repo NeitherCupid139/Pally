@@ -7,6 +7,7 @@ import Avatar, { AppTile } from "../Avatar"
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import { Spinner } from "../Spinner"
 import { CLI_BOT, type Task } from "../Tasks"
+import { t } from "../../i18n"
 
 /* -------------------------------------------------------------- helpers */
 
@@ -20,7 +21,7 @@ export const TILE_HEIGHT = 260
 
 /** 首页问候语（按本地小时给）。 */
 export const greet = (h: number) =>
-  h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
+  h < 5 ? t("home.greetLateNight") : h < 12 ? t("home.greetMorning") : h < 18 ? t("home.greetAfternoon") : h >= 21 ? t("home.greetLateNight") : t("home.greetEvening")
 
 export function Tile(props: {
   title: string
@@ -185,7 +186,7 @@ export function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
             paddingVertical: 8,
           }}
         >
-          <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>去处理</Text>
+          <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>{t("home.handle")}</Text>
         </View>
       ) : props.t.kind === "working" ? (
         <Spinner size={17} color="#2F6BEA" />
@@ -202,7 +203,7 @@ export function ConnectHint(props: { onPress: () => void }) {
     <View
       onPress={props.onPress}
       role="button"
-      accessibilityLabel="连接应用"
+      accessibilityLabel={t("home.connectApp")}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -214,7 +215,7 @@ export function ConnectHint(props: { onPress: () => void }) {
       }}
     >
       <Icons name="plus" size={10} strokeWidth={2.6} color="#fff" />
-      <Text style={{ fontSize: 11, fontWeight: "600", color: "#fff" }}>连接</Text>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: "#fff" }}>{t("common.connect")}</Text>
     </View>
   )
 }

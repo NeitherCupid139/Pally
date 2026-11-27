@@ -78,6 +78,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-select", label: "Select", mono: true, mobile: "m-select" },
 			{ id: "kit-combo-box", label: "ComboBox", mono: true },
 			{ id: "kit-autocomplete", label: "Autocomplete", mono: true },
+			{ id: "chat-composer", label: "Composer", mono: true },
 		],
 	},
 	{
@@ -97,6 +98,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-taskrows", label: "TaskRows", mono: true },
 			{ id: "agent-head-3d", label: "AgentHead3D", mono: true },
 			{ id: "agent-face-eyes", label: "AgentFaceEyes", mono: true },
+			{ id: "voice-recorder", label: "VoiceRecorder", mono: true },
 		],
 	},
 	{
@@ -169,6 +171,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		icon: "panels-top-left",
 		items: [
 			{ id: "kit-modal", label: "Modal", mono: true },
+			{ id: "m-dialog", label: "Dialog", mono: true },
 			{ id: "kit-drawer", label: "Drawer", mono: true },
 			{ id: "kit-alert-dialog", label: "AlertDialog", mono: true },
 			{ id: "kit-popover", label: "Popover", mono: true, mobile: "m-popover" },
@@ -220,8 +223,13 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-carousel", label: "Carousel", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "sticker", label: "Sticker", mono: true },
+			{ id: "message-bubble", label: "MessageBubble", mono: true },
+			{ id: "dust-delete", label: "DustDelete", mono: true },
 			{ id: "stamp-stack", label: "StampStack", mono: true },
 			{ id: "kit-category-picker", label: "CategoryPicker", mono: true },
+			{ id: "choice-card", label: "ChoiceCard", mono: true },
+			{ id: "lanyard-badge", label: "LanyardBadge", mono: true },
+			{ id: "dissolve", label: "Dissolve", mono: true },
 		],
 	},
 	{
@@ -251,10 +259,10 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "connect-apps-card", label: "ConnectAppsCard", mono: true },
 			{ id: "plan-stamp-card", label: "PlanStampCard", mono: true },
 			{ id: "invite-card", label: "InviteCard", mono: true },
+			{ id: "doc-card", label: "DocCard", mono: true },
 			{ id: "todo-card", label: "TodoCard", mono: true },
 			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
-			{ id: "meeting-card", label: "MeetingCard", mono: true },
 			{ id: "mail-card", label: "MailCard", mono: true },
 			{ id: "timeline-card", label: "TimelineCard", mono: true },
 			{ id: "countdown-card", label: "DateCard", mono: true },
@@ -327,6 +335,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "recipe-card", label: "RecipeCard", mono: true },
 			{ id: "music-card", label: "MusicCard", mono: true },
+			{ id: "now-playing-card", label: "NowPlayingCard", mono: true },
 			{ id: "radio-widget", label: "RadioWidget", mono: true },
 			{ id: "playback-card", label: "PlaybackCard", mono: true },
 			{ id: "power-card", label: "PowerCard", mono: true },

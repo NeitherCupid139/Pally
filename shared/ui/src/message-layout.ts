@@ -24,6 +24,8 @@ export function resolveWidgetCardSize(preferred: WidgetSize, availableWidth: num
   return canFitMediumCard(availableWidth) ? preferred : "small"
 }
 
+import { t } from "./i18n"
+
 /**
  * 消息流的日期分隔线文案（纯函数）：按本地日历日分组，今天 / 昨天 / 更早给
  * 「M月D日 周X」，跨年再带年份。UI 在渲染时算，模型与存储都不写。
@@ -33,12 +35,22 @@ export function dayDividerLabel(at: number, now: number): string {
   const n = new Date(now)
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diffDays = Math.round((day(n) - day(d)) / 86400000)
-  const weekday = "周" + "一二三四五六日"[((d.getDay() + 6) % 7)]
-  const md = `${d.getMonth() + 1}月${d.getDate()}日`
-  if (diffDays === 0) return "今天"
-  if (diffDays === 1) return "昨天"
-  const withYear = d.getFullYear() !== n.getFullYear() ? `${d.getFullYear()}年` : ""
-  return `${withYear}${md} ${weekday}`
+  if (diffDays === 0) return t("date.today")
+  if (diffDays === 1) return t("date.yesterday")
+  const wdIdx = (d.getDay() + 6) % 7
+  const weekday = t(`date.weekday.${wdIdx}` as
+    | "date.weekday.0"
+    | "date.weekday.1"
+    | "date.weekday.2"
+    | "date.weekday.3"
+    | "date.weekday.4"
+    | "date.weekday.5"
+    | "date.weekday.6")
+  const datePart =
+    d.getFullYear() !== n.getFullYear()
+      ? t("date.ymd", { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() })
+      : t("date.md", { month: d.getMonth() + 1, day: d.getDate() })
+  return `${datePart} ${weekday}`
 }
 
 /** 两个时间戳是否落在同一个本地日历日（日期分隔线只在不同日之间插一行）。 */

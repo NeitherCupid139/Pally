@@ -8,6 +8,7 @@ import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Icons } from "../../../components/src/Icons"
+import { t } from "../i18n"
 import { uid } from "../lib"
 import type { CollaborationAssignmentResult, CollaborationContextPreview, CollaborationRequestError } from "../bridge"
 
@@ -50,7 +51,7 @@ function GroupMessageBubble(props: { message: () => GroupMessageView }) {
       ]}
     >
       <Text style={{ fontSize: 10.5, fontWeight: "600", color: userMessage() ? "#2457C5" : "#636363" }}>
-        {userMessage() ? "用户" : "助理"} · {props.message().senderName} · {props.message().createdAt}
+        {userMessage() ? t("group.user") : t("common.assistant")} · {props.message().senderName} · {props.message().createdAt}
       </Text>
       <Text style={{ fontSize: 12.5, lineHeight: 17, color: "#171717" }}>{props.message().body}</Text>
       <Each of={props.message().attachments} key={(attachment) => attachment.id}>
@@ -122,23 +123,23 @@ const ACTIONS = [
 ]
 
 export function roleLabel(role: GroupMemberView["role"]): string {
-  return role === "owner" ? "群主" : role === "coordinator" ? "协调者" : role === "member" ? "成员" : "观察者"
+  return role === "owner" ? t("group.roleOwner") : role === "coordinator" ? t("group.roleCoordinator") : role === "member" ? t("group.roleMember") : t("group.roleObserver")
 }
 
 export function assignmentStatusLabel(status: string): string {
   const labels: Record<string, string> = {
-    pending: "待接受",
-    queued: "排队中",
-    running: "运行中",
-    waiting_approval: "等待用户审批",
-    waiting_user: "等待用户输入",
-    interrupted: "已中断",
-    succeeded: "已完成",
-    completed: "已完成",
-    failed: "失败",
-    declined: "已拒绝",
-    cancel_requested: "取消请求中",
-    cancelled: "已取消",
+    pending: t("inbox.statusPending"),
+    queued: t("task.stateQueued"),
+    running: t("task.stateRunning"),
+    waiting_approval: t("inbox.taskWaitingApproval"),
+    waiting_user: t("inbox.taskWaitingUser"),
+    interrupted: t("task.stateInterrupted"),
+    succeeded: t("task.stateSucceeded"),
+    completed: t("task.stateSucceeded"),
+    failed: t("task.stateFailed"),
+    declined: t("task.stateRejected"),
+    cancel_requested: t("task.cancelTask"),
+    cancelled: t("task.stateCancelled"),
   }
   return labels[status] ?? status
 }
@@ -303,15 +304,15 @@ export default function AssistantGroupsPage(props: {
       {/* 群聊页头：群组切换在左栏，这里只显示当前群与返回。 */}
       <View style={{ flexShrink: 0, minHeight: 52, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.06)" }}>
         <If when={!!props.onBack}>
-          <StyledButton label="返回" icon="chevron-left" iconOnly variant={2} size="sm" onPress={props.onBack} />
+          <StyledButton label={() => t("common.back")} icon="chevron-left" iconOnly variant={2} size="sm" onPress={props.onBack} />
         </If>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", color: "#111" }}>{selectedGroup()?.title ?? "群组"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", color: "#111" }}>{selectedGroup()?.title ?? t("sidebar.groups")}</Text>
           <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-            {selectedGroup() ? `${selectedGroup()!.members.length} 位成员 · 群主为人类用户` : "正在载入群组…"}
+            {selectedGroup() ? t("group.membersHeader", { count: selectedGroup()!.members.length }) : t("group.loading")}
           </Text>
         </View>
-        <StyledButton label={() => (props.data().loading ? "刷新中…" : "刷新")} variant={4} size="sm" disabled={() => props.data().loading} onPress={props.onRefresh} />
+        <StyledButton label={() => (props.data().loading ? t("common.refreshing") : t("common.refresh"))} variant={4} size="sm" disabled={() => props.data().loading} onPress={props.onRefresh} />
       </View>
 
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -319,12 +320,12 @@ export default function AssistantGroupsPage(props: {
           <View style={{ flex: 1, minHeight: 0 }}>
             <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ padding: 14, gap: 12 }}>
               <View style={{ gap: 8 }}>
-                <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>群组成员 · 群主为人类用户</Text>
+                <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>{t("group.membersBar")}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                   <Each of={selectedGroup()?.members ?? []} key={(member) => member.id}>
                     {(member) => (
                       <View style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 9, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.07)" }}>
-                        <Text style={{ fontSize: 11.5, color: "#242424" }}>{member().name} · {member().actorType === "user" ? "人类用户" : "助理"} · {roleLabel(member().role)} · {member().status}</Text>
+                        <Text style={{ fontSize: 11.5, color: "#242424" }}>{member().name} · {member().actorType === "user" ? t("group.humanUser") : t("common.assistant")} · {roleLabel(member().role)} · {member().status}</Text>
                       </View>
                     )}
                   </Each>
@@ -334,11 +335,11 @@ export default function AssistantGroupsPage(props: {
               <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.07)" }} />
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: "#111" }}>群组对话</Text>
-                  <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.42)" }}>人类与助理消息明确区分</Text>
+                  <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: "#111" }}>{t("group.chatTitle")}</Text>
+                  <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.42)" }}>{t("group.chatSub")}</Text>
                 </View>
                 <If when={!messages().length}>
-                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>还没有消息。可以先讨论，再选择需要交给助理的上下文。</Text>
+                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{t("group.chatEmpty")}</Text>
                 </If>
                 <Each of={messages()} key={(message) => message.id}>
                   {(message) => <GroupMessageBubble message={message} />}
@@ -348,14 +349,14 @@ export default function AssistantGroupsPage(props: {
               <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.07)" }} />
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: "#111" }}>群组任务 · 复用 Run</Text>
-                  <StyledButton label="从所选上下文分派" variant={0} size="sm" disabled={() => !canCreate()} onPress={openDelegate} />
+                  <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: "#111" }}>{t("group.tasksTitle")}</Text>
+                  <StyledButton label={() => t("group.delegateBtn")} variant={0} size="sm" disabled={() => !canCreate()} onPress={openDelegate} />
                 </View>
                 <If when={assignmentNotice()}>
                   <Text style={{ fontSize: 11, color: "#27734A" }}>{assignmentNotice()}</Text>
                 </If>
                 <If when={!tasks().length}>
-                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>暂无任务。分派时只会包含你在预览中选择的消息和附件，不会附带整段群聊。</Text>
+                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{t("group.tasksEmpty")}</Text>
                 </If>
                 <Each of={tasks()} key={(task) => task.id}>
                   {(task) => (
@@ -375,10 +376,10 @@ export default function AssistantGroupsPage(props: {
                           <Text style={{ alignSelf: "center", fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>可续跑资格由服务端提供</Text>
                         </If>
                         <If when={task().canCancel && task().status !== "cancel_requested"}>
-                          <StyledButton label="取消任务" variant={6} size="sm" onPress={() => props.onCancel(selectedGroup()!.id, task().id)} />
+                          <StyledButton label={() => t("task.cancelTask")} variant={6} size="sm" onPress={() => props.onCancel(selectedGroup()!.id, task().id)} />
                         </If>
                         <If when={task().status === "cancel_requested"}>
-                          <Text style={{ alignSelf: "center", fontSize: 11, color: "#8A5B13" }}>取消请求中…</Text>
+                          <Text style={{ alignSelf: "center", fontSize: 11, color: "#8A5B13" }}>{t("task.cancelTask")}…</Text>
                         </If>
                       </View>
                     </View>
@@ -392,8 +393,8 @@ export default function AssistantGroupsPage(props: {
             </ScrollShadow>
 
             <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderTopWidth: 1, borderTopColor: "rgba(0,0,0,0.06)" }}>
-              <KitInput value={() => composer()} onChange={(v: string) => composer.set(v)} placeholder="发消息给群组…" />
-              <StyledButton label="发送" variant={0} size="sm" disabled={() => !composer().trim()} onPress={sendMessage} />
+              <KitInput value={() => composer()} onChange={(v: string) => composer.set(v)} placeholder={t("group.composerPlaceholder")} />
+              <StyledButton label={() => t("chat.send")} variant={0} size="sm" disabled={() => !composer().trim()} onPress={sendMessage} />
             </View>
           </View>
         </If>
@@ -401,7 +402,7 @@ export default function AssistantGroupsPage(props: {
 
       <Modal open={() => delegateOpen()} onClose={() => delegateOpen.set(false)} width={520} padding={0}>
         <View style={{ padding: 18, gap: 10 }}>
-          <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>委派前确认共享范围</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>{t("group.delegateHeading")}</Text>
           <Text style={{ fontSize: 11.5, lineHeight: 17, color: "rgba(0,0,0,0.55)" }}>默认只读，不包含整段群聊。只把下方明确勾选的消息与附件放入 context bundle；附件仅传引用，服务端每次读取都会校验授权。</Text>
           <ScrollShadow
             maxHeight={Math.min(460, Math.max(200, windowSize().height - 210))}
@@ -409,9 +410,9 @@ export default function AssistantGroupsPage(props: {
             scrollbar={false}
             contentStyle={{ gap: 10, paddingBottom: 4 }}
           >
-            <KitInput value={() => taskTitle()} onChange={(v: string) => taskTitle.set(v)} placeholder="任务标题" />
+            <KitInput value={() => taskTitle()} onChange={(v: string) => taskTitle.set(v)} placeholder={t("group.taskTitlePlaceholder")} />
             <View style={{ gap: 4 }}>
-              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理</Text>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>{t("group.recipientBot")}</Text>
               <Each of={props.data().assistants} key={(agent) => agent.id}>
                 {(agent) => (
                   <View onPress={() => { assignee.set(agent().id); invalidatePreview() }} role="radio" accessibilityLabel={`分配给 ${agent().name}`} style={{ flexDirection: "row", alignItems: "center", gap: 7, padding: 7, borderRadius: 8, backgroundColor: assignee() === agent().id ? "#EEF3FF" : "transparent" }}>
@@ -443,7 +444,7 @@ export default function AssistantGroupsPage(props: {
               </Each>
             </ScrollShadow>
             <View style={{ padding: 10, borderRadius: 10, backgroundColor: "#F6F6F3", gap: 6 }}>
-              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>接收助理可执行的动作</Text>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#333" }}>{t("group.allowedActions")}</Text>
               {ACTIONS.map((action) => (
                 <View onPress={() => { toggle(allowedActions, action.id); invalidatePreview() }} role="checkbox" accessibilityLabel={`${allowedActions().includes(action.id) ? "已允许" : "允许"} ${action.label}`} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
                   <Icons name={allowedActions().includes(action.id) ? "check" : "circle"} size={13} color={allowedActions().includes(action.id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
@@ -487,9 +488,9 @@ export default function AssistantGroupsPage(props: {
             <Text style={{ fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.48)" }}>实际访问期限与撤销状态以服务端回执为准；页面不使用本地倒计时推断权限。</Text>
           </ScrollShadow>
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-            <StyledButton label="返回修改" variant={4} size="sm" onPress={() => delegateOpen.set(false)} />
+            <StyledButton label={() => t("group.backEdit")} variant={4} size="sm" onPress={() => delegateOpen.set(false)} />
             <If when={!preview()}>
-              <StyledButton label={() => (previewBusy() ? "生成预览…" : "预览共享范围")} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length || !allowedActions().length} onPress={requestPreview} />
+              <StyledButton label={() => (previewBusy() ? t("group.previewing") : t("group.previewScope"))} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length || !allowedActions().length} onPress={requestPreview} />
             </If>
             <If when={!!preview() && previewStale()}>
               <StyledButton label={() => (previewBusy() ? "重新预览中…" : "重新预览")} variant={0} size="sm" disabled={() => previewBusy() || !assignee() || !selectedMessages().length} onPress={requestPreview} />

@@ -84,6 +84,7 @@ import { upsertStableAssistantMessage } from "./a2ui/chat-row"
 import { selectChatRowsToApply } from "./chat-feed"
 import { taskResumeRouteCompatible } from "./task-inbox"
 import { CANVAS_BG, fontScale, fontScaleFactor } from "./theme"
+import { applyLanguagePref, t } from "./i18n"
 
 /** 卡片围栏生成的消息用 sourceMessageId 派生的稳定 id：A2UI 流与快照两条路径
  *  可能都拆到同一条 assistant 消息，按 id 去重，避免同一张卡建两次。 */
@@ -113,6 +114,7 @@ import { getItem, setItem, removeItem } from "./store"
 import "./face-assets"
 import "./app-icons"
 import "./ui-icons"
+import "./fonts"
 const OB_KEY = "bots.onboarded"
 const writeOnboarded = () => {
   void setItem(OB_KEY, "1").catch(() => {
@@ -558,6 +560,10 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
   })
   // 消息字号档同理：写进 theme 的模块级 signal，气泡与输入框在 JSX 里读。
   effect(() => fontScale.set(fontScaleFactor(prefs().fontScale)))
+  // 界面语言跟随 prefs（支持 system / zh-CN / zh-TW / ja / ko / en），切换当场生效。
+  effect(() => {
+    applyLanguagePref(prefs().language)
+  })
 
   const activeBot = () => bots().find((b) => b.id === activeId()) ?? bots()[0]
 
@@ -690,7 +696,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
       const prompt = owner ? previousUserPrompt(owner.messages, msgId) : null
       if (!owner || !prompt || prompt.feedSeq === undefined) {
-        announce("这条回复之前没有可重跑的问题")
+        announce(t("app.noPromptToRegenerate"))
         return
       }
       editAndResend(prompt.id, prompt.text, false)
@@ -853,7 +859,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       push(botId, {
         id: uid(),
         kind: "system",
-        text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}`,
+        text: t("app.sendFailed", { reason: error instanceof Error ? error.message : t("app.connectionUnavailable") }),
         // 带原始 prompt：消息行的「重试」据此重发一次。
         retry: { text },
       })
@@ -937,7 +943,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       push(botId, {
         id: uid(),
         kind: "system",
-        text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}`,
+        text: t("app.sendFailed", { reason: error instanceof Error ? error.message : t("app.connectionUnavailable") }),
         retry: { text },
       })
     }
@@ -1089,7 +1095,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     push(err.botId, {
       id: uid(),
       kind: "system",
-      text: `发送失败：${err.error}`,
+      text: t("app.sendFailed", { reason: err.error }),
       retry: err.prompt ? { text: err.prompt } : undefined,
     })
   })
@@ -1374,7 +1380,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       spaceId: activeSpaceId(),
       // 创建即完成：只留一条「你创建了 X」的记录，不替用户把招募描述发成第一条消息。
       // 描述留在 `desc`（侧栏副标题 / 助理卡片），发不发第一条由用户自己决定。
-      messages: [{ id: uid(), kind: "system", text: `你创建了 ${d.name}` }],
+      messages: [{ id: uid(), kind: "system", text: t("app.createdBot", { name: d.name }) }],
       // Soul 底稿（P1.26）：真源在 CLI `souls` 表，这里只存镜像供表单回显。
       soul: d.soul?.trim() || undefined,
     }
@@ -1663,7 +1669,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     textEnabled: false,
     voiceEnabled: false,
     addEnabled: false,
-    lockedPlaceholder: "完成上方引导后即可开始对话…",
+    lockedPlaceholder: t("app.onboardingLockedPlaceholder"),
   })
   const onboardingBot = computed<Bot>(() => {
     const p = onboardingPreview()

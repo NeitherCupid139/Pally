@@ -117,6 +117,8 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { StickerDemo } from "./Sticker";
+import { MessageBubbleDemo } from "./MessageBubbleDemo";
+import { DustDeleteDemo } from "../../../shared/components/src/kit/kit-dust-delete";
 import { AgentFaceEyesDemo } from "./AgentFaceEyesDemo";
 import { AgentHead3DDemo } from "./AgentHead3DDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
@@ -143,6 +145,13 @@ import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinki
 import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
 import { LuggageDemo } from "../../../shared/components/src/kit/kit-luggage";
 import { RadioDemo } from "../../../shared/components/src/kit/kit-radio";
+import { LanyardBadgeDemo } from "../../../shared/components/src/kit/kit-lanyard";
+import { ChatComposerDemo } from "./ChatComposerDemo";
+import { VoiceRecorderDemo } from "./VoiceRecorderDemo";
+import { ChoiceCardDemo } from "./ChoiceCardDemo";
+import { DocCardDemo } from "./DocCardDemo";
+import { DissolveDemo } from "./DissolveDemo";
+import { NowPlayingDemo } from "../../../shared/components/src/kit/kit-now-playing";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -589,6 +598,10 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Sticker（模切贴纸：贴上 / 撕下） ----
 	"sticker": StickerDemo,
+	// ---- MessageBubble（真实聊天消息气泡 + 悬停操作扇 + 尘埃删除） ----
+	"message-bubble": MessageBubbleDemo,
+	// ---- DustDelete（尘埃消散删除与撤销还原） ----
+	"dust-delete": DustDeleteDemo,
 	// ---- AgentHead3D（3D 物件助理头像） ----
 	"agent-head-3d": AgentHead3DDemo,
 	// ---- AgentFaceEyes（独立平面脸部 / 眼睛表情） ----
@@ -680,8 +693,16 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-focus": FocusTimeDemo,
 	"kit-celebration": CelebrationDemo,
 	"stamp-stack": StampStackDemo,
+	"chat-composer": ChatComposerDemo,
+	"voice-recorder": VoiceRecorderDemo,
+	"choice-card": ChoiceCardDemo,
+	"doc-card": DocCardDemo,
+	"lanyard-badge": LanyardBadgeDemo,
+	"dissolve": DissolveDemo,
 	// ---- RadioWidget（复古收音机） ----
 	"radio-widget": RadioDemo,
+	// ---- NowPlayingCard（黑胶唱机） ----
+	"now-playing-card": NowPlayingDemo,
 	"kit-map": MapDemo,
 	"kit-accordion": AccordionDemo,
 	"kit-breadcrumbs": BreadcrumbsDemo,

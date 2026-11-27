@@ -9,6 +9,7 @@ import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { Icons } from "../../../components/src/Icons"
 import type { CreateGroupInput } from "../groups"
 import { uid } from "../lib"
+import { t } from "../i18n"
 
 export default function CreateGroupDialog(props: {
   open: () => boolean
@@ -52,7 +53,7 @@ export default function CreateGroupDialog(props: {
       await props.onCreate({ title: name, memberIds: members(), idempotencyKey: requestKey })
       props.onClose()
     } catch (e) {
-      error.set(e instanceof Error ? e.message : "创建群组失败")
+      error.set(e instanceof Error ? e.message : t("createGroup.failed"))
     } finally {
       busy.set(false)
     }
@@ -61,9 +62,9 @@ export default function CreateGroupDialog(props: {
   return (
     <Modal open={props.open} onClose={close} width={440} padding={0}>
       <View style={{ padding: 18, gap: 12 }}>
-        <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>创建助理群组</Text>
-        <KitInput value={() => title()} onChange={(v: string) => title.set(v)} placeholder="群组名称" />
-        <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>群主由当前人类用户担任。选择要加入的助理；创建后仍可按权限规则管理成员。</Text>
+        <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>{t("createGroup.title")}</Text>
+        <KitInput value={() => title()} onChange={(v: string) => title.set(v)} placeholder={t("createGroup.namePlaceholder")} />
+        <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>{t("createGroup.desc")}</Text>
         <ScrollShadow
           maxHeight={Math.min(240, Math.max(120, windowSize().height - 260))}
           edge="#FFFFFF"
@@ -75,7 +76,7 @@ export default function CreateGroupDialog(props: {
               <View
                 onPress={() => toggle(agent().id)}
                 role="checkbox"
-                accessibilityLabel={`${members().includes(agent().id) ? "已选择" : "选择"} ${agent().name}`}
+                accessibilityLabel={`${members().includes(agent().id) ? t("createGroup.selected") : t("createGroup.select")} ${agent().name}`}
                 style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8, borderRadius: 8, backgroundColor: members().includes(agent().id) ? "#EEF3FF" : "transparent" }}
               >
                 <Icons name={members().includes(agent().id) ? "check" : "circle"} size={14} color={members().includes(agent().id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
@@ -84,15 +85,15 @@ export default function CreateGroupDialog(props: {
             )}
           </Each>
           <If when={!props.assistants().length}>
-            <Text style={{ padding: 8, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>还没有已配置的助理。先在左侧招募助理，再创建群组。</Text>
+            <Text style={{ padding: 8, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>{t("createGroup.empty")}</Text>
           </If>
         </ScrollShadow>
         <If when={error() !== ""}>
           <Text style={{ fontSize: 11.5, color: "#B03030" }}>{error()}</Text>
         </If>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-          <StyledButton label="取消" variant={4} size="sm" disabled={() => busy()} onPress={close} />
-          <StyledButton label={() => (busy() ? "创建中…" : "创建群组")} variant={0} size="sm" disabled={() => busy() || !title().trim()} onPress={submit} />
+          <StyledButton label={t("common.cancel")} variant={4} size="sm" disabled={() => busy()} onPress={close} />
+          <StyledButton label={() => (busy() ? t("common.creating") : t("createGroup.submit"))} variant={0} size="sm" disabled={() => busy() || !title().trim()} onPress={submit} />
         </View>
       </View>
     </Modal>

@@ -2,9 +2,9 @@
 //
 // 视觉与交互规格：
 // - 外层纯白圆角卡片（borderRadius 34、1px 轻描边与柔和悬浮影），内嵌顶部浅灰圆角主视觉区（borderRadius 24）；
-// - 主视觉区右上角为黑色圆形关闭按钮，背景绘制两条细腻轨道弧线，沿轨道漂浮 4 枚白边圆形头像（含景深微虚化层次）
+// - 主视觉区右上角复用套件 CloseButton，背景绘制两条细腻轨道弧线，沿轨道漂浮 4 枚白边圆形头像（含景深微虚化层次）
 //   与 1 枚双色链环悬浮白圆徽标；支持自然微幅呼吸漂浮与点击轻弹（自动尊重 reduceMotion）；
-// - 中部为胶囊形邀请链接框，右侧提供双叠方块复制按钮，点击写入系统剪贴板并切换为绿色已复制反馈；
+// - 中部为胶囊形邀请链接框，右侧复用套件 StyledButton + copy/check 图标，点击写入系统剪贴板并切换为绿色已复制反馈；
 // - 底部为五枚高清 Canvas 绘制的圆角方形应用图标（Email / iMessage / LinkedIn / X / WhatsApp），悬停轻抬、点击回弹。
 
 import {
@@ -23,7 +23,8 @@ import {
 	type ImageAsset,
 } from "nsh";
 import { Button } from "nsh/base";
-import { Icons } from "../Icons";
+import { StyledButton, T } from "./kit";
+import { CloseButton } from "./kit-buttons";
 import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";
 
 export type InviteShareChannelId =
@@ -344,29 +345,6 @@ function drawLinkGlyph(
 	cx.moveTo(-5.2, 0);
 	cx.lineTo(5.2, 0);
 	cx.stroke();
-
-	cx.restore();
-}
-
-/** 绘制胶囊右侧双叠圆角方块复制图标（后方浅灰、前方纯黑）。 */
-function drawCopyGlyph(
-	dark: boolean,
-	cx: CanvasRenderingContext2D,
-	size: CanvasSize,
-) {
-	const w = size.width;
-	const h = size.height;
-	cx.clearRect(0, 0, w, h);
-	cx.save();
-	cx.scale(w / 24, h / 24);
-
-	traceRoundedRect(cx, 9.5, 9.5, 10.5, 10.5, 2.6);
-	cx.fillStyle = dark ? "#71717A" : "#9CA3AF";
-	cx.fill();
-
-	traceRoundedRect(cx, 4, 4, 10.5, 10.5, 2.6);
-	cx.fillStyle = dark ? "#F4F4F5" : "#111114";
-	cx.fill();
 
 	cx.restore();
 }
@@ -800,38 +778,11 @@ export function InviteCard(props: InviteCardProps) {
 					/>
 				</View>
 
-				{/* 右上角圆形关闭按钮 */}
+				{/* 右上角复用套件关闭按钮 */}
 				<If when={closable}>
-					<Button
-						accessibilityLabel="关闭邀请弹窗"
-						onPress={() => props.onClose?.()}
-						style={{
-							position: "absolute",
-							top: 12,
-							right: 12,
-							width: 38,
-							height: 38,
-							borderRadius: 19,
-							backgroundColor: isDark() ? "#F5F5F7" : "#0A0A0C",
-							alignItems: "center",
-							justifyContent: "center",
-							boxShadow: "0 4px 12px rgba(0, 0, 0, 0.16)",
-							...MOTION_FEEDBACK,
-						}}
-						hoverStyle={{
-							backgroundColor: isDark() ? "#FFFFFF" : "#222226",
-							transform: [{ scale: 1.04 }],
-						}}
-						activeStyle={{ transform: [{ scale: 0.94 }] }}
-						focusStyle={{ boxShadow: FOCUS_RING }}
-					>
-						<Icons
-							name="x"
-							size={18}
-							color={isDark() ? "#111114" : "#FFFFFF"}
-							strokeWidth={2.2}
-						/>
-					</Button>
+					<View style={{ position: "absolute", top: 12, right: 12 }}>
+						<CloseButton label="关闭邀请弹窗" onPress={() => props.onClose?.()} />
+					</View>
 				</If>
 
 				{/* 左下角标题与说明 */}
@@ -939,42 +890,35 @@ export function InviteCard(props: InviteCardProps) {
 						>
 							{linkText()}
 						</Text>
-						<Button
-							accessibilityLabel={copied() ? "已复制链接" : "复制邀请链接"}
-							onPress={handleCopy}
-							style={{
-								width: 36,
-								height: 36,
-								borderRadius: 18,
-								alignItems: "center",
-								justifyContent: "center",
-								backgroundColor: copied()
-									? "rgba(22, 163, 74, 0.12)"
-									: "transparent",
-								...MOTION_FEEDBACK,
-							}}
-							hoverStyle={{
-								backgroundColor: copied()
-									? "rgba(22, 163, 74, 0.16)"
-									: isDark()
-										? "rgba(255, 255, 255, 0.08)"
-										: "rgba(0, 0, 0, 0.05)",
-							}}
-							activeStyle={{ transform: [{ scale: 0.92 }] }}
-							focusStyle={{ boxShadow: FOCUS_RING }}
+						<If
+							when={copied()}
+							else={
+								<StyledButton
+									variant={4}
+									size="sm"
+									iconOnly
+									icon="copy"
+									fg={T.muted}
+									label="复制邀请链接"
+									onPress={handleCopy}
+								/>
+							}
 						>
-							<If
-								when={copied()}
-								else={
-									<Canvas
-										style={{ width: 20, height: 20 }}
-										draw={(cx, size) => drawCopyGlyph(isDark(), cx, size)}
-									/>
-								}
-							>
-								<Icons name="check" size={17} color="#16A34A" strokeWidth={2.5} />
-							</If>
-						</Button>
+							<StyledButton
+								variant={4}
+								size="sm"
+								iconOnly
+								icon="check"
+								fg="#16A34A"
+								override={{
+									bg: "rgba(22, 163, 74, 0.12)",
+									hover: "rgba(22, 163, 74, 0.16)",
+									pressed: "rgba(22, 163, 74, 0.2)",
+								}}
+								label="已复制链接"
+								onPress={handleCopy}
+							/>
+						</If>
 					</View>
 				</View>
 

@@ -20,6 +20,7 @@ import {
   type MotionSpec,
 } from "nsh"
 import type { CompactContextOutcome, ContextBreakdown, UsageContextData } from "../bridge"
+import { t, type I18nKey } from "../i18n"
 
 const COLS = 16
 const ROWS = 8
@@ -36,17 +37,17 @@ type KindId = keyof ContextBreakdown
 
 interface KindMeta {
   id: KindId
-  name: string
+  nameKey: I18nKey
   color: string
 }
 
 /** 五分类配色与顺序（与画廊 ContextMeter 保持一致）。 */
 const KINDS: KindMeta[] = [
-  { id: "chat", name: "对话", color: "#1DB4CC" },
-  { id: "files", name: "文件", color: "#3D7EF5" },
-  { id: "tools", name: "工具", color: "#9A5CF6" },
-  { id: "sys", name: "系统", color: "#EC4F8C" },
-  { id: "mem", name: "记忆", color: "#2CCB7E" },
+  { id: "chat", nameKey: "ctx.catChat", color: "#1DB4CC" },
+  { id: "files", nameKey: "ctx.catFiles", color: "#3D7EF5" },
+  { id: "tools", nameKey: "ctx.catTools", color: "#9A5CF6" },
+  { id: "sys", nameKey: "ctx.catSys", color: "#EC4F8C" },
+  { id: "mem", nameKey: "ctx.catMem", color: "#2CCB7E" },
 ]
 
 const KIND_BY_ID: Record<KindId, KindMeta> = {
@@ -180,16 +181,17 @@ export default function ContextMeter(props: {
     const bd = breakdown()
     if (h && bd) {
       const val = Math.max(0, bd[h] ?? 0)
+      const kindName = t(KIND_BY_ID[h].nameKey)
       return {
         value: fmtK(val),
-        suffix: KIND_BY_ID[h].name,
-        label: `${KIND_BY_ID[h].name} ${fmtK(val)}`,
+        suffix: kindName,
+        label: `${kindName} ${fmtK(val)}`,
       }
     }
     return {
       value: fmtK(tokens()),
       suffix: `/ ${fmtK(windowTokens())}`,
-      label: `已用 ${fmtK(tokens())} / ${fmtK(windowTokens())}`,
+      label: t("ctx.usedLabel", { used: fmtK(tokens()), total: fmtK(windowTokens()) }),
     }
   }
 
@@ -230,19 +232,19 @@ export default function ContextMeter(props: {
     try {
       const res = await props.onCompact()
       if (!res.ok) {
-        showNotice(res.error || "压缩失败，请稍后重试")
+        showNotice(res.error || t("ctx.compactFailed"))
         return
       }
       const outcome = res.outcome
       if (outcome?.compacted) {
         if (!still) void pressMotion.play(PRESS_SPEC)
-        const saved = outcome.saved_tokens > 0 ? `，节省约 ${fmtK(outcome.saved_tokens)}` : ""
-        showNotice(`已压缩 ${outcome.compacted_messages} 条对话${saved}`)
+        const saved = outcome.saved_tokens > 0 ? t("ctx.savedSuffix", { saved: fmtK(outcome.saved_tokens) }) : ""
+        showNotice(t("ctx.compactedNotice", { count: outcome.compacted_messages, saved }))
       } else {
-        showNotice(outcome?.message || "当前对话较短，无需压缩")
+        showNotice(outcome?.message || t("ctx.tooShort"))
       }
     } catch {
-      showNotice("压缩失败，请稍后重试")
+      showNotice(t("ctx.compactFailed"))
     } finally {
       compacting.set(false)
     }
@@ -252,12 +254,12 @@ export default function ContextMeter(props: {
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
-          上下文
+          {t("ctx.title")}
         </Text>
         <If when={!!props.onCompact && props.context() !== null}>
           <View
             role="button"
-            accessibilityLabel={compacting() ? "正在压缩上下文" : "压缩上下文"}
+            accessibilityLabel={compacting() ? t("ctx.compactingA11y") : t("ctx.compactA11y")}
             onPress={() => void handleCompact()}
             activeStyle={compacting() ? {} : { transform: [{ scale: 0.96 }] }}
             hoverStyle={compacting() ? {} : { backgroundColor: "rgba(0,0,0,0.12)" }}
@@ -272,7 +274,7 @@ export default function ContextMeter(props: {
             }}
           >
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#050505" }}>
-              {compacting() ? "压缩中…" : "压缩"}
+              {compacting() ? t("ctx.compacting") : t("ctx.compact")}
             </Text>
           </View>
         </If>
@@ -288,7 +290,7 @@ export default function ContextMeter(props: {
             paddingVertical: 20,
           }}
         >
-          暂无上下文数据
+          {t("ctx.noData")}
         </Text>
       </If>
 
@@ -367,7 +369,7 @@ export default function ContextMeter(props: {
                   return (
                     <View
                       role="button"
-                      accessibilityLabel={k().name}
+                      accessibilityLabel={t(k().nameKey)}
                       onPress={() => hot.update((cur) => (cur === k().id ? null : k().id))}
                       activeStyle={{ transform: [{ scale: 0.96 }] }}
                       style={{
@@ -389,7 +391,7 @@ export default function ContextMeter(props: {
                         }}
                       />
                       <Text style={{ fontSize: 11.5, fontWeight: "500", color: "#050505" }}>
-                        {k().name}
+                        {t(k().nameKey)}
                       </Text>
                     </View>
                   )

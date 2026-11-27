@@ -28,6 +28,7 @@ import {
   type LiveTask,
 } from "../bridge"
 import type { Bot } from "../data"
+import { t } from "../i18n"
 import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
@@ -215,16 +216,16 @@ export const CLI_BOT: Bot = {
 }
 
 /** CLI 任务状态 → 看板三列。终态失败类也放「今日完成」，detail 写清状态。 */
-const CLI_KIND: Record<string, { kind: "needs" | "working" | "done"; detail: string }> = {
-  queued: { kind: "working", detail: "排队中" },
-  running: { kind: "working", detail: "运行中" },
-  waiting_approval: { kind: "needs", detail: "等你确认" },
-  succeeded: { kind: "done", detail: "已完成" },
-  failed: { kind: "done", detail: "运行失败" },
-  cancelled: { kind: "done", detail: "已取消" },
-  timed_out: { kind: "done", detail: "已超时" },
-  rejected: { kind: "done", detail: "被拒绝" },
-  interrupted: { kind: "done", detail: "被中断" },
+const CLI_KIND: Record<string, { kind: "needs" | "working" | "done"; detailKey: import("../i18n").I18nKey }> = {
+  queued: { kind: "working", detailKey: "task.stateQueued" },
+  running: { kind: "working", detailKey: "task.stateRunning" },
+  waiting_approval: { kind: "needs", detailKey: "task.stateWaiting" },
+  succeeded: { kind: "done", detailKey: "task.stateSucceeded" },
+  failed: { kind: "done", detailKey: "task.stateFailed" },
+  cancelled: { kind: "done", detailKey: "task.stateCancelled" },
+  timed_out: { kind: "done", detailKey: "task.stateTimedOut" },
+  rejected: { kind: "done", detailKey: "task.stateRejected" },
+  interrupted: { kind: "done", detailKey: "task.stateInterrupted" },
 }
 
 /** 桥任务标题前缀 `bot:<id>:<text>` 的安全解析：只切前两刀，
@@ -255,18 +256,15 @@ export function cliTasks(
   tasks: { id: string; title: string; state: string; needs_human: boolean; updated_at?: number }[],
   findBot?: (id: string) => Bot | undefined,
 ): Task[] {
-  return tasks.map((t) => {
-    const meta = CLI_KIND[t.needs_human ? "waiting_approval" : t.state] ?? {
-      kind: "working" as const,
-      detail: t.state,
-    }
-    const parsed = parseCliTaskTitle(t.title)
+  return tasks.map((item) => {
+    const meta = CLI_KIND[item.needs_human ? "waiting_approval" : item.state]
+    const parsed = parseCliTaskTitle(item.title)
     return {
       bot: (parsed.botId && findBot?.(parsed.botId)) || CLI_BOT,
-      kind: meta.kind,
-      title: parsed.text || "(未命名任务)",
-      detail: meta.detail,
-      updatedAt: t.updated_at,
+      kind: meta ? meta.kind : ("working" as const),
+      title: parsed.text || `(${t("tab.unnamedTask")})`,
+      detail: meta ? t(meta.detailKey) : item.state,
+      updatedAt: item.updated_at,
     }
   })
 }
@@ -283,8 +281,8 @@ export function deriveTasks(
       out.push({
         bot,
         kind: "working",
-        title: "正在处理你的请求",
-        detail: "思考中…",
+        title: t("task.stateProcessing"),
+        detail: t("chat.thinking"),
       })
   }
   return out
@@ -388,9 +386,9 @@ export default function TasksPage(props: {
   const done = () => buckets().done
   const isDesktop = useIsDesktop
 
-  const card = (t: Task) => (
+  const card = (item: Task) => (
     <View
-      onPress={() => props.onOpen(t.bot.id)}
+      onPress={() => props.onOpen(item.bot.id)}
       role="button"
       style={{
         flexDirection: "row",
@@ -399,24 +397,24 @@ export default function TasksPage(props: {
         borderRadius: 20,
         padding: 14,
         backgroundColor:
-          t.kind === "needs" ? "#FBEFE4" : t.kind === "done" ? "#EFF5EF" : "#F4F4F1",
+          item.kind === "needs" ? "#FBEFE4" : item.kind === "done" ? "#EFF5EF" : "#F4F4F1",
       }}
     >
-      <Avatar look={t.bot} size={42} />
+      <Avatar look={item.bot} size={42} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-          {t.bot.name}
+          {item.bot.name}
         </Text>
         <Text
           style={{ numberOfLines: 1, marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}
         >
-          {t.title}
+          {item.title}
         </Text>
         <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
-          {t.detail}
+          {item.detail}
         </Text>
       </View>
-      {t.kind === "needs" ? (
+      {item.kind === "needs" ? (
         <View
           style={{
             flexShrink: 0,
@@ -426,9 +424,9 @@ export default function TasksPage(props: {
             paddingVertical: 8,
           }}
         >
-          <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>去处理</Text>
+          <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>{t("home.handle")}</Text>
         </View>
-      ) : t.kind === "working" ? (
+      ) : item.kind === "working" ? (
         <Spinner size={18} color="#2F6BEA" />
       ) : (
         <View
@@ -460,7 +458,7 @@ export default function TasksPage(props: {
         <View
           onPress={() => props.onBack?.()}
           role="button"
-          accessibilityLabel="返回主页"
+          accessibilityLabel={t("task.backHome")}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -469,7 +467,7 @@ export default function TasksPage(props: {
             paddingHorizontal: 4,
           }}
         >
-          <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.55)" }}>‹ 主页</Text>
+          <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.55)" }}>{t("task.homeLink")}</Text>
         </View>
       ) : null}
       <Text
@@ -482,30 +480,30 @@ export default function TasksPage(props: {
           letterSpacing: -0.68,
         }}
       >
-        任务
+        {t("panel.tasks")}
       </Text>
       <Text style={{ marginTop: 2, paddingHorizontal: 4, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
-        {needs().length ? `${needs().length} 件等你处理` : "没有等你处理的"} ·{" "}
-        {working().length} 件进行中
+        {needs().length ? t("task.needsSummary", { count: needs().length }) : t("task.noNeedsSummary")} ·{" "}
+        {t("task.workingSummary", { count: working().length })}
       </Text>
 
       <If when={liveTasks().length > 0}>
-        <Section title="本机任务（pally CLI）" count={() => liveTasks().length}>
+        <Section title={t("task.localCliSection")} count={() => liveTasks().length}>
           {/* 最近活跃在前：与侧栏任务列表同一口径（SidePanelTabs 按 updated_at 倒序）。 */}
           <Each
             of={[...liveTasks()].sort((a, b) => b.updated_at - a.updated_at)}
-            key={(t: LiveTask) => t.id}
+            key={(item: LiveTask) => item.id}
           >
-            {(t: import("nsh").Accessor<LiveTask>) => {
+            {(item: import("nsh").Accessor<LiveTask>) => {
               // 审批行**当场读**：算进 const 就是挂载快照（COMPAT C-28）。
-              const approval = () => liveApprovals().find((a) => a.task_id === t().id)
-              const displayTitle = () => parseCliTaskTitle(t().title).text.trim() || "未命名任务"
+              const approval = () => liveApprovals().find((a) => a.task_id === item().id)
+              const displayTitle = () => parseCliTaskTitle(item().title).text.trim() || t("tab.unnamedTask")
               return (
                 <EnterRow>
                 <View
-                  onPress={() => detailTarget.set(t())}
+                  onPress={() => detailTarget.set(item())}
                   role="button"
-                  accessibilityLabel={`查看任务详情：${displayTitle()}`}
+                  accessibilityLabel={`${t("panel.taskDetail")}：${displayTitle()}`}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -513,9 +511,9 @@ export default function TasksPage(props: {
                     borderRadius: 20,
                     padding: 14,
                     backgroundColor:
-                      t().state === "waiting_approval"
+                      item().state === "waiting_approval"
                         ? "#FBEFE4"
-                        : t().state === "succeeded" || t().state === "failed" || t().state === "rejected"
+                        : item().state === "succeeded" || item().state === "failed" || item().state === "rejected"
                           ? "#EFF5EF"
                           : "#F4F4F1",
                     ...MOTION_COLOR,
@@ -523,7 +521,7 @@ export default function TasksPage(props: {
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                      {taskStateLabel(t().state)}
+                      {taskStateLabel(item().state)}
                     </Text>
                     <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}>
                       {displayTitle()}
@@ -532,7 +530,7 @@ export default function TasksPage(props: {
                   <If
                     when={approval()}
                     else={
-                      <If when={t().needs_human}>
+                      <If when={item().needs_human}>
                         <Spinner size={18} color="#2F6BEA" />
                       </If>
                     }
@@ -558,7 +556,7 @@ export default function TasksPage(props: {
 
       <If when={liveSuggestions().length > 0}>
         <Section
-          title="主动建议"
+          title={t("task.proactiveSection")}
           count={() =>
             suggestionsMergeDigest()
               ? new Set(liveSuggestions().map((g) => g.source)).size
@@ -606,7 +604,7 @@ export default function TasksPage(props: {
                   </Text>
                   <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
                     <StyledButton
-                      label="采纳"
+                      label={() => t("task.adopt")}
                       variant={0}
                       size="sm"
                       onPress={() =>
@@ -614,7 +612,7 @@ export default function TasksPage(props: {
                       }
                     />
                     <StyledButton
-                      label="忽略"
+                      label={() => t("task.ignore")}
                       variant={2}
                       size="sm"
                       onPress={() =>
@@ -737,10 +735,10 @@ export default function TasksPage(props: {
       
       </If>
 
-      <Section title="等你处理" count={() => needs().length}>
+      <Section title={t("task.needsSection")} count={() => needs().length}>
         {needs().length ? (
-          <Each of={needs()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
-            {(t: import("nsh").Accessor<Task>) => <EnterRow>{card(t())}</EnterRow>}
+          <Each of={needs()} key={(item: Task) => `${item.bot.id}-${item.title}`}>
+            {(item: import("nsh").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
           </Each>
         ) : (
           <View
@@ -752,24 +750,24 @@ export default function TasksPage(props: {
             }}
           >
             <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.45)", textAlign: "center" }}>
-              一切妥当。bot 需要登录或确认时会在这里找你。
+              {t("task.needsEmpty")}
             </Text>
           </View>
         )}
       </Section>
 
       <If when={working().length > 0}>
-        <Section title="进行中" count={() => working().length}>
-          <Each of={working()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
-            {(t: import("nsh").Accessor<Task>) => <EnterRow>{card(t())}</EnterRow>}
+        <Section title={t("task.workingSection")} count={() => working().length}>
+          <Each of={working()} key={(item: Task) => `${item.bot.id}-${item.title}`}>
+            {(item: import("nsh").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
           </Each>
         </Section>
       
       </If>
 
-      <Section title="已完成" count={() => done().length}>
-        <Each of={done()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
-          {(t: import("nsh").Accessor<Task>) => <EnterRow>{card(t())}</EnterRow>}
+      <Section title={t("task.doneSection")} count={() => done().length}>
+        <Each of={done()} key={(item: Task) => `${item.bot.id}-${item.title}`}>
+          {(item: import("nsh").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
         </Each>
       </Section>
       </ScrollShadow>

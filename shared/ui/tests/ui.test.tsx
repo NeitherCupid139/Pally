@@ -1047,13 +1047,6 @@ const SNIPPET_VIEW = {
   note: "用法提醒",
 }
 
-const MEETING_VIEW = {
-  title: "产品周会",
-  date: "11-17 14:00",
-  attendees: ["张三", "李四"],
-  points: ["灰度提到 20%", "iOS 包本周提审"],
-  actions: [{ text: "更新灰度配置", owner: "李四", due: "周三" }],
-}
 
 const SPLIT_VIEW = {
   title: "周末聚餐",
@@ -1116,7 +1109,7 @@ const LINKS_VIEW = {
   note: "官方教程",
 }
 
-test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡，非法回落正文", () => {
+test("timeline / habit / snippet / split 围栏解析：合法成卡，非法回落正文", () => {
   const raw =
     "如下。\n```timeline\n" +
     JSON.stringify(TIMELINE_VIEW) +
@@ -1124,14 +1117,12 @@ test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡�
     JSON.stringify(HABIT_VIEW) +
     "\n```\n```snippet\n" +
     JSON.stringify(SNIPPET_VIEW) +
-    "\n```\n```meeting\n" +
-    JSON.stringify(MEETING_VIEW) +
     "\n```\n```split\n" +
     JSON.stringify(SPLIT_VIEW) +
     "\n```"
   const ok = parseCardReply(raw)
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(4)
 
   const timeline = ok.cards[0] as { card: { type: string; data: { title: string; items: { date: string; label: string; done?: boolean }[]; note?: string } } }
   expect(timeline.card.type).toBe("timeline")
@@ -1148,19 +1139,14 @@ test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡�
   expect(snippet.card.type).toBe("snippet")
   expect(snippet.card.data.code).toContain("debounce")
 
-  const meeting = ok.cards[3] as { card: { type: string; data: { title: string; points: string[]; actions?: { text: string; owner?: string }[] } } }
-  expect(meeting.card.type).toBe("meeting")
-  expect(meeting.card.data.points.length).toBe(2)
-  expect(meeting.card.data.actions?.[0]?.owner).toBe("李四")
-
-  const split = ok.cards[4] as { card: { type: string; data: { variant: string; data: { title: string; people: string[]; expenses: { payer: string; amount: number }[] } } } }
+  const split = ok.cards[3] as { card: { type: string; data: { variant: string; data: { title: string; people: string[]; expenses: { payer: string; amount: number }[] } } } }
   expect(split.card.type).toBe("bill")
   expect(split.card.data.variant).toBe("split")
   expect(split.card.data.data.people.length).toBe(3)
   expect(split.card.data.data.expenses[0]?.payer).toBe("阿明")
 
   // 非法形态 → 整段回落正文：单个节点 / 空标签 / 打卡缺 done / 未来日期 /
-  // 2 月 30 日 / 空代码 / 超长代码 / 没有要点 / payer 不在名单 / 负金额 /
+  // 2 月 30 日 / 空代码 / 超长代码 / payer 不在名单 / 负金额 /
   // 重名参与人 / 单人分账。
   const longCode = "x".repeat(4001)
   for (const [lang, bad] of [
@@ -1173,8 +1159,6 @@ test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡�
     ["habit", { ...HABIT_VIEW, days: [] }],
     ["snippet", { ...SNIPPET_VIEW, code: "   " }],
     ["snippet", { ...SNIPPET_VIEW, code: longCode }],
-    ["meeting", { ...MEETING_VIEW, points: [] }],
-    ["meeting", { ...MEETING_VIEW, actions: [{ text: "   " }] }],
     ["split", { ...SPLIT_VIEW, expenses: [{ payer: "路人", amount: 100 }] }],
     ["split", { ...SPLIT_VIEW, expenses: [{ payer: "阿明", amount: -1 }] }],
     ["split", { ...SPLIT_VIEW, people: ["阿明", "阿明"] }],
@@ -1185,26 +1169,20 @@ test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡�
   }
 
   // 可选字段宽松：timeline 无 note / desc / done，snippet 无 lang / note，
-  // meeting 无 date / attendees / actions / note，split 无 currency / note，照常成卡。
+  // split 无 currency / note，照常成卡。
   const sparse = parseCardReply(
     "```timeline\n" +
       JSON.stringify({ title: "搬家", items: [{ date: "周六", label: "打包" }, { date: "周日", label: "入住" }] }) +
       "\n```\n```snippet\n" +
       JSON.stringify({ title: "清屏", code: "clear" }) +
-      "\n```\n```meeting\n" +
-      JSON.stringify({ title: "站会", points: ["无阻塞"] }) +
       "\n```\n```split\n" +
       JSON.stringify({ title: "打车", people: ["我", "你"], expenses: [{ payer: "我", amount: 40 }] }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(4)
+  expect(sparse.cards.length).toBe(3)
   const sparseTimeline = sparse.cards[0] as { card: { data: { note?: string; items: { desc?: string }[] } } }
   expect(sparseTimeline.card.data.note).toBe(undefined)
   expect(sparseTimeline.card.data.items[0]?.desc).toBe(undefined)
-  const sparseMeeting = sparse.cards[2] as { card: { data: { date?: string; attendees?: string[]; actions?: unknown[] } } }
-  expect(sparseMeeting.card.data.date).toBe(undefined)
-  expect(sparseMeeting.card.data.attendees).toBe(undefined)
-  expect(sparseMeeting.card.data.actions).toBe(undefined)
 })
 
 test("chart / expense / goal / convert / links 围栏解析：合法成卡，非法回落正文", () => {

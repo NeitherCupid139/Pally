@@ -45,6 +45,7 @@ import { approvalIntent, cardToolRows, formatDurationMs, summarizeTrace } from "
 import { planCardReply, type CardPlan } from "../card-directive"
 import { msgTime, uid } from "../lib"
 import type { Message } from "../data"
+import { t, type I18nKey } from "../i18n"
 
 /** 结果 → 卡片计划的内容缓存：同一段结果正文只拆一次。 */
 const PLAN_CACHE = new Map<string, CardPlan>()
@@ -68,16 +69,16 @@ const PUSH_OUT_MS = TDuration.quick
 
 /** 任务状态 → 中文标签与套件 Chip 色调。 */
 type StateChipColor = "accent" | "success" | "warning" | "danger" | "default"
-const STATE_LABEL: Record<string, { label: string; color: StateChipColor }> = {
-  queued: { label: "排队中", color: "accent" },
-  running: { label: "运行中", color: "accent" },
-  waiting_approval: { label: "待处理", color: "warning" },
-  succeeded: { label: "已完成", color: "success" },
-  failed: { label: "运行失败", color: "danger" },
-  cancelled: { label: "已取消", color: "default" },
-  timed_out: { label: "已超时", color: "danger" },
-  rejected: { label: "已拒绝", color: "danger" },
-  interrupted: { label: "已中断", color: "default" },
+const STATE_LABEL: Record<string, { labelKey: I18nKey; color: StateChipColor }> = {
+  queued: { labelKey: "task.stateQueued", color: "accent" },
+  running: { labelKey: "task.stateRunning", color: "accent" },
+  waiting_approval: { labelKey: "task.stateWaiting", color: "warning" },
+  succeeded: { labelKey: "task.stateSucceeded", color: "success" },
+  failed: { labelKey: "task.stateFailed", color: "danger" },
+  cancelled: { labelKey: "task.stateCancelled", color: "default" },
+  timed_out: { labelKey: "task.stateTimedOut", color: "danger" },
+  rejected: { labelKey: "task.stateRejected", color: "danger" },
+  interrupted: { labelKey: "task.stateInterrupted", color: "default" },
 }
 
 const DETAIL_CARD_STYLE = {
@@ -125,13 +126,15 @@ export default function TaskDetailPage(props: {
   const detail = () => taskDetail()
   const loading = () => taskDetailLoading()
   const task = () => detail()?.task ?? props.target()
-  const promptText = computed(() => cleanTaskPrompt(task()?.title ?? "") || "未命名任务")
+  const promptText = computed(() => cleanTaskPrompt(task()?.title ?? "") || t("tab.unnamedTask"))
   const stateMeta = () => {
     const s = task()?.state ?? ""
     if (task()?.needs_human && s !== "succeeded" && s !== "failed" && s !== "cancelled" && s !== "rejected") {
-      return STATE_LABEL.waiting_approval
+      const m = STATE_LABEL.waiting_approval!
+      return { label: t(m.labelKey), color: m.color }
     }
-    return STATE_LABEL[s] ?? { label: s || "处理中", color: "default" as StateChipColor }
+    const m = STATE_LABEL[s]
+    return m ? { label: t(m.labelKey), color: m.color } : { label: s || t("task.stateProcessing"), color: "default" as StateChipColor }
   }
   const events = computed(() => detail()?.events ?? [])
   const resultPlan = computed(() => planForResult(task()?.result ?? ""))
@@ -171,10 +174,10 @@ export default function TaskDetailPage(props: {
   const traceDoneLabel = computed(() => {
     const s = traceSummary()
     const parts: string[] = []
-    if (s.thinkingCount > 0) parts.push(`思考 ${s.thinkingCount} 次`)
-    if (s.toolCount > 0) parts.push(`调用 ${s.toolCount} 个工具`)
-    if (parts.length === 0) return `执行过程 · ${s.totalSteps} 步`
-    return `执行过程 · ${parts.join(' · ')}`
+    if (s.thinkingCount > 0) parts.push(t("task.traceThinking", { count: s.thinkingCount }))
+    if (s.toolCount > 0) parts.push(t("task.traceTools", { count: s.toolCount }))
+    if (parts.length === 0) return t("task.traceSteps", { count: s.totalSteps })
+    return t("task.traceSummary", { parts: parts.join(" · ") })
   })
   const relatedDeliverables = computed(() => {
     const id = task()?.id
@@ -241,7 +244,7 @@ export default function TaskDetailPage(props: {
               }}
             >
               <StyledButton
-                label="返回"
+                label={t("common.back")}
                 icon="chevron-left"
                 iconOnly
                 variant={3}
@@ -261,7 +264,7 @@ export default function TaskDetailPage(props: {
                   color: T.foreground,
                 }}
               >
-                任务详情
+                {t("panel.taskDetail")}
               </Text>
             </View>
           </If>
@@ -287,7 +290,7 @@ export default function TaskDetailPage(props: {
                   <View style={{ flex: 1, minWidth: 0 }} />
                   <If when={cancellable()}>
                     <StyledButton
-                      label="取消"
+                      label={t("common.cancel")}
                       variant={6}
                       size="sm"
                       onPress={() => confirmCancel.set(true)}
@@ -295,7 +298,7 @@ export default function TaskDetailPage(props: {
                   </If>
                   <If when={clearable()}>
                     <StyledButton
-                      label="清除会话"
+                      label={t("task.clearSession")}
                       icon="trash"
                       iconOnly
                       variant={4}
@@ -332,7 +335,7 @@ export default function TaskDetailPage(props: {
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Icons name="sparkles" size={12} color={T.muted} />
                           <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
-                            {`思考 ${traceSummary().thinkingCount} 次`}
+                            {t("task.traceThinking", { count: traceSummary().thinkingCount })}
                           </Text>
                         </View>
                       </If>
@@ -340,7 +343,7 @@ export default function TaskDetailPage(props: {
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Icons name="wrench" size={12} color={T.muted} />
                           <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
-                            {`工具 ${traceSummary().toolCount} 次`}
+                            {t("task.toolCount", { count: traceSummary().toolCount })}
                           </Text>
                         </View>
                       </If>
@@ -348,14 +351,14 @@ export default function TaskDetailPage(props: {
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Icons name="clock" size={12} color={T.muted} />
                           <Text style={{ fontSize: 12, color: T.muted, fontVariant: ["tabular-nums"] }}>
-                            {`耗时 ${durationText()}`}
+                            {t("task.duration", { time: durationText()! })}
                           </Text>
                         </View>
                       </If>
                     </View>
                     <If when={traceSummary().tools.length > 0}>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                        <Each of={traceSummary().tools} key={(t) => t.name}>
+                        <Each of={traceSummary().tools} key={(item) => item.name}>
                           {(tool) => (
                             <Chip size="sm" color="default" soft icon={tool().icon}>
                               {tool().name}
@@ -376,12 +379,12 @@ export default function TaskDetailPage(props: {
               <If when={!!approval()}>
                 <Alert
                   status="warning"
-                  title="需要你确认"
+                  title={t("msg.needsConfirm")}
                   description={approvalIntent(approval()!.action, approval()!.resource)}
                   width="100%"
                   action={
                     <StyledButton
-                      label="去审批"
+                      label={t("task.goApprove")}
                       variant={0}
                       size="sm"
                       onPress={() => {
@@ -392,7 +395,7 @@ export default function TaskDetailPage(props: {
                   }
                 >
                   <Text style={{ fontSize: 11.5, lineHeight: 17, color: T.muted, marginTop: 4 }}>
-                    {`过期 ${at(approval()!.expires_at) || "—"}${approval()!.requires_second_factor ? " · 需二次认证" : ""}`}
+                    {`${t("approval.expires", { time: at(approval()!.expires_at) || "—" })}${approval()!.requires_second_factor ? t("approval.secondFactorBadge") : ""}`}
                   </Text>
                 </Alert>
               </If>
@@ -401,17 +404,17 @@ export default function TaskDetailPage(props: {
               <If when={!!task()?.last_error}>
                 <Alert
                   status="danger"
-                  title="运行失败"
+                  title={t("task.stateFailed")}
                   description={task()?.last_error ?? ""}
                   width="100%"
                   action={
                     <StyledButton
-                      label="复制"
+                      label={t("msg.copy")}
                       variant={4}
                       size="sm"
                       onPress={() =>
                         void Clipboard.writeText(task()?.last_error ?? "").then(() =>
-                          announce("已复制失败原因"),
+                          announce(t("task.copiedFailure")),
                         )
                       }
                     />
@@ -423,7 +426,7 @@ export default function TaskDetailPage(props: {
               <If when={hasTraceSection()}>
                 <View style={{ gap: 6 }}>
                   <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted, paddingHorizontal: 4 }}>
-                    执行过程
+                    {t("task.traceHeading")}
                   </Text>
                   <View style={{ ...DETAIL_CARD_STYLE, paddingHorizontal: 14, paddingVertical: 12 }}>
                     <ThoughtTrace
@@ -441,7 +444,7 @@ export default function TaskDetailPage(props: {
               <If when={relatedDeliverables().length > 0}>
                 <View style={{ gap: 6 }}>
                   <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted, paddingHorizontal: 4 }}>
-                    {`产出文件 · ${relatedDeliverables().length}`}
+                    {t("task.deliverablesCount", { count: relatedDeliverables().length })}
                   </Text>
                   <View style={{ ...DETAIL_CARD_STYLE, padding: 10, gap: 6 }}>
                     <Each of={relatedDeliverables()} key={(d) => d.path}>
@@ -503,17 +506,17 @@ export default function TaskDetailPage(props: {
                     }}
                   >
                     <Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted }}>
-                      执行结果
+                      {t("task.resultHeading")}
                     </Text>
                     <StyledButton
-                      label="复制结果"
+                      label={t("task.copyResult")}
                       icon="copy"
                       iconOnly
                       variant={4}
                       size="sm"
                       onPress={() =>
                         void Clipboard.writeText(resultPlan().text).then(() =>
-                          announce("已复制执行结果"),
+                          announce(t("task.copiedResult")),
                         )
                       }
                     />
@@ -550,8 +553,8 @@ export default function TaskDetailPage(props: {
         <If when={confirmCancel()} else={<View style={{ display: "none" }} />}>
           <CancelConfirm
             onConfirm={() => {
-              const t = props.target()
-              if (t) cancelTask(t.id)
+              const target = props.target()
+              if (target) cancelTask(target.id)
               confirmCancel.set(false)
               void back()
             }}
@@ -571,10 +574,10 @@ function CancelConfirm(props: { onConfirm: () => void; onCancel: () => void }) {
       onOpenChange={(o) => {
         if (!o) props.onCancel()
       }}
-      heading="取消这个任务？"
-      body="任务会立刻停止；已产生的副作用不会回滚。"
-      cancel="先留着"
-      confirm="取消任务"
+      heading={t("task.cancelHeading")}
+      body={t("task.cancelBody")}
+      cancel={t("task.keepTask")}
+      confirm={t("task.cancelTask")}
       confirmVariant={6}
       status="warning"
       onConfirm={props.onConfirm}

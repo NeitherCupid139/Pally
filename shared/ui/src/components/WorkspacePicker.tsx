@@ -8,6 +8,7 @@ import { Text, View, effect, signal } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
 import { bridgeStatus, settingsCall } from "../bridge"
+import { t } from "../i18n"
 
 export interface WorkspaceInfo {
   bot: string
@@ -85,7 +86,7 @@ export function clearWorkspaceError(botId: string) {
 }
 
 export function workspaceFolderName(info: WorkspaceInfo | null): string {
-  if (!info || !info.is_custom) return "默认工作区"
+  if (!info || !info.is_custom) return t("workspace.defaultName")
   const cleaned = info.effective_work_dir.replace(/[\\/]+$/, "")
   const parts = cleaned.split(/[\\/]/).filter(Boolean)
   return parts[parts.length - 1] ?? info.effective_work_dir
@@ -131,7 +132,7 @@ export async function refreshWorkspace(botId: string, force = false): Promise<Wo
   const r = await settingsCall("agent.workspace.get", { bot: id })
   if (!r.ok) {
     requestedBots.delete(id)
-    setWorkspaceError(id, r.error || "读取项目文件夹失败")
+    setWorkspaceError(id, r.error || t("workspace.loadFailed"))
     return null
   }
   const info = asWorkspaceInfo(id, r.data)
@@ -146,7 +147,7 @@ export async function setWorkspace(botId: string, workDir: string | null): Promi
   const r = await settingsCall("agent.workspace.set", { bot: id, work_dir: workDir })
   setBusy(id, false)
   if (!r.ok) {
-    setWorkspaceError(id, r.error || "设置项目文件夹失败")
+    setWorkspaceError(id, r.error || t("workspace.setFailed"))
     return null
   }
   const info = asWorkspaceInfo(id, r.data)
@@ -168,7 +169,7 @@ export async function pickWorkspace(botId: string): Promise<WorkspaceInfo | null
   })
   setBusy(id, false)
   if (!r.ok) {
-    setWorkspaceError(id, r.error || "选择项目文件夹失败")
+    setWorkspaceError(id, r.error || t("workspace.pickFailed"))
     return null
   }
   const raw = r.data as Record<string, unknown> | undefined
@@ -201,13 +202,13 @@ export default function WorkspacePicker(props: {
 
   const titleText = () => {
     const cur = info()
-    if (!cur) return "默认工作区"
-    return cur.is_custom ? workspaceFolderName(cur) : "默认工作区"
+    if (!cur) return t("workspace.defaultName")
+    return cur.is_custom ? workspaceFolderName(cur) : t("workspace.defaultName")
   }
 
   const pathText = () => {
     const cur = info()
-    if (!cur) return "未绑定自定义文件夹，使用 Pally 默认工作区"
+    if (!cur) return t("workspace.defaultDesc")
     return shortenHomePath(cur.effective_work_dir)
   }
 
@@ -238,7 +239,7 @@ export default function WorkspacePicker(props: {
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <StyledButton
-          label={busy() ? "选择中…" : "选择文件夹"}
+          label={busy() ? t("workspace.picking") : t("workspace.pick")}
           icon="folder-open"
           variant={4}
           size="sm"
@@ -247,7 +248,7 @@ export default function WorkspacePicker(props: {
         />
         <If when={!!info()?.is_custom}>
           <StyledButton
-            label="恢复默认"
+            label={t("workspace.reset")}
             variant={4}
             size="sm"
             disabled={busy}

@@ -27,6 +27,7 @@ let faces: Record<FaceId, AssetSource> | null = null
 let icons: Partial<Record<AppId | string, AssetSource>> | null = null
 let brands: Partial<Record<string, AssetSource>> | null = null
 let uiIcons: Partial<Record<string, AssetSource>> | null = null
+let fonts: Partial<Record<string, string>> | null = null
 
 /** 注册助理头像底图（FaceId → 资源），宿主入口调一次。 */
 export function setFaceImages(map: Record<FaceId, AssetSource>): void {
@@ -48,6 +49,11 @@ export function setUiIcons(map: Partial<Record<string, AssetSource>>): void {
   uiIcons = map
 }
 
+/** 注册自定义字体族名（`.ttf` / `.otf` 导入值），宿主入口调一次。 */
+export function setFonts(map: Partial<Record<string, string>>): void {
+  fonts = map
+}
+
 /** 助理头像底图（脸框标定随 spec 走，图未注册时给透明兜底）。 */
 export function facePortrait(id: FaceId): AgentFacePortrait {
   const spec = FACE_BY_ID[id] ?? FACE_SPECS[0]!
@@ -67,4 +73,9 @@ export function brandSvg(id: string): AssetSource | undefined {
 /** 界面贴纸图标资源（未注册返回 undefined，调用方回落 Icons 字标）。 */
 export function uiIcon(name: string): AssetSource | undefined {
   return uiIcons?.[name]
+}
+
+/** 自定义字体族名（未注册返回 undefined，调用方回落系统默认字体）。 */
+export function fontFamily(name: string): string | undefined {
+  return fonts?.[name]
 }

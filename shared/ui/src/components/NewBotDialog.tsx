@@ -17,6 +17,7 @@ import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-f
 import type { FaceId, Look } from "../data"
 import { DEFAULT_LOOK } from "../data"
 import FacePicker from "./FacePicker"
+import { t } from "../i18n"
 
 export default function NewBotDialog(props: {
   onClose: () => void
@@ -72,14 +73,14 @@ export default function NewBotDialog(props: {
         >
           <View style={{ flexShrink: 1 }}>
             <Text style={{ fontSize: 22, fontWeight: "600", letterSpacing: -0.44 }}>
-              招募新助理
+              {t("newBot.title")}
             </Text>
             <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>
-              交代你的工作期望，助理将拥有一台专属电脑开始协作。
+              {t("newBot.subtitle")}
             </Text>
           </View>
           <View style={{ marginRight: -6 }}>
-            <CloseButton label="关闭" onPress={props.onClose} />
+            <CloseButton label={t("common.close")} onPress={props.onClose} />
           </View>
         </View>
 
@@ -89,26 +90,26 @@ export default function NewBotDialog(props: {
         </View>
 
         <View style={{ marginTop: 20, gap: 6 }}>
-          <FieldLabel>名字</FieldLabel>
+          <FieldLabel>{t("newBot.nameLabel")}</FieldLabel>
           <KitInput
             value={() => name()}
             onChange={(next) => name.set(next)}
-            placeholder="例如：Alex"
+            placeholder={t("newBot.namePlaceholder")}
           />
         </View>
         <View style={{ marginTop: 16, gap: 6 }}>
-          <FieldLabel>它要做什么？</FieldLabel>
+          <FieldLabel>{t("newBot.descLabel")}</FieldLabel>
           <KitInput
             multiline
             value={() => desc()}
             onChange={(next) => desc.set(next)}
-            placeholder="用一两句话描述这份工作"
+            placeholder={t("newBot.descPlaceholder")}
           />
         </View>
 
         <View style={{ marginTop: 24 }}>
           <StyledButton
-            label="确认招募"
+            label={t("newBot.submit")}
             variant={0}
             size="lg"
             stretch

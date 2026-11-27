@@ -8,7 +8,7 @@
 // - Composer 的「添加」菜单是画廊 KitPopover 等宽能力面板（C-8 已解除：点外部 / ESC 收起）。
 
 import { Input } from "nsh/base"
-import CaveatFont from "../assets/fonts/Caveat.ttf"
+import { t } from "../i18n"
 import {
   Image,
   List,
@@ -75,6 +75,7 @@ import {
   TEase,
   createExitPresence,
 } from "../../../components/src/kit/motion"
+import { DUST_DELETE_DURATION_MS } from "../../../components/src/kit/kit-dust-delete"
 import { BubbleTail, FloatingBubbleRow, StreamWord, VoiceBeam, VoiceMicButton, createVoiceController, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
@@ -90,7 +91,7 @@ import {
   workspaceOf,
 } from "./WorkspacePicker"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
-import { appIcon } from "../asset-registry"
+import { appIcon, fontFamily } from "../asset-registry"
 import { getItem, setItem } from "../store"
 
 export interface QueuedItem {
@@ -328,14 +329,14 @@ export function cardIndex(
 export function workingStatusLabel(a: BotActivity | null): string {
   if (!a) return ""
   if (a.state === "waiting_approval") return ""
-  if (a.state === "queued") return "排队中…"
+  if (a.state === "queued") return t("chat.queued")
   const step = a.step
   if (step?.kind === "tool_started" && step.tool) {
     const meta = toolMeta(step.tool)
     const label = meta.sub ? `${meta.title} · ${meta.sub}` : meta.title
     return `${label}…`
   }
-  return "思考中…"
+  return t("chat.thinking")
 }
 
 export function replyAfterWork(
@@ -492,7 +493,7 @@ function chipColorForDark(hex: string): string {
   return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`
 }
 
-function Composer(props: {
+export function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
   /** 发送即直发；任务在跑时由 CLI 评估插入时机（2026-11-15 人工指示：
@@ -807,7 +808,7 @@ function Composer(props: {
           ? "cancel"
           : "mic",
   )
-  const SEND_LABEL = { send: "发送", mic: "语音输入", cancel: "停止任务" } as const
+  const SEND_LABEL = { get send() { return t("chat.send") }, get mic() { return t("chat.voiceInput") }, get cancel() { return t("chat.stopTask") } }
   const SEND_ICON = { send: "arrow-up", mic: "mic", cancel: "square" } as const
 
   // 编辑消息：草稿变了就回填输入框（同一文本重复编辑也能再次触发，靠 nonce）。
@@ -925,7 +926,7 @@ function Composer(props: {
       when={recording()}
       else={
         <StyledButton
-          label="添加"
+          label={() => t("chat.add")}
           icon="plus"
           iconOnly
           variant={3}
@@ -939,7 +940,7 @@ function Composer(props: {
       }
     >
       <StyledButton
-        label="取消语音输入"
+        label={() => t("chat.cancelVoice")}
         icon="x"
         iconOnly
         variant={3}
@@ -976,7 +977,7 @@ function Composer(props: {
           >
             <View
               role="button"
-              accessibilityLabel={`项目文件夹：${workspaceFolderName(workspaceOf(props.bot().id))}，点击切换`}
+              accessibilityLabel={t("chat.workspaceA11y", { name: workspaceFolderName(workspaceOf(props.bot().id)) })}
               onPress={() => void pickWorkspace(props.bot().id)}
               style={{
                 flexDirection: "row",
@@ -994,7 +995,7 @@ function Composer(props: {
             </View>
             <View
               role="button"
-              accessibilityLabel="恢复默认工作区"
+              accessibilityLabel={t("chat.resetWorkspaceA11y")}
               onPress={() => void setWorkspace(props.bot().id, null)}
               style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
               hoverStyle={{ backgroundColor: workspaceChipHoverBg() }}
@@ -1031,7 +1032,7 @@ function Composer(props: {
               </Text>
               <View
                 role="button"
-                accessibilityLabel={`移除 ${COMPOSER_CAPABILITY_MAP[id()].label}`}
+                accessibilityLabel={t("chat.removeCapA11y", { name: COMPOSER_CAPABILITY_MAP[id()].label })}
                 onPress={() => removeTag(id())}
                 style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
                 hoverStyle={{ backgroundColor: T.defaultHover }}
@@ -1085,7 +1086,7 @@ function Composer(props: {
                 </Text>
                 <View
                   role="button"
-                  accessibilityLabel={`移除 @${item().label}`}
+                  accessibilityLabel={t("chat.removeMentionA11y", { name: item().label })}
                   onPress={() => removeMention(item().key)}
                   style={{ padding: 2, borderRadius: 999, cursor: "pointer", ...MOTION_FEEDBACK }}
                   hoverStyle={{ backgroundColor: T.defaultHover }}
@@ -1142,7 +1143,7 @@ function Composer(props: {
                     color: "rgba(0,0,0,0.34)",
                   }}
                 >
-                  {lockedPlaceholder() ?? "完成上方引导后即可开始对话…"}
+                  {lockedPlaceholder() ?? t("app.onboardingLockedPlaceholder")}
                 </Text>
               </View>
             }
@@ -1161,8 +1162,8 @@ function Composer(props: {
                 activeGhost()
                   ? ""
                   : props.voiceDemoPrompt?.()
-                    ? "点击右侧语音按钮试试语音输入…"
-                    : `给 ${props.bot().name} 发消息`
+                    ? t("chat.voiceTutorialPlaceholder")
+                    : t("chat.inputPlaceholder", { name: props.bot().name })
               }
               onSubmit={(e: { text: string }) => {
                 void e
@@ -1215,7 +1216,7 @@ function Composer(props: {
                 </Text>
                 <View
                   role="button"
-                  accessibilityLabel="按 Tab 补全建议内容"
+                  accessibilityLabel={t("chat.tabCompleteA11y")}
                   onPress={() => { acceptGhost() }}
                   style={{
                     flexDirection: "row",
@@ -1233,7 +1234,7 @@ function Composer(props: {
                   activeStyle={{ transform: [{ scale: 0.96 }] }}
                 >
                   <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.52)" }}>
-                    {"Tab 补全"}
+                    {t("chat.tabComplete")}
                   </Text>
                 </View>
               </View>
@@ -1315,12 +1316,12 @@ function Composer(props: {
           loading={() => voice.phase() === "thinking"}
           label={() =>
             voice.phase() === "thinking"
-              ? "正在识别"
+              ? t("chat.recognizing")
               : voice.live()
-                ? "停止录音"
+                ? t("chat.stopRecording")
                 : props.voiceDemoPrompt?.()
-                  ? "点击体验语音输入"
-                  : "语音输入"
+                  ? t("chat.tryVoiceInput")
+                  : t("chat.voiceInput")
           }
           onPress={onPressVoice}
           size={40}
@@ -1338,8 +1339,8 @@ function Composer(props: {
         <Alert
           status="accent"
           indicator="pencil"
-          title="正在编辑已发送的消息"
-          description="发送后原地更新，之后的回复会重新生成"
+          title={t("chat.editingTitle")}
+          description={t("chat.editingDesc")}
           width="100%"
           closable
           onClose={() => props.onCancelEdit?.()}
@@ -1350,7 +1351,7 @@ function Composer(props: {
         <Alert
           status="accent"
           indicator="reply"
-          title={`引用 ${props.quote?.()?.who ?? ""} 的消息`}
+          title={t("chat.quotingTitle", { who: props.quote?.()?.who ?? "" })}
           description={quoteExcerpt()}
           width="100%"
           closable
@@ -1371,7 +1372,7 @@ function Composer(props: {
       <BannerSlot open={() => workspaceErrorOf(props.bot().id) !== ""}>
         <Alert
           status="warning"
-          title="无法切换项目文件夹"
+          title={t("chat.workspaceSwitchFailed")}
           description={workspaceErrorOf(props.bot().id)}
           width="100%"
           closable
@@ -1458,7 +1459,7 @@ function Composer(props: {
           {/* 项目文件夹：直接唤起本机目录选择器，选中后以小标签挂入输入框。 */}
           <View
             role="button"
-            accessibilityLabel="选择项目文件夹"
+            accessibilityLabel={t("chat.pickWorkspace")}
             onPress={() => {
               menu.setOpen(false)
               void pickWorkspace(props.bot().id)
@@ -1485,7 +1486,7 @@ function Composer(props: {
               />
             </View>
             <Text style={{ fontSize: 14, fontWeight: "500", color: T.foreground, flexShrink: 0 }}>
-              {"选择项目文件夹"}
+              {t("chat.pickWorkspace")}
             </Text>
             <Text
               style={{
@@ -1497,8 +1498,8 @@ function Composer(props: {
               }}
             >
               {workspaceOf(props.bot().id)?.is_custom
-                ? `当前：${workspaceFolderName(workspaceOf(props.bot().id))} · 点击切换目录`
-                : "绑定本地目录，在项目中开始工作"}
+                ? t("chat.workspaceCurrent", { name: workspaceFolderName(workspaceOf(props.bot().id)) })
+                : t("chat.workspaceBindHint")}
             </Text>
             <If when={!!workspaceOf(props.bot().id)?.is_custom}>
               <Icons name="check" size={14} color={T.accent} />
@@ -1588,43 +1589,43 @@ function Composer(props: {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
               {(
                 [
-                  { id: "all", label: "全部" },
-                  { id: "files", label: "目录与文件" },
-                  { id: "skills", label: "技能" },
-                  { id: "apps", label: "应用" },
+                  { id: "all", label: t("chat.mentionAll") },
+                  { id: "files", label: t("chat.mentionFiles") },
+                  { id: "skills", label: t("chat.mentionSkills") },
+                  { id: "apps", label: t("chat.mentionApps") },
                 ] as const
-              ).map((t) => (
+              ).map((tab) => (
                 <View
                   role="button"
-                  accessibilityLabel={`筛选 ${t.label}`}
+                  accessibilityLabel={tab.label}
                   onPress={() => {
-                    mentionTab.set(t.id)
+                    mentionTab.set(tab.id)
                     mentionIdx.set(0)
                   }}
                   style={{
                     paddingHorizontal: 9,
                     paddingVertical: 4,
                     borderRadius: 999,
-                    backgroundColor: mentionTab() === t.id ? T.foreground : "transparent",
+                    backgroundColor: mentionTab() === tab.id ? T.foreground : "transparent",
                     cursor: "pointer",
                     ...MOTION_FEEDBACK,
                   }}
-                  hoverStyle={mentionTab() === t.id ? undefined : { backgroundColor: T.surfaceSecondary }}
+                  hoverStyle={mentionTab() === tab.id ? undefined : { backgroundColor: T.surfaceSecondary }}
                 >
                   <Text
                     style={{
                       fontSize: 12,
                       fontWeight: "500",
-                      color: mentionTab() === t.id ? T.surface : T.muted,
+                      color: mentionTab() === tab.id ? T.surface : T.muted,
                     }}
                   >
-                    {t.label}
+                    {tab.label}
                   </Text>
                 </View>
               ))}
             </View>
             <Text style={{ fontSize: 11, color: T.muted, flexShrink: 0 }}>
-              {"↑↓ 选择 · Enter 确认"}
+              {t("chat.mentionNavHint")}
             </Text>
           </View>
           <Scroll
@@ -1637,7 +1638,7 @@ function Composer(props: {
               else={
                 <View style={{ paddingHorizontal: 12, paddingVertical: 18, alignItems: "center" }}>
                   <Text style={{ fontSize: 13, color: T.muted }}>
-                    {mentionFilesLoading() ? "正在搜索工作区文件…" : "没有匹配的目录、文件、技能或应用"}
+                    {mentionFilesLoading() ? t("chat.mentionSearching") : t("chat.mentionEmpty")}
                   </Text>
                 </View>
               }
@@ -1847,7 +1848,7 @@ function HistoryVeilRow(props: {
         </View>
         <View
           role="button"
-          accessibilityLabel="回填到输入框"
+          accessibilityLabel={t("chat.backfillA11y")}
           onPress={() => props.onFill(props.entry.text)}
           style={{
             width: 26,
@@ -2622,7 +2623,7 @@ function RecommendVeil(props: {
             >
               <Text
                 style={{
-                  fontFamily: CaveatFont,
+                  fontFamily: fontFamily("caveat"),
                   fontSize: compact() ? 32 : 38,
                   lineHeight: compact() ? 36 : 42,
                   fontWeight: "600",
@@ -2693,7 +2694,7 @@ function RecommendVeil(props: {
                         hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
                       >
                         <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.52)" }}>
-                          {isOpen() ? "收起" : "查看全部"}
+                          {isOpen() ? t("common.collapse") : t("chat.viewAll")}
                         </Text>
                         <Icons
                           name={isOpen() ? "chevron-up" : "chevron-right"}
@@ -2858,7 +2859,7 @@ function HistoryVeil(props: {
       {/* 渐隐薄雾遮罩：左侧柔和半透明毛玻璃，向右自然消散至全透明；点击即收起。 */}
       <View
         role="button"
-        accessibilityLabel="收起历史对话"
+        accessibilityLabel={t("chat.collapseHistory")}
         onPress={props.onClose}
         style={[
           {
@@ -2910,7 +2911,7 @@ function HistoryVeil(props: {
               color: "rgba(0,0,0,0.44)",
             }}
           >
-            {props.entries().length > 0 ? `历史对话 · ${props.entries().length}` : "历史对话"}
+            {props.entries().length > 0 ? t("chat.historyCount", { count: props.entries().length }) : t("chat.historyTitle")}
           </Text>
         </View>
 
@@ -2919,10 +2920,10 @@ function HistoryVeil(props: {
           else={
             <View style={{ paddingHorizontal: 18, paddingTop: 28, gap: 6 }}>
               <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.48)" }}>
-                {"暂无历史对话"}
+                {t("chat.historyEmpty")}
               </Text>
               <Text style={{ fontSize: 12, lineHeight: 18, color: "rgba(0,0,0,0.34)" }}>
-                {"发出的消息会浮现在这里，随时定位回看或回填输入框"}
+                {t("chat.historyEmptySub")}
               </Text>
             </View>
           }
@@ -3025,7 +3026,7 @@ function BackToBottom(props: {
   const btn = (
     <View
       role="button"
-      accessibilityLabel="回到底部"
+      accessibilityLabel={t("chat.scrollToBottom")}
       onPress={props.onPress}
       style={[
         {
@@ -3300,10 +3301,24 @@ export default function Chat(props: {
   /** 离场存在性：收起时先播 150ms 淡出再卸载（不再一帧闪没）。 */
   const historyPresence = createExitPresence(() => history.open())
   const historyPick = signal<{ text: string; nonce: number } | null>(null)
-  /** 多选删除模式状态与待确认删除的消息 id 列表。 */
+  /** 多选删除模式状态、待确认删除的消息 id 与正在播放尘埃消散动画的消息 id 集合。 */
   const selectMode = signal(false)
   const selectedIds = signal<Set<string>>(new Set())
   const confirmDeleteIds = signal<string[] | null>(null)
+  const deletingIds = signal<Set<string>>(new Set())
+  const pendingDeletes: Array<{ timer: ReturnType<typeof setTimeout>; ids: string[] }> = []
+  const flushPendingDeletes = () => {
+    if (pendingDeletes.length === 0) return
+    const batch = pendingDeletes.splice(0, pendingDeletes.length)
+    const allIds: string[] = []
+    for (const entry of batch) {
+      clearTimeout(entry.timer)
+      allIds.push(...entry.ids)
+    }
+    deletingIds.set(new Set())
+    if (allIds.length > 0) props.onDeleteMessages?.(allIds)
+  }
+  effect(() => () => flushPendingDeletes())
   const exitSelectMode = () => {
     selectMode.set(false)
     selectedIds.set(new Set())
@@ -3342,9 +3357,30 @@ export default function Chat(props: {
     const ids = confirmDeleteIds()
     confirmDeleteIds.set(null)
     if (!ids || ids.length === 0) return
-    props.onDeleteMessages?.(ids)
+    const freshIds = ids.filter((id) => !deletingIds().has(id))
+    if (freshIds.length === 0) return
     if (selectMode()) exitSelectMode()
-    announce(ids.length === 1 ? "已删除消息" : `已删除 ${ids.length} 条消息`)
+    deletingIds.update((prev) => {
+      const next = new Set(prev)
+      for (const id of freshIds) next.add(id)
+      return next
+    })
+    const duration = reduceMotion() ? 220 : DUST_DELETE_DURATION_MS
+    const entry: { timer: ReturnType<typeof setTimeout>; ids: string[] } = {
+      ids: freshIds,
+      timer: setTimeout(() => {
+        const idx = pendingDeletes.indexOf(entry)
+        if (idx >= 0) pendingDeletes.splice(idx, 1)
+        deletingIds.update((prev) => {
+          const next = new Set(prev)
+          for (const id of freshIds) next.delete(id)
+          return next
+        })
+        props.onDeleteMessages?.(freshIds)
+        announce(freshIds.length === 1 ? t("chat.deletedOne") : t("chat.deletedMany", { count: freshIds.length }))
+      }, duration),
+    }
+    pendingDeletes.push(entry)
   }
   const chatActions: Actions = {
     edit: (id, text) => props.actions.edit(id, text),
@@ -3397,6 +3433,7 @@ export default function Chat(props: {
     const currentId = bot().id
     if (currentId !== lastBotId) {
       lastBotId = currentId
+      flushPendingDeletes()
       windowLimit.set(CHAT_WINDOW_SIZE)
       history.setOpen(false)
       exitSelectMode()
@@ -3653,12 +3690,12 @@ export default function Chat(props: {
   })
   /** 灵动岛小字副标题：优先展示正在执行的任务动作或待确认数，空闲时回落状态文案。 */
   const islandPulse = () => {
-    if (bridgeStatus() === "offline") return "离线"
-    if (islandPending() > 0) return `${islandPending()} 项待确认`
+    if (bridgeStatus() === "offline") return t("status.offline")
+    if (islandPending() > 0) return t("chat.pendingConfirm", { count: islandPending() })
     const active = botActivity()
     if (active) {
       const label = workingStatusLabel(active)
-      return label || "等待确认"
+      return label || t("chat.waitingConfirm")
     }
     return ""
   }
@@ -3675,7 +3712,7 @@ export default function Chat(props: {
     ]
 
   const islandSubtitle = () => {
-    if (bridgeStatus() === "none") return "正在连接…"
+    if (bridgeStatus() === "none") return t("chat.connecting")
     return islandPulse() || st().label
   }
 
@@ -3693,7 +3730,7 @@ export default function Chat(props: {
     try {
       const ok = await setApprovalMode(next)
       if (ok) {
-        announce(next === "ask" ? "已开启安全模式，高风险操作需要审批" : "已关闭安全模式")
+        announce(next === "ask" ? t("chat.safeModeOnAnnounce") : t("chat.safeModeOffAnnounce"))
       }
     } finally {
       safeModePending.set(false)
@@ -3813,7 +3850,7 @@ export default function Chat(props: {
               focusStyle={{ boxShadow: FOCUS_RING }}
             >
               <Text style={{ fontSize: 12.5, color: T.muted }}>
-                {`加载更早的消息（还有 ${remainingCount()} 条）`}
+                {t("chat.loadEarlier", { count: remainingCount() })}
               </Text>
             </View>
           </If>
@@ -3827,6 +3864,7 @@ export default function Chat(props: {
                   a={props.actions}
                   flash={() => flashId()}
                   onJumpQuote={jumpToMessage}
+                  deleting={() => deletingIds().has((r() as { m: Message }).m.id)}
                   viewport={chatViewport}
                   scrollSource={chatScrollSource}
                   paneWidth={chatPaneWidth}
@@ -3895,7 +3933,7 @@ export default function Chat(props: {
               }}
             >
               <Text style={{ fontSize: 12, color: T.muted }}>
-                {`加载更早的消息（还有 ${remainingCount()} 条）`}
+                {t("chat.loadEarlier", { count: remainingCount() })}
               </Text>
             </View>
           </If>
@@ -3914,13 +3952,13 @@ export default function Chat(props: {
                   padding: 22,
                 }}
               >
-                <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>还没有助理</Text>
+                <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>{t("chat.noBotTitle")}</Text>
                 <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
-                  先创建一个，然后开始。
+                  {t("chat.noBotSub")}
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
                   <StyledButton
-                    label="创建第一个助理"
+                    label={() => t("chat.createFirstBot")}
                     variant={0}
                     size="lg"
                     onPress={() => props.onCreateFirstBot?.()}
@@ -3959,6 +3997,7 @@ export default function Chat(props: {
                 selecting={() => selectMode()}
                 selected={() => selectedIds().has((r() as { kind: "msg"; m: Message }).m.id)}
                 onToggleSelect={toggleSelect}
+                deleting={() => deletingIds().has((r() as { kind: "msg"; m: Message }).m.id)}
                 viewport={chatViewport}
                 scrollSource={chatScrollSource}
                 paneWidth={chatPaneWidth}
@@ -4029,8 +4068,8 @@ export default function Chat(props: {
               <View style={{ marginBottom: 8 }}>
                 <Alert
                   status="warning"
-                  title="未连接本机 pally"
-                  description="消息会先排队，连接恢复前任务不会执行。"
+                  title={t("chat.offlineTitle")}
+                  description={t("chat.offlineDesc")}
                   width="100%"
                 />
               </View>
@@ -4076,24 +4115,24 @@ export default function Chat(props: {
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0, flexShrink: 1 }}>
                   <StyledButton
-                    label={() => (allVisibleSelected() ? "取消全选" : "全选")}
+                    label={() => (allVisibleSelected() ? t("chat.deselectAll") : t("chat.selectAll"))}
                     variant={2}
                     size="sm"
                     onPress={toggleSelectAllVisible}
                   />
                   <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.65)", numberOfLines: 1 }}>
-                    {`已选 ${selectedCount()} 条消息`}
+                    {t("chat.selectedCount", { count: selectedCount() })}
                   </Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
                   <StyledButton
-                    label="取消"
+                    label={() => t("common.cancel")}
                     variant={4}
                     size="sm"
                     onPress={exitSelectMode}
                   />
                   <StyledButton
-                    label={() => (selectedCount() > 0 ? `删除 (${selectedCount()})` : "删除")}
+                    label={() => (selectedCount() > 0 ? t("chat.deleteWithCount", { count: selectedCount() }) : t("common.delete"))}
                     icon="trash"
                     variant={5}
                     size="sm"
@@ -4134,7 +4173,7 @@ export default function Chat(props: {
           <If when={!props.onboarding?.() && !props.desktop && !!props.onBack}>
             <View style={{ zIndex: 10, position: "relative", flexDirection: "row", alignItems: "center", gap: 4 }}>
               <StyledButton
-                label="返回"
+                label={() => t("common.back")}
                 icon="chevron-left"
                 iconOnly
                 variant={2}
@@ -4234,7 +4273,7 @@ export default function Chat(props: {
               {/* 右：安全锁按钮（独立可点击切换安全审批模式，不触发推荐页） */}
               <View
                 role={props.onboarding?.() || props.noBots?.() ? undefined : "button"}
-                accessibilityLabel={safeMode() ? "安全审批已开启，点击关闭" : "安全审批已关闭，点击开启"}
+                accessibilityLabel={safeMode() ? t("chat.safeModeOnA11y") : t("chat.safeModeOffA11y")}
                 onPress={
                   props.onboarding?.() || props.noBots?.()
                     ? undefined
@@ -4271,7 +4310,7 @@ export default function Chat(props: {
             <If when={!props.sideOpen() && !history.open()}>
               <View style={{ zIndex: 10 }}>
                 <StyledButton
-                  label="打开右侧面板"
+                  label={() => t("chat.openSidePanel")}
                   icon="panel-right"
                   iconOnly
                   variant={2}
@@ -4301,7 +4340,7 @@ export default function Chat(props: {
           onSave={(patch) => {
             props.onUpdateBot?.(patch)
             editModalOpen.set(false)
-            announce("已保存助理设置")
+            announce(t("chat.botSaved"))
           }}
         />
       </Modal>
@@ -4313,10 +4352,10 @@ export default function Chat(props: {
             onOpenChange={(open) => {
               if (!open) confirmDeleteIds.set(null)
             }}
-            heading={ids().length > 1 ? `删除选中的 ${ids().length} 条消息？` : "删除这条消息？"}
-            body="删除后将从当前对话与本机历史中移除，无法恢复。"
-            cancel="取消"
-            confirm="删除"
+            heading={ids().length > 1 ? t("chat.deleteManyHeading", { count: ids().length }) : t("chat.deleteOneHeading")}
+            body={t("chat.deleteBody")}
+            cancel={t("common.cancel")}
+            confirm={t("common.delete")}
             confirmVariant={5}
             status="danger"
             onConfirm={confirmDelete}

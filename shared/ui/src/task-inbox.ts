@@ -1,9 +1,10 @@
 import type { LiveTask, LiveTaskInboxItem } from "./bridge"
+import { t } from "./i18n"
 
 /** API v3 的标题由 CLI 固定动作白名单生成；这里只截短，不读取任务原始 title。 */
 export function runInboxTitle(item: LiveTaskInboxItem): string {
   const title = Array.from(item.title.trim()).slice(0, 40).join("")
-  return title || "待处理任务"
+  return title || t("inbox.pendingTask")
 }
 
 /** 恢复资格只由 API v3 返回；客户端不从状态或旧 task/list 推断。 */
@@ -17,9 +18,9 @@ export function taskResumeRouteCompatible(item: LiveTaskInboxItem, task: LiveTas
 }
 
 export function runInboxStatus(item: LiveTaskInboxItem): string {
-  if (item.status === "waiting_user") return "待你处理"
-  if (item.status === "failed") return "运行失败"
-  return "待处理"
+  if (item.status === "waiting_user") return t("inbox.statusWaitingUser")
+  if (item.status === "failed") return t("inbox.statusFailed")
+  return t("inbox.statusPending")
 }
 
 export function runInboxSearchText(item: LiveTaskInboxItem): string {
@@ -29,25 +30,25 @@ export function runInboxSearchText(item: LiveTaskInboxItem): string {
 /** task/list 仅供旧快照兼容；不读 title/result/error，也不推断可恢复资格。 */
 export function taskShortTitle(task: LiveTask): string {
   const label =
-    task.state === "waiting_approval" ? "待审批任务" :
-    task.state === "interrupted" ? "中断的任务" :
-    task.state === "timed_out" ? "超时任务" :
-    task.state === "failed" ? "运行失败的任务" : "任务"
+    task.state === "waiting_approval" ? t("inbox.shortWaitingApproval") :
+    task.state === "interrupted" ? t("inbox.shortInterrupted") :
+    task.state === "timed_out" ? t("inbox.shortTimedOut") :
+    task.state === "failed" ? t("inbox.shortFailed") : t("inbox.shortTask")
   return `${label} · ${task.id.slice(0, 8)}`
 }
 
 export function taskStatus(task: LiveTask): string {
-  if (task.state === "waiting_approval") return "待审批"
-  if (task.state === "interrupted") return "已中断"
-  if (task.state === "timed_out") return "超时 · 需核实结果"
-  if (task.state === "waiting_user") return "待你处理"
-  if (task.state === "failed") return "运行失败"
-  if (task.state === "queued") return "排队中"
-  if (task.state === "running") return "运行中"
-  if (task.state === "succeeded") return "已完成"
-  if (task.state === "cancelled") return "已取消"
-  if (task.state === "rejected") return "已拒绝"
-  return "任务状态"
+  if (task.state === "waiting_approval") return t("inbox.taskWaitingApproval")
+  if (task.state === "interrupted") return t("inbox.taskInterrupted")
+  if (task.state === "timed_out") return t("inbox.taskTimedOut")
+  if (task.state === "waiting_user") return t("inbox.taskWaitingUser")
+  if (task.state === "failed") return t("inbox.taskFailed")
+  if (task.state === "queued") return t("inbox.taskQueued")
+  if (task.state === "running") return t("inbox.taskRunning")
+  if (task.state === "succeeded") return t("inbox.taskSucceeded")
+  if (task.state === "cancelled") return t("inbox.taskCancelled")
+  if (task.state === "rejected") return t("inbox.taskRejected")
+  return t("inbox.taskStatus")
 }
 
 /** 旧快照仅显示需要人工处理的状态；不包含「可恢复」推断。 */

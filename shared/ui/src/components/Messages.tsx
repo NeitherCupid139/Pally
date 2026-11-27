@@ -12,6 +12,7 @@
 import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewRef, type ViewStyle } from "nsh"
 import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
+import { t } from "../i18n"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { approvalIntent } from "./trace-rows"
 import { answerAsk, approvalDecision, bridgeReady, decideApproval, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
@@ -50,7 +51,6 @@ import { PaletteCard } from "../../../components/src/kit/kit-palette"
 import { TimelineCard } from "../../../components/src/kit/kit-timeline"
 import { HabitCard } from "../../../components/src/kit/kit-habit"
 import { SnippetCard } from "../../../components/src/kit/kit-snippet"
-import { MeetingCard } from "../../../components/src/kit/kit-meeting"
 import { SplitCard } from "../../../components/src/kit/kit-split"
 import { ChartCard } from "../../../components/src/kit/kit-chart"
 import { ExpenseCard } from "../../../components/src/kit/kit-expense"
@@ -136,6 +136,7 @@ import { messageRowLayout } from "../message-layout"
 import { ResponsiveWidgetCard } from "./ResponsiveCard"
 import type { WidgetSize } from "../../../components/src/kit/kit-widget"
 import { ActionFan, ActionFanButton, type ActionFanAct, type ActionFanScrollSource, type ActionFanViewport } from "../../../components/src/kit/kit-action-node"
+import { DUST_DELETE_DURATION_MS, DustDissolve } from "../../../components/src/kit/kit-dust-delete"
 import { BubbleTail, FloatingBubbleRow, voiceBubbleBg } from "../../../components/src/kit/kit-voice"
 import { INK_BODY, INK_MUTED, fontScale } from "../theme"
 
@@ -269,7 +270,7 @@ function FanCopy(props: {
   }
   return (
     <ActionFanButton
-      label={() => (state() === "done" ? "已复制" : state() === "failed" ? "重试复制" : "复制")}
+      label={() => (state() === "done" ? t("msg.copied") : state() === "failed" ? t("msg.retryCopy") : t("msg.copy"))}
       icon={() => (state() === "done" ? "check" : "copy")}
       color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : undefined)}
       onPress={copy}
@@ -456,7 +457,7 @@ export function TypingBubble(props: { label?: () => string; exiting?: () => bool
         <View
           accessible
           role="text"
-          accessibilityLabel={label() ? label() : "助理正在回复"}
+          accessibilityLabel={label() ? label() : t("msg.botReplying")}
           style={{
             alignSelf: "flex-start",
             borderRadius: 18,
@@ -518,7 +519,7 @@ export function WorkingStatus(props: {
     void bubbleScale.keyframes([0.08, 1.04, 1], { duration: 240, delay: 40, easing: EASE_ARRIVAL })
     void bubbleOpacity.keyframes([0, 1], { duration: 150, delay: 60, easing: EASE_ARRIVAL })
   })
-  const isThinking = () => props.label() === "思考中…"
+  const isThinking = () => props.label() === t("chat.thinking")
   return (
     <If when={!!props.label() || !!props.reply()}>
       <View style={{ width: "100%" }}>
@@ -637,7 +638,7 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
 
   const remoteError = () => {
     const r = approvalDecision()
-    return r && r.id === props.m().approvalId && !r.ok ? (r.error ?? "审批失败") : null
+    return r && r.id === props.m().approvalId && !r.ok ? (r.error ?? t("approval.failed")) : null
   }
   const error = () => localError() ?? remoteError()
 
@@ -650,7 +651,7 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
       return
     }
     if (!bridgeReady()) {
-      localError.set("宿主桥未连接，无法提交审批")
+      localError.set(t("approval.bridgeOffline"))
       return
     }
     busy.set(approved ? "approve" : "reject")
@@ -667,21 +668,21 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
         </Text>
       ),
       short: detail,
-      cta: busy() === "approve" ? "批准中…" : a.requires_second_factor ? "去批准" : "批准",
+      cta: busy() === "approve" ? t("msg.approving") : a.requires_second_factor ? t("msg.goApprove") : t("approval.approve"),
     }
   }
 
   const settledOf = () => {
     const s = task()?.state
-    if (s === "rejected") return { title: "已拒绝", note: "这次操作没有执行。" }
-    if (s === "cancelled") return { title: "已取消", note: "任务已取消。" }
-    if (s === "waiting_approval") return { title: "已批准", note: "等待下一次审批后继续。" }
-    if (s === "succeeded") return { title: "已批准", note: "任务已完成，结果见任务详情。" }
-    if (s === "failed") return { title: "已批准", note: "后续执行失败，详情见任务。" }
-    if (s === "timed_out") return { title: "已批准", note: "后续执行超时。" }
-    if (s === "interrupted") return { title: "已批准", note: "任务已中断，需要恢复。" }
-    if (s === "running" || s === "queued") return { title: "已批准", note: "任务继续执行中。" }
-    return { title: "已批准", note: "任务状态未知，详情见任务。" }
+    if (s === "rejected") return { title: t("msg.statusRejected"), note: t("msg.statusRejectedNote") }
+    if (s === "cancelled") return { title: t("msg.statusCancelled"), note: t("msg.statusCancelledNote") }
+    if (s === "waiting_approval") return { title: t("msg.statusApproved"), note: t("msg.statusApprovedWait") }
+    if (s === "succeeded") return { title: t("msg.statusApproved"), note: t("msg.statusApprovedDone") }
+    if (s === "failed") return { title: t("msg.statusApproved"), note: t("msg.statusApprovedFailed") }
+    if (s === "timed_out") return { title: t("msg.statusApproved"), note: t("msg.statusApprovedTimeout") }
+    if (s === "interrupted") return { title: t("msg.statusApproved"), note: t("msg.statusApprovedInterrupted") }
+    if (s === "running" || s === "queued") return { title: t("msg.statusApproved"), note: t("msg.statusApprovedRunning") }
+    return { title: t("msg.statusApproved"), note: t("msg.statusApprovedUnknown") }
   }
 
   return (
@@ -695,12 +696,12 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
         }
       >
         <ChoiceCard
-          title="需要你确认"
+          title={t("msg.needsConfirm")}
           options={[optionOf(approval()!)]}
           onAccept={() => decide(true)}
           ctaDisabled={() => busy() !== null}
           secondaryAction={{
-            label: () => (busy() === "reject" ? "拒绝中…" : "拒绝"),
+            label: () => (busy() === "reject" ? t("msg.rejecting") : t("approval.reject")),
             variant: 5,
             disabled: () => busy() !== null,
             onPress: () => decide(false),
@@ -732,7 +733,7 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
   })
 
   const uiOf = (): LiveAsk["ui"] => ask()?.ui ?? {}
-  const questionText = () => String(uiOf().question ?? "需要你回答")
+  const questionText = () => String(uiOf().question ?? t("msg.askDefault"))
   const choices = () => uiOf().choices ?? []
   const isInput = () => choices().length === 0
 
@@ -743,8 +744,8 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
         else={
           <SettleIn>
             <ChoiceCard
-              title={answered() ? "已回答" : "已处理"}
-              note={answered() ? "回答已转给助理。" : "这个问题已关闭或失效。"}
+              title={answered() ? t("msg.answered") : t("msg.handled")}
+              note={answered() ? t("msg.answeredNote") : t("msg.handledNote")}
               testID="ask-card"
             />
           </SettleIn>
@@ -757,10 +758,10 @@ function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
               type: isInput() ? "text" : uiOf().allow_multiple ? "check" : "radio",
               options: choices(),
               allowCustom: false,
-              placeholder: "输入你的回答…",
+              placeholder: t("msg.answerPlaceholder"),
             },
           ]}
-          labels={{ send: isInput() ? "发送回答" : "确定选择" }}
+          labels={{ send: isInput() ? t("msg.sendAnswer") : t("msg.confirmChoice") }}
           skippable={false}
           resettable={false}
           onSubmitted={(answers, custom) => {
@@ -805,21 +806,21 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }>;
       <If when={m().state === "loading"}>
         <View style={bubble}>
           <Text style={{ fontSize: 14, lineHeight: 21, color: INK_MUTED }}>
-            {`正在获取${m().city}的天气…`}
+            {t("msg.weatherLoading", { city: m().city })}
           </Text>
         </View>
       </If>
       <If when={m().state === "error"}>
         <View style={bubble}>
           <Text style={{ fontSize: 14, lineHeight: 21, color: INK_BODY }}>
-            {`天气获取失败：${m().error ?? "原因未知"}`}
+            {t("msg.weatherError", { reason: m().error ?? t("msg.reasonUnknown") })}
           </Text>
         </View>
       </If>
       <If when={m().state === "ready" && (m().data?.days.length ?? 0) === 0}>
         <View style={bubble}>
           <Text style={{ fontSize: 14, lineHeight: 21, color: INK_MUTED }}>
-            天气数据不可用
+            {t("msg.weatherUnavailable")}
           </Text>
         </View>
       </If>
@@ -841,7 +842,7 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }>;
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
  *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
  *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
- *  snippet / meeting / split / chart / expense / goal / convert / links /
+ *  snippet / split / chart / expense / goal / convert / links /
  *  loan / bmi / shortcut / gitdiff / decision / worldclock / password / cron /
  *  quote / month / budget / pick / quiz / workout / scorecard / qrcode /
  *  savings / regex / textstats / sleep 围栏；
@@ -1089,19 +1090,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
       return (
         <View style={shell}>
           <SnippetCard size={cardSize} title={c.data.title} lang={c.data.lang} code={c.data.code} note={c.data.note} />
-        </View>
-      )
-    case "meeting":
-      return (
-        <View style={shell}>
-          <MeetingCard size={cardSize}
-            title={c.data.title}
-            date={c.data.date}
-            attendees={c.data.attendees}
-            points={c.data.points}
-            actions={c.data.actions}
-            note={c.data.note}
-          />
         </View>
       )
     case "bill": {
@@ -1770,14 +1758,14 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <MermaidDiagram
             code={c.data.code}
             height={360}
-            title="图表"
+            title={t("msg.diagramTitle")}
             onError={(message: string) => diagramError.set(message)}
           />
           <If when={diagramError()}>
             <View style={{ marginTop: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: "rgba(255,56,60,0.10)", flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Icons name="triangle-alert" size={13} color="#B43635" />
               <Text style={{ fontSize: 12, lineHeight: 17, color: "#B43635", flex: 1, minWidth: 0 }}>
-                {`图表没画出来：${diagramError()}`}
+                {t("msg.diagramError", { error: diagramError() ?? "" })}
               </Text>
             </View>
           </If>
@@ -1815,7 +1803,6 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   timeline: ["第二项提前两天", "加一个验收节点"],
   habit: ["这周哪几天没打卡？", "帮我算算这个月的完成率"],
   snippet: ["加个 TypeScript 类型签名", "换成递归写法"],
-  meeting: ["把行动项整理成待办", "只保留结论部分"],
   split: ["再加一笔 88 的奶茶", "改成三人均摊"],
   chart: ["按数值从大到小排序", "再加一项对比"],
   expense: ["这个月总共花了多少？", "按类目汇总一下"],
@@ -1990,7 +1977,7 @@ export function CardMessageView(props: {
   const weatherReady = () => m().kind === "weather" && !!(m() as Extract<Message, { kind: "weather" }>).data
   const copyAct: ActionFanAct = {
     id: "copy",
-    label: "复制",
+    label: t("msg.copy"),
     node: (close: () => void, setPinned?: (pinned: boolean) => void) => (
       <FanCopy text={copyText} close={close} setPinned={setPinned} />
     ),
@@ -1998,10 +1985,10 @@ export function CardMessageView(props: {
   // 引用：卡片 / ready 天气有确定性转写，可像文字气泡一样引回追问。
   const quoteAct: ActionFanAct = {
     id: "quote",
-    label: "引用",
+    label: t("msg.quote"),
     node: (close: () => void) => (
       <ActionFanButton
-        label="引用"
+        label={() => t("msg.quote")}
         icon="reply"
         onPress={() => {
           props.quote?.(m().id)
@@ -2012,10 +1999,10 @@ export function CardMessageView(props: {
   }
   const selectAct: ActionFanAct = {
     id: "select",
-    label: "多选",
+    label: t("msg.multiSelect"),
     node: (close: () => void) => (
       <ActionFanButton
-        label="多选"
+        label={() => t("msg.multiSelect")}
         icon="list-checks"
         onPress={() => {
           props.onStartSelect?.(m().id)
@@ -2026,10 +2013,10 @@ export function CardMessageView(props: {
   }
   const deleteAct: ActionFanAct = {
     id: "delete",
-    label: "删除",
+    label: t("common.delete"),
     node: (close: () => void) => (
       <ActionFanButton
-        label="删除"
+        label={() => t("common.delete")}
         icon="trash"
         color={() => "#D14343"}
         onPress={() => {
@@ -2126,6 +2113,8 @@ export default function MessageView(props: {
   scrollSource?: ActionFanScrollSource
   /** 会话列实际宽度（扣除侧栏 / 右侧工作面板后），用于气泡响应式限宽与悬浮按钮留白。 */
   paneWidth?: () => number
+  /** 正在执行尘埃消散删除动画（由 Chat.tsx 在真正移除前驱动）。 */
+  deleting?: () => boolean
 }): JSX.Element {
   // List 虚拟化会复用同一个 cell 并更新 m()；必须按 m().kind 响应式切换分支，
   // 绝不能在挂载时用 const kind = m().kind 静态 switch（会导致用户消息复用成助理气泡）。
@@ -2136,6 +2125,8 @@ export default function MessageView(props: {
   const dimmed = () => activeFlash() !== null && !focused()
   const selecting = () => !!props.selecting?.()
   const selected = () => !!props.selected?.()
+  const deleting = () => !!props.deleting?.()
+  const dustProgress = createAnimatedValue(0)
   const menuOpen = signal(false)
   // 扇展开时抬整行 zIndex：行本身有显式 zIndex（形成层叠上下文），只抬气泡内层没用，
   // 扇钮落到上一行气泡上还是会被盖住 / 点不到。
@@ -2152,6 +2143,26 @@ export default function MessageView(props: {
     registeredId = id
     if (rowNode !== null) props.registerRow?.(id, rowNode)
   })
+  let dustStartedForId: string | null = null
+  effect(() => {
+    const id = m().id
+    const isDeleting = deleting()
+    if (isDeleting) {
+      if (dustStartedForId !== id) {
+        dustStartedForId = id
+        menuOpen.set(false)
+        fanOpen.set(false)
+        dustProgress.set(0)
+        void dustProgress.timing(1, {
+          duration: reduceMotion() ? 220 : DUST_DELETE_DURATION_MS,
+          easing: "linear",
+        })
+      }
+    } else if (dustStartedForId !== null) {
+      dustStartedForId = null
+      dustProgress.set(0)
+    }
+  })
   effect(() => () => {
     if (registeredId !== null) {
       props.registerRow?.(registeredId, null)
@@ -2166,17 +2177,17 @@ export default function MessageView(props: {
     if (text !== null) {
       acts.push({
         id: "copy",
-        label: "复制",
+        label: t("msg.copy"),
         icon: "copy",
         onSelect: () => {
-          void Clipboard.writeText(text).then(() => announce("已复制"))
+          void Clipboard.writeText(text).then(() => announce(t("msg.copied")))
         },
       })
     }
     if (m().kind === "user" && props.a.edit) {
       acts.push({
         id: "edit",
-        label: "编辑",
+        label: t("common.edit"),
         icon: "pencil",
         onSelect: () => props.a.edit(m().id, (m() as Extract<Message, { kind: "user" }>).text),
       })
@@ -2184,7 +2195,7 @@ export default function MessageView(props: {
     if (props.a.regenerate) {
       acts.push({
         id: "regenerate",
-        label: "重新生成",
+        label: t("msg.regenerate"),
         icon: "rotate-ccw",
         onSelect: () => props.a.regenerate?.(m().id),
       })
@@ -2192,7 +2203,7 @@ export default function MessageView(props: {
     if (props.a.startSelect) {
       acts.push({
         id: "select",
-        label: "多选",
+        label: t("msg.multiSelect"),
         icon: "list-checks",
         onSelect: () => props.a.startSelect?.(m().id),
       })
@@ -2200,7 +2211,7 @@ export default function MessageView(props: {
     if (props.a.remove) {
       acts.push({
         id: "delete",
-        label: "删除",
+        label: t("common.delete"),
         icon: "trash",
         danger: true,
         separated: true,
@@ -2292,7 +2303,7 @@ export default function MessageView(props: {
             props.registerRow?.(m().id, node)
           }}
           role={selecting() ? "button" : undefined}
-          accessibilityLabel={selecting() ? (selected() ? "取消选择该消息" : "选择该消息") : undefined}
+          accessibilityLabel={selecting() ? (selected() ? t("msg.deselectA11y") : t("msg.selectA11y")) : undefined}
           onPress={selecting() ? () => props.onToggleSelect?.(m().id) : undefined}
           style={{
             width: "100%",
@@ -2331,9 +2342,14 @@ export default function MessageView(props: {
               </If>
             </View>
           </If>
-          <View style={{ flex: 1, minWidth: 0, pointerEvents: selecting() ? "none" : "auto" }}>
+          <DustDissolve
+            active={deleting}
+            progress={dustProgress}
+            maxSampleOffset={120}
+            style={{ flex: 1, minWidth: 0, pointerEvents: selecting() || deleting() ? "none" : "auto" }}
+          >
             {body}
-          </View>
+          </DustDissolve>
         </View>
       }
     />
@@ -2420,17 +2436,17 @@ function UserView(props: {
               acts={[
                 {
                   id: "copy",
-                  label: "复制",
+                  label: t("msg.copy"),
                   node: (close, setPinned) => (
                     <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
                   ),
                 },
                 {
                   id: "edit",
-                  label: "编辑",
+                  label: t("common.edit"),
                   node: (close) => (
                     <ActionFanButton
-                      label="编辑"
+                      label={() => t("common.edit")}
                       icon="pencil"
                       onPress={() => {
                         props.a.edit(props.m().id, props.m().text)
@@ -2441,10 +2457,10 @@ function UserView(props: {
                 },
                 {
                   id: "quote",
-                  label: "引用",
+                  label: t("msg.quote"),
                   node: (close) => (
                     <ActionFanButton
-                      label="引用"
+                      label={() => t("msg.quote")}
                       icon="reply"
                       onPress={() => {
                         props.a.quote?.(props.m().id)
@@ -2457,10 +2473,10 @@ function UserView(props: {
                   ? [
                       {
                         id: "select",
-                        label: "多选",
+                        label: t("msg.multiSelect"),
                         node: (close: () => void) => (
                           <ActionFanButton
-                            label="多选"
+                            label={() => t("msg.multiSelect")}
                             icon="list-checks"
                             onPress={() => {
                               props.a.startSelect?.(props.m().id)
@@ -2475,10 +2491,10 @@ function UserView(props: {
                   ? [
                       {
                         id: "delete",
-                        label: "删除",
+                        label: t("common.delete"),
                         node: (close: () => void) => (
                           <ActionFanButton
-                            label="删除"
+                            label={() => t("common.delete")}
                             icon="trash"
                             color={() => "#D14343"}
                             onPress={() => {
@@ -2527,7 +2543,7 @@ function UserView(props: {
                   <If when={props.m().quote}>
                     <View
                       role="button"
-                      accessibilityLabel={`引用 ${props.m().quote!.who}，点按跳回原消息`}
+                      accessibilityLabel={t("msg.quoteJumpA11y", { who: props.m().quote!.who })}
                       onPress={() => props.onJumpQuote?.(props.m().quote!.id)}
                       style={{
                         alignSelf: "stretch",
@@ -2542,7 +2558,7 @@ function UserView(props: {
                       activeStyle={{ transform: [{ scale: 0.98 }] }}
                     >
                       <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: "rgba(255,255,255,0.92)" }}>
-                        {`引用 ${props.m().quote!.who}`}
+                        {t("msg.quoteWho", { who: props.m().quote!.who })}
                       </Text>
                       <Text style={{ fontSize: 12, lineHeight: 16, numberOfLines: 1, color: "rgba(255,255,255,0.75)" }}>
                         {props.m().quote!.text.split("\n").find((l) => l.trim() !== "") ?? ""}
@@ -2621,7 +2637,7 @@ function SystemView(props: {
       </View>
       <If when={!!props.m().retry}>
         <MetaAction
-          label="重试"
+          label={() => t("common.retry")}
           icon="rotate-ccw"
           color={() => "#2F6BEA"}
           onPress={() => {
@@ -2650,7 +2666,7 @@ function MoreMenuButton(props: {
   return (
     <View ref={(node) => anchor.set(node)} style={{ flexDirection: "row" }}>
       <ActionFanButton
-        label="更多"
+        label={() => t("msg.more")}
         icon="ellipsis"
         onPress={popup.toggle}
       />
@@ -2721,7 +2737,7 @@ function BotView(props: {
     const acts: ActionFanAct[] = [
       {
         id: "stick",
-        label: "贴贴纸",
+        label: t("msg.sticker"),
         pinned: () => stickerPickerOpen(),
         node: (close, setPinned) => (
           <StickerAddButton
@@ -2748,17 +2764,17 @@ function BotView(props: {
       },
       {
         id: "copy",
-        label: "复制",
+        label: t("msg.copy"),
         node: (close, setPinned) => (
           <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
         ),
       },
       {
         id: "quote",
-        label: "引用",
+        label: t("msg.quote"),
         node: (close) => (
           <ActionFanButton
-            label="引用"
+            label={() => t("msg.quote")}
             icon="reply"
             onPress={() => {
               props.a.quote?.(props.m().id)
@@ -2772,7 +2788,7 @@ function BotView(props: {
     if (props.menuActions && props.menuActions().length > 0) {
       acts.push({
         id: "more",
-        label: "更多",
+        label: t("msg.more"),
         pinned: () => moreMenuOpen(),
         node: (_close, setPinned) => (
           <MoreMenuButton

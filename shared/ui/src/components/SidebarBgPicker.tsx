@@ -18,6 +18,7 @@ import { Text, View, effect } from "nsh"
 import { createRovingFocus, createSelection } from "../../../uisdk/src"
 import { SIDEBAR_BG_ORDER, SIDEBAR_BGS, sidebarBg, type SidebarBgId } from "../theme"
 import { Icons } from "../../../components/src/Icons"
+import { t } from "../i18n"
 import { MOTION_FEEDBACK, TCssEase, TDuration } from "../../../components/src/kit/motion"
 
 /** 单张缩略图。 */
@@ -28,7 +29,7 @@ function BgThumb(props: {
   onPress: (id: SidebarBgId) => void
 }) {
   const bg = () => SIDEBAR_BGS[props.id]
-  const name = () => bg().label
+  const name = () => t(`sidebarBg.${props.id}` as "sidebarBg.petal" | "sidebarBg.haze" | "sidebarBg.meadow" | "sidebarBg.dusk" | "sidebarBg.solid")
   /** 描边环：选中是实 accent 环（键盘焦点再外扩一圈），未选中是细描边 + 轻影。 */
   const ring = () => {
     if (props.selected) {
@@ -44,7 +45,7 @@ function BgThumb(props: {
     <View
       onPress={() => props.onPress(props.id)}
       role="button"
-      accessibilityLabel={`侧栏背景：${name()}`}
+      accessibilityLabel={t("sidebarBg.a11y", { name: name() })}
       accessibilityState={{ selected: props.selected }}
       style={{
         width: 76,

@@ -26,6 +26,7 @@ import {
   taskStatus,
 } from "../task-inbox"
 import Avatar from "./Avatar"
+import { t } from "../i18n"
 
 export interface PaletteItem {
   id: string
@@ -142,10 +143,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:new-bot",
         kind: "action",
-        title: "招募助理",
-        desc: "招募新的智能助理并开始协作",
+        title: t("palette.newBot"),
+        desc: t("palette.newBotDesc"),
         icon: "plus",
-        category: "常用操作",
+        category: t("palette.catCommon"),
         action: () => {
           props.onClose()
           props.onNewBot()
@@ -154,10 +155,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:settings",
         kind: "action",
-        title: "打开设置",
-        desc: "偏好、通知、审批权限与本机账户",
+        title: t("palette.openSettings"),
+        desc: t("palette.openSettingsDesc"),
         icon: "settings",
-        category: "常用操作",
+        category: t("palette.catCommon"),
         action: () => {
           props.onClose()
           props.onSettings()
@@ -166,10 +167,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:inbox",
         kind: "action",
-        title: "待办收件箱",
-        desc: "查看待审批、待补充、可恢复与需核实的任务",
+        title: t("palette.openInbox"),
+        desc: t("palette.openInboxDesc"),
         icon: "list-checks",
-        category: "快捷导航",
+        category: t("palette.catNav"),
         action: () => {
           props.onClose()
           props.onOpenInbox()
@@ -178,10 +179,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       ...(props.spaces?.() ?? []).map((sp) => ({
         id: `action:space:${sp.id}`,
         kind: "action" as const,
-        title: `切换到「${sp.name}」空间`,
-        desc: props.activeSpaceId?.() === sp.id ? "当前所在空间" : "切换左侧边栏到该空间",
+        title: t("palette.switchSpace", { name: sp.name }),
+        desc: props.activeSpaceId?.() === sp.id ? t("palette.currentSpace") : t("palette.switchSpaceDesc"),
         icon: sp.icon,
-        category: "快捷导航",
+        category: t("palette.catNav"),
         action: () => {
           props.onClose()
           props.onSelectSpace?.(sp.id)
@@ -190,10 +191,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:theme",
         kind: "action",
-        title: `切换外观模式（当前：${props.appearance() === "dark" ? "深色" : props.appearance() === "light" ? "浅色" : "自动"}）`,
-        desc: "点击切换深浅色外观主题",
+        title: t("palette.switchTheme", { mode: props.appearance() === "dark" ? t("appearance.dark") : props.appearance() === "light" ? t("appearance.light") : t("appearance.system") }),
+        desc: t("palette.switchThemeDesc"),
         icon: "palette",
-        category: "系统与外观",
+        category: t("palette.catSystem"),
         action: () => {
           props.onClose()
           const cur = props.appearance()
@@ -206,9 +207,9 @@ export default function CommandPalette(props: CommandPaletteProps) {
       id: `bot:${b.id}`,
       kind: "bot",
       title: b.name,
-      desc: b.desc || "助理",
+      desc: b.desc || t("common.assistant"),
       bot: b,
-      category: b.pinned ? "置顶助理" : "助理列表",
+      category: b.pinned ? t("palette.catPinnedBots") : t("palette.catBots"),
       action: () => {
         props.onClose()
         props.onSelectBot(b.id)
@@ -222,7 +223,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       desc: `${taskStatus(task)} · ${task.id.slice(0, 8)}`,
       icon: "list-checks",
       searchText: taskSearchText(task),
-      category: "任务",
+      category: t("palette.catTasks"),
       action: () => {
         props.onClose()
         props.onOpenTask(task.id)
@@ -235,11 +236,11 @@ export default function CommandPalette(props: CommandPaletteProps) {
         id: `run:${item.run_id}:${item.step_id ?? ""}`,
         kind: "task",
         title: runInboxTitle(item),
-        desc: taskId ? `${runInboxStatus(item)} · ${item.task_id}` : `${runInboxStatus(item)} · 等待本机任务同步`,
+        desc: taskId ? `${runInboxStatus(item)} · ${item.task_id}` : t("palette.waitingSync", { status: runInboxStatus(item) }),
         icon: "list-checks",
         searchText: runInboxSearchText(item),
         disabled: taskId === null,
-        category: "待办",
+        category: t("palette.catInbox"),
         action: () => {
           if (!taskId) return
           props.onClose()
@@ -256,14 +257,14 @@ export default function CommandPalette(props: CommandPaletteProps) {
       return {
         id: `resume:${item.run_id}:${item.step_id ?? ""}`,
         kind: "action",
-        title: `${pending ? "正在继续" : "继续任务"} · ${runInboxTitle(item)}`,
+        title: pending ? t("palette.resumingTask", { title: runInboxTitle(item) }) : t("palette.resumeTask", { title: runInboxTitle(item) }),
         desc: !taskId
-          ? "任务列表暂不可用，请刷新后重试"
-          : compatible ? `${runInboxStatus(item)} · ${item.task_id}` : "当前恢复接口仅支持已中断任务",
+          ? t("palette.tasksUnavailable")
+          : compatible ? `${runInboxStatus(item)} · ${item.task_id}` : t("palette.resumeOnlyInterrupted"),
         icon: "play",
         searchText: runInboxSearchText(item),
         disabled: pending || !compatible,
-        category: pending ? "正在继续" : compatible ? "安全恢复" : "暂不可续跑",
+        category: pending ? t("palette.catResuming") : compatible ? t("palette.catSafeResume") : t("palette.catCannotResume"),
         action: () => {
           if (taskId && compatible) props.onResumeTask(taskId)
         },
@@ -284,17 +285,17 @@ export default function CommandPalette(props: CommandPaletteProps) {
           const text = messageSearchText(m)
           if (text.trim() === "" || !text.toLowerCase().includes(query)) continue
           const source =
-            m.kind === "user" ? "你说"
-            : m.kind === "bot" ? `${b.name}说`
-            : m.kind === "card" ? "卡片"
-            : "天气"
+            m.kind === "user" ? t("palette.youSaid")
+            : m.kind === "bot" ? t("palette.botSaid", { name: b.name })
+            : m.kind === "card" ? t("palette.card")
+            : t("palette.weather")
           messages.push({
             id: `msg:${b.id}:${m.id}`,
             kind: "message",
             title: messageSnippet(text, query),
             desc: `${b.name} · ${source}`,
             icon: m.kind === "card" ? "credit-card" : m.kind === "weather" ? "cloud" : "message-circle",
-            category: "会话消息",
+            category: t("palette.catMessages"),
             action: () => {
               props.onClose()
               if (props.onOpenMessage) props.onOpenMessage(b.id, m.id)
@@ -379,7 +380,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             roving.first()
           }}
           autoFocus
-          placeholder="搜索助理、任务、消息或操作…"
+          placeholder={t("palette.placeholder")}
           style={{
             flex: 1,
             height: 28,
@@ -401,7 +402,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
 
       <If when={!!props.resumeResult() && !props.resumeResult()!.pending && !props.resumeResult()!.ok}>
         <Text style={{ paddingHorizontal: 16, paddingTop: 8, fontSize: 12, color: "#B03030" }}>
-          继续未完成；请打开任务详情确认当前状态。
+          {t("palette.resumeFailed")}
         </Text>
       </If>
 
@@ -411,7 +412,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
             <Icons name="search" size={24} color="rgba(0,0,0,0.2)" />
             <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.4)" }}>
-              {`没有找到匹配「${q()}」的助理、任务、消息或命令`}
+              {t("palette.empty", { query: q() })}
             </Text>
           </View>
         </If>
@@ -541,7 +542,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             >
               <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>↑↓</Text>
             </View>
-            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>导航</Text>
+            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>{t("palette.hintNav")}</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <View
@@ -556,7 +557,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             >
               <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>↵</Text>
             </View>
-            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>执行</Text>
+            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>{t("palette.hintRun")}</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <View
@@ -571,11 +572,11 @@ export default function CommandPalette(props: CommandPaletteProps) {
             >
               <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>esc</Text>
             </View>
-            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>关闭</Text>
+            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>{t("palette.hintClose")}</Text>
           </View>
         </View>
         <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.3)" }}>
-          {`${filtered().length} 项结果`}
+          {t("palette.resultCount", { count: filtered().length })}
         </Text>
       </View>
       </If>

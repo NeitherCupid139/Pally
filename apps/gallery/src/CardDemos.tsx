@@ -10,7 +10,6 @@ import { PaletteCard } from "../../../shared/components/src/kit/kit-palette";
 import { TimelineCard } from "../../../shared/components/src/kit/kit-timeline";
 import { HabitCard } from "../../../shared/components/src/kit/kit-habit";
 import { SnippetCard } from "../../../shared/components/src/kit/kit-snippet";
-import { MeetingCard } from "../../../shared/components/src/kit/kit-meeting";
 import { SplitCard } from "../../../shared/components/src/kit/kit-split";
 import { ChartCard } from "../../../shared/components/src/kit/kit-chart";
 import { ExpenseCard } from "../../../shared/components/src/kit/kit-expense";
@@ -112,12 +111,14 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 			render={(size) => (
 				<TodoCard
 					size={size}
-					title="今天的待办"
+					title="提醒事项"
 					items={[
-						{ text: "回设计评审邮件", note: "周五前", done: false },
-						{ text: "取快递", done: true },
+						{ text: "回设计评审邮件", note: "今天 15:00", done: false },
+						{ text: "整理本周工作周报", note: "工作", done: false },
+						{ text: "预约下周牙科复查", note: "个人", done: false },
+						{ text: "取快递", note: "已完成", done: true },
 					]}
-					footer="2 条来自提醒事项"
+					footer="4 条来自提醒事项"
 				/>
 			)}
 		/>
@@ -166,23 +167,6 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 			/>
 		);
 	},
-	"meeting-card": () => {
-		const meet = { title: "产品周会", date: "11-17 14:00", attendees: ["张三", "李四", "我"] };
-		const points = ["灰度比例提到 20%", "iOS 包本周提审"];
-		const actions = [
-			{ text: "更新灰度配置", owner: "李四", due: "周三" },
-			{ text: "补齐提审截图", owner: "张三", due: "周五" },
-		];
-		return (
-			<Variants
-				designs={[
-					{ label: "方案 A · 深色纪要", render: (size) => <MeetingCard size={size} {...meet} points={points} actions={actions} note="来自 11-17 周会" variant={1} /> },
-					{ label: "方案 B · 纸面会议记录", render: (size) => <MeetingCard size={size} {...meet} points={points} actions={actions} note="来自 11-17 周会" variant={2} /> },
-					{ label: "方案 C · 编号笔记", render: (size) => <MeetingCard size={size} {...meet} points={points} actions={actions} note="来自 11-17 周会" variant={3} /> },
-				]}
-			/>
-		);
-	},
 	"worldclock-card": () => {
 		// 固定 12:41 UTC 基准时刻：Seattle (04:41 AM 夜间深卡) + New York (07:41 AM 晨曦白卡)，
 		// medium 2×2 额外展示 London (12:41 PM 日间白卡) + Tokyo (09:41 PM 夜间深卡)。
@@ -226,12 +210,18 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 		);
 	},
 	"fx-card": () => (
-		<Variants
-			designs={[
-				{ label: "方案 A · 深色汇率牌", render: (size) => <FxCard size={size} from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" variant={1} /> },
-				{ label: "方案 B · 兑换票", render: (size) => <FxCard size={size} from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" variant={2} /> },
-				{ label: "方案 C · 双栏", render: (size) => <FxCard size={size} from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" variant={3} /> },
-			]}
+		<CardSizes
+			render={(size) => (
+				<FxCard
+					size={size}
+					from="USD"
+					to="CNY"
+					amount={100}
+					converted={723.1}
+					rate={7.231}
+					date="2026-11-13"
+				/>
+			)}
 		/>
 	),
 	"split-card": () => (

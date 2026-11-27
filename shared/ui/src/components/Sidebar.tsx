@@ -37,6 +37,7 @@ import { appIcon } from "../asset-registry"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { stripQuotePrefix, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
+import { t } from "../i18n"
 
 /** 助理名字旁边的 IM 通道徽标：优先用真实品牌图标，缺省回落品牌色块 + 单字；未绑定不画。 */
 function ImNameBadges(props: { botId: string; size?: number }) {
@@ -248,8 +249,6 @@ function previewUncached(m: Message): string {
         }
         case "snippet":
           return `代码：${c.data.title}`
-        case "meeting":
-          return `纪要：${c.data.title}`
         case "split": {
           const total = c.data.expenses.reduce((n, x) => n + x.amount, 0)
           return `分账：${c.data.title} · 共 ${Math.round(total * 100) / 100}`
@@ -660,8 +659,8 @@ export default function Sidebar(props: {
   }
   const newMenuAnchor = () => newMenuAnchorNode()
   const newMenuEntries = (): MenuEntry[] => [
-    { label: "招募助理", icon: "plus" },
-    { label: "创建群组", icon: "users" },
+    { label: t("sidebar.recruitBot"), icon: "plus" },
+    { label: t("sidebar.createGroup"), icon: "users" },
   ]
   const openNewMenu = () => {
     closeMenu()
@@ -675,8 +674,8 @@ export default function Sidebar(props: {
   }
   const pickNewMenu = (label: string) => {
     closeNewMenu()
-    if (label === "招募助理") props.onNew()
-    else if (label === "创建群组") props.onCreateGroup()
+    if (label === t("sidebar.recruitBot")) props.onNew()
+    else if (label === t("sidebar.createGroup")) props.onCreateGroup()
   }
   const desktop = useIsDesktop()
 
@@ -862,17 +861,17 @@ export default function Sidebar(props: {
   }
   /** 账户菜单条目：走画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */
   const accountMenuEntries = (): MenuEntry[] => [
-    { label: "设置", icon: "sliders-horizontal" },
+    { label: t("settings.title"), icon: "sliders-horizontal" },
     { label: "", separator: true },
-    { label: "联系我们", icon: "mail" },
+    { label: t("sidebar.contactUs"), icon: "mail" },
     { label: "", separator: true },
-    { label: "退出登录", icon: "log-out", danger: true },
+    { label: t("sidebar.signOut"), icon: "log-out", danger: true },
   ]
   const pickAccountMenu = (label: string) => {
     closeAccountMenu()
-    if (label === "设置") props.onSettings()
-    else if (label === "联系我们") openExternal("mailto:support@pally.dev")
-    else if (label === "退出登录") accountLogout()
+    if (label === t("settings.title")) props.onSettings()
+    else if (label === t("sidebar.contactUs")) openExternal("mailto:support@pally.dev")
+    else if (label === t("sidebar.signOut")) accountLogout()
   }
   const closePairing = () => {
     pairing.setOpen(false)
@@ -940,12 +939,12 @@ export default function Sidebar(props: {
   const accountSubtitle = () => {
     const acc = liveAccount()
     if (acc?.email?.trim()) return acc.email.trim()
-    return acc?.authenticated ? "已登录" : "本地账户"
+    return acc?.authenticated ? t("sidebar.signedIn") : t("sidebar.localAccount")
   }
   /** 账户菜单里的套餐与本周剩余额度（底层隐藏 token pool，前端只展示周额度剩余百分比）。 */
   const planTitle = () => {
     const id = effectivePlanFromStatus(props.billingStatus?.())
-    return (TIERS.find((t) => t.id === id) ?? TIERS[0]!).title
+    return (TIERS.find((tier) => tier.id === id) ?? TIERS[0]!).title
   }
   const weeklyRemaining = () => {
     const pct = props.billingStatus?.()?.weekly_remaining_percent
@@ -954,11 +953,11 @@ export default function Sidebar(props: {
   const quotaSub = () => {
     const pct = weeklyRemaining()
     if (pct != null) {
-      return pct <= 0 ? "本周额度已用完" : `本周额度剩余 ${pct}%`
+      return pct <= 0 ? t("settings.account.quotaExhausted") : t("settings.account.quotaRemaining", { pct })
     }
     const st = props.billingStatus?.()
-    if (st && !st.authenticated) return "本地模式 · 不限周额度"
-    return "本周剩余额度"
+    if (st && !st.authenticated) return t("settings.account.quotaLocal")
+    return t("sidebar.weeklyQuota")
   }
   const quotaRatio = () => {
     const pct = weeklyRemaining()
@@ -992,52 +991,51 @@ export default function Sidebar(props: {
       ? [
           { label: "", separator: true },
           ...otherSpaces.map((s) => ({
-            label: `移到「${s.name}」`,
+            label: t("sidebar.moveToNamedSpace", { name: s.name }),
             icon: s.icon,
           })),
         ]
       : []
     return [
       {
-        label: b.pinned ? "取消置顶" : canPinBot(b) ? "置顶" : `置顶位已满（${pinCap()}）`,
+        label: b.pinned ? t("settings.bots.unpin") : canPinBot(b) ? t("settings.bots.pin") : t("sidebar.pinFull", { count: pinCap() }),
         icon: "pin",
         disabled: !canPinBot(b),
       },
-      { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
-      { label: "重命名", icon: "pencil" },
-      { label: "导出对话", icon: "copy" },
+      { label: b.unread ? t("sidebar.markRead") : t("sidebar.markUnread"), icon: "mail" },
+      { label: t("sidebar.rename"), icon: "pencil" },
+      { label: t("sidebar.exportChat"), icon: "copy" },
       ...moveEntries,
       { label: "", separator: true },
-      { label: "解除招募", icon: "trash", danger: true },
+      { label: t("settings.bots.dismiss"), icon: "trash", danger: true },
     ]
   }
   /** 「导出对话」：Markdown 转写复制到剪贴板（不落盘、不进对话）。 */
   const exportTranscript = (b: Bot) => {
     const md = transcriptOf(b)
     if (md === null) {
-      announce("这个会话还没有消息可导出")
+      announce(t("sidebar.noMessagesToExport"))
       return
     }
-    void Clipboard.writeText(md).then(() => announce("已复制对话转写（Markdown），可粘贴到别处保存"))
+    void Clipboard.writeText(md).then(() => announce(t("sidebar.exportedToClipboard")))
   }
   /** 菜单项回调：先取回目标行（读 menuId），再收起菜单。 */
   const pickMenu = (label: string) => {
     const b = menuBot()
     closeMenu()
     if (!b) return
-    if (label === "置顶" || label === "取消置顶") props.onTogglePin(b.id)
-    else if (label === "标为已读" || label === "标为未读") props.onToggleUnread(b.id)
-    else if (label === "重命名") {
+    if (label === t("settings.bots.pin") || label === t("settings.bots.unpin")) props.onTogglePin(b.id)
+    else if (label === t("sidebar.markRead") || label === t("sidebar.markUnread")) props.onToggleUnread(b.id)
+    else if (label === t("sidebar.rename")) {
       renameDraft.set(b.name)
       renameId.set(b.id)
-    } else if (label === "导出对话") exportTranscript(b)
-    else if (label === "解除招募") dangerId.set(b.id)
-    else if (label.startsWith("移到「") && label.endsWith("」")) {
-      const targetName = label.slice(3, -1)
-      const target = props.spaces().find((s) => s.name === targetName)
+    } else if (label === t("sidebar.exportChat")) exportTranscript(b)
+    else if (label === t("settings.bots.dismiss")) dangerId.set(b.id)
+    else {
+      const target = props.spaces().find((s) => t("sidebar.moveToNamedSpace", { name: s.name }) === label)
       if (target) {
         props.onMoveBotToSpace(b.id, target.id)
-        announce(`已将「${b.name}」移到「${target.name}」空间`)
+        announce(t("sidebar.movedToSpace", { bot: b.name, space: target.name }))
       }
     }
   }
@@ -1113,7 +1111,7 @@ export default function Sidebar(props: {
             style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
           >
             <StyledButton
-              label="搜索 (⌘K)"
+              label={`${t("sidebar.search")} (⌘K)`}
               icon="search"
               iconOnly
               variant={2}
@@ -1122,7 +1120,7 @@ export default function Sidebar(props: {
             />
             <View ref={newButtonRef}>
               <StyledButton
-                label="新建助理或群组"
+                label={t("sidebar.newBotOrGroup")}
                 icon="plus"
                 iconOnly
                 variant={0}
@@ -1251,7 +1249,7 @@ export default function Sidebar(props: {
               {/* 顶栏动作钮一律画廊 Kit（与桌面端“搜索 / 招募助理”同一套）：
                   内嵌搜索框移除后，移动端在顶栏提供快速搜索按钮 */}
               <StyledButton
-                label="搜索"
+                label={t("sidebar.search")}
                 icon="search"
                 iconOnly
                 variant={2}
@@ -1260,7 +1258,7 @@ export default function Sidebar(props: {
               />
               <View ref={newButtonRef}>
                 <StyledButton
-                  label="新建助理或群组"
+                  label={t("sidebar.newBotOrGroup")}
                   icon="plus"
                   iconOnly
                   variant={0}
@@ -1295,7 +1293,7 @@ export default function Sidebar(props: {
                     {b()?.name ?? ""}
                   </Text>
                   <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 14.5, color: "#2F6BEA" }}>
-                    正在创建…
+                    {t("sidebar.creating")}
                   </Text>
                 </View>
               </View>
@@ -1307,17 +1305,17 @@ export default function Sidebar(props: {
         <If when={!props.preview?.() && spaceBots().length === 0}>
           <View style={{ alignItems: "center", gap: 8, paddingHorizontal: 18, paddingVertical: 28 }}>
             <Text style={{ fontSize: 13.5, fontWeight: "600", color: "rgba(0,0,0,0.65)", textAlign: "center" }}>
-              {bots().length === 0 ? "还没有助理" : `「${currentSpace().name}」里还没有助理`}
+              {bots().length === 0 ? t("sidebar.emptyTitle") : t("sidebar.emptySpaceTitle", { name: currentSpace().name })}
             </Text>
             <Text style={{ textAlign: "center", fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.42)" }}>
               {bots().length === 0
-                ? "先创建一个，然后开始"
-                : "在这里招募新助理，或在其它空间的助理菜单里移动过来"}
+                ? t("sidebar.emptySub")
+                : t("sidebar.emptySpaceSub")}
             </Text>
             <If when={bots().length > 0}>
               <View style={{ marginTop: 4 }}>
                 <StyledButton
-                  label="招募到此空间"
+                  label={t("sidebar.recruitHere")}
                   icon="plus"
                   variant={1}
                   size="sm"
@@ -1502,7 +1500,7 @@ export default function Sidebar(props: {
                             : "rgba(0,0,0,0.45)",
                       }}
                     >
-                      {isTyping() ? "正在干活…" : lastPreview(b().messages)}
+                      {isTyping() ? t("sidebar.working") : lastPreview(b().messages)}
                     </Text>
                   </View>
                 </View>
@@ -1550,7 +1548,7 @@ export default function Sidebar(props: {
           <View style={{ marginTop: 10 }}>
             <View style={{ marginHorizontal: 12, marginBottom: 4, height: 1, backgroundColor: "rgba(0,0,0,0.05)" }} />
             <Text style={{ paddingHorizontal: 14, paddingBottom: 4, fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.38)" }}>
-              群组
+              {t("sidebar.groups")}
             </Text>
             <Each of={props.groups()} key={(g) => g.id}>
               {(g) => {
@@ -1560,7 +1558,7 @@ export default function Sidebar(props: {
                   <View
                     onPress={() => props.onSelectGroup(g().id)}
                     role="button"
-                    accessibilityLabel={`打开群组 ${g().title}`}
+                    accessibilityLabel={`${t("sidebar.groups")} ${g().title}`}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -1592,7 +1590,7 @@ export default function Sidebar(props: {
                         {g().title}
                       </Text>
                       <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
-                        {last() ? `${last()!.senderName}：${last()!.body}` : `${g().members.length} 位成员`}
+                        {last() ? `${last()!.senderName}：${last()!.body}` : t("sidebar.membersCount", { count: g().members.length })}
                       </Text>
                     </View>
                   </View>
@@ -1612,7 +1610,7 @@ export default function Sidebar(props: {
               textAlign: "center",
             }}
           >
-            长按助理即可置顶
+            {t("sidebar.longPressPin")}
           </Text>
         )}
       </ScrollShadow>
@@ -1730,7 +1728,7 @@ export default function Sidebar(props: {
               <View ref={bottomBarRef} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                 <View style={{ alignSelf: "flex-start" }}>
                   <StyledButton
-                    label="账户菜单"
+                    label={t("sidebar.accountMenu")}
                     iconOnly
                     size="sm"
                     variant={4}
@@ -1756,7 +1754,7 @@ export default function Sidebar(props: {
                 {spaceSwitcher}
                 <View style={{ alignSelf: "flex-start" }}>
                   <StyledButton
-                    label="连接手机"
+                    label={t("sidebar.connectPhone")}
                     icon="smartphone"
                     iconOnly
                     size="sm"
@@ -1818,7 +1816,7 @@ export default function Sidebar(props: {
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <Text style={{ fontSize: 13.5, fontWeight: "600", color: T.foreground }}>
-                      {`当前套餐 · ${planTitle()}`}
+                      {t("sidebar.currentPlan", { plan: planTitle() })}
                     </Text>
                     <Text style={{ numberOfLines: 1, fontSize: 12, color: T.muted }}>{quotaSub()}</Text>
                   </View>
@@ -1827,7 +1825,7 @@ export default function Sidebar(props: {
                     variant={0}
                     items={[
                       {
-                        label: "升级",
+                        label: t("sidebar.upgrade"),
                         icon: "sparkles",
                         onPress: () => {
                           closeAccountMenu()
@@ -1976,16 +1974,16 @@ export default function Sidebar(props: {
         {(rb) => (
           <Modal open={() => renameId() === rb().id} onClose={() => renameId.set(null)} width={360}>
             <View style={{ gap: 12 }}>
-              <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>重命名会话</Text>
+              <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>{t("sidebar.renameTitle")}</Text>
               <KitInput
                 value={() => renameDraft()}
                 onChange={(next: string) => renameDraft.set(next)}
-                placeholder="新名字"
+                placeholder={t("settings.bots.newNamePlaceholder")}
               />
               <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
-                <StyledButton label="取消" variant={4} size="sm" onPress={() => renameId.set(null)} />
+                <StyledButton label={t("common.cancel")} variant={4} size="sm" onPress={() => renameId.set(null)} />
                 <StyledButton
-                  label="保存"
+                  label={t("common.save")}
                   variant={0}
                   size="sm"
                   onPress={() => {
@@ -2004,22 +2002,22 @@ export default function Sidebar(props: {
       <Modal open={() => spaceModalMode() !== null} onClose={closeSpaceModal} width={380}>
         <View style={{ gap: 14 }}>
           <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-            {spaceModalMode() === "create" ? "新建空间" : "管理空间"}
+            {spaceModalMode() === "create" ? t("sidebar.newSpace") : t("sidebar.manageSpace")}
           </Text>
           <KitInput
             value={() => spaceNameDraft()}
             onChange={(next: string) => spaceNameDraft.set(next)}
-            placeholder="例如：生活、工作、学习"
+            placeholder={t("sidebar.spacePlaceholder")}
           />
           <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>图标</Text>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>{t("sidebar.spaceIcon")}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {SPACE_ICONS.map((ic) => {
                 const picked = () => spaceIconDraft() === ic
                 return (
                   <View
                     role="button"
-                    accessibilityLabel={`选择图标 ${ic}`}
+                    accessibilityLabel={`${t("sidebar.spaceIcon")} ${ic}`}
                     onPress={() => spaceIconDraft.set(ic)}
                     style={{
                       width: 34,
@@ -2042,14 +2040,14 @@ export default function Sidebar(props: {
             </View>
           </View>
           <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>颜色</Text>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>{t("sidebar.spaceColor")}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               {SPACE_COLORS.map((c) => {
                 const picked = () => spaceColorDraft() === c
                 return (
                   <View
                     role="button"
-                    accessibilityLabel={`选择颜色 ${c}`}
+                    accessibilityLabel={`${t("sidebar.spaceColor")} ${c}`}
                     onPress={() => spaceColorDraft.set(c)}
                     style={{
                       width: 24,
@@ -2074,7 +2072,7 @@ export default function Sidebar(props: {
               else={<View />}
             >
               <StyledButton
-                label="删除空间"
+                label={t("sidebar.deleteSpace")}
                 variant={6}
                 size="sm"
                 onPress={() => {
@@ -2085,9 +2083,9 @@ export default function Sidebar(props: {
               />
             </If>
             <View style={{ flexDirection: "row", gap: 8 }}>
-              <StyledButton label="取消" variant={4} size="sm" onPress={closeSpaceModal} />
+              <StyledButton label={t("common.cancel")} variant={4} size="sm" onPress={closeSpaceModal} />
               <StyledButton
-                label={spaceModalMode() === "create" ? "创建" : "保存"}
+                label={spaceModalMode() === "create" ? t("common.create") : t("common.save")}
                 variant={0}
                 size="sm"
                 disabled={() => spaceNameDraft().trim() === ""}
@@ -2106,10 +2104,10 @@ export default function Sidebar(props: {
             onOpenChange={(open) => {
               if (!open) dangerId.set(null)
             }}
-            heading={`解除招募「${db().name}」？`}
-            body="它的对话记录与派发任务会一起删除，无法恢复。"
-            cancel="取消"
-            confirm="解除招募"
+            heading={t("settings.bots.dismissHeading", { name: db().name })}
+            body={t("settings.bots.dismissBody")}
+            cancel={t("common.cancel")}
+            confirm={t("settings.bots.dismiss")}
             confirmVariant={5}
             status="danger"
             onConfirm={() => props.onDelete(db().id)}

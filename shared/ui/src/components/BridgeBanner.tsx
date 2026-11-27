@@ -14,6 +14,7 @@ import { Icons } from "../../../components/src/Icons"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { toastEnterMotion } from "../../../components/src/kit/motion"
 import { Spinner } from "./Spinner"
+import { t } from "../i18n"
 
 /** 横幅本体单独成件：只在状态出现时挂载，按 transitions.dev 22-toast 从顶部落入。 */
 function BannerBody(props: { connecting: () => boolean; onDismiss: () => void }) {
@@ -49,11 +50,11 @@ function BannerBody(props: { connecting: () => boolean; onDismiss: () => void })
         }}
       >
         {props.connecting()
-          ? "正在连接本机 pally…"
-          : "未连接本机 pally——消息会排队，但任务无法执行。确认 `pally serve` 在跑。"}
+          ? t("bridge.connecting")
+          : t("bridge.offline")}
       </Text>
       <If when={!props.connecting()}>
-        <StyledButton label="知道了" variant={4} size="sm" onPress={props.onDismiss} />
+        <StyledButton label={t("common.gotIt")} variant={4} size="sm" onPress={props.onDismiss} />
       </If>
     </View>
   )

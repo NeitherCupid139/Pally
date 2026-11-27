@@ -11,6 +11,7 @@
 import { Clipboard, List, Scroll, Text, View, computed, createAnimatedValue, effect, platform, reduceMotion, signal, windowSize } from "nsh"
 import type { AppCategory, AppId, Look, Sticker } from "../data"
 import { APPS, APP_CATEGORIES, APP_CATEGORY, APP_SCOPES, panelApps } from "../data"
+import { t, type I18nKey } from "../i18n"
 import {
   accountError,
   accountLogin,
@@ -111,29 +112,29 @@ type CardTeachPhase = "idle" | "prompt" | "thinking_next" | "done"
 type StockPhase = "idle" | "pause" | "thinking" | "text" | "card" | "welcome_thinking" | "welcome_text" | "done"
 
 /** 每一步的思考阶段队列（模拟真实思考 + 工具/数据准备过程）。 */
-const STEP_THINKING_BEATS: Record<number, Array<{ label: string; ms: number }>> = {
+const STEP_THINKING_BEATS: Record<number, Array<{ labelKey: I18nKey; ms: number }>> = {
   0: [
-    { label: "正在唤醒 Pally…", ms: 750 },
-    { label: "思考中…", ms: 750 },
+    { labelKey: "ob.beatWake", ms: 750 },
+    { labelKey: "chat.thinking", ms: 750 },
   ],
   1: [
-    { label: "思考中…", ms: 800 },
-    { label: "正在准备应用连接…", ms: 950 },
+    { labelKey: "chat.thinking", ms: 800 },
+    { labelKey: "ob.beatPrepareApps", ms: 950 },
   ],
   2: [
-    { label: "思考中…", ms: 1450 },
+    { labelKey: "chat.thinking", ms: 1450 },
   ],
   3: [
-    { label: "思考中…", ms: 750 },
-    { label: "正在整理订阅方案…", ms: 950 },
+    { labelKey: "chat.thinking", ms: 750 },
+    { labelKey: "ob.beatPreparePlans", ms: 950 },
   ],
   4: [
-    { label: "正在扫描本机模型配置…", ms: 1100 },
-    { label: "正在整理可用模型…", ms: 850 },
+    { labelKey: "ob.beatScanModels", ms: 1100 },
+    { labelKey: "ob.beatOrganizeModels", ms: 850 },
   ],
   5: [
-    { label: "正在初始化助理…", ms: 900 },
-    { label: "正在准备互动演示…", ms: 900 },
+    { labelKey: "ob.beatInitBot", ms: 900 },
+    { labelKey: "ob.beatPrepareDemo", ms: 900 },
   ],
 }
 
@@ -179,7 +180,7 @@ function OnboardingFanCopy(props: {
   }
   return (
     <ActionFanButton
-      label={() => (state() === "done" ? "已复制" : state() === "failed" ? "重试复制" : "复制")}
+      label={() => (state() === "done" ? t("msg.copied") : state() === "failed" ? t("msg.retryCopy") : t("msg.copy"))}
       icon={() => (state() === "done" ? "check" : "copy")}
       color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : undefined)}
       onPress={copy}
@@ -204,7 +205,7 @@ function BotBubble(props: {
   const acts: ActionFanAct[] = [
     {
       id: "stick",
-      label: "贴贴纸",
+      label: t("msg.sticker"),
       pinned: () => stickerPickerOpen(),
       node: (_close, setPinned) => (
         <StickerAddButton
@@ -230,7 +231,7 @@ function BotBubble(props: {
     },
     {
       id: "copy",
-      label: "复制",
+      label: t("msg.copy"),
       node: (close, setPinned) => (
         <OnboardingFanCopy
           text={props.text}
@@ -244,10 +245,10 @@ function BotBubble(props: {
     },
     {
       id: "quote",
-      label: "引用",
+      label: t("msg.quote"),
       node: (close, setPinned) => (
         <ActionFanButton
-          label={() => (quoted() ? "已复制引用" : "引用")}
+          label={() => (quoted() ? t("msg.quoteCopied") : t("msg.quote"))}
           icon={() => (quoted() ? "check" : "reply")}
           color={() => (quoted() ? "#1F8A47" : undefined)}
           onPress={() => {
@@ -325,7 +326,7 @@ function UserBubble(props: {
   const acts: ActionFanAct[] = [
     {
       id: "copy",
-      label: "复制",
+      label: t("msg.copy"),
       node: (close, setPinned) => (
         <OnboardingFanCopy
           text={props.text}
@@ -480,7 +481,7 @@ export default function Onboarding(props: {
 
   // 当前步骤的真实节奏揭示：用户确认气泡先落地 → 自然阅读停顿 → 多阶段思考加载 → 助理文字气泡 → 阅读停顿 → 交互卡片。
   const revealStage = signal<RevealStage>(reduceMotion() ? "card" : "pause")
-  const stepThinkingLabel = signal("思考中…")
+  const stepThinkingLabel = signal(t("chat.thinking"))
   let stepSeqGen = 0
 
   const runStepReveal = (target: number, withPause: boolean) => {
@@ -495,10 +496,10 @@ export default function Onboarding(props: {
       props.onStepAdvance?.()
       await sleep(withPause ? 480 : 320)
       if (gen !== stepSeqGen) return
-      const beats = STEP_THINKING_BEATS[target] ?? [{ label: "思考中…", ms: 1400 }]
+      const beats = STEP_THINKING_BEATS[target] ?? [{ labelKey: "chat.thinking" as I18nKey, ms: 1400 }]
       revealStage.set("thinking")
       for (const beat of beats) {
-        stepThinkingLabel.set(beat.label)
+        stepThinkingLabel.set(t(beat.labelKey))
         props.onStepAdvance?.()
         await sleep(beat.ms)
         if (gen !== stepSeqGen) return
@@ -535,7 +536,7 @@ export default function Onboarding(props: {
     runStepReveal(target, true)
   }
 
-  const accountEmail = () => signIn()?.email ?? "未登录"
+  const accountEmail = () => signIn()?.email ?? t("ob.notSignedIn")
   const signInWith = (id: SignInProviderId) => {
     if (accountLoginPending()) return
     awaitingLogin.set(true)
@@ -617,12 +618,12 @@ export default function Onboarding(props: {
   const tutorialStage = signal<TutorialStage>("weather_prompt")
   const weatherUserText = signal<string | null>(null)
   const weatherPhase = signal<WeatherPhase>("idle")
-  const weatherThinkingLabel = signal("思考中…")
+  const weatherThinkingLabel = signal(t("chat.thinking"))
   const bubbleTeachPhase = signal<BubbleTeachPhase>("idle")
   const cardTeachPhase = signal<CardTeachPhase>("idle")
   const stockUserText = signal<string | null>(null)
   const stockPhase = signal<StockPhase>("idle")
-  const stockThinkingLabel = signal("思考中…")
+  const stockThinkingLabel = signal(t("chat.thinking"))
 
   const burning = signal(false)
   const burnProgress = createAnimatedValue(0)
@@ -700,7 +701,7 @@ export default function Onboarding(props: {
         textEnabled: false,
         voiceEnabled: false,
         addEnabled: false,
-        lockedPlaceholder: "完成上方引导后即可开始对话…",
+        lockedPlaceholder: t("app.onboardingLockedPlaceholder"),
       })
       return
     }
@@ -723,7 +724,7 @@ export default function Onboarding(props: {
         textEnabled: false,
         voiceEnabled: false,
         addEnabled: false,
-        lockedPlaceholder: "悬停在上方回复气泡上，点一个快捷按钮试试…",
+        lockedPlaceholder: t("ob.placeholderBubble"),
       })
     } else if (stage === "card_resize") {
       props.onComposerHintChange?.({
@@ -733,7 +734,7 @@ export default function Onboarding(props: {
         textEnabled: false,
         voiceEnabled: false,
         addEnabled: false,
-        lockedPlaceholder: "把鼠标移到天气卡片右上角，切换一下卡片大小…",
+        lockedPlaceholder: t("ob.placeholderCard"),
       })
     } else if (stage === "voice_prompt" && !stockUserText()) {
       props.onComposerHintChange?.({
@@ -743,7 +744,7 @@ export default function Onboarding(props: {
         textEnabled: false,
         voiceEnabled: true,
         addEnabled: false,
-        lockedPlaceholder: "点击右下角高亮的语音按钮试试语音输入…",
+        lockedPlaceholder: t("ob.placeholderVoice"),
       })
     } else if (stage === "welcome") {
       props.onComposerHintChange?.({
@@ -763,7 +764,7 @@ export default function Onboarding(props: {
         textEnabled: false,
         voiceEnabled: false,
         addEnabled: false,
-        lockedPlaceholder: "助理正在回复…",
+        lockedPlaceholder: t("ob.placeholderReplying"),
       })
     }
   })
@@ -779,7 +780,7 @@ export default function Onboarding(props: {
       textEnabled: false,
       voiceEnabled: false,
       addEnabled: false,
-      lockedPlaceholder: "正在进入正式对话…",
+      lockedPlaceholder: t("ob.placeholderEntering"),
     })
     const durationMs = reduceMotion() ? 180 : 1250
     burning.set(true)
@@ -819,11 +820,11 @@ export default function Onboarding(props: {
       props.onStepAdvance?.()
       void (async () => {
         await sleep(480)
-        weatherThinkingLabel.set("思考中…")
+        weatherThinkingLabel.set(t("chat.thinking"))
         weatherPhase.set("thinking")
         props.onStepAdvance?.()
         await sleep(850)
-        weatherThinkingLabel.set("正在查询上海实时天气…")
+        weatherThinkingLabel.set(t("ob.queryWeather"))
         props.onStepAdvance?.()
         await sleep(1350)
         weatherPhase.set("text")
@@ -855,11 +856,11 @@ export default function Onboarding(props: {
       props.onStepAdvance?.()
       void (async () => {
         await sleep(480)
-        stockThinkingLabel.set("思考中…")
+        stockThinkingLabel.set(t("chat.thinking"))
         stockPhase.set("thinking")
         props.onStepAdvance?.()
         await sleep(850)
-        stockThinkingLabel.set("正在查询 AAPL 实时行情…")
+        stockThinkingLabel.set(t("ob.queryStock"))
         props.onStepAdvance?.()
         await sleep(1450)
         stockPhase.set("text")
@@ -888,8 +889,8 @@ export default function Onboarding(props: {
 
   const connectedSummary = () =>
     apps().length > 0
-      ? `连接 ${apps().map((id) => APPS[id].name).join("、")}`
-      : "先跳过应用连接"
+      ? t("ob.connectedAppsReply", { names: apps().map((id) => APPS[id].name).join("、") })
+      : t("ob.skipConnectReply")
 
   return (
     <>
@@ -906,7 +907,7 @@ export default function Onboarding(props: {
             createOpen.set(false)
             createdBot.set({
               name: b.name,
-              desc: b.desc || "本地个人智能体",
+              desc: b.desc || t("ob.defaultBotDesc"),
               look: b.look,
             })
             goStep(1)
@@ -925,7 +926,7 @@ export default function Onboarding(props: {
       </If>
       <If when={stepHasText(0)}>
         <BotBubble
-          text={() => "你好！我是 Pally。先来创建你的第一位专属助理吧，选个喜欢的形象、定好职责就能马上开始协作。"}
+          text={() => t("ob.welcomePrompt")}
           actionsEnabled={bubbleActionsEnabled}
           onActionUsed={handleBubbleActionTried}
         />
@@ -950,7 +951,7 @@ export default function Onboarding(props: {
 
       <If when={step() > 0}>
         <UserBubble
-          text={() => `已创建助理 ${bot().name}`}
+          text={() => t("ob.createdBotReply", { name: bot().name })}
           actionsEnabled={bubbleActionsEnabled}
           onActionUsed={handleBubbleActionTried}
         />
@@ -963,9 +964,7 @@ export default function Onboarding(props: {
         </If>
         <If when={stepHasText(1)}>
           <BotBubble
-            text={() =>
-              `你好，我是 ${bot().name}！把常用应用连上后，我就能帮你读邮件、看日程、管待办。不连也能先继续。`
-            }
+            text={() => t("ob.connectPrompt", { name: bot().name })}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -981,13 +980,13 @@ export default function Onboarding(props: {
               render={(size) => (
                 <ConnectAppsCard
                   size={size}
-                  title="连接你的应用"
-                  actionLabel="连接应用"
+                  title={t("ob.connectTitle")}
+                  actionLabel={t("home.connectApp")}
                   onAction={() => {
                     if (apps().length === 0) apps.set(DEFAULT_APPS)
                     goStep(2)
                   }}
-                  secondaryActionLabel="跳过，不连应用"
+                  secondaryActionLabel={t("ob.skipConnectBtn")}
                   onSecondaryAction={() => {
                     apps.set([])
                     goStep(2)
@@ -1014,7 +1013,7 @@ export default function Onboarding(props: {
         </If>
         <If when={stepHasText(2)}>
           <BotBubble
-            text={() => "要顺便登录 Pally 账号吗？登录后可以跨设备同步，也能解锁付费套餐。"}
+            text={() => t("ob.signInPrompt")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1038,7 +1037,7 @@ export default function Onboarding(props: {
                   return {
                     id: p.id,
                     label: p.label,
-                    activeLabel: `${PROVIDER_NAME[p.id]} · 已登录`,
+                    activeLabel: t("ob.signedInBadge", { provider: PROVIDER_NAME[p.id] }),
                     tone: p.id === "github" ? "dark" : "light",
                     lead: ({ dark, active }) =>
                       providerBadge(p, {
@@ -1064,7 +1063,7 @@ export default function Onboarding(props: {
 
         <If when={step() > 2}>
           <UserBubble
-            text={() => (signIn() ? `已登录 ${accountEmail()}` : "先跳过登录")}
+            text={() => (signIn() ? t("ob.signedInReply", { email: accountEmail() }) : t("ob.skipSignInReply"))}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1078,7 +1077,7 @@ export default function Onboarding(props: {
         </If>
         <If when={stepHasText(3)}>
           <BotBubble
-            text={() => "挑一个适合你的订阅方案吧，随时可以调整或取消。"}
+            text={() => t("ob.planPrompt")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1096,11 +1095,11 @@ export default function Onboarding(props: {
               }}
             >
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                选择订阅套餐
+                {t("ob.planTitle")}
               </Text>
               <Tabs
                 size="sm"
-                tabs={["每月", "年度"]}
+                tabs={[t("ob.planMonthly"), t("ob.planYearly")]}
                 active={() => (billingInterval() === "monthly" ? 0 : 1)}
                 onChange={(index) => billingInterval.set(index === 0 ? "monthly" : "yearly")}
               />
@@ -1108,7 +1107,7 @@ export default function Onboarding(props: {
 
             <If when={!signIn()}>
               <Text style={{ fontSize: 12.5, lineHeight: 18, color: "#B42318" }}>
-                未登录：只能选择 Free。付费套餐需要登录后选择（点付费卡片会回到上一步登录）。
+                {t("ob.planFreeOnlyHint")}
               </Text>
             </If>
 
@@ -1119,15 +1118,15 @@ export default function Onboarding(props: {
                 gap: 12,
               }}
             >
-              {TIERS.map((t) => (
+              {TIERS.map((tier) => (
                 <PlanStampCard
-                  tier={t}
+                  tier={tier}
                   billingInterval={billingInterval}
-                  selected={() => selectedTierId() === t.id}
-                  locked={() => !signIn() && t.id !== "free"}
+                  selected={() => selectedTierId() === tier.id}
+                  locked={() => !signIn() && tier.id !== "free"}
                   compact
                   forceLight
-                  onPress={() => pickTier(t.id)}
+                  onPress={() => pickTier(tier.id)}
                 />
               ))}
             </View>
@@ -1135,11 +1134,11 @@ export default function Onboarding(props: {
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
               <If when={!!billingResult() && !billingResult()!.ok}>
                 <Text style={{ flex: 1, fontSize: 12, color: "#B42318" }}>
-                  {billingResult()?.error ?? "订阅通道不可用"}
+                  {billingResult()?.error ?? t("billing.unavailable")}
                 </Text>
               </If>
               <StyledButton
-                label={() => (selectedTierId() === "free" ? "继续使用 Free" : `前往购买 ${currentTier().title}`)}
+                label={() => (selectedTierId() === "free" ? t("ob.continueFree") : t("ob.buyTier", { tier: currentTier().title }))}
                 variant={0}
                 size="md"
                 onPress={confirmPlan}
@@ -1150,7 +1149,7 @@ export default function Onboarding(props: {
 
         <If when={step() > 3}>
           <UserBubble
-            text={() => `继续使用 ${currentTier().title} 套餐`}
+            text={() => t("ob.continueTierReply", { tier: currentTier().title })}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1164,9 +1163,7 @@ export default function Onboarding(props: {
         </If>
         <If when={stepHasText(4)}>
           <BotBubble
-            text={() =>
-              "如果电脑上已经配置了 pi、OpenCode 或 Codex，可以直接一键导入模型和密钥（只存本机钥匙串）；不导入就用内置默认模型。"
-            }
+            text={() => t("ob.modelPrompt")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1176,11 +1173,11 @@ export default function Onboarding(props: {
           <StepCard>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                接入你的模型
+                {t("ob.modelTitle")}
               </Text>
               <If when={!bridgeOnline()}>
                 <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                  需连接本机 pally
+                  {t("ob.needLocalPally")}
                 </Text>
               </If>
             </View>
@@ -1198,8 +1195,8 @@ export default function Onboarding(props: {
                   >
                     <Text style={{ fontSize: 13, lineHeight: 19, color: "rgba(0,0,0,0.55)" }}>
                       {bridgeOnline()
-                        ? "未检测到已有的 CLI 模型配置，使用内置默认模型即可。"
-                        : "启动本机 pally serve 后即可自动识别已有模型，现在可以直接继续。"}
+                        ? t("ob.noCliModel")
+                        : t("ob.startPallyForModel")}
                     </Text>
                   </View>
                 }
@@ -1261,13 +1258,13 @@ export default function Onboarding(props: {
                             {c.source} · {c.provider}
                           </Text>
                           <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                            {c.model || "默认模型"} · {c.base_url}
+                            {c.model || t("ob.defaultModel")} · {c.base_url}
                           </Text>
                         </View>
                         <If
                           when={c.has_key}
                           else={
-                            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>无密钥</Text>
+                            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{t("ob.noKey")}</Text>
                           }
                         >
                           <View
@@ -1290,20 +1287,20 @@ export default function Onboarding(props: {
                                   when={imported()}
                                   else={
                                     <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.65)" }}>
-                                      + 导入
+                                      {t("ob.importBtn")}
                                     </Text>
                                   }
                                 >
                                   <>
                                     <Icons name="check" size={12} color="#1F8A47" strokeWidth={2.5} />
-                                    <Text style={{ fontSize: 12, fontWeight: "500", color: "#1F8A47" }}>已导入</Text>
+                                    <Text style={{ fontSize: 12, fontWeight: "500", color: "#1F8A47" }}>{t("ob.imported")}</Text>
                                   </>
                                 </If>
                               }
                             >
                               <>
                                 <Icons name="loader-circle" size={12} color="#fff" strokeWidth={2.2} />
-                                <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>导入中…</Text>
+                                <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>{t("ob.importing")}</Text>
                               </>
                             </If>
                           </View>
@@ -1316,14 +1313,14 @@ export default function Onboarding(props: {
 
               <If when={!!modelImportState().appliedId}>
                 <Text style={{ fontSize: 12.5, color: "#1F8A47" }}>
-                  ✓ 模型与密钥已导入本机钥匙串，立即生效
+                  {t("ob.importedBanner")}
                 </Text>
               </If>
             </View>
 
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
               <StyledButton
-                label={() => (modelImportState().appliedId ? "完成导入，继续" : "使用内置默认模型")}
+                label={() => (modelImportState().appliedId ? t("ob.finishImportBtn") : t("ob.useDefaultModel"))}
                 variant={0}
                 size="md"
                 onPress={() => goStep(5)}
@@ -1335,7 +1332,7 @@ export default function Onboarding(props: {
         <If when={step() > 4}>
           <UserBubble
             text={() =>
-              modelImportState().appliedId ? "已导入本机模型配置" : "使用内置默认模型"
+              modelImportState().appliedId ? t("ob.importedReply") : t("ob.useDefaultModel")
             }
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
@@ -1350,9 +1347,7 @@ export default function Onboarding(props: {
         </If>
         <If when={stepHasText(5)}>
           <BotBubble
-            text={() =>
-              "模型已就绪！先来试一下发消息——输入框里已经帮你预置好了问题，按 Tab 补全后直接发送试试看："
-            }
+            text={() => t("ob.tutPrompt1")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1377,9 +1372,7 @@ export default function Onboarding(props: {
             }
           >
             <BotBubble
-              text={() =>
-                "上海今天晴朗，当前 22°C，体感很舒适，下面是最新的天气卡片："
-              }
+              text={() => t("ob.tutWeatherReply")}
               actionsEnabled={bubbleActionsEnabled}
               onActionUsed={handleBubbleActionTried}
             />
@@ -1411,23 +1404,21 @@ export default function Onboarding(props: {
             </CardReveal>
           </If>
           <If when={weatherPhase() === "followup_thinking"}>
-            <TypingBubble label={() => "思考中…"} />
+            <TypingBubble label={() => t("chat.thinking")} />
           </If>
         </If>
 
         {/* 阶段 2：解锁并引导体验气泡悬停操作（贴贴纸 / 复制 / 引用） */}
         <If when={bubbleTeachPhase() !== "idle"}>
           <BotBubble
-            text={() =>
-              "把鼠标移到上面的回复气泡上试试——悬停后右上角会展开快捷操作，可以贴贴纸表情、复制内容或引用回复。点一个试试看："
-            }
+            text={() => t("ob.tutBubblePrompt")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
           <If when={bubbleTeachPhase() === "prompt"}>
             <View style={{ paddingLeft: 8, alignItems: "flex-start" }}>
               <StyledButton
-                label="跳过气泡体验"
+                label={() => t("ob.tutSkipBubble")}
                 variant={4}
                 size="sm"
                 onPress={handleBubbleActionTried}
@@ -1435,23 +1426,21 @@ export default function Onboarding(props: {
             </View>
           </If>
           <If when={bubbleTeachPhase() === "thinking_next"}>
-            <TypingBubble label={() => "思考中…"} />
+            <TypingBubble label={() => t("chat.thinking")} />
           </If>
         </If>
 
         {/* 阶段 3：解锁并引导体验卡片右上角缩放 */}
         <If when={cardTeachPhase() !== "idle"}>
           <BotBubble
-            text={() =>
-              "很好！再试试卡片交互——把鼠标移到上面天气卡片的右上角，点一下可以切换大 / 小两种尺寸："
-            }
+            text={() => t("ob.tutCardPrompt")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
           <If when={cardTeachPhase() === "prompt"}>
             <View style={{ paddingLeft: 8, alignItems: "flex-start" }}>
               <StyledButton
-                label="跳过卡片缩放体验"
+                label={() => t("ob.tutSkipCard")}
                 variant={4}
                 size="sm"
                 onPress={handleCardResizeTried}
@@ -1459,16 +1448,14 @@ export default function Onboarding(props: {
             </View>
           </If>
           <If when={cardTeachPhase() === "thinking_next"}>
-            <TypingBubble label={() => "思考中…"} />
+            <TypingBubble label={() => t("chat.thinking")} />
           </If>
         </If>
 
         {/* 阶段 4：解锁语音输入，演示语音查股票 */}
         <If when={cardTeachPhase() === "done"}>
           <BotBubble
-            text={() =>
-              "气泡和卡片操作都掌握了！再来试一下语音输入吧——点一下右下角高亮的语音按钮，会自动为你演示语音查苹果股票行情。"
-            }
+            text={() => t("ob.tutVoicePrompt")}
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
           />
@@ -1493,9 +1480,7 @@ export default function Onboarding(props: {
             }
           >
             <BotBubble
-              text={() =>
-                "苹果（AAPL）当前报 $228.60，今日上涨 2.15%，下面是实时行情卡片："
-              }
+              text={() => t("ob.tutStockReply")}
               actionsEnabled={bubbleActionsEnabled}
               onActionUsed={handleBubbleActionTried}
             />
@@ -1528,7 +1513,7 @@ export default function Onboarding(props: {
             </CardReveal>
           </If>
           <If when={stockPhase() === "welcome_thinking"}>
-            <TypingBubble label={() => "思考中…"} />
+            <TypingBubble label={() => t("chat.thinking")} />
           </If>
         </If>
 
@@ -1536,11 +1521,11 @@ export default function Onboarding(props: {
         <If when={tutorialStage() === "welcome" || tutorialStage() === "dissolving"}>
           <BotBubble
             text={() =>
-              `新手教程全部完成！欢迎来到 Pally，现在你可以正式开始使用了。小提示：${
-                (props.enterToSend?.() ?? true)
-                  ? "Enter 发送 · Shift+Enter 换行"
-                  : "⌘+Enter 发送 · Enter 换行"
-              }，之后也可以在设置里随时切换。`
+              t("ob.tutDonePrompt", {
+                shortcut: (props.enterToSend?.() ?? true)
+                  ? t("ob.shortcutEnter")
+                  : t("ob.shortcutCmdEnter"),
+              })
             }
             actionsEnabled={bubbleActionsEnabled}
             onActionUsed={handleBubbleActionTried}
@@ -1549,7 +1534,7 @@ export default function Onboarding(props: {
             <CardReveal>
               <View style={{ paddingLeft: 8, paddingTop: 6, alignItems: "flex-start" }}>
                 <StyledButton
-                  label={() => (finalizing() ? "正在进入…" : "开始使用")}
+                  label={() => (finalizing() ? t("ob.entering") : t("ob.startUsing"))}
                   variant={0}
                   size="lg"
                   onPress={() => void handleFinish()}

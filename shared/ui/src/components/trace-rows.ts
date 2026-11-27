@@ -471,7 +471,6 @@ const CARD_TOOL_LABELS: Record<string, { label: string; icon: IconsName }> = {
 	timeline: { label: "时间线卡片", icon: "list-checks" },
 	habit: { label: "打卡卡片", icon: "list-checks" },
 	snippet: { label: "代码片段卡片", icon: "code" },
-	meeting: { label: "会议纪要卡片", icon: "clipboard" },
 	split: { label: "分账卡片", icon: "clipboard" },
 	tip: { label: "AA 分摊卡片", icon: "clipboard" },
 	bill: { label: "账单分摊卡片", icon: "clipboard" },

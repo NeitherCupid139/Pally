@@ -1,25 +1,31 @@
-// FxCard —— 汇率换算卡：货币对 + 金额换算 + 参考汇率。
+// FxCard —— 汇率换算卡：上下双白卡 + 中央悬浮切换圆钮 + 货币徽章胶囊。
 //
 // 数据由调用方给（任务结果里的 ```fx 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 模型只写请求形状（货币对 + 金额），汇率数值由 CLI 取 ECB 参考汇率补全
-// （`apps/cli/src/fx.rs`），组件只排版，不做二次换算、不补汇率。
-//
-// 三档设计（画廊并排比对，`variant` 1 = 默认）：
-//   1 深色汇率牌：固定深色卡，换算结果做唯一读数，货币对缩成小字；
-//   2 兑换票：白色票面，源 / 目标两行夹一个圆形箭头，虚线接汇率；
-//   3 双栏：白色卡，结果占左栏、汇率与参考日占右栏，一条细竖线分隔。
+// （`apps/cli/src/fx.rs`）。组件默认按给定方向展示，点击中间圆钮可本地翻转
+// 兑换方向（附带顺滑旋转反馈）。
 
-import { Text, View, type TextStyle } from "nsh";
+import {
+	Text,
+	View,
+	createAnimatedValue,
+	effect,
+	reduceMotion,
+	signal,
+	type TextStyle,
+} from "nsh";
+import { Button } from "nsh/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "./motion";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type FxVariant = 1 | 2 | 3;
 
 export interface FxCardProps {
-	/** 源货币 ISO 代码（USD）。 */
+	/** 源货币 / 资产代码（如 USD、BTC）。 */
 	from: string;
-	/** 目标货币 ISO 代码（CNY）。 */
+	/** 目标货币 / 资产代码（如 CNY、HYPE）。 */
 	to: string;
 	/** 换算金额。 */
 	amount: number;
@@ -29,7 +35,15 @@ export interface FxCardProps {
 	rate: number;
 	/** 汇率日期（ECB 发布日；缺省不显示）。 */
 	date?: string;
-	/** 设计档：1 深色汇率牌（默认）/ 2 兑换票 / 3 双栏。 */
+	/** 上卡角标文案（默认「支付」）。 */
+	payLabel?: string;
+	/** 下卡角标文案（默认「获得」）。 */
+	receiveLabel?: string;
+	/** 上卡底部辅助说明（缺省自动展示换算汇率）。 */
+	fromSubtitle?: string;
+	/** 下卡底部辅助说明（缺省自动展示反向汇率或参考日期）。 */
+	toSubtitle?: string;
+	/** 兼容保留字段（统一采用双卡兑换样式）。 */
 	variant?: FxVariant;
 	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
@@ -37,245 +51,321 @@ export interface FxCardProps {
 	testID?: string;
 }
 
-const SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
-const DARK_SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
-const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
-const INK = "#18181b";
-const INK_FG = "#fafafa";
-const INK_MUTED = "rgba(250,250,250,0.55)";
-const INK_FAINT = "rgba(250,250,250,0.32)";
-const INK_LINE = "rgba(250,250,250,0.10)";
-
-const CODE: TextStyle = {
-	fontSize: 11,
-	lineHeight: 15,
-	fontWeight: "700",
-	letterSpacing: 1.2,
-};
+const CARD_SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.03), 0 2px 10px -2px rgba(0,0,0,0.04)";
 
 const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
 };
 
-/** 金额显示：整数去掉小数尾巴，小数留 2 位；超大数加千分位。 */
-function money(n: number): string {
-	const fixed = Number.isInteger(n) ? `${n}` : n.toFixed(2);
+interface CurrencyBadgeStyle {
+	bg: string;
+	fg: string;
+	symbol: string;
+}
+
+const CURRENCY_BADGES: Record<string, CurrencyBadgeStyle> = {
+	BTC: { bg: "#F7931A", fg: "#FFFFFF", symbol: "₿" },
+	ETH: { bg: "#627EEA", fg: "#FFFFFF", symbol: "Ξ" },
+	HYPE: { bg: "#0D2B26", fg: "#97FCE4", symbol: "∞" },
+	USDT: { bg: "#26A17B", fg: "#FFFFFF", symbol: "₮" },
+	USDC: { bg: "#2775CA", fg: "#FFFFFF", symbol: "$" },
+	SOL: { bg: "#141418", fg: "#14F195", symbol: "S" },
+	USD: { bg: "#16A34A", fg: "#FFFFFF", symbol: "$" },
+	CNY: { bg: "#E11D48", fg: "#FFFFFF", symbol: "¥" },
+	RMB: { bg: "#E11D48", fg: "#FFFFFF", symbol: "¥" },
+	EUR: { bg: "#2563EB", fg: "#FFFFFF", symbol: "€" },
+	GBP: { bg: "#7C3AED", fg: "#FFFFFF", symbol: "£" },
+	JPY: { bg: "#EA580C", fg: "#FFFFFF", symbol: "¥" },
+	HKD: { bg: "#0891B2", fg: "#FFFFFF", symbol: "$" },
+	KRW: { bg: "#4F46E5", fg: "#FFFFFF", symbol: "₩" },
+	SGD: { bg: "#059669", fg: "#FFFFFF", symbol: "$" },
+	AUD: { bg: "#0284C7", fg: "#FFFFFF", symbol: "$" },
+	CAD: { bg: "#DC2626", fg: "#FFFFFF", symbol: "$" },
+	CHF: { bg: "#DC2626", fg: "#FFFFFF", symbol: "₣" },
+	TWD: { bg: "#0D9488", fg: "#FFFFFF", symbol: "$" },
+};
+
+const FALLBACK_COLORS = [
+	"#2563EB",
+	"#16A34A",
+	"#EA580C",
+	"#7C3AED",
+	"#0891B2",
+	"#E11D48",
+];
+
+function badgeFor(code: string): CurrencyBadgeStyle {
+	const upper = code.trim().toUpperCase();
+	if (CURRENCY_BADGES[upper]) return CURRENCY_BADGES[upper];
+	let hash = 0;
+	for (let i = 0; i < upper.length; i++) hash = (hash * 31 + upper.charCodeAt(i)) | 0;
+	const bg = FALLBACK_COLORS[Math.abs(hash) % FALLBACK_COLORS.length]!;
+	return { bg, fg: "#FFFFFF", symbol: upper.slice(0, 1) || "$" };
+}
+
+/** 金额格式化：整数去尾零，小数保留合适精度并加千分位。 */
+function formatAmount(n: number): string {
+	if (!Number.isFinite(n)) return "0";
+	const abs = Math.abs(n);
+	let fixed: string;
+	if (Number.isInteger(n)) {
+		fixed = String(n);
+	} else if (abs < 1) {
+		fixed = n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+	} else if (abs < 1000) {
+		fixed = n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+		const parts = fixed.split(".");
+		if (parts[1] && parts[1].length === 1) fixed = `${parts[0]}.${parts[1]}0`;
+	} else {
+		fixed = n.toFixed(2);
+	}
 	const [int, dec] = fixed.split(".");
 	const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 	return dec ? `${grouped}.${dec}` : grouped;
 }
 
-/** 汇率显示：恒留 4 位有效小数（ECB 参考汇率就是 4 位）。 */
-function rateText(n: number): string {
-	return n.toFixed(4);
+/** 汇率显示：保留 4 位有效小数。 */
+function formatRate(n: number): string {
+	if (!Number.isFinite(n) || n <= 0) return "—";
+	return n >= 100 ? n.toFixed(2) : n.toFixed(4);
 }
 
-export function FxCard(props: FxCardProps) {
-	const variant = props.variant ?? 1;
-	const frame = widgetFrameStyle(props.size, props.width);
-	const accessibility = `汇率 ${props.from} 兑 ${props.to}，${money(props.amount)} 兑换 ${money(props.converted)}`;
-
-	if (variant === 2) {
-		return (
+/** 货币 / 资产胶囊（圆标 + 代码）。 */
+function CurrencyPill(props: { code: () => string }) {
+	const badge = () => badgeFor(props.code());
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 7,
+				height: 34,
+				paddingLeft: 5,
+				paddingRight: 12,
+				borderRadius: 999,
+				backgroundColor: T.defaultBg,
+				flexShrink: 0,
+			}}
+		>
 			<View
-				testID={props.testID ?? "fx-card"}
-				role="group"
-				accessibilityLabel={accessibility}
 				style={{
-					...frame,
-					padding: 24,
-					borderRadius: 24,
-					backgroundColor: T.surface,
-					boxShadow: SHADOW,
+					width: 24,
+					height: 24,
+					borderRadius: 12,
+					backgroundColor: badge().bg,
+					alignItems: "center",
+					justifyContent: "center",
 				}}
 			>
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
-						EXCHANGE
-					</Text>
-					<View style={{ flex: 1 }} />
-					<If when={!!props.date}>
-						<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted }}>{props.date}</Text>
-					</If>
-				</View>
+				<Text
+					style={{
+						fontSize: 13,
+						lineHeight: 15,
+						fontWeight: "700",
+						color: badge().fg,
+					}}
+				>
+					{badge().symbol}
+				</Text>
+			</View>
+			<Text
+				style={{
+					fontSize: 14,
+					lineHeight: 18,
+					fontWeight: "600",
+					letterSpacing: 0.2,
+					color: T.foreground,
+				}}
+			>
+				{props.code().toUpperCase()}
+			</Text>
+		</View>
+	);
+}
 
-				<View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingTop: 12 }}>
-					<Text style={{ ...CODE, color: T.muted }}>{props.from}</Text>
-					<Text style={{ ...NUM, fontSize: 22, lineHeight: 28, fontWeight: "600", color: T.muted }}>{money(props.amount)}</Text>
-				</View>
+/** 单侧兑换面卡（上卡 / 下卡共用同一套版式）。 */
+function SwapPane(props: {
+	label: string;
+	value: () => string;
+	subtitle: () => string;
+	code: () => string;
+	medium: boolean;
+}) {
+	return (
+		<View
+			style={{
+				flex: 1,
+				borderRadius: props.medium ? 26 : 24,
+				backgroundColor: T.surface,
+				boxShadow: CARD_SHADOW,
+				paddingHorizontal: props.medium ? 24 : 20,
+				paddingVertical: props.medium ? 18 : 16,
+				justifyContent: "space-between",
+			}}
+		>
+			<Text
+				style={{
+					fontSize: props.medium ? 14 : 13,
+					lineHeight: 18,
+					fontWeight: "500",
+					color: T.muted,
+				}}
+			>
+				{props.label}
+			</Text>
 
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
-					<View style={{ flex: 1, height: 1, backgroundColor: T.surfaceSeparator }} />
-					<View
-						style={{
-							width: 26,
-							height: 26,
-							borderRadius: 13,
-							backgroundColor: T.accentSoft,
-							alignItems: "center",
-							justifyContent: "center",
-						}}
-					>
-						<View style={{ transform: [{ rotate: "90deg" }] }}>
-							<Icons name="arrow-right" size={13} color={T.accentSoftFg} />
-						</View>
-					</View>
-					<View style={{ flex: 1, height: 1, backgroundColor: T.surfaceSeparator }} />
-				</View>
-
-				<View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-					<Text style={{ ...CODE, color: T.accentSoftFg }}>{props.to}</Text>
+			<View
+				style={{
+					flexDirection: "row",
+					alignItems: "flex-end",
+					justifyContent: "space-between",
+					gap: 12,
+				}}
+			>
+				<View style={{ flex: 1, minWidth: 0, gap: 4 }}>
 					<Text
 						style={{
 							...NUM,
-							fontSize: 30,
-							lineHeight: 36,
-							fontWeight: "700",
-							letterSpacing: -0.8,
+							fontSize: props.medium ? 36 : 30,
+							lineHeight: props.medium ? 40 : 34,
+							fontWeight: "600",
+							letterSpacing: -1.1,
 							color: T.foreground,
+							numberOfLines: 1,
 						}}
+						adjustsFontSizeToFit
 					>
-						{money(props.converted)}
+						{props.value()}
 					</Text>
-				</View>
-
-				<View style={{ borderTopWidth: 1, borderTopColor: T.separator, borderStyle: "dashed", marginTop: 16, marginBottom: 10 }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-					<Text style={{ fontFamily: MONO, fontSize: 10.5, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-						{`1 ${props.from} = ${rateText(props.rate)} ${props.to}`}
-					</Text>
-					<Text style={{ fontSize: 9.5, lineHeight: 14, color: T.muted }}>欧洲央行参考汇率</Text>
-				</View>
-			</View>
-		);
-	}
-
-	if (variant === 3) {
-		return (
-			<View
-				testID={props.testID ?? "fx-card"}
-				role="group"
-				accessibilityLabel={accessibility}
-				style={{
-					...frame,
-					padding: 24,
-					borderRadius: 24,
-					backgroundColor: T.surface,
-					boxShadow: SHADOW,
-				}}
-			>
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-					<Text style={{ ...CODE, fontSize: 10, color: T.muted }}>{props.from}</Text>
-					<Icons name="arrow-right" size={11} color={T.muted} />
-					<Text style={{ ...CODE, fontSize: 10, color: T.foreground }}>{props.to}</Text>
-				</View>
-
-				<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 16, paddingTop: 10 }}>
-					<View style={{ flex: 1, minWidth: 0 }}>
-						<Text
-							style={{
-								...NUM,
-								fontSize: 42,
-								lineHeight: 46,
-								fontWeight: "600",
-								letterSpacing: -2,
-								color: T.foreground,
-							}}
-							adjustsFontSizeToFit
-						>
-							{money(props.converted)}
-						</Text>
-						<Text style={{ fontSize: 11, lineHeight: 16, color: T.muted }}>
-							{`${money(props.amount)} ${props.from} · 按参考汇率折算`}
-						</Text>
-					</View>
-
-					<View
+					<Text
 						style={{
-							alignItems: "flex-end",
-							gap: 6,
-							paddingLeft: 14,
-							borderLeftWidth: 1,
-							borderLeftColor: T.surfaceSeparator,
-							flexShrink: 0,
+							...NUM,
+							fontSize: props.medium ? 13.5 : 12.5,
+							lineHeight: 17,
+							color: T.muted,
+							numberOfLines: 1,
 						}}
 					>
-						<View style={{ alignItems: "flex-end" }}>
-							<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted }}>1 {props.from}</Text>
-							<Text style={{ ...NUM, fontSize: 12.5, lineHeight: 17, fontWeight: "600", color: T.foreground }}>
-								{rateText(props.rate)}
-							</Text>
-						</View>
-						<If when={!!props.date}>
-							<View style={{ alignItems: "flex-end" }}>
-								<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted }}>参考日</Text>
-								<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 14, color: T.foreground }}>{props.date}</Text>
-							</View>
-						</If>
-					</View>
-				</View>
-
-				<View style={{ height: 1, marginTop: 16, marginBottom: 9, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-					<Icons name="globe" size={11} color={T.muted} />
-					<Text style={{ fontSize: 9.5, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-						欧洲央行参考汇率 · 数据仅做参考
+						{props.subtitle()}
 					</Text>
 				</View>
-			</View>
-		);
-	}
 
-	// 1 · 深色汇率牌
+				<CurrencyPill code={props.code} />
+			</View>
+		</View>
+	);
+}
+
+export function FxCard(props: FxCardProps) {
+	const medium = isMediumWidget(props.size);
+	const frame = widgetFrameStyle(props.size, props.width);
+	const swapped = signal(false);
+	const spin = createAnimatedValue(0);
+
+	effect(() => {
+		const target = swapped() ? 1 : 0;
+		if (reduceMotion()) {
+			spin.set(target);
+			return;
+		}
+		void spin.timing(target, { duration: TDuration.fast, easing: TEase.smoothOut });
+	});
+
+	const arrowRotate = spin.interpolate({
+		inputRange: [0, 1],
+		outputRange: ["180deg", "0deg"],
+	});
+
+	const topCode = () => (swapped() ? props.to : props.from);
+	const bottomCode = () => (swapped() ? props.from : props.to);
+	const topAmount = () => (swapped() ? props.converted : props.amount);
+	const bottomAmount = () => (swapped() ? props.amount : props.converted);
+	const activeRate = () =>
+		swapped() ? (props.rate > 0 ? 1 / props.rate : 0) : props.rate;
+
+	const topSubtitle = () => {
+		if (!swapped() && props.fromSubtitle) return props.fromSubtitle;
+		if (swapped() && props.toSubtitle) return props.toSubtitle;
+		return `1 ${topCode().toUpperCase()} = ${formatRate(activeRate())} ${bottomCode().toUpperCase()}`;
+	};
+
+	const bottomSubtitle = () => {
+		if (!swapped() && props.toSubtitle) return props.toSubtitle;
+		if (swapped() && props.fromSubtitle) return props.fromSubtitle;
+		if (props.date) return `参考汇率 · ${props.date}`;
+		const inv = activeRate() > 0 ? 1 / activeRate() : 0;
+		return `1 ${bottomCode().toUpperCase()} = ${formatRate(inv)} ${topCode().toUpperCase()}`;
+	};
+
+	const accessibility = () =>
+		`汇率 ${topCode()} 兑 ${bottomCode()}，${formatAmount(topAmount())} 兑换 ${formatAmount(bottomAmount())}`;
+
 	return (
 		<View
 			testID={props.testID ?? "fx-card"}
 			role="group"
-			accessibilityLabel={accessibility}
+			accessibilityLabel={accessibility()}
 			style={{
 				...frame,
-				padding: 24,
-				borderRadius: 24,
-				backgroundColor: INK,
-				boxShadow: DARK_SHADOW,
+				position: "relative",
+				flexDirection: "column",
+				gap: 6,
+				overflow: "visible",
 			}}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-				<Text style={{ ...CODE, color: INK_MUTED }}>{props.from}</Text>
-				<Icons name="arrow-right" size={11} color={INK_FAINT} />
-				<Text style={{ ...CODE, color: INK_FG }}>{props.to}</Text>
-				<View style={{ flex: 1 }} />
-				<If when={!!props.date}>
-					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: INK_FAINT }}>{props.date}</Text>
-				</If>
-			</View>
+			<SwapPane
+				label={props.payLabel ?? "支付"}
+				value={() => formatAmount(topAmount())}
+				subtitle={topSubtitle}
+				code={topCode}
+				medium={medium}
+			/>
 
-			<Text
+			<SwapPane
+				label={props.receiveLabel ?? "获得"}
+				value={() => formatAmount(bottomAmount())}
+				subtitle={bottomSubtitle}
+				code={bottomCode}
+				medium={medium}
+			/>
+
+			{/* 中央悬浮切换圆钮：压在两张白卡的 6pt 缝隙正中，点击翻转方向 */}
+			<View
 				style={{
-					...NUM,
-					fontSize: 44,
-					lineHeight: 50,
-					fontWeight: "600",
-					letterSpacing: -2,
-					color: INK_FG,
-					paddingTop: 12,
+					position: "absolute",
+					left: 0,
+					right: 0,
+					top: 0,
+					bottom: 0,
+					alignItems: "center",
+					justifyContent: "center",
+					pointerEvents: "box-none",
 				}}
-				adjustsFontSizeToFit
 			>
-				{money(props.converted)}
-			</Text>
-			<Text style={{ fontFamily: MONO, fontSize: 10.5, lineHeight: 15, color: INK_MUTED }}>
-				{`${money(props.amount)} ${props.from} → ${props.to}`}
-			</Text>
-
-			<View style={{ height: 1, marginTop: 20, marginBottom: 10, backgroundColor: INK_LINE }} />
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-				<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 15, color: INK_MUTED, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-					{`1 ${props.from} = ${rateText(props.rate)} ${props.to}`}
-				</Text>
-				<Text style={{ fontSize: 9, lineHeight: 13, color: INK_FAINT, numberOfLines: 1 }}>ECB</Text>
+				<Button
+					onPress={() => swapped.update((v) => !v)}
+					accessibilityLabel="翻转兑换方向"
+					style={{
+						width: 42,
+						height: 42,
+						borderRadius: 21,
+						backgroundColor: T.defaultBg,
+						borderWidth: 3,
+						borderColor: T.background,
+						alignItems: "center",
+						justifyContent: "center",
+						cursor: "pointer",
+						...MOTION_FEEDBACK,
+					}}
+					hoverStyle={{ backgroundColor: T.defaultHover }}
+					activeStyle={{ transform: [{ scale: 0.93 }] }}
+					focusStyle={{ boxShadow: FOCUS_RING }}
+				>
+					<View style={{ transform: [{ rotate: arrowRotate }] }}>
+						<Icons name="arrow-up" size={18} weight={2.2} color={T.foreground} />
+					</View>
+				</Button>
 			</View>
 		</View>
 	);

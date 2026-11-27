@@ -959,10 +959,22 @@ pub mod entitlement {
             assert_eq!(weekly_pool_for(&pro), weekly_pool_for(&free) * 20);
 
             assert_eq!(remaining_percent(0, FREE_WEEKLY_TOKEN_POOL), 100);
-            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL / 4, FREE_WEEKLY_TOKEN_POOL), 75);
-            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL - 1, FREE_WEEKLY_TOKEN_POOL), 1);
-            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL, FREE_WEEKLY_TOKEN_POOL), 0);
-            assert_eq!(remaining_percent(FREE_WEEKLY_TOKEN_POOL + 999, FREE_WEEKLY_TOKEN_POOL), 0);
+            assert_eq!(
+                remaining_percent(FREE_WEEKLY_TOKEN_POOL / 4, FREE_WEEKLY_TOKEN_POOL),
+                75
+            );
+            assert_eq!(
+                remaining_percent(FREE_WEEKLY_TOKEN_POOL - 1, FREE_WEEKLY_TOKEN_POOL),
+                1
+            );
+            assert_eq!(
+                remaining_percent(FREE_WEEKLY_TOKEN_POOL, FREE_WEEKLY_TOKEN_POOL),
+                0
+            );
+            assert_eq!(
+                remaining_percent(FREE_WEEKLY_TOKEN_POOL + 999, FREE_WEEKLY_TOKEN_POOL),
+                0
+            );
 
             let (start, reset) = current_week_bounds(1_764_200_000_000);
             assert_eq!(reset - start, WEEK_MS);

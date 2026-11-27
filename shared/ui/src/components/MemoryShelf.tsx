@@ -15,6 +15,7 @@ import {
 import { Button } from "nsh/base"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import JournalBook, { journalBookSize } from "./JournalBook"
+import { t } from "../i18n"
 
 export type MemoryBookKind = "memory" | "soul"
 
@@ -115,7 +116,7 @@ function MemoryCoverFace(props: { countLabel: string; scale?: number }) {
           ARCHIVE 01
         </Text>
         <Text style={{ fontSize: Math.round(12.5 * s), fontWeight: "600", letterSpacing: 0.2, color: "#1C1B19" }}>
-          长期记忆
+          {t("mem.longTermTitle")}
         </Text>
         <View style={{ width: Math.round(22 * s), height: 1, backgroundColor: "rgba(0,0,0,0.16)" }} />
         <Text style={{ fontSize: Math.round(8 * s), color: "rgba(0,0,0,0.45)" }}>
@@ -188,7 +189,7 @@ function SoulCoverFace(props: { countLabel: string; scale?: number }) {
             ARCHIVE 02
           </Text>
           <Text style={{ fontSize: Math.round(13 * s), fontWeight: "600", letterSpacing: 0.3, color: "#F5F2EC" }}>
-            人格底稿
+            {t("mem.soulTitle")}
           </Text>
           <View
             style={{
@@ -472,10 +473,10 @@ export function MemoryBookshelf(props: {
     >
       <View style={{ alignItems: "center", gap: 3 }}>
         <Text style={{ fontSize: 14.5, fontWeight: "600", letterSpacing: -0.2, color: "#18181B" }}>
-          {`${props.botName()}的记忆`}
+          {t("mem.shelfHeading", { name: props.botName() })}
         </Text>
         <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.44)" }}>
-          选择一本书翻开
+          {t("mem.shelfSub")}
         </Text>
       </View>
 
@@ -490,33 +491,33 @@ export function MemoryBookshelf(props: {
         <JournalBook
           variant="stripe"
           width={bookSize().width}
-          title="长期记忆"
+          title={t("mem.longTermTitle")}
           subtitle="VOL. 01"
           washiLabel="MEMORY"
-          footer={props.memoryLoading() ? "…" : `${props.memoryCount()} 条`}
+          footer={props.memoryLoading() ? "…" : t("mem.countShort", { count: props.memoryCount() })}
           color="#F4C95D"
           paperColor="#FAF8F4"
           backColor="#D9D2C4"
           textColor="#18181B"
           bandColor="#3B6688"
           ribbonColor="#C85A47"
-          accessibilityLabel="打开长期记忆"
+          accessibilityLabel={t("mem.openLongTerm")}
           onPress={() => props.onSelect("memory")}
         />
 
         <JournalBook
           variant="simple"
           width={bookSize().width}
-          title="人格底稿"
+          title={t("mem.soulTitle")}
           subtitle="VOL. 02"
-          footer={props.soulLoading() ? "…" : props.soulChars() > 0 ? `${props.soulChars()} 字` : "空白"}
+          footer={props.soulLoading() ? "…" : props.soulChars() > 0 ? t("mem.charCount", { count: props.soulChars() }) : t("mem.blank")}
           color="#528A8A"
           backColor="#3C6868"
           textColor="#FFFFFF"
           bandColor="#C28448"
           ribbonColor="#E6B24C"
           dark
-          accessibilityLabel="打开人格底稿"
+          accessibilityLabel={t("mem.openSoul")}
           onPress={() => props.onSelect("soul")}
         />
       </View>
@@ -525,7 +526,7 @@ export function MemoryBookshelf(props: {
       <View style={{ width: "100%", maxWidth: 348, flexDirection: "row", gap: 10 }}>
         <Button
           onPress={() => props.onSelect("memory")}
-          accessibilityLabel="查看长期记忆摘要"
+          accessibilityLabel={t("mem.viewLongTerm")}
           style={{
             flex: 1,
             minWidth: 0,
@@ -544,19 +545,19 @@ export function MemoryBookshelf(props: {
           activeStyle={{ transform: [{ scale: 0.985 }] }}
         >
           <View style={{ width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#18181B" }}>长期记忆</Text>
+            <Text style={{ fontSize: 12, fontWeight: "600", color: "#18181B" }}>{t("mem.longTermTitle")}</Text>
             <Text style={{ fontSize: 10, color: "rgba(0,0,0,0.42)" }}>
-              {props.memoryLoading() ? "…" : `${props.memoryCount()} 条`}
+              {props.memoryLoading() ? "…" : t("mem.countShort", { count: props.memoryCount() })}
             </Text>
           </View>
           <Text style={{ numberOfLines: 2, fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.52)" }}>
-            {props.latestPreview() || "暂无记录，点开写下第一条"}
+            {props.latestPreview() || t("mem.latestEmpty")}
           </Text>
         </Button>
 
         <Button
           onPress={() => props.onSelect("soul")}
-          accessibilityLabel="查看人格底稿摘要"
+          accessibilityLabel={t("mem.viewSoul")}
           style={{
             flex: 1,
             minWidth: 0,
@@ -575,13 +576,13 @@ export function MemoryBookshelf(props: {
           activeStyle={{ transform: [{ scale: 0.985 }] }}
         >
           <View style={{ width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#18181B" }}>人格底稿</Text>
+            <Text style={{ fontSize: 12, fontWeight: "600", color: "#18181B" }}>{t("mem.soulTitle")}</Text>
             <Text style={{ fontSize: 10, color: "rgba(0,0,0,0.42)" }}>
-              {props.soulLoading() ? "…" : props.soulChars() > 0 ? `${props.soulChars()} 字` : "空白"}
+              {props.soulLoading() ? "…" : props.soulChars() > 0 ? t("mem.charCount", { count: props.soulChars() }) : t("mem.blank")}
             </Text>
           </View>
           <Text style={{ numberOfLines: 2, fontSize: 10.5, lineHeight: 15, color: "rgba(0,0,0,0.52)" }}>
-            {props.soulPreview() || "写下说话口吻与做事原则"}
+            {props.soulPreview() || t("mem.soulPreviewEmpty")}
           </Text>
         </Button>
       </View>

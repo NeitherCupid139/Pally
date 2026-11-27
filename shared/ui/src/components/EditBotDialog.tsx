@@ -10,6 +10,7 @@ import type { Bot, FaceId, Look } from "../data"
 import { DEFAULT_LOOK, normalizeLook } from "../data"
 import FacePicker from "./FacePicker"
 import WorkspacePicker from "./WorkspacePicker"
+import { t } from "../i18n"
 
 export default function EditBotDialog(props: {
   bot: () => Bot
@@ -87,14 +88,14 @@ export default function EditBotDialog(props: {
         >
           <View style={{ flexShrink: 1 }}>
             <Text style={{ fontSize: 21, fontWeight: "600", letterSpacing: -0.4 }}>
-              编辑助理
+              {t("editBot.title")}
             </Text>
             <Text style={{ marginTop: 2, fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
-              修改头像、名称、职责描述、安全权限与项目文件夹
+              {t("editBot.subtitle")}
             </Text>
           </View>
           <View style={{ marginRight: -6 }}>
-            <CloseButton label="关闭" onPress={props.onClose} />
+            <CloseButton label={t("common.close")} onPress={props.onClose} />
           </View>
         </View>
 
@@ -104,27 +105,27 @@ export default function EditBotDialog(props: {
         </View>
 
         <View style={{ marginTop: 18, gap: 6 }}>
-          <FieldLabel>名字</FieldLabel>
+          <FieldLabel>{t("newBot.nameLabel")}</FieldLabel>
           <KitInput
             value={() => name()}
             onChange={(next) => name.set(next)}
-            placeholder="例如：Alex"
+            placeholder={t("newBot.namePlaceholder")}
           />
         </View>
 
         <View style={{ marginTop: 14, gap: 6 }}>
-          <FieldLabel>它要做什么？</FieldLabel>
+          <FieldLabel>{t("newBot.descLabel")}</FieldLabel>
           <KitInput
             multiline
             value={() => desc()}
             onChange={(next) => desc.set(next)}
-            placeholder="用一两句话描述这份工作"
+            placeholder={t("newBot.descPlaceholder")}
           />
         </View>
 
         {/* 权限与安全模式 */}
         <View style={{ marginTop: 16, gap: 6 }}>
-          <FieldLabel>权限与安全</FieldLabel>
+          <FieldLabel>{t("editBot.permissionsLabel")}</FieldLabel>
           <View
             style={{
               flexDirection: "row",
@@ -145,16 +146,16 @@ export default function EditBotDialog(props: {
             />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text style={{ fontSize: 14, fontWeight: "600", color: T.foreground }}>
-                安全审批模式
+                {t("editBot.safeModeTitle")}
               </Text>
               <Text style={{ fontSize: 12, color: T.muted, numberOfLines: 2 }}>
                 {props.safeMode()
-                  ? "已开启：高风险操作前会向你请求确认"
-                  : "已关闭：所有工具与命令权限直接放行"}
+                  ? t("editBot.safeModeOnDesc")
+                  : t("editBot.safeModeOffDesc")}
               </Text>
             </View>
             <StyledButton
-              label={() => (props.safeMode() ? "已开启" : "已关闭")}
+              label={() => (props.safeMode() ? t("editBot.safeModeOn") : t("editBot.safeModeOff"))}
               variant={props.safeMode() ? 0 : 2}
               size="sm"
               disabled={props.safeModePending}
@@ -165,7 +166,7 @@ export default function EditBotDialog(props: {
 
         {/* 项目文件夹 */}
         <View style={{ marginTop: 16, gap: 6 }}>
-          <FieldLabel>项目文件夹</FieldLabel>
+          <FieldLabel>{t("editBot.workspaceLabel")}</FieldLabel>
           <WorkspacePicker botId={() => props.bot().id} active={props.open} />
         </View>
 
@@ -178,9 +179,9 @@ export default function EditBotDialog(props: {
             gap: 10,
           }}
         >
-          <StyledButton label="取消" variant={4} size="lg" onPress={props.onClose} />
+          <StyledButton label={t("common.cancel")} variant={4} size="lg" onPress={props.onClose} />
           <StyledButton
-            label="保存修改"
+            label={t("editBot.save")}
             variant={0}
             size="lg"
             disabled={() => !ok()}

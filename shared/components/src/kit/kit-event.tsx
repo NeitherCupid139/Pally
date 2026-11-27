@@ -1,29 +1,10 @@
-// EventCard —— 活动卡：淡色地图头 + 日期牌 + 参会者手风琴 + 加入 / 拒绝
-//（transitions.dev「Event Card With Attendees」的 NSH 复刻）。
+// EventCard —— 活动卡：淡色地图头 + 日期牌 + 参会者头像悬停 + 加入 / 拒绝
+//（transitions.dev「Event Card With Attendees」的 NSH 复刻与双尺寸精修）。
 //
-// 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状
-// 决定的适配（与 `kit-stock.tsx` / `kit-focus.tsx` 同一条路径）：
-// 1. 没有 SVG / DOM 动画：地图头改成 `<Canvas>` 静态自绘（地面 / 绿地 / 水 / 道路
-//    + 黄色路线），整层 `opacity: .5` 做淡出；限位针仍是 View（红点 + 光晕 + 白环）。
-// 2. 手风琴的高度动画在 NSH 里没有 `grid-template-rows: 0fr → 1fr`：用面板
-//    `height` 切换 + `LayoutAnimation.configureNext`（250ms，宿面具名 easeInEaseOut，
-//    这是与原曲线唯一的差异，同 C-74 / C-75 先例）；面板内容的 opacity 用动画值，
-//    blur 用「清晰层 + 静态模糊层反向淡入」近似。
-// 3. 头像组悬停：每位头像的位移 / 缩放写进 `transform` 过渡，入场 / 退场两条
-//    曲线按 `.t-avatar` 的动态 timing 切换（in cubic-bezier(.22,1,.36,1) /
-//    out cubic-bezier(.34,3.85,.64,1)），减少动态时不做变换。
-// 4. Decline → Declined 保留「共同前后缀不动、只形变中间段」的做法：前缀 / 后缀
-//    原地不动，中间段交叉淡化，宽度由 LayoutAnimation 补间（240ms）。
-// 5. `--stage-*` 映射到 Pally 令牌（`EV_STAGE`）；日期红 / 地图配色是组件自身的
-//    插图色（`EV_DATE_RED` / `MAP_*`），不随主题变。
-// 6. 按钮按压沿用 NSH 原生按压态（`activeStyle`），缩放 .99 / 150ms。
-//
-// 原 CSS 的 `@motion` 契约（数值逐条落地在 `EV_MOTION` / `EV_EASE`）：
-//  [Attendees expand] 250ms / cubic-bezier(.22,1,.36,1) / chevron 250ms
+// 动效契约（数值逐条落地在 `EV_MOTION` / `EV_EASE`）：
 //  [Decline] 形变 180ms / 宽度 240ms / blur 2px / 颜色 150ms
 //  [Avatar hover] lift -4px / 320ms / scale 1.05 / falloff .45
 //  [Join call label] 150ms ease-in-out / 4px / blur 2px
-//  [Directions hover] 350ms in / 350ms out / shift 2px / spread 8deg
 //  [Button press] 150ms / cubic-bezier(.22,1,.36,1) / scale .99
 
 import {
@@ -40,7 +21,7 @@ import {
 	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
-import { DemoBlock, T } from "./kit";
+import { T } from "./kit";
 import { Icons } from "../Icons";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
@@ -51,7 +32,7 @@ import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-wi
 type EventBezier = [number, number, number, number];
 
 export const EV_EASE = {
-	/** --acc-ease / --text-morph-ease / --ease-smooth-out / --avatar-ease-in */
+	/** --text-morph-ease / --ease-smooth-out / --avatar-ease-in */
 	smoothOut: [0.22, 1, 0.36, 1] as EventBezier,
 	/** --avatar-ease-out（回弹的超调曲线） */
 	avatarOut: [0.34, 3.85, 0.64, 1] as EventBezier,
@@ -60,10 +41,6 @@ export const EV_EASE = {
 } as const;
 
 export const EV_MOTION = {
-	accExpand: 250,
-	accCollapse: 250,
-	accChevron: 250,
-	accEase: EV_EASE.smoothOut,
 	morphDur: 180,
 	morphResizeDur: 240,
 	morphBlur: 2,
@@ -79,11 +56,6 @@ export const EV_MOTION = {
 	textSwapY: 4,
 	textSwapBlur: 2,
 	textSwapEase: EV_EASE.easeInOut,
-	learnShift: 2,
-	learnSpread: 8,
-	learnIn: 350,
-	learnOut: 350,
-	learnEase: EV_EASE.smoothOut,
 	pressScale: 0.99,
 	pressDur: 150,
 	pressEase: EV_EASE.smoothOut,
@@ -116,8 +88,8 @@ export const EV_DATE_RED = "#EC4A4A";
 const EV_CARD_SHADOW =
 	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
 const EV_MATERIAL_SHADOW =
-	"0 4px 42px rgba(0,0,0,0.06), 0 2px 6px rgba(0,0,0,0.05), 0 0 0 1px rgba(0,0,0,0.06)";
-const EV_CTA_SHADOW = "0 1px 2px 0 rgba(0,0,0,0.2)";
+	"0 4px 20px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.05)";
+const EV_CTA_SHADOW = "0 1px 2px 0 rgba(0,0,0,0.18)";
 
 const EV_CARD: ViewStyle = {
 	width: 300,
@@ -127,7 +99,6 @@ const EV_CARD: ViewStyle = {
 	boxShadow: EV_CARD_SHADOW,
 	overflow: "hidden",
 };
-const EV_BODY: ViewStyle = { position: "relative", paddingHorizontal: 24, paddingBottom: 24 };
 
 /** `#rrggbb` + alpha。 */
 function alpha(hex: string, a: number): string {
@@ -137,10 +108,8 @@ function alpha(hex: string, a: number): string {
 	return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-const EV_DIVIDER = `linear-gradient(90deg, transparent, ${alpha(EV_STAGE.border, 0.7)} 20%, ${alpha(EV_STAGE.border, 0.7)} 80%, transparent)`;
-
 // ---------------------------------------------------------------------------
-// 地图头：300 × 104 的静态插图（淡出 .5）
+// 地图头：300 × 104 的极简淡色地图底纹（无多余路线，底部柔和淡入卡面）
 // ---------------------------------------------------------------------------
 
 const MAP_W = 300;
@@ -184,7 +153,7 @@ function drawMap(cx: CanvasRenderingContext2D) {
 	cx.closePath();
 	cx.fill();
 
-	// 道路
+	// 道路网
 	cx.strokeStyle = "#ffffff";
 	cx.lineCap = "round";
 	mapLine(cx, -10, 20, 310, 20, 4);
@@ -194,11 +163,7 @@ function drawMap(cx: CanvasRenderingContext2D) {
 	mapLine(cx, -10, 64, 310, 64, 3);
 	mapLine(cx, 178, 20, 178, 64, 2.5);
 	mapLine(cx, 80, 64, 80, 114, 2.5);
-	mapLine(cx, -10, 92, 310, 34, 7);
-
-	// 路线
-	cx.strokeStyle = "#f2cf78";
-	mapLine(cx, -10, 96, 310, 38, 2);
+	mapLine(cx, -10, 92, 310, 34, 6);
 }
 
 // ---------------------------------------------------------------------------
@@ -345,62 +310,6 @@ function MorphText(props: { text: () => string; style: TextStyle; still: () => b
 }
 
 // ---------------------------------------------------------------------------
-// Directions 的 V 形箭头：悬停时外移 2px、两臂各张开 8°
-// ---------------------------------------------------------------------------
-
-function LearnChevron(props: { color: string; hovered: () => boolean; still: () => boolean }) {
-	const arm: ViewStyle = {
-		position: "absolute",
-		width: 6,
-		height: 1.5,
-		borderRadius: 1,
-		backgroundColor: props.color,
-		...(props.still()
-			? {}
-			: {
-					transitionProperty: "transform",
-					transitionDuration: EV_MOTION.learnOut,
-					transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-				}),
-	};
-	return (
-		<View
-			style={{
-				width: 16,
-				height: 16,
-				transform: [{ translateX: props.hovered() ? EV_MOTION.learnShift : 0 }],
-				...(props.still()
-					? {}
-					: {
-							transitionProperty: "transform",
-							transitionDuration: EV_MOTION.learnOut,
-							transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-						}),
-			}}
-		>
-			<View
-				style={{
-					...arm,
-					left: 5,
-					top: 5.1,
-					transformOrigin: "100% 50%",
-					transform: [{ rotate: `${45 + (props.hovered() ? EV_MOTION.learnSpread : 0)}deg` }],
-				}}
-			/>
-			<View
-				style={{
-					...arm,
-					left: 5,
-					top: 9.4,
-					transformOrigin: "0% 50%",
-					transform: [{ rotate: `${-45 - (props.hovered() ? EV_MOTION.learnSpread : 0)}deg` }],
-				}}
-			/>
-		</View>
-	);
-}
-
-// ---------------------------------------------------------------------------
 // 卡片
 // ---------------------------------------------------------------------------
 
@@ -426,11 +335,13 @@ export interface EventCardProps {
 	time?: string;
 	place?: string;
 	attendees?: EventAttendee[];
+	/** 保留兼容字段（卡片内不再显示多余的路线入口）。 */
 	directionsLabel?: string;
 	joinLabel?: string;
 	connectingLabel?: string;
 	declineLabel?: string;
 	declinedLabel?: string;
+	/** 保留兼容字段。 */
 	onDirections?: () => void;
 	onJoin?: () => void;
 	onDeclineChange?: (declined: boolean) => void;
@@ -444,8 +355,6 @@ export function EventCard(props: EventCardProps) {
 	const attendees = props.attendees ?? DEFAULT_ATTENDEES;
 	const still = () => reduceMotion();
 
-	const peopleOpen = signal(false);
-	const peopleP = createAnimatedValue(0);
 	const active = signal<number | null>(null);
 	const phase = signal<"in" | "out">("in");
 
@@ -453,7 +362,6 @@ export function EventCard(props: EventCardProps) {
 	const joinText = signal(props.joinLabel ?? "加入通话");
 	const declined = signal(false);
 
-	const learnHover = signal(false);
 	let joinTimer: any;
 	let joinFreeTimer: any;
 
@@ -462,24 +370,6 @@ export function EventCard(props: EventCardProps) {
 		clearTimeout(joinFreeTimer);
 	});
 
-	const togglePeople = () => {
-		const next = !peopleOpen();
-		if (!still()) {
-			LayoutAnimation.configureNext({
-				duration: next ? EV_MOTION.accExpand : EV_MOTION.accCollapse,
-				update: { type: "easeInEaseOut" },
-			});
-		}
-		peopleOpen.set(next);
-		if (still()) peopleP.set(next ? 1 : 0);
-		else {
-			void peopleP.timing(next ? 1 : 0, {
-				duration: next ? EV_MOTION.accExpand : EV_MOTION.accCollapse,
-				easing: EV_MOTION.accEase,
-			});
-		}
-	};
-
 	const shiftOf = (i: number) => {
 		const a = active();
 		if (a == null || still()) return 0;
@@ -487,7 +377,7 @@ export function EventCard(props: EventCardProps) {
 	};
 	const scaleOf = (i: number) => (active() === i && !still() ? EV_MOTION.avatarScale : 1);
 
-	const avatar = (person: EventAttendee, i: number, hoverable: boolean) => (
+	const avatar = (person: EventAttendee, i: number, hoverable: boolean, size = 28) => (
 		<View
 			role="image"
 			accessibilityLabel={person.name}
@@ -501,15 +391,15 @@ export function EventCard(props: EventCardProps) {
 			}
 			style={{
 				position: "relative",
-				width: 28,
-				height: 28,
-				borderRadius: 14,
+				width: size,
+				height: size,
+				borderRadius: size / 2,
 				marginLeft: i === 0 ? 0 : -6,
 				zIndex: active() === i ? 2 : undefined,
 				alignItems: "center",
 				justifyContent: "center",
-				backgroundColor: alpha(person.bg, 0.7),
-				boxShadow: `0 0 0 2px ${EV_STAGE.surface}, inset 0 0 0 1px rgba(0,0,0,0.02)`,
+				backgroundColor: alpha(person.bg, 0.85),
+				boxShadow: `0 0 0 2px ${EV_STAGE.surface}, inset 0 0 0 1px rgba(0,0,0,0.03)`,
 				...(still()
 					? {}
 					: {
@@ -523,14 +413,14 @@ export function EventCard(props: EventCardProps) {
 						}),
 			}}
 		>
-			<Text style={{ fontSize: 11, fontWeight: "500", lineHeight: 12, color: person.fg }}>
+			<Text style={{ fontSize: size <= 24 ? 10 : 11, fontWeight: "600", lineHeight: 12, color: person.fg }}>
 				{person.initials}
 			</Text>
 		</View>
 	);
 
 	const peopleRow = (hoverable: boolean) => (
-		<View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, paddingBottom: 4 }}>
+		<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
 			<View
 				onMouseLeave={
 					hoverable
@@ -544,18 +434,22 @@ export function EventCard(props: EventCardProps) {
 			>
 				{attendees.map((person, i) => avatar(person, i, hoverable))}
 			</View>
-			<Text
-				style={{
-					numberOfLines: 1,
-					flex: 1,
-					minWidth: 0,
-					fontSize: 12,
-					lineHeight: 16,
-					color: EV_STAGE.muted,
-				}}
-			>
-				{`${attendees[0]?.name.split(" ")[0] ?? ""}、${attendees[1]?.name.split(" ")[0] ?? ""} 等 ${attendees.length} 人`}
-			</Text>
+			<If when={attendees.length > 0}>
+				<Text
+					style={{
+						numberOfLines: 1,
+						flex: 1,
+						minWidth: 0,
+						fontSize: 12,
+						lineHeight: 16,
+						color: EV_STAGE.muted,
+					}}
+				>
+					{attendees.length >= 2
+						? `${attendees[0]!.name.split(" ")[0]}、${attendees[1]!.name.split(" ")[0]} 等 ${attendees.length} 人`
+						: `${attendees[0]!.name}`}
+				</Text>
+			</If>
 		</View>
 	);
 
@@ -578,24 +472,37 @@ export function EventCard(props: EventCardProps) {
 		props.onDeclineChange?.(next);
 	};
 
+	const bannerHeight = medium ? 104 : 68;
 	const mapBanner = (
-		<View style={{ position: "relative", height: medium ? 96 : 62, overflow: "hidden" }} accessibilityElementsHidden>
-			<View style={{ opacity: 0.5 }}>
+		<View style={{ position: "relative", height: bannerHeight, overflow: "hidden" }} accessibilityElementsHidden>
+			<View style={{ opacity: 0.52 }}>
 				<Canvas
-					style={{ width: "100%", height: medium ? 96 : 62 }}
+					style={{ width: "100%", height: bannerHeight }}
 					draw={(cx, box) => {
 						cx.save();
-						cx.scale(box.width / MAP_W, (medium ? 96 : 62) / MAP_H);
+						cx.scale(box.width / MAP_W, bannerHeight / MAP_H);
 						drawMap(cx);
 						cx.restore();
 					}}
 				/>
 			</View>
+			{/* 底边柔和淡入卡面，消除硬切缝 */}
 			<View
 				style={{
 					position: "absolute",
-					left: "50%",
-					top: "42%",
+					left: 0,
+					right: 0,
+					bottom: 0,
+					height: 24,
+					backgroundImage: `linear-gradient(to bottom, transparent, ${EV_STAGE.surface})`,
+					pointerEvents: "none",
+				}}
+			/>
+			<View
+				style={{
+					position: "absolute",
+					left: "56%",
+					top: "44%",
 					width: 12,
 					height: 12,
 					marginLeft: -6,
@@ -633,22 +540,26 @@ export function EventCard(props: EventCardProps) {
 		<View
 			accessibilityLabel={`${props.date ?? 14} 日，${props.day ?? "周四"}`}
 			style={{
-				marginTop: medium ? -24 : -20,
-				width: medium ? 48 : 42,
-				height: medium ? 48 : 42,
-				borderRadius: 11,
+				marginTop: medium ? -26 : -24,
+				width: medium ? 48 : 44,
+				height: medium ? 48 : 44,
+				borderRadius: 12,
 				backgroundColor: EV_STAGE.surface,
 				boxShadow: EV_MATERIAL_SHADOW,
 				alignItems: "center",
 				justifyContent: "center",
+				flexShrink: 0,
 			}}
 		>
-			<Text style={{ fontSize: 10.5, lineHeight: 13, color: EV_DATE_RED }}>{props.day ?? "周四"}</Text>
+			<Text style={{ fontSize: 10.5, fontWeight: "600", lineHeight: 13, color: EV_DATE_RED }}>
+				{props.day ?? "周四"}
+			</Text>
 			<Text
 				style={{
 					fontSize: medium ? 22 : 19,
-					lineHeight: medium ? 26 : 22,
-					marginTop: -2,
+					fontWeight: "600",
+					lineHeight: medium ? 25 : 22,
+					marginTop: -1,
 					color: EV_STAGE.fg,
 					fontVariant: ["tabular-nums"],
 				}}
@@ -659,15 +570,15 @@ export function EventCard(props: EventCardProps) {
 	);
 
 	const metaBlock = (
-		<View style={{ marginTop: medium ? 8 : 6, flexDirection: "column", gap: 3 }}>
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-				<Icons name="clock" size={14} color={EV_STAGE.muted} />
+		<View style={{ marginTop: medium ? 10 : 8, flexDirection: "column", gap: 5 }}>
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+				<Icons name="clock" size={13.5} color={EV_STAGE.muted} />
 				<Text
 					style={{
 						numberOfLines: 1,
 						flex: 1,
 						minWidth: 0,
-						fontSize: 12,
+						fontSize: 12.5,
 						lineHeight: 17,
 						color: EV_STAGE.muted,
 					}}
@@ -675,62 +586,35 @@ export function EventCard(props: EventCardProps) {
 					{props.time ?? "14:00 – 15:00 · Google Meet"}
 				</Text>
 			</View>
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-				<Icons name="map-pin" size={14} color={EV_STAGE.muted} />
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+				<Icons name="map-pin" size={13.5} color={EV_STAGE.muted} />
 				<Text
 					style={{
 						numberOfLines: 1,
 						flex: 1,
 						minWidth: 0,
-						fontSize: 12,
+						fontSize: 12.5,
 						lineHeight: 17,
 						color: EV_STAGE.muted,
 					}}
 				>
 					{props.place ?? "市场街 210 号 4 号工作室"}
 				</Text>
-				<View
-					role="button"
-					accessibilityLabel={props.directionsLabel ?? "路线"}
-					onPress={() => props.onDirections?.()}
-					onMouseEnter={() => learnHover.set(true)}
-					onMouseLeave={() => learnHover.set(false)}
-					style={{
-						flexShrink: 0,
-						flexDirection: "row",
-						alignItems: "center",
-						gap: 2,
-						paddingVertical: 1,
-						cursor: "pointer",
-					}}
-				>
-					<Text
-						style={{
-							fontSize: 12,
-							lineHeight: 17,
-							fontWeight: "500",
-							color: EV_STAGE.accent,
-						}}
-					>
-						{props.directionsLabel ?? "路线"}
-					</Text>
-					<LearnChevron color={EV_STAGE.accent} hovered={learnHover} still={still} />
-				</View>
 			</View>
 		</View>
 	);
 
 	const actionsRow = (
-		<View style={{ flexDirection: "row", gap: 8, marginTop: medium ? 0 : 8 }}>
+		<View style={{ flexDirection: "row", gap: 8 }}>
 			<Button
 				onPress={startJoin}
 				accessibilityLabel={joinText()}
 				style={{
 					flex: 1,
 					minWidth: 0,
-					height: medium ? 36 : 32,
-					borderRadius: 40,
-					paddingHorizontal: 12,
+					height: 36,
+					borderRadius: 999,
+					paddingHorizontal: 14,
 					flexDirection: "row",
 					alignItems: "center",
 					justifyContent: "center",
@@ -748,12 +632,12 @@ export function EventCard(props: EventCardProps) {
 				hoverStyle={{ backgroundColor: T.accentHover }}
 				activeStyle={{ transform: [{ scale: still() ? 1 : EV_MOTION.pressScale }] }}
 			>
-				<Icons name="play" size={14} color={EV_STAGE.onAccent} />
+				<Icons name="play" size={13.5} color={EV_STAGE.onAccent} />
 				<EventSwapText
 					text={joinText}
 					still={still}
 					style={{
-						fontSize: 12.5,
+						fontSize: 13,
 						lineHeight: 18,
 						fontWeight: "500",
 						color: EV_STAGE.onAccent,
@@ -766,9 +650,9 @@ export function EventCard(props: EventCardProps) {
 				accessibilityLabel={declined() ? "已拒绝，点击撤销" : "拒绝"}
 				style={{
 					flexShrink: 0,
-					height: medium ? 36 : 32,
-					borderRadius: 40,
-					paddingHorizontal: 12,
+					height: 36,
+					borderRadius: 999,
+					paddingHorizontal: 14,
 					flexDirection: "row",
 					alignItems: "center",
 					justifyContent: "center",
@@ -790,7 +674,7 @@ export function EventCard(props: EventCardProps) {
 					text={() => (declined() ? props.declinedLabel ?? "已拒绝" : props.declineLabel ?? "拒绝")}
 					still={still}
 					style={{
-						fontSize: 12.5,
+						fontSize: 13,
 						lineHeight: 18,
 						fontWeight: "500",
 						color: declined() ? T.dangerSoftFg : EV_STAGE.fg,
@@ -813,16 +697,44 @@ export function EventCard(props: EventCardProps) {
 			<If
 				when={medium}
 				else={
-					<View style={{ flex: 1, justifyContent: "space-between" }}>
-						<View>
-							{mapBanner}
-							<View style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
-								{datePlate}
+					<View style={{ flex: 1, flexDirection: "column" }}>
+						{mapBanner}
+						<View
+							style={{
+								flex: 1,
+								paddingHorizontal: 18,
+								paddingBottom: 16,
+								justifyContent: "space-between",
+							}}
+						>
+							<View>
+								{/* 顶行：左侧日期牌浮于地图底缘，右侧紧凑叠放参会者头像 */}
+								<View
+									style={{
+										flexDirection: "row",
+										alignItems: "flex-end",
+										justifyContent: "space-between",
+										gap: 10,
+									}}
+								>
+									{datePlate}
+									<If when={attendees.length > 0}>
+										<View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingBottom: 2 }}>
+											<View style={{ flexDirection: "row" }}>
+												{attendees.slice(0, 3).map((person, i) => avatar(person, i, false, 24))}
+											</View>
+											<Text style={{ fontSize: 11.5, lineHeight: 15, color: EV_STAGE.muted, fontVariant: ["tabular-nums"] }}>
+												{`${attendees.length} 人`}
+											</Text>
+										</View>
+									</If>
+								</View>
+
 								<Text
 									style={{
-										marginTop: 8,
-										fontSize: 20,
-										lineHeight: 25,
+										marginTop: 10,
+										fontSize: 19,
+										lineHeight: 24,
 										fontWeight: "600",
 										color: EV_STAGE.fg,
 										numberOfLines: 1,
@@ -831,84 +743,63 @@ export function EventCard(props: EventCardProps) {
 									{props.title ?? "发布评审"}
 								</Text>
 								{metaBlock}
-								<View style={{ height: 1, marginTop: 8, marginBottom: 4, backgroundImage: EV_DIVIDER }} />
-								<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 2 }}>
-									<Text style={{ fontSize: 12, lineHeight: 16, color: EV_STAGE.muted }}>
-										{`参会者 · ${attendees.length} 人参加`}
-									</Text>
-									<View style={{ flexDirection: "row" }}>
-										{attendees.slice(0, 3).map((person, i) => avatar(person, i, false))}
-									</View>
-								</View>
-								{actionsRow}
 							</View>
+
+							{/* 按钮组稳固锚定在 300×300 小卡底部 */}
+							{actionsRow}
 						</View>
 					</View>
 				}
 			>
-				<View style={{ width: 280, flexShrink: 0 }}>
+				<View style={{ width: 280, flexShrink: 0, flexDirection: "column" }}>
 					{mapBanner}
-					<View style={{ paddingHorizontal: 20, paddingBottom: 18, flex: 1, justifyContent: "space-between" }}>
-						<View>
-							{datePlate}
-							<Text
-								style={{
-									marginTop: 10,
-									fontSize: 24,
-									lineHeight: 30,
-									fontWeight: "600",
-									color: EV_STAGE.fg,
-									numberOfLines: 1,
-								}}
-							>
-								{props.title ?? "发布评审"}
-							</Text>
-							{metaBlock}
-						</View>
+					<View style={{ paddingHorizontal: 20, paddingBottom: 20, flex: 1 }}>
+						{datePlate}
+						<Text
+							style={{
+								marginTop: 12,
+								fontSize: 22,
+								lineHeight: 28,
+								fontWeight: "600",
+								color: EV_STAGE.fg,
+								numberOfLines: 2,
+							}}
+						>
+							{props.title ?? "发布评审"}
+						</Text>
+						{metaBlock}
 					</View>
 				</View>
 				<View style={{ width: 1, marginVertical: 20, backgroundColor: T.surfaceSeparator }} />
 				<View style={{ flex: 1, minWidth: 0, padding: 20, justifyContent: "space-between" }}>
-					<View style={{ gap: 8 }}>
-						<Button
-							onPress={togglePeople}
-							accessibilityLabel={peopleOpen() ? "收起参会者" : "展开参会者"}
-							selected={peopleOpen()}
-							style={{
-								marginHorizontal: -8,
-								paddingHorizontal: 8,
-								paddingVertical: 6,
-								borderRadius: 10,
-								flexDirection: "row",
-								alignItems: "center",
-								gap: 8,
-							}}
-							hoverStyle={{ backgroundColor: T.hoverTint }}
-						>
-							<Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 20, fontWeight: "600", color: EV_STAGE.fg }}>
+					<View style={{ gap: 12 }}>
+						<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+							<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: EV_STAGE.fg }}>
 								参会者
 							</Text>
 							<Text style={{ fontSize: 12, lineHeight: 16, color: EV_STAGE.muted, fontVariant: ["tabular-nums"] }}>
 								{`${attendees.length} 人参加`}
 							</Text>
-						</Button>
-						{peopleRow(true)}
-						<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-							{attendees.map((person) => (
-								<View
-									style={{
-										paddingHorizontal: 9,
-										paddingVertical: 4,
-										borderRadius: 999,
-										backgroundColor: alpha(person.bg, 0.55),
-									}}
-								>
-									<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "500", color: person.fg }}>
-										{person.name}
-									</Text>
-								</View>
-							))}
 						</View>
+						{peopleRow(true)}
+						<If when={attendees.length > 0}>
+							<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+								{attendees.map((person) => (
+									<View
+										style={{
+											paddingHorizontal: 10,
+											paddingVertical: 4,
+											borderRadius: 999,
+											backgroundColor: alpha(person.bg, 0.6),
+										}}
+									>
+										<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "500", color: person.fg }}>
+											{person.name}
+										</Text>
+									</View>
+								))}
+							</View>
+						</If>
 					</View>
 					{actionsRow}
 				</View>

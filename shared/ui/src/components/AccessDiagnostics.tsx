@@ -16,6 +16,7 @@ import {
 } from "../bridge"
 import { AppTile } from "./Avatar"
 import type { SettingsProps } from "./Settings"
+import { t } from "../i18n"
 
 function CardSection(props: { title: string; footer?: string; children: JSX.Element | JSX.Element[] }) {
   return (
@@ -63,7 +64,7 @@ const requestMeta = (intent: string, sequence: number) => ({
 })
 
 function timeLabel(value: number | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : "暂无记录"
+  return value ? new Date(value).toLocaleString() : t("diag.noRecord")
 }
 
 export function PermissionsCenter(props: SettingsProps) {
@@ -86,13 +87,13 @@ export function PermissionsCenter(props: SettingsProps) {
     if (deviceResult.ok && Array.isArray(deviceResult.data)) {
       devices.set(deviceResult.data as PermissionDeviceView[])
     } else {
-      errors.push(deviceResult.error || "设备列表暂不可用")
+      errors.push(deviceResult.error || t("diag.devicesUnavail"))
     }
     const ruleData = ruleResult.data as PermissionRulesView | undefined
     if (ruleResult.ok && ruleData && Array.isArray(ruleData.rules)) {
       rules.set(ruleData.rules)
     } else {
-      errors.push(ruleResult.error || "共享规则暂不可用")
+      errors.push(ruleResult.error || t("diag.rulesUnavail"))
     }
     notice.set(errors.join("；"))
     loading.set(false)
@@ -110,7 +111,7 @@ export function PermissionsCenter(props: SettingsProps) {
     })
     revokingDevice.set(null)
     if (!result.ok) {
-      notice.set(result.error || "撤销设备授权失败")
+      notice.set(result.error || t("diag.revokeDeviceFailed"))
       return
     }
     notice.set("")
@@ -125,7 +126,7 @@ export function PermissionsCenter(props: SettingsProps) {
     })
     revokingRule.set(null)
     if (!result.ok) {
-      notice.set(result.error || "撤销共享规则失败")
+      notice.set(result.error || t("diag.revokeRuleFailed"))
       return
     }
     notice.set("")
@@ -136,55 +137,55 @@ export function PermissionsCenter(props: SettingsProps) {
 
   return (
     <>
-      <CardSection title="已连接应用" footer="只列出当前真实连接的应用；断开后，助理将无法继续通过该连接器读取数据。">
+      <CardSection title={t("diag.connectedApps")} footer={t("diag.connectedAppsFooter")}>
         <Each of={connectedApps()} key={(app) => app}>
           {(app) => (
             <AccessRow
               icon={<AppTile app={app()} size={30} />}
               title={APPS[app()].name}
-              subtitle="当前已授权"
-              action={<StyledButton label="撤销" variant={2} size="sm" onPress={() => disconnecting.set(app())} />}
+              subtitle={t("diag.authorized")}
+              action={<StyledButton label={t("diag.revoke")} variant={2} size="sm" onPress={() => disconnecting.set(app())} />}
             />
           )}
         </Each>
         <If when={connectedApps().length === 0}>
-          <AccessRow title="没有已连接应用" subtitle="连接器设置中完成授权后，会显示在这里。" divider={false} />
+          <AccessRow title={t("diag.noConnectedApps")} subtitle={t("diag.noConnectedAppsSub")} divider={false} />
         </If>
       </CardSection>
 
-      <CardSection title="已配对设备" footer="撤销会立即阻止该设备后续请求；它需要重新配对才能再次连接。">
+      <CardSection title={t("diag.pairedDevices")} footer={t("diag.pairedDevicesFooter")}>
         <If when={loading()}>
-          <AccessRow title="读取设备列表…" subtitle="正在读取本机已保存的配对状态。" divider={false} />
+          <AccessRow title={t("diag.loadingDevices")} subtitle={t("diag.loadingDevicesSub")} divider={false} />
         </If>
         <Each of={activeDevices()} key={(device) => device.id}>
           {(device) => (
             <AccessRow
               title={device().name}
-              subtitle={`最近活动：${timeLabel(device().last_seen)}`}
-              action={<StyledButton label="撤销" variant={2} size="sm" onPress={() => revokingDevice.set(device())} />}
+              subtitle={t("diag.lastActive", { time: timeLabel(device().last_seen) })}
+              action={<StyledButton label={t("diag.revoke")} variant={2} size="sm" onPress={() => revokingDevice.set(device())} />}
             />
           )}
         </Each>
         <If when={!loading() && activeDevices().length === 0}>
-          <AccessRow title="没有已配对设备" subtitle="尚无可撤销的设备授权。" divider={false} />
+          <AccessRow title={t("diag.noPairedDevices")} subtitle={t("diag.noPairedDevicesSub")} divider={false} />
         </If>
       </CardSection>
 
-      <CardSection title="Bot 持续共享规则" footer="仅显示未撤销且未过期的已存规则。撤销会阻止后续共享，但不能远程删除对方已经合法接收的数据。">
+      <CardSection title={t("diag.sharingRules")} footer={t("diag.sharingRulesFooter")}>
         <If when={loading()}>
-          <AccessRow title="读取共享规则…" subtitle="正在读取本机持久化规则。" divider={false} />
+          <AccessRow title={t("diag.loadingRules")} subtitle={t("diag.loadingRulesSub")} divider={false} />
         </If>
         <Each of={activeRules()} key={(rule) => rule.id}>
           {(rule) => (
             <AccessRow
-              title={`接收方 ${rule().peer}`}
-              subtitle={`字段：${rule().fields.join("、") || "无"} · 到期：${timeLabel(rule().expires_at)}`}
-              action={<StyledButton label="撤销" variant={2} size="sm" onPress={() => revokingRule.set(rule())} />}
+              title={t("diag.rulePeer", { peer: rule().peer })}
+              subtitle={t("diag.ruleSub", { fields: rule().fields.join("、") || t("diag.none"), expires: timeLabel(rule().expires_at) })}
+              action={<StyledButton label={t("diag.revoke")} variant={2} size="sm" onPress={() => revokingRule.set(rule())} />}
             />
           )}
         </Each>
         <If when={!loading() && activeRules().length === 0}>
-          <AccessRow title="没有有效的共享规则" subtitle="当前无未撤销且未过期的 Bot 共享规则。" divider={false} />
+          <AccessRow title={t("diag.noRules")} subtitle={t("diag.noRulesSub")} divider={false} />
         </If>
       </CardSection>
 
@@ -195,10 +196,10 @@ export function PermissionsCenter(props: SettingsProps) {
       <AlertDialog
         open={() => disconnecting() !== null}
         onOpenChange={(open) => { if (!open) disconnecting.set(null) }}
-        heading="撤销这个应用的连接？"
-        body="断开后，Pally 助理将无法再通过该连接器读取数据；之后可以从连接器设置重新授权。"
-        cancel="取消"
-        confirm="撤销连接"
+        heading={t("diag.revokeAppHeading")}
+        body={t("diag.revokeAppBody")}
+        cancel={t("common.cancel")}
+        confirm={t("diag.revokeAppConfirm")}
         confirmVariant={5}
         status="danger"
         onConfirm={() => {
@@ -210,10 +211,10 @@ export function PermissionsCenter(props: SettingsProps) {
       <AlertDialog
         open={() => revokingDevice() !== null}
         onOpenChange={(open) => { if (!open) revokingDevice.set(null) }}
-        heading="撤销这个设备的配对？"
-        body="该设备后续请求会立即失效；若要再次使用，需要重新配对。"
-        cancel="取消"
-        confirm="撤销设备"
+        heading={t("diag.revokeDeviceHeading")}
+        body={t("diag.revokeDeviceBody")}
+        cancel={t("common.cancel")}
+        confirm={t("diag.revokeDeviceConfirm")}
         confirmVariant={5}
         status="danger"
         onConfirm={() => {
@@ -224,10 +225,10 @@ export function PermissionsCenter(props: SettingsProps) {
       <AlertDialog
         open={() => revokingRule() !== null}
         onOpenChange={(open) => { if (!open) revokingRule.set(null) }}
-        heading="撤销这个 Bot 共享规则？"
-        body="撤销后它不再授权后续共享；对方已经合法接收的数据无法远程删除。"
-        cancel="取消"
-        confirm="撤销规则"
+        heading={t("diag.revokeRuleHeading")}
+        body={t("diag.revokeRuleBody")}
+        cancel={t("common.cancel")}
+        confirm={t("diag.revokeRuleConfirm")}
         confirmVariant={5}
         status="danger"
         onConfirm={() => {
@@ -241,11 +242,11 @@ export function PermissionsCenter(props: SettingsProps) {
 
 function statusLabel(status: DiagnosticCheckView["status"]): string {
   switch (status) {
-    case "ok": return "正常"
-    case "warning": return "需处理"
-    case "not_configured": return "未配置"
-    case "unknown": return "未知"
-    case "not_applicable": return "不适用"
+    case "ok": return t("diag.statusOk")
+    case "warning": return t("diag.statusWarn")
+    case "not_configured": return t("diag.statusNotCfg")
+    case "unknown": return t("diag.statusUnknown")
+    case "not_applicable": return t("diag.statusNA")
   }
 }
 
@@ -351,17 +352,17 @@ export function DiagnosticsSection(props: SettingsProps) {
 
   return (
     <>
-      <CardSection title="一键诊断" footer="检查本机服务、Relay、已配对设备、连接器授权和桌面系统权限。连接器检查会尝试一次轻量读取；报告不包含密钥、账号详情或消息正文。">
+      <CardSection title={t("diag.oneClickTitle")} footer={t("diag.oneClickFooter")}>
         <AccessRow
-          title="运行 Pally 诊断"
-          subtitle="按需读取当前状态，并给出可执行的安全恢复建议。"
+          title={t("diag.runTitle")}
+          subtitle={t("diag.runSub")}
           divider={false}
-          action={<StyledButton label={running() ? "检查中…" : "开始检查"} variant={0} size="sm" disabled={() => running()} onPress={() => void run()} />}
+          action={<StyledButton label={running() ? t("diag.checking") : t("diag.startCheck")} variant={0} size="sm" disabled={() => running()} onPress={() => void run()} />}
         />
       </CardSection>
 
       <If when={result() !== null}>
-        <CardSection title="检查结果">
+        <CardSection title={t("diag.resultsTitle")}>
           <Each of={visibleChecks()} key={(check) => check.id}>
             {(check) => (
               <AccessRow
@@ -370,7 +371,7 @@ export function DiagnosticsSection(props: SettingsProps) {
                 action={
                   <If when={check().action !== undefined && (check().action !== "pair_device" || platform.os === "macos")}>
                     <StyledButton
-                      label={check().action === "pair_device" ? "配对设备" : check().status === "not_configured" ? "授权连接" : "重新连接"}
+                      label={check().action === "pair_device" ? t("diag.pairDevice") : check().status === "not_configured" ? t("diag.authConnect") : t("diag.reconnect")}
                       variant={2}
                       size="sm"
                       onPress={() => repair(check())}
@@ -381,18 +382,18 @@ export function DiagnosticsSection(props: SettingsProps) {
             )}
           </Each>
           <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end", padding: 12, borderTopWidth: 1, borderTopColor: "rgba(0,0,0,0.06)" }}>
-            <StyledButton label={copyState() === "done" ? "已复制" : copyState() === "failed" ? "复制失败，重试" : "复制脱敏报告"} variant={2} size="sm" onPress={() => {
+            <StyledButton label={copyState() === "done" ? t("msg.copied") : copyState() === "failed" ? t("diag.copyFailedRetry") : t("diag.copyReport")} variant={2} size="sm" onPress={() => {
               void Clipboard.writeText(reportText()).then(() => {
                 copyState.set("done")
                 setTimeout(() => copyState.set("idle"), 1800)
               }).catch(() => copyState.set("failed"))
             }} />
-            <StyledButton label="重新检查" variant={0} size="sm" disabled={() => running()} onPress={() => void run()} />
+            <StyledButton label={t("diag.recheck")} variant={0} size="sm" disabled={() => running()} onPress={() => void run()} />
           </View>
         </CardSection>
       </If>
       <If when={copyState() === "done"}>
-        <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>诊断报告已复制。</Text>
+        <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>{t("diag.reportCopied")}</Text>
       </If>
     </>
   )

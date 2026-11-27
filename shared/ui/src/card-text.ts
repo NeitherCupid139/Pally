@@ -299,16 +299,6 @@ export function cardToText(card: CardView, now = Date.now()): string {
         "",
         card.data.code,
       ].join("\n")
-    case "meeting":
-      return [
-        `纪要：${card.data.title}${card.data.date ? `（${card.data.date}）` : ""}`,
-        ...(card.data.attendees?.length ? [`出席：${card.data.attendees.join("、")}`] : []),
-        "",
-        ...card.data.points.map((point) => `- ${point}`),
-        ...(card.data.actions?.length
-          ? ["", ...card.data.actions.map((a) => `待办：${a.text}${a.owner ? `（${[a.owner, a.due].filter(Boolean).join("，")}）` : ""}`)]
-          : []),
-      ].join("\n")
     case "split": {
       const cur = card.data.currency ?? ""
       return [

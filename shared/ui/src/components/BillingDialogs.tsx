@@ -21,6 +21,7 @@ import {
 } from "../bridge"
 import { TIERS, type TierId } from "./onboarding/tiers"
 import { PlanStampCard } from "./PlanStampCard"
+import { t } from "../i18n"
 
 export type PaidTierId = "plus" | "pro"
 
@@ -38,12 +39,12 @@ export function planTitleFor(planId: string | undefined): string {
 }
 
 function formatResetDate(tsMs: number | null | undefined): string {
-  if (typeof tsMs !== "number" || !Number.isFinite(tsMs) || tsMs <= 0) return "每周一重置"
+  if (typeof tsMs !== "number" || !Number.isFinite(tsMs) || tsMs <= 0) return t("billing.resetMonday")
   const d = new Date(tsMs)
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, "0")
   const day = String(d.getDate()).padStart(2, "0")
-  return `将于 ${y}/${m}/${day} 重置`
+  return t("billing.resetDate", { date: `${y}/${m}/${day}` })
 }
 
 /** 升级订阅计划弹窗：先展示各档权益与金额，选定后再点「前往 DodoPay 付款」跳转。 */
@@ -75,10 +76,10 @@ export function UpgradePlanDialog(props: {
   const activePrice = () =>
     billingInterval() === "monthly" ? selectedConfig().monthlyPrice : selectedConfig().yearlyPrice
   const primaryLabel = () => {
-    if (selectedTier() === props.currentPlan()) return "当前方案"
-    if (selectedTier() === "free") return "Free 免费档"
-    const unit = billingInterval() === "monthly" ? "月" : "年"
-    return `前往 DodoPay 付款 · US$${activePrice()}/${unit}`
+    if (selectedTier() === props.currentPlan()) return t("billing.currentPlanBtn")
+    if (selectedTier() === "free") return t("billing.freeTierBtn")
+    const unit = billingInterval() === "monthly" ? t("billing.unitMonth") : t("billing.unitYear")
+    return t("billing.payBtn", { price: activePrice(), unit })
   }
 
   const checkout = () => {
@@ -109,20 +110,20 @@ export function UpgradePlanDialog(props: {
         >
           <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
             <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: T.foreground }}>
-              升级订阅计划
+              {t("billing.upgradeTitle")}
             </Text>
             <Text style={{ fontSize: 13, color: T.muted }}>
-              选择方案与计费周期，确认后再跳转 DodoPay 托管收银台付款
+              {t("billing.upgradeSubtitle")}
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <Tabs
               size="sm"
-              tabs={["每月", "年度 · 省 2 个月"]}
+              tabs={[t("billing.monthly"), t("billing.yearlySave")]}
               active={() => (billingInterval() === "monthly" ? 0 : 1)}
               onChange={(index) => billingInterval.set(index === 0 ? "monthly" : "yearly")}
             />
-            <CloseButton label="关闭" onPress={props.onClose} />
+            <CloseButton label={t("common.close")} onPress={props.onClose} />
           </View>
         </View>
 
@@ -144,7 +145,7 @@ export function UpgradePlanDialog(props: {
             >
               <Icons name="triangle-alert" size={15} color={T.warningSoftFg} />
               <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 18, color: T.warningSoftFg }}>
-                请先登录 Pally 账户后再升级付费套餐
+                {t("billing.signInRequired")}
               </Text>
             </View>
           </If>
@@ -190,23 +191,23 @@ export function UpgradePlanDialog(props: {
                   when={submitted() && !!billingResult()?.ok}
                   else={
                     <Text style={{ fontSize: 12, color: T.muted }}>
-                      付款将在浏览器中打开 DodoPay 安全收银台完成
+                      {t("billing.checkoutHint")}
                     </Text>
                   }
                 >
                   <Text style={{ fontSize: 12, lineHeight: 17, color: T.successSoftFg }}>
-                    已在浏览器打开 DodoPay 收银台，完成支付后点击「查看额度」刷新即可生效
+                    {t("billing.checkoutOpened")}
                   </Text>
                 </If>
               }
             >
               <Text style={{ fontSize: 12, lineHeight: 17, color: T.dangerSoftFg }}>
-                {billingResult()?.error ?? "订阅通道不可用"}
+                {billingResult()?.error ?? t("billing.unavailable")}
               </Text>
             </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <StyledButton label="取消" variant={4} size="md" onPress={props.onClose} />
+            <StyledButton label={t("common.cancel")} variant={4} size="md" onPress={props.onClose} />
             <StyledButton
               label={primaryLabel}
               variant={0}
@@ -247,10 +248,10 @@ export function QuotaDialog(props: {
         status.set(nextStatus)
         props.onStatusLoaded?.(nextStatus)
       } else {
-        error.set(billingRes.error || "读取周额度状态失败")
+        error.set(billingRes.error || t("billing.quotaLoadFailed"))
       }
     } catch {
-      if (seq === reqSeq) error.set("读取额度与用量失败")
+      if (seq === reqSeq) error.set(t("billing.quotaFetchFailed"))
     } finally {
       if (seq === reqSeq) loading.set(false)
     }
@@ -265,15 +266,15 @@ export function QuotaDialog(props: {
   })
 
   const effectivePlan = () => effectivePlanFromStatus(status())
-  const tierInfo = () => TIERS.find((t) => t.id === effectivePlan()) ?? TIERS[0]!
+  const tierInfo = () => TIERS.find((item) => item.id === effectivePlan()) ?? TIERS[0]!
   const statusLabel = (): string => {
     const s = status()
-    if (!s) return loading() ? "读取中" : "未知"
-    if (!s.authenticated) return "本地模式"
-    if (s.status === "active" && effectivePlan() !== "free") return "生效中"
-    if (s.status === "canceled") return "已取消"
-    if (s.status === "offline") return "离线检查"
-    return "免费版"
+    if (!s) return loading() ? t("common.loading") : t("common.unknown")
+    if (!s.authenticated) return t("billing.statusLocal")
+    if (s.status === "active" && effectivePlan() !== "free") return t("common.active")
+    if (s.status === "canceled") return t("common.canceled")
+    if (s.status === "offline") return t("billing.statusOffline")
+    return t("billing.statusFree")
   }
   const statusBadgeColor = () => {
     const s = status()
@@ -311,21 +312,21 @@ export function QuotaDialog(props: {
         >
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: T.foreground }}>
-              额度与用量
+              {t("billing.quotaTitle")}
             </Text>
             <Text style={{ fontSize: 13, color: T.muted }}>
-              按周自动重置，展示当前周额度剩余比例
+              {t("billing.quotaSubtitle")}
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <StyledButton
-              label={() => (loading() ? "刷新中…" : "刷新")}
+              label={() => (loading() ? t("common.refreshing") : t("common.refresh"))}
               variant={2}
               size="sm"
               disabled={() => loading()}
               onPress={() => void load(true)}
             />
-            <CloseButton label="关闭" onPress={props.onClose} />
+            <CloseButton label={t("common.close")} onPress={props.onClose} />
           </View>
         </View>
 
@@ -367,7 +368,7 @@ export function QuotaDialog(props: {
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Text style={{ fontSize: 16, fontWeight: "700", color: T.foreground }}>
-                    {`当前套餐：${tierInfo().title}`}
+                    {t("billing.currentPlanHeading", { plan: tierInfo().title })}
                   </Text>
                   <Badge standalone color={statusBadgeColor()} variant="soft">
                     {statusLabel()}
@@ -375,12 +376,12 @@ export function QuotaDialog(props: {
                 </View>
                 <Text style={{ fontSize: 12.5, color: T.muted }}>
                   {effectivePlan() === "free"
-                    ? "免费版 · 含基础周额度，升级可享更高周额度"
-                    : `US$${tierInfo().monthlyPrice}/月 · 含更高周额度`}
+                    ? t("billing.freeDesc")
+                    : t("billing.paidDesc", { price: tierInfo().monthlyPrice })}
                 </Text>
               </View>
               <StyledButton
-                label="升级套餐"
+                label={t("billing.upgradeBtn")}
                 variant={0}
                 size="sm"
                 onPress={() => {
@@ -404,17 +405,17 @@ export function QuotaDialog(props: {
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <Text style={{ fontSize: 14, fontWeight: "600", color: T.foreground }}>
-                本周剩余额度
+                {t("billing.weeklyRemaining")}
               </Text>
               <Text style={{ fontSize: 14, fontWeight: "700", color: T.foreground, fontVariant: ["tabular-nums"] }}>
                 {weeklyRemaining() != null
                   ? weeklyRemaining()! <= 0
-                    ? "已用完"
-                    : `剩余 ${weeklyRemaining()}%`
+                    ? t("billing.exhausted")
+                    : t("billing.remainingPct", { pct: weeklyRemaining()! })
                   : status() && !status()!.authenticated
-                    ? "不限额"
+                    ? t("billing.unlimited")
                     : loading()
-                      ? "读取中…"
+                      ? t("common.loadingDots")
                       : "—"}
               </Text>
             </View>
@@ -423,8 +424,8 @@ export function QuotaDialog(props: {
               else={
                 <Text style={{ fontSize: 12, color: T.muted }}>
                   {status() && !status()!.authenticated
-                    ? "未登录本机离线模式不设周额度上限"
-                    : "正在获取本周剩余额度…"}
+                    ? t("billing.offlineUnlimitedHint")
+                    : t("billing.fetchingQuota")}
                 </Text>
               }
             >

@@ -21,6 +21,7 @@ import {
   type LiveApproval,
 } from "../bridge"
 import { msgTime } from "../lib"
+import { t } from "../i18n"
 
 export default function ApprovalDialog(props: {
   /** 打开时钉住的那一条审批（快照对象在窗内不变）。 */
@@ -48,24 +49,24 @@ export default function ApprovalDialog(props: {
 
   const remoteError = () => {
     const r = approvalDecision()
-    return r && r.id === props.approval().id && !r.ok ? (r.error ?? "审批失败") : null
+    return r && r.id === props.approval().id && !r.ok ? (r.error ?? t("approval.failed")) : null
   }
   const error = () => localError() ?? remoteError()
 
   const send = (approved: boolean) => {
     localError.set(null)
     if (!bridgeReady()) {
-      localError.set("宿主桥未连接，无法提交审批")
+      localError.set(t("approval.bridgeOffline"))
       return
     }
     busy.set(true)
     decideApproval(props.approval().id, approved, approved ? factor() || undefined : undefined)
   }
 
-  const heading = () => "确认执行？"
+  const heading = () => t("approval.heading")
   const body = () => {
     const a = props.approval()
-    return `${approvalIntent(a.action, a.resource)}\n过期 ${msgTime(a.expires_at) || "—"}${a.requires_second_factor ? " · 需二次认证" : ""}`
+    return `${approvalIntent(a.action, a.resource)}\n${t("approval.expires", { time: msgTime(a.expires_at) || "—" })}${a.requires_second_factor ? t("approval.secondFactorBadge") : ""}`
   }
 
   return (
@@ -87,19 +88,19 @@ export default function ApprovalDialog(props: {
           }}
         >
           <StyledButton
-            label="取消"
+            label={t("common.cancel")}
             variant={2}
             disabled={() => busy()}
             onPress={() => props.onClose()}
           />
           <StyledButton
-            label="拒绝"
+            label={t("approval.reject")}
             variant={5}
             disabled={() => busy()}
             onPress={() => send(false)}
           />
           <StyledButton
-            label={busy() ? "提交中…" : "批准"}
+            label={busy() ? t("approval.submitting") : t("approval.approve")}
             variant={0}
             disabled={() => busy() || (needFactor() && !factor())}
             onPress={() => send(true)}
@@ -110,15 +111,15 @@ export default function ApprovalDialog(props: {
       <If when={needFactor()}>
         <View style={{ marginTop: 12, gap: 6 }}>
           <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.8)" }}>
-            二次认证
+            {t("approval.secondFactorTitle")}
           </Text>
           <Input
             masked
-            placeholder="本机登录密码"
+            placeholder={t("approval.secondFactorPlaceholder")}
             onChange={({ value }) => factor.set(value)}
           />
           <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.5)" }}>
-            R3 动作需要二次认证；凭据只随本次决定转发给 CLI，不回显、不落盘。
+            {t("approval.secondFactorHint")}
           </Text>
         </View>
       </If>

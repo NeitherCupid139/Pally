@@ -45,19 +45,20 @@ import {
 } from "./SidePanelTabs"
 import TaskDetailPage from "./TaskDetailPage"
 import { memoryBookBack, memoryBookOpen, memoryBookTitle } from "./MemoryManager"
+import { t, type I18nKey } from "../i18n"
 
 export type SidePanelPage = "tasks" | "memory" | "apps" | "comms"
 
-const PAGES: { id: SidePanelPage; label: string; icon: IconsName }[] = [
-  { id: "tasks", label: "任务", icon: "list-checks" },
-  { id: "memory", label: "记忆", icon: "book" },
-  { id: "apps", label: "应用", icon: "plug" },
-  { id: "comms", label: "通讯", icon: "message-circle" },
+const PAGES: { id: SidePanelPage; labelKey: I18nKey; icon: IconsName }[] = [
+  { id: "tasks", labelKey: "panel.tasks", icon: "list-checks" },
+  { id: "memory", labelKey: "panel.memory", icon: "book" },
+  { id: "apps", labelKey: "panel.apps", icon: "plug" },
+  { id: "comms", labelKey: "panel.comms", icon: "message-circle" },
 ]
 
 /** 底部入口：工作台（page = null）+ 四页。 */
-const TABS: { id: SidePanelPage | "home"; label: string; icon: IconsName }[] = [
-  { id: "home", label: "工作台", icon: "house" },
+const TABS: { id: SidePanelPage | "home"; labelKey: I18nKey; icon: IconsName }[] = [
+  { id: "home", labelKey: "panel.workbench", icon: "house" },
   ...PAGES,
 ]
 
@@ -254,7 +255,7 @@ export default function SidePanel(props: {
     detail.set(request.task ?? null)
   })
   const pageMeta = () => PAGES.find((p) => p.id === page())
-  const title = () => (page() === null ? "工作台" : pageMeta()?.label ?? "工作台")
+  const title = () => (page() === null ? t("panel.workbench") : pageMeta() ? t(pageMeta()!.labelKey) : t("panel.workbench"))
 
   /** 位图 tab 图标（贴纸风格）：五个入口全用真图。
    *  资源注册在宿主入口（`ui-icons`），渲染期读才拿得到；未注册则回落图标字体。 */
@@ -316,7 +317,7 @@ export default function SidePanel(props: {
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
             <If when={detail() != null}>
               <StyledButton
-                label="返回"
+                label={t("common.back")}
                 icon="chevron-left"
                 iconOnly
                 variant={4}
@@ -326,7 +327,7 @@ export default function SidePanel(props: {
             </If>
             <If when={detail() == null && page() === "memory" && memoryBookOpen()}>
               <StyledButton
-                label="返回"
+                label={t("common.back")}
                 icon="chevron-left"
                 iconOnly
                 variant={4}
@@ -336,7 +337,7 @@ export default function SidePanel(props: {
             </If>
             <If when={!isSecondary()}>
               <StyledButton
-                label="全屏查看"
+                label={t("panel.fullscreen")}
                 icon="maximize-2"
                 iconOnly
                 variant={4}
@@ -349,7 +350,7 @@ export default function SidePanel(props: {
             )}
             <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
               {detail() != null
-                ? "任务详情"
+                ? t("panel.taskDetail")
                 : page() === "memory" && memoryBookOpen()
                   ? memoryBookTitle()
                   : title()}
@@ -357,7 +358,7 @@ export default function SidePanel(props: {
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <StyledButton label="关闭" icon="x" iconOnly variant={2} size="sm" onPress={props.onClose} />
+            <StyledButton label={t("common.close")} icon="x" iconOnly variant={2} size="sm" onPress={props.onClose} />
           </View>
         </View>
 
@@ -413,7 +414,7 @@ export default function SidePanel(props: {
             人工指示：与原配色互换），任务需要处理时带红点。 */}
         <View style={{ flexShrink: 0, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 8, backgroundColor: PANEL }}>
           <Tabs
-            tabs={TABS.map((item) => item.label)}
+            tabs={TABS.map((item) => t(item.labelKey))}
             icons={TABS.map((item) => item.icon)}
             imageIcons={tabImageIcons()}
             barColor="#FFFFFF"
@@ -427,7 +428,7 @@ export default function SidePanel(props: {
             }}
             onChange={selectTab}
             width="100%"
-            label="右侧工作面板"
+            label={t("panel.a11y")}
           />
         </View>
         </View>
@@ -472,7 +473,7 @@ export default function SidePanel(props: {
                   numberOfLines: 1,
                 }}
               >
-                {props.bot?.()?.name ?? "工作面板"}
+                {props.bot?.()?.name ?? t("panel.workspaceFallback")}
               </Text>
               {TABS.map((item, idx) => {
                 const active = () => (item.id === "home" ? page() === null : page() === item.id)
@@ -481,7 +482,7 @@ export default function SidePanel(props: {
                 return (
                   <View
                     role="button"
-                    accessibilityLabel={item.label}
+                    accessibilityLabel={t(item.labelKey)}
                     onPress={() => selectTab(idx)}
                     style={{
                       flexDirection: "row",
@@ -532,7 +533,7 @@ export default function SidePanel(props: {
                         color: active() ? T.foreground : "rgba(0,0,0,0.68)",
                       }}
                     >
-                      {item.label}
+                      {t(item.labelKey)}
                     </Text>
                   </View>
                 )
@@ -556,7 +557,7 @@ export default function SidePanel(props: {
                 <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <If when={detail() != null}>
                     <StyledButton
-                      label="返回"
+                      label={t("common.back")}
                       icon="chevron-left"
                       iconOnly
                       variant={4}
@@ -566,7 +567,7 @@ export default function SidePanel(props: {
                   </If>
                   <If when={detail() == null && page() === "memory" && memoryBookOpen()}>
                     <StyledButton
-                      label="返回"
+                      label={t("common.back")}
                       icon="chevron-left"
                       iconOnly
                       variant={4}
@@ -579,14 +580,14 @@ export default function SidePanel(props: {
                   )}
                   <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: "#111" }}>
                     {detail() != null
-                      ? "任务详情"
+                      ? t("panel.taskDetail")
                       : page() === "memory" && memoryBookOpen()
                         ? memoryBookTitle()
                         : title()}
                   </Text>
                 </View>
                 <StyledButton
-                  label="退出全屏"
+                  label={t("panel.exitFullscreen")}
                   icon="minimize-2"
                   iconOnly
                   variant={2}
@@ -649,7 +650,7 @@ export default function SidePanel(props: {
             {...resizePan.panHandlers}
             onMouseEnter={() => isHoveringHandle.set(true)}
             onMouseLeave={() => isHoveringHandle.set(false)}
-            accessibilityLabel="拖拽调整右侧边栏宽度"
+            accessibilityLabel={t("panel.resizeA11y")}
             style={{
               position: "absolute",
               top: 0,

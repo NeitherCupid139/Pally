@@ -29,7 +29,6 @@
 //   时间线  ```timeline  {"title","items":[{date,label,desc,done}],"note"}
 //   打卡    ```habit     {"name","days":[{date,done}],"note"}
 //   代码    ```snippet   {"title","lang","code","note"}
-//   纪要    ```meeting   {"title","date","attendees","points","actions":[{text,owner,due}],"note"}
 //   分账    ```split     {"title","currency","people","expenses":[{payer,amount,note}]}
 //   统计图  ```chart     {"title","unit","items":[{label,value}],"note"}（条长界面按最大值归一）
 //   记账    ```expense   {"title","currency","items":[{name,amount,category}],"note"}（合计界面算）
@@ -131,7 +130,6 @@ import type {
   TimelineCardView,
   HabitCardView,
   SnippetCardView,
-  MeetingCardView,
   SplitCardView,
   ChartCardView,
   ExpenseCardView,
@@ -266,7 +264,6 @@ const LANGS = [
   "timeline",
   "habit",
   "snippet",
-  "meeting",
   "split",
   "chart",
   "expense",
@@ -895,9 +892,6 @@ const MAX_PALETTE_COLORS = 8
 const MAX_TIMELINE_ITEMS = 12
 const MAX_HABIT_DAYS = 14
 const MAX_SNIPPET_CODE = 4000
-const MAX_MEETING_ATTENDEES = 12
-const MAX_MEETING_POINTS = 12
-const MAX_MEETING_ACTIONS = 10
 const MAX_SPLIT_PEOPLE = 12
 const MAX_SPLIT_EXPENSES = 20
 const MAX_CHART_ITEMS = 8
@@ -1363,47 +1357,6 @@ function parseSnippet(v: unknown): SnippetCardView | null {
   return { title, lang, code, note }
 }
 
-/** 会议纪要卡：要点必填 1–12 条；出席人 / 行动项 / 时间 / 备注可选（生成型内容）。 */
-function parseMeetingCard(v: unknown): MeetingCardView | null {
-  if (!isObj(v)) return null
-  const title = reqText(v.title, 40)
-  const date = optText(v.date, 20)
-  const note = optText(v.note, 120)
-  if (!title || date === null || note === null) return null
-  let attendees: string[] | undefined
-  if (v.attendees !== undefined) {
-    if (!Array.isArray(v.attendees) || v.attendees.length > MAX_MEETING_ATTENDEES) return null
-    attendees = []
-    for (const person of v.attendees) {
-      const name = reqText(person, 20)
-      if (!name) return null
-      attendees.push(name)
-    }
-  }
-  if (!Array.isArray(v.points) || v.points.length === 0 || v.points.length > MAX_MEETING_POINTS) {
-    return null
-  }
-  const points: string[] = []
-  for (const point of v.points) {
-    const line = reqText(point, 120)
-    if (!line) return null
-    points.push(line)
-  }
-  let actions: MeetingCardView["actions"]
-  if (v.actions !== undefined) {
-    if (!Array.isArray(v.actions) || v.actions.length > MAX_MEETING_ACTIONS) return null
-    actions = []
-    for (const item of v.actions) {
-      if (!isObj(item)) return null
-      const text = reqText(item.text, 80)
-      const owner = optText(item.owner, 20)
-      const due = optText(item.due, 20)
-      if (!text || owner === null || due === null) return null
-      actions.push({ text, owner, due })
-    }
-  }
-  return { title, date, attendees, points, actions, note }
-}
 
 /**
  * 分账卡：账目必须来自用户原话（同待办的真实来源约束）。参与人名字不许重复
@@ -3095,10 +3048,6 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "snippet": {
       const data = parseSnippet(value)
       return data ? { type: "snippet", data } : null
-    }
-    case "meeting": {
-      const data = parseMeetingCard(value)
-      return data ? { type: "meeting", data } : null
     }
     case "split": {
       const data = parseSplit(value)

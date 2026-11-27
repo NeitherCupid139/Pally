@@ -9,6 +9,7 @@ import type { AgentIconName } from "../../../../components/src/agent-icon"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { TIERS, type SubscriptionTier, CHOICES } from "./tiers"
 import type { AppId, Look } from "../../data"
+import { t } from "../../i18n"
 
 export type SignInProviderId = "google" | "microsoft" | "github"
 
@@ -18,9 +19,9 @@ export const SIGN_IN_PROVIDERS: {
   id: SignInProviderId
   label: string
 }[] = [
-  { id: "google", label: "使用 Google 登录" },
-  { id: "microsoft", label: "使用 Microsoft 登录" },
-  { id: "github", label: "使用 GitHub 登录" },
+  { id: "google", get label() { return t("ob.signInWith", { provider: "Google" }) } },
+  { id: "microsoft", get label() { return t("ob.signInWith", { provider: "Microsoft" }) } },
+  { id: "github", get label() { return t("ob.signInWith", { provider: "GitHub" }) } },
 ]
 
 export const PROVIDER_NAME: Record<SignInProviderId, string> = {
@@ -102,7 +103,7 @@ export function FlippableBadgeCard(props: {
       <View
         onPress={toggle}
         role="button"
-        accessibilityLabel="点击翻转工牌卡片"
+        accessibilityLabel={t("ob.badgeFlipA11y")}
         style={{
           width: cardW,
           height: cardH,
@@ -185,7 +186,7 @@ export function FlippableBadgeCard(props: {
               }}
             >
               <Text style={{ fontSize: 10, fontWeight: "600", color: "rgba(255,255,255,0.6)", letterSpacing: 0.8 }}>
-                NO. 0001 · 专属工牌
+                {t("ob.badgeNo")}
               </Text>
             </View>
           </View>
@@ -216,7 +217,7 @@ export function FlippableBadgeCard(props: {
           {/* 顶栏 */}
           <View style={{ alignItems: "center" }}>
             <Text style={{ fontSize: 22, fontWeight: "700", color: "#050505" }}>
-              {props.tier.title} 方案
+              {t("ob.badgePlan", { tier: props.tier.title })}
             </Text>
           </View>
 
@@ -236,11 +237,11 @@ export function FlippableBadgeCard(props: {
                 <AppTile app={a} size={22} />
               ))}
               <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.5)" }}>
-                等 {props.apps.length} 个应用
+                {t("ob.badgeAppsCount", { count: props.apps.length })}
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#22A355", fontWeight: "600" }}>
-              ✓ 本地优先
+              {t("ob.badgeLocalFirst")}
             </Text>
           </View>
         </View>

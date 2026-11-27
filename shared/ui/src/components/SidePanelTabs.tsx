@@ -48,6 +48,7 @@ import {
   type AppId,
   type Bot,
 } from "../data"
+import { t, type I18nKey } from "../i18n"
 import { appIcon } from "../asset-registry"
 import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
@@ -101,8 +102,8 @@ export function Overview(props: {
         else={
           <InlineEmpty
             icon="computer"
-            title="还没有打开的助理"
-            body="选一个助理后，在这里查看它的屏幕。"
+            title={t("tab.noBotTitle")}
+            body={t("tab.noBotBody")}
           />
         }
       >
@@ -135,7 +136,7 @@ function TeachDraft() {
     if (saving() || !draft()) return
     saving.set(true)
     const res = await settingsCall("skills.save", {
-      name: `演示任务（${r()?.steps ?? 0} 步）`,
+      name: t("tab.demoSkillName", { steps: r()?.steps ?? 0 }),
       instructions: draft(),
       enabled: true,
     })
@@ -150,16 +151,16 @@ function TeachDraft() {
       <KitCard style={{ width: "100%", gap: 8, padding: 14, borderRadius: 12 }}>
         <Text style={{ fontSize: 13, lineHeight: 18, color: "#111" }}>
           {saved()
-            ? "已保存为技能"
+            ? t("tab.savedAsSkill")
             : r()?.ok
               ? draft()
-                ? `录到 ${r()?.steps ?? 0} 步工具调用，可存成技能`
-                : "这段时间没有可录制的执行步骤"
-              : r()?.error ?? "录制失败"}
+                ? t("tab.recordedSteps", { steps: r()?.steps ?? 0 })
+                : t("tab.noRecordedSteps")
+              : r()?.error ?? t("tab.recordFailed")}
         </Text>
         <If when={!!draft() && !saved()}>
           <StyledButton
-            label={() => (saving() ? "保存中…" : "保存为技能")}
+            label={() => (saving() ? t("common.saving") : t("tab.saveAsSkill"))}
             variant={0}
             size="sm"
             disabled={() => saving()}
@@ -174,23 +175,23 @@ function TeachDraft() {
 
 /* ------------------------------------------------------------------ 任务 */
 
-const SCHEDULE_PRESETS = [
-  { label: "每 30 分钟", cron: "*/30 * * * *" },
-  { label: "每小时", cron: "0 * * * *" },
-  { label: "每天 09:00", cron: "0 9 * * *" },
-  { label: "工作日 09:00", cron: "0 9 * * 1-5" },
-  { label: "每周一 09:00", cron: "0 9 * * 1" },
-] as const
+const SCHEDULE_PRESETS: readonly { labelKey: I18nKey; cron: string }[] = [
+  { labelKey: "tab.cronEvery30m", cron: "*/30 * * * *" },
+  { labelKey: "tab.cronHourly", cron: "0 * * * *" },
+  { labelKey: "tab.cronDaily9", cron: "0 9 * * *" },
+  { labelKey: "tab.cronWorkday9", cron: "0 9 * * 1-5" },
+  { labelKey: "tab.cronMon9", cron: "0 9 * * 1" },
+]
 
-const CRON_WEEKDAY_LABELS: Record<string, string> = {
-  "0": "周日",
-  "1": "周一",
-  "2": "周二",
-  "3": "周三",
-  "4": "周四",
-  "5": "周五",
-  "6": "周六",
-  "7": "周日",
+const CRON_WEEKDAY_KEYS: Record<string, I18nKey> = {
+  "0": "date.weekday.6",
+  "1": "date.weekday.0",
+  "2": "date.weekday.1",
+  "3": "date.weekday.2",
+  "4": "date.weekday.3",
+  "5": "date.weekday.4",
+  "6": "date.weekday.5",
+  "7": "date.weekday.6",
 }
 
 function padTwo(n: string): string {
@@ -200,30 +201,30 @@ function padTwo(n: string): string {
 function describeCron(expr: string): string {
   const trimmed = expr.trim()
   const preset = SCHEDULE_PRESETS.find((item) => item.cron === trimmed)
-  if (preset) return preset.label
+  if (preset) return t(preset.labelKey)
   const parts = trimmed.split(/\s+/)
-  if (parts.length !== 5) return "自定义周期"
+  if (parts.length !== 5) return t("tab.cronCustom")
   const [min, hour, dom, mon, dow] = parts
   if (/^\*\/\d+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    return `每 ${min.slice(2)} 分钟`
+    return t("tab.cronEveryNMin", { min: min.slice(2) })
   }
   if (/^\d+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    return min === "0" ? "每小时" : `每小时第 ${min} 分`
+    return min === "0" ? t("tab.cronHourly") : t("tab.cronHourlyAt", { min })
   }
   if (/^\d+$/.test(min) && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
     const hm = `${padTwo(hour)}:${padTwo(min)}`
-    if (dow === "*") return `每天 ${hm}`
-    if (dow === "1-5") return `工作日 ${hm}`
-    if (dow === "0,6" || dow === "6,0") return `周末 ${hm}`
-    const wk = CRON_WEEKDAY_LABELS[dow]
-    if (wk) return `每${wk} ${hm}`
+    if (dow === "*") return t("tab.cronDailyAt", { hm })
+    if (dow === "1-5") return t("tab.cronWorkdayAt", { hm })
+    if (dow === "0,6" || dow === "6,0") return t("tab.cronWeekendAt", { hm })
+    const wk = CRON_WEEKDAY_KEYS[dow]
+    if (wk) return t("tab.cronWeeklyAt", { day: t(wk), hm })
   }
-  return "自定义周期"
+  return t("tab.cronCustom")
 }
 
 /** 任务页展示用的名称：剥离内部 `bot:<id>:` / `[steer]:` 前缀，不拼接任务 ID。 */
 function taskDisplayTitle(task: LiveTask): string {
-  return parseCliTaskTitle(task.title).text.trim() || "未命名任务"
+  return parseCliTaskTitle(task.title).text.trim() || t("tab.unnamedTask")
 }
 
 /** 任务子页切换容器：与顶部 Tabs 胶囊同向播 ±8pt 平移淡入。 */
@@ -292,7 +293,7 @@ export function TasksPage(props: {
       schedules.set(list)
       scheduleError.set("")
     } else if (!res.ok) {
-      scheduleError.set(res.error || "读取定时任务失败")
+      scheduleError.set(res.error || t("tab.schedLoadFailed"))
     }
   }
 
@@ -332,15 +333,15 @@ export function TasksPage(props: {
     const prompt = draftPrompt().trim()
     const cron = draftCron().trim()
     if (!title) {
-      modalError.set("请填写定时任务名称")
+      modalError.set(t("tab.schedNameRequired"))
       return
     }
     if (!prompt) {
-      modalError.set("请填写执行内容")
+      modalError.set(t("tab.schedPromptRequired"))
       return
     }
     if (!cron) {
-      modalError.set("请填写 Cron 表达式")
+      modalError.set(t("tab.schedCronRequired"))
       return
     }
     savingSchedule.set(true)
@@ -369,7 +370,7 @@ export function TasksPage(props: {
       scheduleError.set("")
       editingSchedule.set(null)
     } else {
-      modalError.set(res.error || "保存定时任务失败")
+      modalError.set(res.error || t("tab.schedSaveFailed"))
     }
   }
 
@@ -390,7 +391,7 @@ export function TasksPage(props: {
       schedules.update((list) =>
         list.map((x) => (x.id === item.id ? { ...x, enabled: prev } : x)),
       )
-      scheduleError.set(res.error || "更新定时任务状态失败")
+      scheduleError.set(res.error || t("tab.schedToggleFailed"))
     }
   }
 
@@ -408,7 +409,7 @@ export function TasksPage(props: {
       scheduleError.set("")
       editingSchedule.set(null)
     } else {
-      modalError.set(res.error || "删除定时任务失败")
+      modalError.set(res.error || t("tab.schedDeleteFailed"))
     }
   }
 
@@ -421,8 +422,8 @@ export function TasksPage(props: {
         <Tabs
           size="sm"
           width="100%"
-          label="任务类型"
-          tabs={["普通任务", "定时任务"]}
+          label={t("tab.taskTypeLabel")}
+          tabs={[t("tab.normalTasks"), t("tab.scheduledTasks")]}
           active={() => (activeTab() === "normal" ? 0 : 1)}
           onChange={(index) => {
             const next = index === 0 ? "normal" : "scheduled"
@@ -439,11 +440,11 @@ export function TasksPage(props: {
           else={
             <EmptyBlock
               icon="list-checks"
-              title="还没有任务"
+              title={t("tab.noTasksTitle")}
               body={
                 bridgeOnline()
-                  ? "助理开始执行任务后，会按最近更新出现在这里。"
-                  : "连接 pally 后，任务会出现在这里。"
+                  ? t("tab.noTasksBodyReady")
+                  : t("tab.noTasksBodyOffline")
               }
             />
           }
@@ -455,7 +456,7 @@ export function TasksPage(props: {
             contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
           >
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
-              全部任务 · {tasks().length}
+              {t("tab.allTasksCount", { count: tasks().length })}
             </Text>
             <TaskList
               tasks={tasks}
@@ -471,8 +472,8 @@ export function TasksPage(props: {
             else={
               <EmptyBlock
                 icon="clock"
-                title="还没有定时任务"
-                body="连接 pally 后，可在此管理定时任务。"
+                title={t("tab.noSchedTitle")}
+                body={t("tab.noSchedBodyOffline")}
               />
             }
           >
@@ -484,10 +485,10 @@ export function TasksPage(props: {
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 2 }}>
               <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-                定时任务 · {schedules().length}
+                {t("tab.schedCount", { count: schedules().length })}
               </Text>
               <If when={bridgeOnline()}>
-                <StyledButton label="新建" icon="plus" variant={2} size="sm" onPress={openNewSchedule} />
+                <StyledButton label={() => t("common.create")} icon="plus" variant={2} size="sm" onPress={openNewSchedule} />
               </If>
             </View>
             <If when={scheduleError() !== ""}>
@@ -497,7 +498,7 @@ export function TasksPage(props: {
             </If>
             <If when={schedules().length === 0}>
               <Text style={{ paddingVertical: 6, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-                {schedulesLoading() ? "正在读取定时任务…" : "还没有定时任务，点「新建」添加。"}
+                {schedulesLoading() ? t("tab.schedLoading") : t("tab.schedEmptyHint")}
               </Text>
             </If>
             <Each of={schedules()} key={(s) => s.id}>
@@ -531,7 +532,7 @@ export function TasksPage(props: {
                       onChange={(next) => void toggleSchedule(s(), next)}
                     />
                     <StyledButton
-                      label="编辑"
+                      label={() => t("common.edit")}
                       variant={4}
                       size="sm"
                       onPress={() => openEditSchedule(s())}
@@ -559,38 +560,38 @@ export function TasksPage(props: {
           <View style={{ gap: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <Text style={{ fontSize: 16, fontWeight: "600", color: T.foreground }}>
-                {editingSchedule() === "new" ? "新建定时任务" : "编辑定时任务"}
+                {editingSchedule() === "new" ? t("tab.schedNewTitle") : t("tab.schedEditTitle")}
               </Text>
               <CloseButton
-                label="关闭"
+                label={t("common.close")}
                 onPress={() => {
                   if (!savingSchedule() && !deletingSchedule()) editingSchedule.set(null)
                 }}
               />
             </View>
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>名称</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>{t("tab.schedNameLabel")}</Text>
               <KitInput
                 value={() => draftTitle()}
                 onChange={(v) => draftTitle.set(v)}
-                placeholder="例如：每日晨报摘要"
+                placeholder={t("tab.schedNamePlaceholder")}
               />
             </View>
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>执行内容</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>{t("tab.schedPromptLabel")}</Text>
               <KitInput
                 value={() => draftPrompt()}
                 onChange={(v) => draftPrompt.set(v)}
-                placeholder="到点后交给助理执行的指令"
+                placeholder={t("tab.schedPromptPlaceholder")}
                 multiline
               />
             </View>
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>常用频率</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>{t("tab.schedFreqLabel")}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                 {SCHEDULE_PRESETS.map((preset) => (
                   <StyledButton
-                    label={preset.label}
+                    label={() => t(preset.labelKey)}
                     variant={2}
                     size="sm"
                     onPress={() => draftCron.set(preset.cron)}
@@ -600,7 +601,7 @@ export function TasksPage(props: {
             </View>
             <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>
-                Cron 表达式（分 时 日 月 周）
+                {t("tab.schedCronLabel")}
               </Text>
               <KitInput
                 value={() => draftCron()}
@@ -608,11 +609,11 @@ export function TasksPage(props: {
                 placeholder="0 9 * * *"
               />
               <Text style={{ fontSize: 11.5, color: T.muted }}>
-                周期说明：{describeCron(draftCron())}
+                {t("tab.schedDescPrefix", { desc: describeCron(draftCron()) })}
               </Text>
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 2 }}>
-              <Text style={{ fontSize: 13, color: T.foreground }}>启用定时任务</Text>
+              <Text style={{ fontSize: 13, color: T.foreground }}>{t("tab.schedEnable")}</Text>
               <Switch
                 size="sm"
                 checked={() => draftEnabled()}
@@ -626,7 +627,7 @@ export function TasksPage(props: {
               <View>
                 <If when={editingSchedule() !== "new" && editingSchedule() !== null}>
                   <StyledButton
-                    label={() => (deletingSchedule() ? "删除中…" : "删除")}
+                    label={() => (deletingSchedule() ? t("tab.deleting") : t("common.delete"))}
                     variant={6}
                     size="sm"
                     disabled={() => savingSchedule() || deletingSchedule()}
@@ -636,14 +637,14 @@ export function TasksPage(props: {
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <StyledButton
-                  label="取消"
+                  label={() => t("common.cancel")}
                   variant={3}
                   size="sm"
                   disabled={() => savingSchedule() || deletingSchedule()}
                   onPress={() => editingSchedule.set(null)}
                 />
                 <StyledButton
-                  label={() => (savingSchedule() ? "保存中…" : "保存")}
+                  label={() => (savingSchedule() ? t("common.saving") : t("common.save"))}
                   variant={0}
                   size="sm"
                   disabled={() => savingSchedule() || deletingSchedule()}
@@ -735,11 +736,11 @@ export function AppsPage(props: {
       )
     })
   })
-  const chips: readonly CategoryOption<AppCategory | "all">[] = [
-    { id: "all", label: "全部", glyph: "all", color: "#2563EB" },
+  const chips = (): readonly CategoryOption<AppCategory | "all">[] => [
+    { id: "all", label: t("common.all"), glyph: "all", color: "#2563EB" },
     ...APP_CATEGORIES.map((c): CategoryOption<AppCategory | "all"> => ({
       id: c.id,
-      label: c.label,
+      label: t(`appCat.${c.id}` as I18nKey),
       glyph: c.id,
     })),
   ]
@@ -772,7 +773,7 @@ export function AppsPage(props: {
         >
           <View style={{ flexShrink: 0, opacity: searchOpen() ? 0 : 1, pointerEvents: searchOpen() ? "none" : "auto" }}>
             <CategoryTriggerButton
-              options={chips}
+              options={chips()}
               value={category}
               open={categoryPopup.open}
               onPress={categoryPopup.toggle}
@@ -781,7 +782,7 @@ export function AppsPage(props: {
           <If when={!searchPresence.mounted()}>
             <View style={{ flexShrink: 0 }}>
               <StyledButton
-                label="搜索"
+                label={() => t("common.search")}
                 icon="search"
                 iconOnly
                 variant={2}
@@ -820,7 +821,7 @@ export function AppsPage(props: {
                 autoFocus
                 value={query()}
                 onChange={({ value }: { value: string }) => query.set(value)}
-                placeholder="搜索应用或技能…"
+                placeholder={t("tab.appsSearchPlaceholder")}
                 style={{
                   flex: 1,
                   minWidth: 0,
@@ -831,7 +832,7 @@ export function AppsPage(props: {
                 }}
               />
               <CloseButton
-                label="收起搜索"
+                label={t("tab.collapseSearch")}
                 onPress={() => {
                   query.set("")
                   searchOpen.set(false)
@@ -873,8 +874,8 @@ export function AppsPage(props: {
       <If when={filtered().length === 0}>
         <InlineEmpty
           icon="search"
-          title="没有找到匹配的应用"
-          body="试试换个关键词或切换分类。"
+          title={t("tab.appsEmptyTitle")}
+          body={t("tab.appsEmptyBody")}
         />
       </If>
       <Each of={listRows()} key={(r) => r}>
@@ -916,14 +917,14 @@ export function AppsPage(props: {
                         color: "rgba(0,0,0,0.45)",
                       }}
                     >
-                      {on() ? `已连接 · ${APP_SCOPES[a()]}` : APP_SCOPES[a()]}
+                      {on() ? t("tab.appConnectedSub", { scope: APP_SCOPES[a()] }) : APP_SCOPES[a()]}
                     </Text>
                   </View>
                   <If
                     when={on()}
                     else={
                       <StyledButton
-                        label={() => (pending(a()) ? "授权中…" : "连接")}
+                        label={() => (pending(a()) ? t("tab.authorizing") : t("common.connect"))}
                         variant={0}
                         size="sm"
                         disabled={() => pending(a())}
@@ -932,7 +933,7 @@ export function AppsPage(props: {
                     }
                   >
                     <StyledButton
-                      label="断开"
+                      label={() => t("common.disconnect")}
                       variant={2}
                       size="sm"
                       disabled={() => pending(a())}
@@ -948,7 +949,7 @@ export function AppsPage(props: {
       </ScrollShadow>
       <If when={categoryPresence.mounted()}>
         <CategoryVeil
-          options={chips}
+          options={chips()}
           value={category}
           exiting={categoryPresence.exiting}
           topOffset={40}
@@ -966,10 +967,10 @@ export function AppsPage(props: {
             onOpenChange={(open) => {
               if (!open) connectTarget.set(null)
             }}
-            heading={`连接 ${APPS[id()].name}？`}
-            body={`连接后，助理可以使用：${APP_SCOPES[id()]}`}
-            cancel="取消"
-            confirm="连接"
+            heading={t("tab.connectAppHeading", { name: APPS[id()].name })}
+            body={t("tab.connectAppBody", { scope: APP_SCOPES[id()] })}
+            cancel={t("common.cancel")}
+            confirm={t("common.connect")}
             confirmVariant={0}
             status="accent"
             icon="plug"
@@ -1142,7 +1143,7 @@ export function CommsPage(props: {
     void settingsCall("im.scan.start", { provider: currentProvider }).then((r) => {
       if (stopped || !scanOpen()) return
       if (!r.ok) {
-        scanPhase.set({ phase: "failed", message: r.error || "发起扫码失败，请重试" })
+        scanPhase.set({ phase: "failed", message: r.error || t("tab.commsScanFailed") })
         return
       }
       pollOnce()
@@ -1170,7 +1171,7 @@ export function CommsPage(props: {
     statusError.set("")
     void settingsCall("im.status").then((r) => {
       if (!r.ok) {
-        statusError.set(r.error || "读取通讯连接状态失败")
+        statusError.set(r.error || t("tab.commsLoadFailed"))
         status.set({ provider: "feishu", connected: false, account: null })
         return
       }
@@ -1300,7 +1301,7 @@ export function CommsPage(props: {
               </View>
               <If when={connected()}>
                 <StyledButton
-                  label="断开"
+                  label={() => t("common.disconnect")}
                   variant={2}
                   size="sm"
                   disabled={() => disconnecting() === p()}
@@ -1308,7 +1309,7 @@ export function CommsPage(props: {
                 />
               </If>
               <If when={!connected()}>
-                <StyledButton label="连接" variant={0} size="sm" onPress={join} />
+                <StyledButton label={() => t("common.connect")} variant={0} size="sm" onPress={join} />
               </If>
             </KitCard>
           )
@@ -1353,7 +1354,7 @@ export function CommsPage(props: {
                 <Icons name="message-circle" size={16} color="#2457C5" />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontSize: 13.5, fontWeight: "600" }}>通讯</Text>
+                <Text style={{ fontSize: 13.5, fontWeight: "600" }}>{t("panel.comms")}</Text>
               </View>
             </View>
           </View>
@@ -1381,7 +1382,7 @@ export function CommsPage(props: {
                     </Text>
                   </View>
                   <Text style={{ flexShrink: 0, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-                    未连接
+                    {t("tab.commsDisconnected")}
                   </Text>
                 </View>
               )
@@ -1393,8 +1394,8 @@ export function CommsPage(props: {
       <If when={bridgeOnline() && status() == null}>
         <EmptyBlock
           icon="message-circle"
-          title="正在读取通讯状态…"
-          body="从本机 pally 读取各通讯平台的连接状态。"
+          title={t("tab.commsLoadingTitle")}
+          body={t("tab.commsLoadingBody")}
         />
       </If>
 
@@ -1460,7 +1461,7 @@ export function CommsPage(props: {
           </If>
           <If when={scanPhase()?.phase !== "failed" && scanPhase()?.phase !== "qr_ready"}>
             <Text style={{ paddingVertical: 18, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-              正在准备二维码…
+              {t("tab.commsPrepQr")}
             </Text>
           </If>
           <If when={!!scanPhase()?.qr_url}>
@@ -1480,15 +1481,15 @@ export function CommsPage(props: {
                   textAlign: "center",
                 }}
               >
-                输入手机微信上显示的数字，继续连接：
+                {t("tab.commsWechatDigits")}
               </Text>
               <KitInput
                 value={() => verifyCode()}
                 onChange={(v) => verifyCode.set(v)}
-                placeholder="手机微信上显示的数字"
+                placeholder={t("tab.commsWechatPlaceholder")}
               />
               <StyledButton
-                label="提交"
+                label={() => t("tab.commsSubmit")}
                 variant={0}
                 size="sm"
                 stretch
@@ -1498,11 +1499,11 @@ export function CommsPage(props: {
             </View>
           </If>
           <If when={scanPhase()?.phase === "failed"}>
-            <StyledButton label="重新发起" variant={0} size="sm" onPress={regenerateScan} />
+            <StyledButton label={() => t("tab.commsRestartScan")} variant={0} size="sm" onPress={regenerateScan} />
           </If>
           <If when={meta().manual}>
             <StyledButton
-              label="改用手动填写凭据"
+              label={() => t("tab.commsSwitchManual")}
               variant={4}
               size="sm"
               onPress={openManual}
@@ -1511,7 +1512,7 @@ export function CommsPage(props: {
         </View>
         <View style={{ position: "absolute", top: 12, left: 12, zIndex: 10 }}>
           <StyledButton
-            label="用法"
+            label={() => t("tab.commsUsage")}
             icon="circle-question-mark"
             iconOnly
             variant={2}
@@ -1520,7 +1521,7 @@ export function CommsPage(props: {
           />
         </View>
         <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
-          <CloseButton label="关闭" onPress={closeScan} />
+          <CloseButton label={t("common.close")} onPress={closeScan} />
         </View>
       </Modal>
 
@@ -1530,7 +1531,7 @@ export function CommsPage(props: {
         <View style={{ width: "100%", gap: 12 }}>
           <View style={{ width: "100%", alignItems: "center", gap: 8, paddingTop: 2 }}>
             <ImProviderIcon provider={provider} size={38} radius={10} />
-            <Text style={{ fontSize: 15, fontWeight: "600" }}>{`连接${meta().label}`}</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600" }}>{t("tab.commsConnectTitle", { name: meta().label })}</Text>
             <If when={helpOpen()}>
               <View
                 style={{
@@ -1564,7 +1565,7 @@ export function CommsPage(props: {
             <KitInput
               value={() => appSecret()}
               onChange={(v) => appSecret.set(v)}
-              placeholder="请输入凭据"
+              placeholder={t("tab.commsCredPlaceholder")}
             />
           </View>
           <If when={!!meta().secret2Label}>
@@ -1575,7 +1576,7 @@ export function CommsPage(props: {
               <KitInput
                 value={() => appSecret2()}
                 onChange={(v) => appSecret2.set(v)}
-                placeholder="请输入凭据"
+                placeholder={t("tab.commsCredPlaceholder")}
               />
             </View>
           </If>
@@ -1594,7 +1595,7 @@ export function CommsPage(props: {
           </If>
           <View style={{ width: "100%", gap: 6, paddingTop: 2 }}>
             <StyledButton
-              label={() => (loading() ? "验证凭据中…" : `连接${meta().label}`)}
+              label={() => (loading() ? t("tab.commsVerifying") : t("tab.commsConnectTitle", { name: meta().label }))}
               variant={0}
               size="md"
               stretch
@@ -1603,7 +1604,7 @@ export function CommsPage(props: {
             />
             <If when={meta().supportsScan}>
               <StyledButton
-                label="返回扫码连接"
+                label={() => t("tab.commsBackToScan")}
                 variant={4}
                 size="sm"
                 stretch
@@ -1614,7 +1615,7 @@ export function CommsPage(props: {
         </View>
         <View style={{ position: "absolute", top: 12, left: 12, zIndex: 10 }}>
           <StyledButton
-            label="用法"
+            label={() => t("tab.commsUsage")}
             icon="circle-question-mark"
             iconOnly
             variant={2}
@@ -1623,7 +1624,7 @@ export function CommsPage(props: {
           />
         </View>
         <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10 }}>
-          <CloseButton label="关闭" onPress={closeManual} />
+          <CloseButton label={t("common.close")} onPress={closeManual} />
         </View>
       </Modal>
     </View>
@@ -1692,19 +1693,19 @@ function ResourcesSection() {
   const count = () => (liveDeliverables()?.length ?? 0) + (liveDevServers()?.length ?? 0)
   return (
     <View style={{ width: "100%", gap: 8, paddingTop: 4 }}>
-      <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>交付文件</Text>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>{t("tab.deliverablesTitle")}</Text>
       <If when={liveDeliverables() == null}>
         <InlineEmpty
           icon="plug"
-          title="交付文件不可用"
-          body="`pally serve` 未连接或还没有返回数据。连接恢复后自动显示。"
+          title={t("tab.deliverablesUnavailTitle")}
+          body={t("tab.deliverablesUnavailBody")}
         />
       </If>
       <If when={liveDeliverables() != null && count() === 0}>
         <InlineEmpty
           icon="file"
-          title="还没有交付文件"
-          body="任务完成且最终回复引用了文件、或在任务里起了开发预览服务时，会出现在这里。"
+          title={t("tab.deliverablesEmptyTitle")}
+          body={t("tab.deliverablesEmptyBody")}
         />
       </If>
       <If when={count() > 0}>
@@ -1720,8 +1721,8 @@ function ResourcesSection() {
                 meta={`${f().dir ? `${f().dir}/` : ""} · ${
                   parseCliTaskTitle(f().task_title).text || f().task_title
                 }`}
-                action={open ? "点击预览" : "交付文件"}
-                label={open ? `预览 ${f().name}` : undefined}
+                action={open ? t("tab.clickPreview") : t("tab.deliverablesTitle")}
+                label={open ? `${t("tab.clickPreview")} ${f().name}` : undefined}
                 onPress={open ? () => bridgeCommand("previewArtifact", { path: f().path }) : undefined}
               />
             )
@@ -1730,17 +1731,17 @@ function ResourcesSection() {
         <If when={(liveDevServers()?.length ?? 0) > 0}>
           <View style={{ gap: 8, paddingTop: 2 }}>
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
-              开发预览
+              {t("tab.devPreview")}
             </Text>
             <Each of={liveDevServers() ?? []} key={(d) => `${d.task_id}:${d.url}`}>
               {(d) => (
                 <ResourceCard
                   icon="globe"
                   title={d().url}
-                  status="本机"
+                  status={t("common.local")}
                   meta={parseCliTaskTitle(d().task_title).text || d().task_title}
-                  action="点击在宿主预览"
-                  label={`预览 ${d().url}`}
+                  action={t("tab.hostPreview")}
+                  label={`${t("tab.clickPreview")} ${d().url}`}
                   onPress={() => bridgeCommand("previewArtifact", { url: d().url })}
                 />
               )}
@@ -1748,7 +1749,7 @@ function ResourcesSection() {
           </View>
         </If>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-          只列任务最终回复里引用到的文件；脚本与中间产物属于过程文件，不在这里。HTML 页面与开发预览地址点一下即可在宿主里预览。
+          {t("tab.deliverablesFooter")}
         </Text>
       </If>
     </View>

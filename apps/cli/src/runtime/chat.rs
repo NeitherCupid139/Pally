@@ -1558,7 +1558,6 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "timeline",
     "habit",
     "snippet",
-    "meeting",
     "split",
     "chart",
     "expense",

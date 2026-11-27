@@ -52,6 +52,7 @@ import {
 } from "../bridge"
 import { effectivePlanFromStatus } from "./BillingDialogs"
 import { TIERS } from "./onboarding/tiers"
+import { languageOptions, t, type I18nKey } from "../i18n"
 
 export type SectionId =
   | "account"
@@ -90,22 +91,22 @@ export interface SettingsProps {
 
 const SECTIONS: {
   id: Exclude<SectionId, "account">
-  label: string
+  labelKey: I18nKey
   icon: SoftIconName
 }[] = [
-  { id: "general", label: "通用", icon: "sliders" },
-  { id: "notifications", label: "通知", icon: "bell" },
-  { id: "approvals", label: "审批与安全", icon: "shield" },
-  { id: "apps", label: "连接器", icon: "plug" },
-  { id: "permissions", label: "权限中心", icon: "lock" },
-  { id: "diagnostics", label: "诊断与修复", icon: "diagnostics" },
-  { id: "mcp", label: "MCP", icon: "terminal" },
-  { id: "skills", label: "技能", icon: "layers" },
-  { id: "bots", label: "助理", icon: "assistant" },
-  { id: "about", label: "关于", icon: "info" },
+  { id: "general", labelKey: "settings.section.general", icon: "sliders" },
+  { id: "notifications", labelKey: "settings.section.notifications", icon: "bell" },
+  { id: "approvals", labelKey: "settings.section.approvals", icon: "shield" },
+  { id: "apps", labelKey: "settings.section.apps", icon: "plug" },
+  { id: "permissions", labelKey: "settings.section.permissions", icon: "lock" },
+  { id: "diagnostics", labelKey: "settings.section.diagnostics", icon: "diagnostics" },
+  { id: "mcp", labelKey: "settings.section.mcp", icon: "terminal" },
+  { id: "skills", labelKey: "settings.section.skills", icon: "layers" },
+  { id: "bots", labelKey: "settings.section.bots", icon: "assistant" },
+  { id: "about", labelKey: "settings.section.about", icon: "info" },
 ]
 const label = (id: SectionId) =>
-  id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
+  id === "account" ? t("settings.section.account") : t(SECTIONS.find((s) => s.id === id)!.labelKey)
 
 /** 选中行的悬停色要比未选中深一档，否则悬停看不到变化（选中 0.06 / 未选 0）。 */
 
@@ -264,15 +265,15 @@ function AppRow(props: {
   const sub = () => {
     switch (props.app) {
       case "mail":
-        return props.on ? "已授权读取本机 Apple Mail" : "读取 macOS Mail 收件箱（需系统授权）"
+        return props.on ? t("settings.apps.mailOn") : t("settings.apps.mailOff")
       case "calendar":
-        return props.on ? "已授权读取今日日程" : "读取 macOS 日历（需系统授权）"
+        return props.on ? t("settings.apps.calendarOn") : t("settings.apps.calendarOff")
       case "reminders":
-        return props.on ? "已授权读取未完成提醒" : "读取 macOS 提醒事项（需系统授权）"
+        return props.on ? t("settings.apps.remindersOn") : t("settings.apps.remindersOff")
       case "gmail":
-        return props.on ? "已连接 Gmail（OAuth / IMAP）" : "浏览器授权或 IMAP 应用专用密码"
+        return props.on ? t("settings.apps.gmailOn") : t("settings.apps.gmailOff")
       case "outlook":
-        return props.on ? "已连接 Outlook（OAuth / IMAP）" : "浏览器授权或 IMAP 应用专用密码"
+        return props.on ? t("settings.apps.outlookOn") : t("settings.apps.outlookOff")
       default:
         return APP_SCOPES[props.app]
     }
@@ -286,7 +287,7 @@ function AppRow(props: {
       sub={sub()}
       right={
         <StyledButton
-          label={props.on ? "断开" : "连接"}
+          label={props.on ? t("common.disconnect") : t("common.connect")}
           variant={props.on ? 2 : 0}
           size="sm"
           onPress={props.onToggle}
@@ -357,24 +358,24 @@ function AccountSection(props: SettingsProps) {
     const accountSub = () => {
       const e = acc()?.email?.trim()
       if (e) return e
-      return acc()?.authenticated ? "已登录账户" : `${USER.email} · 本机账户`
+      return acc()?.authenticated ? t("settings.account.signedIn") : t("settings.account.local", { email: USER.email })
     }
     const planId = () => effectivePlanFromStatus(props.billingStatus?.())
-    const activeTier = () => TIERS.find((t) => t.id === planId()) ?? TIERS[0]!
+    const activeTier = () => TIERS.find((tier) => tier.id === planId()) ?? TIERS[0]!
     const planSub = () => {
       const st = props.billingStatus?.()
       if (planId() === "free") {
-        if (st?.status === "canceled") return "订阅已取消 · 当前按免费版周额度计算"
-        return st?.authenticated ? "免费版 · 含基础周额度" : "免费版 · 本地模式不限周额度"
+        if (st?.status === "canceled") return t("settings.account.planCanceled")
+        return st?.authenticated ? t("settings.account.planFreeAuth") : t("settings.account.planFreeLocal")
       }
-      return `US$${activeTier().monthlyPrice} / 月 · 含更高周额度`
+      return t("settings.account.planPaid", { price: activeTier().monthlyPrice })
     }
     const planBadge = () => {
       const st = props.billingStatus?.()
-      if (!st) return "本机"
-      if (st.status === "active" && planId() !== "free") return "生效中"
-      if (st.status === "canceled") return "已取消"
-      return "当前"
+      if (!st) return t("common.local")
+      if (st.status === "active" && planId() !== "free") return t("common.active")
+      if (st.status === "canceled") return t("common.canceled")
+      return t("common.current")
     }
     const weeklyRemaining = () => {
       const pct = props.billingStatus?.()?.weekly_remaining_percent
@@ -383,11 +384,11 @@ function AccountSection(props: SettingsProps) {
     const quotaSub = () => {
       const pct = weeklyRemaining()
       if (pct != null) {
-        return pct <= 0 ? "本周额度已用完" : `本周额度剩余 ${pct}%`
+        return pct <= 0 ? t("settings.account.quotaExhausted") : t("settings.account.quotaRemaining", { pct })
       }
       const st = props.billingStatus?.()
-      if (st && !st.authenticated) return "本地模式 · 不限周额度"
-      return "查看本周剩余额度"
+      if (st && !st.authenticated) return t("settings.account.quotaLocal")
+      return t("settings.account.quotaViewSub")
     }
     const pins = () => props.bots().filter((b) => b.pinned).length
     const pinLimit = () => pinLimitFor(planId() === "free")
@@ -404,14 +405,14 @@ function AccountSection(props: SettingsProps) {
           </Text>
           <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{accountSub()}</Text>
         </View>
-        <Group title="套餐">
+        <Group title={t("settings.account.planGroup")}>
           <Row
             divider={false}
-            title="订阅管理"
-            sub="查看方案权益、选择档位或前往 DodoPay 付款"
+            title={t("settings.account.subscription")}
+            sub={t("settings.account.subscriptionSub")}
             right={
               <StyledButton
-                label="升级 / 变更"
+                label={t("settings.account.upgradeOrChange")}
                 variant={2}
                 size="sm"
                 onPress={() => (props.onUpgrade ? props.onUpgrade() : openBillingCheckout("pro"))}
@@ -432,11 +433,11 @@ function AccountSection(props: SettingsProps) {
             }
           />
           <Row
-            title="额度与用量"
+            title={t("settings.account.quotaTitle")}
             sub={quotaSub()}
             right={
               <StyledButton
-                label="查看额度"
+                label={t("settings.account.quotaViewBtn")}
                 variant={2}
                 size="sm"
                 onPress={() => (props.onQuota ? props.onQuota() : openBillingCheckout())}
@@ -455,17 +456,17 @@ function AccountSection(props: SettingsProps) {
             }
           />
           <Row
-            title="助理"
-            sub={`最多 ${MAX_BOTS} 个`}
+            title={t("settings.account.botsTitle")}
+            sub={t("settings.account.botsMax", { max: MAX_BOTS })}
             right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                {props.bots().length} / {MAX_BOTS} 个
+                {t("settings.account.botsCount", { count: props.bots().length, max: MAX_BOTS })}
               </Text>
             }
           />
           <Row
-            title="置顶位"
-            sub={planId() === "free" ? `免费版最多 ${PIN_LIMIT_FREE} 个` : `最多 ${MAX_PINS} 个`}
+            title={t("settings.account.pinsTitle")}
+            sub={planId() === "free" ? t("settings.account.pinsMaxFree", { max: PIN_LIMIT_FREE }) : t("settings.account.pinsMax", { max: MAX_PINS })}
             right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
                 {pins()} / {pinLimit()}
@@ -481,26 +482,40 @@ function GeneralSection(props: SettingsProps) {
 
     return (
       <>
-        <Group title="外观">
+        <Group title={t("settings.general.appearanceGroup")}>
           <Row
             divider={false}
-            title="深浅色"
-            sub="自动时由平台的浅色 / 深色设置决定"
+            title={t("settings.general.language")}
+            sub={t("settings.general.languageSub")}
+            right={
+              <Select
+                sections={selectFlat(languageOptions())}
+                selected={() => new Set([props.prefs().language ?? "zh-CN"])}
+                onToggle={(id) => props.setPref("language", id)}
+                width={150}
+                panelWidth={168}
+                align="end"
+              />
+            }
+          />
+          <Row
+            title={t("settings.general.colorScheme")}
+            sub={t("settings.general.colorSchemeSub")}
             right={
               <Segmented
                 value={props.prefs().appearance}
                 onChange={(v) => props.setPref("appearance", v)}
                 options={[
-                  ["system", "自动"],
-                  ["light", "浅色"],
-                  ["dark", "深色"],
+                  ["system", t("appearance.system")],
+                  ["light", t("appearance.light")],
+                  ["dark", t("appearance.dark")],
                 ]}
               />
             }
           />
           <Row
-            title="侧栏背景"
-            sub="只改左侧栏的底色，主内容区不变"
+            title={t("settings.general.sidebarBg")}
+            sub={t("settings.general.sidebarBgSub")}
             below={
               <Below>
                 <SidebarBgPicker
@@ -512,15 +527,15 @@ function GeneralSection(props: SettingsProps) {
           />
         </Group>
         <Group
-          title="消息"
+          title={t("settings.general.messagesGroup")}
         >
           <Row
             divider={false}
-            title="回车发送"
+            title={t("settings.general.enterToSend")}
             sub={
               props.prefs().enterToSend
-                ? "Shift + 回车换行"
-                : "⌘ + 回车发送，回车换行"
+                ? t("settings.general.enterToSendOn")
+                : t("settings.general.enterToSendOff")
             }
             right={
               <Switch
@@ -530,8 +545,8 @@ function GeneralSection(props: SettingsProps) {
             }
           />
           <Row
-            title="提示音"
-            sub="助理回复时轻响一声"
+            title={t("settings.general.sounds")}
+            sub={t("settings.general.soundsSub")}
             right={
               <Switch
                 checked={() => props.prefs().sounds}
@@ -541,22 +556,22 @@ function GeneralSection(props: SettingsProps) {
           />
           <Row
             divider={false}
-            title="消息字号"
-            sub="只放大消息气泡与输入框的正文；卡片与图标不动"
+            title={t("settings.general.fontScale")}
+            sub={t("settings.general.fontScaleSub")}
             right={
               <Segmented
                 value={props.prefs().fontScale}
-                options={FONT_SCALE_ORDER.map((s) => [s.id, s.label] as ["sm" | "md" | "lg", string])}
+                options={FONT_SCALE_ORDER.map((s) => [s.id, t(`fontScale.${s.id}` as I18nKey)] as ["sm" | "md" | "lg", string])}
                 onChange={(v) => props.setPref("fontScale", v)}
               />
             }
           />
         </Group>
-        <Group title="帮助">
+        <Group title={t("settings.general.helpGroup")}>
           <Row
             divider={false}
-            title="重看引导"
-            sub="重看开场介绍，再走一遍招募助理流程"
+            title={t("settings.general.replayOnboarding")}
+            sub={t("settings.general.replayOnboardingSub")}
             onClick={props.onReplayOnboarding}
             right={<Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />}
           />
@@ -572,11 +587,11 @@ function ResetGroup(props: { onResetAll: () => void }) {
   const confirming = signal(false)
   return (
     <>
-      <Group title="重置">
+      <Group title={t("settings.general.resetGroup")}>
         <Row
           divider={false}
-          title="清除本机数据…"
-          sub="删除全部助理、对话与偏好，回到首次启动的引导"
+          title={t("settings.general.resetTitle")}
+          sub={t("settings.general.resetSub")}
           onClick={() => confirming.set(true)}
           right={<Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />}
         />
@@ -586,10 +601,10 @@ function ResetGroup(props: { onResetAll: () => void }) {
         onOpenChange={(open) => {
           if (!open) confirming.set(false)
         }}
-        heading="清除全部本机数据？"
-        body="所有助理、对话记录、偏好与连接设置会被删除，回到首次启动的引导。本机 pally 的任务历史（~/.pally）不受影响。此操作无法恢复。"
-        cancel="取消"
-        confirm="清除"
+        heading={t("settings.general.resetHeading")}
+        body={t("settings.general.resetBody")}
+        cancel={t("common.cancel")}
+        confirm={t("settings.general.resetConfirm")}
         confirmVariant={5}
         status="danger"
         onConfirm={props.onResetAll}
@@ -651,7 +666,7 @@ function NotificationsSection(props: SettingsProps) {
     const save = (patch: Record<string, unknown>) => {
       void settingsCall("notifications.settings.save", patch).then((r) => {
         if (!r.ok || !r.data || typeof r.data !== "object") {
-          notice.set(r.error || "保存通知设置失败")
+          notice.set(r.error || t("settings.notify.saveFailed"))
           return
         }
         notice.set("")
@@ -671,7 +686,7 @@ function NotificationsSection(props: SettingsProps) {
     effect(() => {
       void settingsCall("notifications.settings").then((r) => {
         if (!r.ok || !r.data || typeof r.data !== "object") {
-          notice.set(r.error || "读取通知设置失败")
+          notice.set(r.error || t("settings.notify.loadFailed"))
           return
         }
         apply(r.data as NotifySettingsView)
@@ -685,12 +700,12 @@ function NotificationsSection(props: SettingsProps) {
           </Text>
         </If>
         <Group
-          title="在这些时候通知我"
+          title={t("settings.notify.whenGroup")}
         >
           <Row
             divider={false}
-            title="有助理需要我"
-            sub="审批与提问：关闭后只在应用内提醒"
+            title={t("settings.notify.needsTitle")}
+            sub={t("settings.notify.needsSub")}
             right={
               <Switch
                 checked={() => needs()}
@@ -702,8 +717,8 @@ function NotificationsSection(props: SettingsProps) {
             }
           />
           <Row
-            title="任务完成"
-            sub="完成、失败与中断：关闭后只在应用内提醒"
+            title={t("settings.notify.doneTitle")}
+            sub={t("settings.notify.doneSub")}
             right={
               <Switch
                 checked={() => done()}
@@ -718,11 +733,11 @@ function NotificationsSection(props: SettingsProps) {
         <Group>
           <Row
             divider={false}
-            title="免打扰时段"
+            title={t("settings.notify.quietTitle")}
             sub={
               quiet()
-                ? `${quietStart()} – ${quietEnd()}。助理照常干活，只是不弹新建议通知。`
-                : "开着时新建议只累积，窗口结束后再通知"
+                ? t("settings.notify.quietOn", { start: quietStart(), end: quietEnd() })
+                : t("settings.notify.quietOff")
             }
             right={
               <Switch
@@ -736,7 +751,7 @@ function NotificationsSection(props: SettingsProps) {
             below={
               <Below>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>从</Text>
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>{t("settings.notify.from")}</Text>
                   <Segmented
                     value={quietStart()}
                     onChange={(v) => {
@@ -745,7 +760,7 @@ function NotificationsSection(props: SettingsProps) {
                     }}
                     options={QUIET_START_HOURS.map((h) => [h, h] as [string, string])}
                   />
-                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>到</Text>
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>{t("settings.notify.to")}</Text>
                   <Segmented
                     value={quietEnd()}
                     onChange={(v) => {
@@ -767,55 +782,55 @@ function ApprovalsSection(props: SettingsProps) {
 
     return (
       <>
-        <Group title="发送邮件与消息">
+        <Group title={t("settings.approvals.sendGroup")}>
           <Row
             divider={false}
-            title="发送前先问我"
+            title={t("settings.approvals.askBeforeSend")}
             below={
               <Below>
                 <Segmented
                   value={props.prefs().approvalEmail}
                   onChange={(v) => props.setPref("approvalEmail", v)}
                   options={[
-                    ["always", "每次"],
-                    ["new", "新联系人"],
-                    ["never", "从不"],
+                    ["always", t("settings.approvals.always")],
+                    ["new", t("settings.approvals.new")],
+                    ["never", t("settings.approvals.never")],
                   ]}
                 />
               </Below>
             }
           />
           <Row
-            title="撤回时限"
-            sub="批准之后，你还有多久能撤回这条消息"
+            title={t("settings.approvals.undoWindow")}
+            sub={t("settings.approvals.undoWindowSub")}
             below={
               <Below>
                 <Segmented
                   value={props.prefs().undoWindow}
                   onChange={(v) => props.setPref("undoWindow", v)}
                   options={[
-                    ["off", "关闭"],
-                    ["30s", "30 秒"],
-                    ["10m", "10 分钟"],
+                    ["off", t("settings.approvals.undoOff")],
+                    ["30s", t("settings.approvals.undo30s")],
+                    ["10m", t("settings.approvals.undo10m")],
                   ]}
                 />
               </Below>
             }
           />
         </Group>
-        <Group title="花钱">
+        <Group title={t("settings.approvals.spendGroup")}>
           <Row
             divider={false}
-            title="免确认额度"
+            title={t("settings.approvals.spendLimit")}
             below={
               <Below>
                 <Segmented
                   value={props.prefs().spendLimit}
                   onChange={(v) => props.setPref("spendLimit", v)}
                   options={[
-                    ["0", "不设"],
-                    ["100", "$100 以内"],
-                    ["500", "$500 以内"],
+                    ["0", t("settings.approvals.spendNone")],
+                    ["100", t("settings.approvals.spend100")],
+                    ["500", t("settings.approvals.spend500")],
                   ]}
                 />
               </Below>
@@ -823,12 +838,12 @@ function ApprovalsSection(props: SettingsProps) {
           />
         </Group>
         <Group
-          title="登录"
+          title={t("settings.approvals.loginGroup")}
         >
           <Row
             divider={false}
-            title="使用已保存的密码"
-            sub="允许助理自行登录已连接的应用"
+            title={t("settings.approvals.autoSignIn")}
+            sub={t("settings.approvals.autoSignInSub")}
             right={
               <Switch
                 checked={() => props.prefs().autoSignIn}
@@ -850,7 +865,7 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
   const awaiting = () => connectorPending() === props.id
   const connectPassword = () => {
     if (!email().trim() || !password()) {
-      connectorError.set("请填写邮箱地址与密码 / 应用专用密码")
+      connectorError.set(t("settings.apps.remoteMissingCreds"))
       return
     }
     bridgeCommand("connectorConnect", {
@@ -864,13 +879,13 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
   return (
     <Modal open={() => true} onClose={props.onClose} width={460} padding={0}>
       <View style={{ padding: 20, gap: 12 }}>
-        <Text style={{ fontSize: 18, fontWeight: "600" }}>{`连接 ${APPS[props.id].name}`}</Text>
+        <Text style={{ fontSize: 18, fontWeight: "600" }}>{t("settings.apps.remoteTitle", { name: APPS[props.id].name })}</Text>
         <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.45)" }}>
-          「授权」会在浏览器打开官方登录页；登录后点一次「允许」即可，不用填邮箱，也不用抄授权码。
+          {t("settings.apps.remoteDesc")}
         </Text>
         <Tabs
           size="sm"
-          tabs={["浏览器授权", "IMAP 密码"]}
+          tabs={[t("settings.apps.remoteTabBrowser"), t("settings.apps.remoteTabImap")]}
           active={() => tab()}
           onChange={(i) => tab.set(i)}
           width={200}
@@ -878,35 +893,35 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
         <If when={tab() === 0}>
           <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.55)" }}>
             {awaiting()
-              ? "已打开浏览器，等你完成登录并在授权页点「允许」…"
-              : "连接成功后邮箱地址会自动填入，不需要手写。"}
+              ? t("settings.apps.remoteAwaiting")
+              : t("settings.apps.remoteReady")}
           </Text>
         </If>
         <If when={tab() === 1}>
           <View style={{ gap: 8 }}>
-            <KitInput value={() => email()} onChange={(v) => email.set(v)} placeholder="邮箱地址" />
+            <KitInput value={() => email()} onChange={(v) => email.set(v)} placeholder={t("settings.apps.remoteEmailPlaceholder")} />
             <MaskedInput
               value={password()}
               onChange={({ value }: { value: string }) => password.set(value)}
-              placeholder="密码 / 应用专用密码"
+              placeholder={t("settings.apps.remotePasswordPlaceholder")}
               masked
             />
             <KitInput
               value={() => host()}
               onChange={(v) => host.set(v)}
-              placeholder="IMAP 服务器（可空，默认按邮箱服务商）"
+              placeholder={t("settings.apps.remoteHostPlaceholder")}
             />
           </View>
         </If>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <StyledButton
-            label={tab() === 0 ? "授权" : "连接"}
+            label={tab() === 0 ? t("settings.apps.remoteAuthBtn") : t("common.connect")}
             variant={0}
             size="sm"
             disabled={tab() === 0 && awaiting()}
             onPress={() => (tab() === 0 ? connectConnectorViaBrowser(props.id) : connectPassword())}
           />
-          <StyledButton label="关闭" variant={4} size="sm" onPress={props.onClose} />
+          <StyledButton label={t("common.close")} variant={4} size="sm" onPress={props.onClose} />
         </View>
       </View>
     </Modal>
@@ -945,7 +960,7 @@ function AppsSection(props: SettingsProps) {
           </View>
         </If>
         <Group
-          title={`已连接 · ${on().length}`}
+          title={t("settings.apps.connectedGroup", { count: on().length })}
         >
           {on().map((a, i) => (
             <AppRow
@@ -958,7 +973,7 @@ function AppsSection(props: SettingsProps) {
         </Group>
         {off().length > 0 && (
           <Group
-            title="可用"
+            title={t("settings.apps.availableGroup")}
           >
             {off().map((a, i) => (
               <AppRow
@@ -980,10 +995,10 @@ function AppsSection(props: SettingsProps) {
               onOpenChange={(open) => {
                 if (!open) asking.set(null)
               }}
-              heading={`断开 ${APPS[id()].name}？`}
-              body="断开后助理不能再读写这个应用，直到你重新连接。"
-              cancel="取消"
-              confirm="断开"
+              heading={t("settings.apps.disconnectHeading", { name: APPS[id()].name })}
+              body={t("settings.apps.disconnectBody")}
+              cancel={t("common.cancel")}
+              confirm={t("common.disconnect")}
               confirmVariant={5}
               status="warning"
               onConfirm={() => props.setConnection(id(), false)}
@@ -1040,7 +1055,7 @@ function BotsSection(props: SettingsProps) {
     return (
       <>
         <Group
-          title={`你的助理 · ${props.bots().length}`}
+          title={t("settings.bots.group", { count: props.bots().length })}
         >
           {props.bots().map((b, i) => {
             const full = !b.pinned && pinCount() >= pinLimit()
@@ -1049,7 +1064,7 @@ function BotsSection(props: SettingsProps) {
                 divider={i === 0 ? false : undefined}
                 icon={<Avatar look={b} size={32} />}
                 title={b.name}
-                sub={renamingId() === b.id ? undefined : `最近活跃 ${b.time}`}
+                sub={renamingId() === b.id ? undefined : t("settings.bots.lastActive", { time: b.time })}
                 below={
                   renamingId() === b.id ? (
                     <Below>
@@ -1058,11 +1073,11 @@ function BotsSection(props: SettingsProps) {
                           <KitInput
                             value={() => draft()}
                             onChange={(next) => draft.set(next)}
-                            placeholder="新名字"
+                            placeholder={t("settings.bots.newNamePlaceholder")}
                           />
                         </View>
                         <StyledButton
-                          label="取消"
+                          label={t("common.cancel")}
                           variant={4}
                           size="sm"
                           onPress={() => {
@@ -1071,7 +1086,7 @@ function BotsSection(props: SettingsProps) {
                           }}
                         />
                         <StyledButton
-                          label="保存"
+                          label={t("common.save")}
                           variant={0}
                           size="sm"
                           onPress={() => {
@@ -1096,14 +1111,14 @@ function BotsSection(props: SettingsProps) {
                           multiline
                           value={() => soulDraft()}
                           onChange={(next) => soulDraft.set(next)}
-                          placeholder="它是个什么样的助理？说话风格、做事习惯、你希望它记住的原则"
+                          placeholder={t("settings.bots.soulPlaceholder")}
                         />
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
                           <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)", marginRight: "auto" }}>
-                            助理自己也会随你的反馈往这里追加调整
+                            {t("settings.bots.soulHint")}
                           </Text>
                           <StyledButton
-                            label="取消"
+                            label={t("common.cancel")}
                             variant={4}
                             size="sm"
                             onPress={() => {
@@ -1112,7 +1127,7 @@ function BotsSection(props: SettingsProps) {
                             }}
                           />
                           <StyledButton
-                            label={savingBotId() === b.id ? "保存中…" : "保存 Soul"}
+                            label={savingBotId() === b.id ? t("common.saving") : t("settings.bots.saveSoul")}
                             variant={0}
                             size="sm"
                             disabled={() => savingBotId() === b.id}
@@ -1130,7 +1145,7 @@ function BotsSection(props: SettingsProps) {
                 right={
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                     <StyledButton
-                      label="改名"
+                      label={t("settings.bots.rename")}
                       variant={4}
                       size="sm"
                       onPress={() => {
@@ -1155,7 +1170,7 @@ function BotsSection(props: SettingsProps) {
                       }}
                     />
                     <StyledButton
-                      label="工作目录"
+                      label={t("settings.bots.workdir")}
                       variant={4}
                       size="sm"
                       onPress={() => {
@@ -1166,7 +1181,7 @@ function BotsSection(props: SettingsProps) {
                       }}
                     />
                     <StyledButton
-                      label={b.pinned ? "取消置顶" : "置顶"}
+                      label={b.pinned ? t("settings.bots.unpin") : t("settings.bots.pin")}
                       icon="pin"
                       variant={2}
                       size="sm"
@@ -1174,7 +1189,7 @@ function BotsSection(props: SettingsProps) {
                       onPress={() => props.onTogglePin(b.id)}
                     />
                     <StyledButton
-                      label="解除招募"
+                      label={t("settings.bots.dismiss")}
                       variant={6}
                       size="sm"
                       onPress={() => deletingId.set(b.id)}
@@ -1192,10 +1207,10 @@ function BotsSection(props: SettingsProps) {
               onOpenChange={(open) => {
                 if (!open) deletingId.set(null)
               }}
-              heading={`解除招募「${db().name}」？`}
-              body="它的对话记录与派发任务会一起删除，无法恢复。"
-              cancel="取消"
-              confirm="解除招募"
+              heading={t("settings.bots.dismissHeading", { name: db().name })}
+              body={t("settings.bots.dismissBody")}
+              cancel={t("common.cancel")}
+              confirm={t("settings.bots.dismiss")}
               confirmVariant={5}
               status="danger"
               onConfirm={() => props.onDelete(db().id)}
@@ -1227,15 +1242,15 @@ function AboutSection(props: SettingsProps) {
             Pally {APP_VERSION}
           </Text>
           <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
-            NSH 原生界面 + Rust Agent 运行时（pally CLI）
+            {t("settings.about.tagline")}
           </Text>
         </View>
         <Group
-          title="版本"
+          title={t("settings.about.versionGroup")}
         >
           <Row
             divider={false}
-            title="当前版本"
+            title={t("settings.about.currentVersion")}
             right={
               <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
                 {APP_VERSION}
@@ -1243,21 +1258,21 @@ function AboutSection(props: SettingsProps) {
             }
           />
         </Group>
-        <Group title="许可与致谢">
-          <Row divider={false} title="lucide" sub="图标几何 · ISC License" />
-          <Row title="LobeHub Icons" sub="AI 品牌图标 · MIT" />
-          <Row title="GrokBot" sub="头像眼廓与肖像 · MIT · 老A玩AI" />
-          <Row title="imap / imap-proto" sub="邮件连接器 · MIT / Apache-2.0" />
-          <Row title="Leaflet" sub="地图交互 · BSD-2-Clause" />
-          <Row title="OpenStreetMap" sub="地图底图 · © OpenStreetMap contributors" />
-          <Row title="设计规格" sub="组件视觉规格对照（颜色 / 尺寸 / 圆角）" />
-          <Row title="nsh" sub="Native Shell 运行时与原生元素" />
+        <Group title={t("settings.about.licensesGroup")}>
+          <Row divider={false} title="lucide" sub={t("settings.about.licenseLucide")} />
+          <Row title="LobeHub Icons" sub={t("settings.about.licenseLobehub")} />
+          <Row title="GrokBot" sub={t("settings.about.licenseGrokbot")} />
+          <Row title="imap / imap-proto" sub={t("settings.about.licenseImap")} />
+          <Row title="Leaflet" sub={t("settings.about.licenseLeaflet")} />
+          <Row title="OpenStreetMap" sub={t("settings.about.licenseOsm")} />
+          <Row title={t("settings.about.licenseSpec")} sub={t("settings.about.licenseSpecSub")} />
+          <Row title="nsh" sub={t("settings.about.licenseNsh")} />
         </Group>
         <Group
-          title="数据"
+          title={t("settings.about.dataGroup")}
         >
-          <Row divider={false} title="存储位置" right={
-            <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>本机</Text>
+          <Row divider={false} title={t("settings.about.storageLocation")} right={
+            <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>{t("common.local")}</Text>
           } />
         </Group>
       </>
@@ -1305,7 +1320,7 @@ function McpSection() {
   const refresh = () => {
     void settingsCall("mcp.list").then((r) => {
       if (r.ok && Array.isArray(r.data)) servers.set(r.data as McpServerInfo[])
-      else notice.set(r.error || "读取 MCP 配置失败")
+      else notice.set(r.error || t("settings.mcp.loadFailed"))
     })
   }
   effect(() => {
@@ -1343,10 +1358,10 @@ function McpSection() {
     }).then((r) => {
       browserBusy.set(false)
       if (!r.ok) {
-        notice.set(r.error || "启用失败")
+        notice.set(r.error || t("settings.mcp.enableFailed"))
         return
       }
-      notice.set("已写入配置；重启 pally serve 后浏览器工具生效。")
+      notice.set(t("settings.mcp.browserEnabledNotice"))
       refresh()
     })
   }
@@ -1365,17 +1380,14 @@ function McpSection() {
     }).then((r) => {
       desktopBusy.set(false)
       if (!r.ok) {
-        notice.set(r.error || "启用失败")
+        notice.set(r.error || t("settings.mcp.enableFailed"))
         return
       }
-      notice.set("已写入配置；重启 pally serve 后桌面工具生效。")
+      notice.set(t("settings.mcp.desktopEnabledNotice"))
       refresh()
     })
   }
   const enabledDesktop = () => servers().some((s) => s.name === "agent-desktop")
-  /** 权限文案：true=已授权、false=未授权、null=未知（agent-desktop 版本不报）。 */
-  const permLabel = (v: boolean | null, label: string) =>
-    v === null ? "" : v ? "" : `${label}未授权；`
 
   const fillExa = (kind: "stdio" | "http") => {
     name.set("exa")
@@ -1400,7 +1412,7 @@ function McpSection() {
   const save = () => {
     const n = name().trim()
     if (!n) {
-      notice.set("请填写名称")
+      notice.set(t("settings.mcp.nameRequired"))
       return
     }
     const body = mode() === "stdio"
@@ -1424,7 +1436,7 @@ function McpSection() {
     void settingsCall("mcp.save", body).then((r) => {
       busy.set(false)
       if (!r.ok) {
-        notice.set(r.error || "保存失败")
+        notice.set(r.error || t("settings.mcp.saveFailed"))
         return
       }
       notice.set("")
@@ -1443,42 +1455,43 @@ function McpSection() {
     busy.set(true)
     void settingsCall("mcp.remove", { name: n }).then((r) => {
       busy.set(false)
-      notice.set(r.ok ? "" : r.error || "删除失败")
+      notice.set(r.ok ? "" : r.error || t("settings.mcp.removeFailed"))
       refresh()
     })
   }
 
   const test = (n: string) => {
-    notice.set(`正在测试 ${n} …`)
+    notice.set(t("settings.mcp.testing", { name: n }))
     void settingsCall("mcp.test", { name: n }).then((r) => {
       if (!r.ok) {
-        notice.set(`${n}：${r.error || "连接失败"}`)
+        notice.set(`${n}：${r.error || t("settings.mcp.connectFailed")}`)
         return
       }
       const tools = (r.data as { tools?: [string, string][] } | undefined)?.tools ?? []
-      notice.set(`${n}：已连接，提供 ${tools.length} 个工具${tools.length ? `（${tools.slice(0, 3).map((t) => t[0]).join("、")}${tools.length > 3 ? "…" : ""}）` : ""}`)
+      const preview = tools.length ? `（${tools.slice(0, 3).map((item) => item[0]).join("、")}${tools.length > 3 ? "…" : ""}）` : ""
+      notice.set(t("settings.mcp.connectedTools", { name: n, count: tools.length, preview }))
     })
   }
 
   return (
     <>
-      <Group title="MCP 服务器">
+      <Group title={t("settings.mcp.serversGroup")}>
         <Each of={servers()} key={(s) => s.name}>
           {(s) => (
             <Row
               title={s().name}
-              sub={`${s().transport === "http" ? `HTTP · ${s().url ?? ""}` : `stdio · ${s().command ?? ""} ${(s().args ?? []).join(" ")}`.trim()}${(s().env_keys?.length ?? 0) ? ` · env ${s().env_keys!.length} 项` : ""}`}
+              sub={`${s().transport === "http" ? `HTTP · ${s().url ?? ""}` : `stdio · ${s().command ?? ""} ${(s().args ?? []).join(" ")}`.trim()}${(s().env_keys?.length ?? 0) ? t("settings.mcp.envCount", { count: s().env_keys!.length }) : ""}`}
               right={
                 <View style={{ flexDirection: "row", gap: 6 }}>
-                  <StyledButton label="测试" variant={2} size="sm" disabled={() => busy()} onPress={() => test(s().name)} />
-                  <StyledButton label="删除" variant={4} size="sm" disabled={() => busy()} onPress={() => remove(s().name)} />
+                  <StyledButton label={t("common.test")} variant={2} size="sm" disabled={() => busy()} onPress={() => test(s().name)} />
+                  <StyledButton label={t("common.delete")} variant={4} size="sm" disabled={() => busy()} onPress={() => remove(s().name)} />
                 </View>
               }
             />
           )}
         </Each>
         <If when={servers().length === 0}>
-          <Row divider={false} title="还没有 MCP 服务器" sub="用下面的 Exa 模板或手动添加" />
+          <Row divider={false} title={t("settings.mcp.emptyTitle")} sub={t("settings.mcp.emptySub")} />
         </If>
       </Group>
 
@@ -1487,21 +1500,21 @@ function McpSection() {
       </If>
 
       <If when={!!browser()}>
-        <Group title="浏览器">
+        <Group title={t("settings.mcp.browserGroup")}>
           <Row
             divider={false}
-            title="agent-browser（浏览器自动化）"
+            title={t("settings.mcp.browserTitle")}
             sub={
               browser()!.installed
                 ? enabledBrowser()
-                  ? "已启用；重启 pally serve 后工具生效"
-                  : `已安装${browser()!.version ? ` ${browser()!.version}` : ""} · 启用后助理可在浏览器里执行任务`
-                : "未安装：brew install agent-browser（或 npm i -g agent-browser）"
+                  ? t("settings.mcp.browserEnabledSub")
+                  : t("settings.mcp.browserInstalledSub", { version: browser()!.version ? ` ${browser()!.version}` : "" })
+                : t("settings.mcp.browserMissingSub")
             }
             right={
               browser()!.installed ? (
                 <StyledButton
-                  label={enabledBrowser() ? "已启用" : "启用"}
+                  label={enabledBrowser() ? t("common.enabled") : t("common.enable")}
                   variant={enabledBrowser() ? 2 : 0}
                   size="sm"
                   disabled={() => enabledBrowser() || browserBusy()}
@@ -1514,29 +1527,29 @@ function McpSection() {
       </If>
 
       <If when={!!desktop()}>
-        <Group title="桌面">
+        <Group title={t("settings.mcp.desktopGroup")}>
           <Row
             divider={false}
-            title="agent-desktop（桌面自动化）"
+            title={t("settings.mcp.desktopTitle")}
             sub={
               desktop()!.installed
                 ? enabledDesktop()
                   ? (() => {
                       const p = desktop()!.permissions
                       const warn =
-                        (p.accessibility === false ? "辅助功能未授权；" : "") +
-                        (p.screen_recording === false ? "屏幕录制未授权（画面不可用）；" : "")
+                        (p.accessibility === false ? t("settings.mcp.desktopPermAccessibility") : "") +
+                        (p.screen_recording === false ? t("settings.mcp.desktopPermScreen") : "")
                       return warn
-                        ? `已启用 · ${warn}系统设置里给 Pally 授权（agent-desktop permissions --guide）`
-                        : "已启用；重启 pally serve 后工具生效"
+                        ? t("settings.mcp.desktopPermWarn", { warn })
+                        : t("settings.mcp.desktopEnabledSub")
                     })()
-                  : `已安装${desktop()!.version ? ` ${desktop()!.version}` : ""} · 启用后助理可操作本机桌面应用（需辅助功能与屏幕录制权限）`
-                : "未安装：brew install agent-desktop（或 npm i -g agent-desktop）"
+                  : t("settings.mcp.desktopInstalledSub", { version: desktop()!.version ? ` ${desktop()!.version}` : "" })
+                : t("settings.mcp.desktopMissingSub")
             }
             right={
               desktop()!.installed ? (
                 <StyledButton
-                  label={enabledDesktop() ? "已启用" : "启用"}
+                  label={enabledDesktop() ? t("common.enabled") : t("common.enable")}
                   variant={enabledDesktop() ? 2 : 0}
                   size="sm"
                   disabled={() => enabledDesktop() || desktopBusy()}
@@ -1548,21 +1561,21 @@ function McpSection() {
         </Group>
       </If>
 
-      <Group title="添加服务器">
+      <Group title={t("settings.mcp.addGroup")}>
         <Row
           divider={false}
-          title="Exa 搜索"
-          sub="官方提供 stdio 与远程 HTTP 两种 MCP"
+          title={t("settings.mcp.exaTitle")}
+          sub={t("settings.mcp.exaSub")}
           right={
             <View style={{ flexDirection: "row", gap: 6 }}>
-              <StyledButton label="stdio 模板" variant={2} size="sm" onPress={() => fillExa("stdio")} />
-              <StyledButton label="远程模板" variant={2} size="sm" onPress={() => fillExa("http")} />
+              <StyledButton label={t("settings.mcp.stdioTemplate")} variant={2} size="sm" onPress={() => fillExa("stdio")} />
+              <StyledButton label={t("settings.mcp.remoteTemplate")} variant={2} size="sm" onPress={() => fillExa("http")} />
             </View>
           }
         />
         <Row
-          title="手动添加"
-          right={<StyledButton label={adding() ? "收起" : "展开"} variant={2} size="sm" onPress={() => adding.update((v) => !v)} />}
+          title={t("settings.mcp.manualAdd")}
+          right={<StyledButton label={adding() ? t("common.collapse") : t("common.expand")} variant={2} size="sm" onPress={() => adding.update((v) => !v)} />}
           below={
             <If when={adding()}>
               <Below>
@@ -1570,25 +1583,25 @@ function McpSection() {
                   <Segmented
                     value={mode()}
                     onChange={(v) => mode.set(v)}
-                    options={[["stdio", "stdio（本机进程）"], ["http", "HTTP（远程）"]]}
+                    options={[["stdio", t("settings.mcp.modeStdio")], ["http", t("settings.mcp.modeHttp")]]}
                   />
-                  <KitInput value={() => name()} onChange={(v) => name.set(v)} placeholder="名称（如 exa）" />
+                  <KitInput value={() => name()} onChange={(v) => name.set(v)} placeholder={t("settings.mcp.namePlaceholder")} />
                   <If when={mode() === "stdio"}>
                     <View style={{ gap: 10 }}>
-                      <KitInput value={() => command()} onChange={(v) => command.set(v)} placeholder="command（如 npx）" />
-                      <KitInput value={() => argsText()} onChange={(v) => argsText.set(v)} placeholder="args，每行一个" multiline />
-                      <KitInput value={() => envText()} onChange={(v) => envText.set(v)} placeholder="env，每行 K=V（如 EXA_API_KEY=…）" multiline />
+                      <KitInput value={() => command()} onChange={(v) => command.set(v)} placeholder={t("settings.mcp.commandPlaceholder")} />
+                      <KitInput value={() => argsText()} onChange={(v) => argsText.set(v)} placeholder={t("settings.mcp.argsPlaceholder")} multiline />
+                      <KitInput value={() => envText()} onChange={(v) => envText.set(v)} placeholder={t("settings.mcp.envPlaceholder")} multiline />
                     </View>
                   </If>
                   <If when={mode() === "http"}>
                     <View style={{ gap: 10 }}>
-                      <KitInput value={() => url()} onChange={(v) => url.set(v)} placeholder="url（如 https://mcp.exa.ai/mcp）" />
-                      <KitInput value={() => headersText()} onChange={(v) => headersText.set(v)} placeholder="headers，每行 K=V" multiline />
+                      <KitInput value={() => url()} onChange={(v) => url.set(v)} placeholder={t("settings.mcp.urlPlaceholder")} />
+                      <KitInput value={() => headersText()} onChange={(v) => headersText.set(v)} placeholder={t("settings.mcp.headersPlaceholder")} multiline />
                     </View>
                   </If>
                   <View style={{ flexDirection: "row", gap: 6 }}>
-                    <StyledButton label="保存" variant={0} size="sm" disabled={() => busy()} onPress={save} />
-                    <StyledButton label="取消" variant={4} size="sm" onPress={() => adding.set(false)} />
+                    <StyledButton label={t("common.save")} variant={0} size="sm" disabled={() => busy()} onPress={save} />
+                    <StyledButton label={t("common.cancel")} variant={4} size="sm" onPress={() => adding.set(false)} />
                   </View>
                 </View>
               </Below>
@@ -1613,7 +1626,7 @@ function SkillsSection() {
   const refresh = () => {
     void settingsCall("skills.list").then((r) => {
       if (r.ok && Array.isArray(r.data)) skills.set(r.data as SkillInfo[])
-      else notice.set(r.error || "读取技能失败")
+      else notice.set(r.error || t("settings.skills.loadFailed"))
     })
   }
   effect(() => {
@@ -1638,7 +1651,7 @@ function SkillsSection() {
   const save = () => {
     const n = draftName().trim()
     if (!n) {
-      notice.set("请填写名称")
+      notice.set(t("settings.mcp.nameRequired"))
       return
     }
     const body = {
@@ -1649,7 +1662,7 @@ function SkillsSection() {
     }
     void settingsCall("skills.save", body).then((r) => {
       if (!r.ok) {
-        notice.set(r.error || "保存失败")
+        notice.set(r.error || t("settings.mcp.saveFailed"))
         return
       }
       editing.set(null)
@@ -1659,30 +1672,30 @@ function SkillsSection() {
   }
   const toggle = (s: SkillInfo) => {
     void settingsCall("skills.toggle", { id: s.id, enabled: !s.enabled }).then((r) => {
-      notice.set(r.ok ? "" : r.error || "切换失败")
+      notice.set(r.ok ? "" : r.error || t("settings.skills.toggleFailed"))
       refresh()
     })
   }
   const remove = (s: SkillInfo) => {
     void settingsCall("skills.remove", { id: s.id }).then((r) => {
-      notice.set(r.ok ? "" : r.error || "删除失败")
+      notice.set(r.ok ? "" : r.error || t("settings.mcp.removeFailed"))
       refresh()
     })
   }
 
   return (
     <>
-      <Group title="技能">
+      <Group title={t("settings.skills.group")}>
         <Each of={skills()} key={(s) => s.id}>
           {(s) => (
             <Row
               title={s().name}
-              sub={s().instructions.trim() ? s().instructions.trim().slice(0, 60) : "（空指令）"}
+              sub={s().instructions.trim() ? s().instructions.trim().slice(0, 60) : t("settings.skills.emptyInstruction")}
               right={
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <Switch checked={() => s().enabled} onChange={() => toggle(s())} />
-                  <StyledButton label="编辑" variant={2} size="sm" onPress={() => startEdit(s())} />
-                  <StyledButton label="删除" variant={4} size="sm" onPress={() => remove(s())} />
+                  <StyledButton label={t("common.edit")} variant={2} size="sm" onPress={() => startEdit(s())} />
+                  <StyledButton label={t("common.delete")} variant={4} size="sm" onPress={() => remove(s())} />
                 </View>
               }
             />
@@ -1691,9 +1704,9 @@ function SkillsSection() {
         <If when={skills().length === 0}>
           <Row
             divider={false}
-            title="还没有技能"
-            sub="新建一段可复用的指令包"
-            right={<StyledButton label="新建" variant={2} size="sm" onPress={startNew} />}
+            title={t("settings.skills.emptyTitle")}
+            sub={t("settings.skills.emptySub")}
+            right={<StyledButton label={t("common.create")} variant={2} size="sm" onPress={startNew} />}
             onClick={startNew}
           />
         </If>
@@ -1703,24 +1716,24 @@ function SkillsSection() {
         <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>{notice()}</Text>
       </If>
 
-      <Group title="新建 / 编辑">
+      <Group title={t("settings.skills.editorGroup")}>
         <Row
           divider={false}
-          title={editing() ? "编辑技能" : "新建技能"}
-          right={<StyledButton label={editing() ? "收起" : "新建"} variant={2} size="sm" onPress={() => editing() ? editing.set(null) : startNew()} />}
+          title={editing() ? t("settings.skills.editTitle") : t("settings.skills.newTitle")}
+          right={<StyledButton label={editing() ? t("common.collapse") : t("common.create")} variant={2} size="sm" onPress={() => editing() ? editing.set(null) : startNew()} />}
           below={
             <If when={editing() !== null}>
               <Below>
                 <View style={{ gap: 10 }}>
-                  <KitInput value={() => draftName()} onChange={(v) => draftName.set(v)} placeholder="技能名称" />
-                  <KitInput value={() => draftBody()} onChange={(v) => draftBody.set(v)} placeholder="指令内容（会拼进系统提示词）" multiline />
+                  <KitInput value={() => draftName()} onChange={(v) => draftName.set(v)} placeholder={t("settings.skills.namePlaceholder")} />
+                  <KitInput value={() => draftBody()} onChange={(v) => draftBody.set(v)} placeholder={t("settings.skills.bodyPlaceholder")} multiline />
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.55)" }}>启用</Text>
+                    <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.55)" }}>{t("common.enable")}</Text>
                     <Switch checked={() => draftEnabled()} onChange={(v) => draftEnabled.set(v)} />
                   </View>
                   <View style={{ flexDirection: "row", gap: 6 }}>
-                    <StyledButton label="保存" variant={0} size="sm" onPress={save} />
-                    <StyledButton label="取消" variant={4} size="sm" onPress={() => editing.set(null)} />
+                    <StyledButton label={t("common.save")} variant={0} size="sm" onPress={save} />
+                    <StyledButton label={t("common.cancel")} variant={4} size="sm" onPress={() => editing.set(null)} />
                   </View>
                 </View>
               </Below>
@@ -1734,14 +1747,14 @@ function SkillsSection() {
 
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
-    return `已连接 ${connectorApps(platform.os).filter((a) => p.connections()[a]).length} 个`
-  if (id === "permissions") return "应用、设备与共享规则"
-  if (id === "diagnostics") return "服务、Relay 与授权状态"
-  if (id === "bots") return `已置顶 ${p.bots().filter((b) => b.pinned).length} 个`
+    return t("settings.summary.apps", { count: connectorApps(platform.os).filter((a) => p.connections()[a]).length })
+  if (id === "permissions") return t("settings.summary.permissions")
+  if (id === "diagnostics") return t("settings.summary.diagnostics")
+  if (id === "bots") return t("settings.summary.bots", { count: p.bots().filter((b) => b.pinned).length })
   if (id === "about") return `v${APP_VERSION}`
   if (id === "approvals") {
     const mode = p.prefs().approvalEmail
-    return mode === "always" ? "每次都问" : mode === "new" ? "仅新联系人" : "宽松"
+    return mode === "always" ? t("settings.summary.approvals.always") : mode === "new" ? t("settings.summary.approvals.new") : t("settings.summary.approvals.never")
   }
   return ""
 }
@@ -1754,11 +1767,11 @@ function summary(id: SectionId, p: SettingsProps) {
 export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
   const sec = signal<SectionId>("general")
   const planTitle = () =>
-    (TIERS.find((t) => t.id === effectivePlanFromStatus(props.billingStatus?.())) ?? TIERS[0]!).title
+    (TIERS.find((tier) => tier.id === effectivePlanFromStatus(props.billingStatus?.())) ?? TIERS[0]!).title
 
   return (
     <View
-      accessibilityLabel="设置"
+      accessibilityLabel={t("settings.title")}
       style={{
         flexDirection: "row",
         height: Math.min(640, Math.max(380, windowSize().height - 48)),
@@ -1782,7 +1795,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
           }}
         >
           <Text style={{ paddingHorizontal: 10, paddingBottom: 12, paddingTop: 8, fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.4)" }}>
-            设置
+            {t("settings.title")}
           </Text>
           <View
             onPress={() => sec.set("account")}
@@ -1808,12 +1821,12 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                 {props.prefs().userName}
               </Text>
               <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                {`${planTitle()} 套餐`}
+                {t("settings.planSubtitle", { plan: planTitle() })}
               </Text>
             </View>
           </View>
           <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ gap: 3, paddingBottom: 8 }}>
-            {SECTIONS.map(({ id, label, icon }) => (
+            {SECTIONS.map(({ id, labelKey, icon }) => (
               <View
                 onPress={() => sec.set(id)}
                 role="button"
@@ -1838,7 +1851,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                     fontWeight: sec() === id ? "500" : "400",
                   }}
                 >
-                  {label}
+                  {t(labelKey)}
                 </Text>
               </View>
             ))}
@@ -1852,7 +1865,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
             <Text style={{ fontSize: 20, fontWeight: "600", letterSpacing: -0.3 }}>
               {label(sec())}
             </Text>
-            <CloseButton label="关闭设置" onPress={props.onClose} />
+            <CloseButton label={t("settings.closeLabel")} onPress={props.onClose} />
           </View>
           <ScrollShadow style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
             <SectionBody id={sec()} p={props} />
@@ -1916,7 +1929,7 @@ function SettingsDetail(props: {
               }}
             >
               <Icons name="chevron-left" size={24} strokeWidth={2} color="rgba(0,0,0,0.7)" />
-              <Text style={{ fontSize: 16, color: "rgba(0,0,0,0.7)" }}>设置</Text>
+              <Text style={{ fontSize: 16, color: "rgba(0,0,0,0.7)" }}>{t("settings.title")}</Text>
             </View>
             {/* 居中标题浮在返回钮之上，但不吃触摸：容器满宽 absolute，
                 不加 pointerEvents: none 会把返回钮那一带的按压全截走
@@ -1947,7 +1960,7 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
           letterSpacing: -0.68,
         }}
       >
-        设置
+        {t("settings.title")}
       </Text>
       <View
         onPress={() => props.onOpen("account")}
@@ -1968,19 +1981,19 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
             {liveAccount()?.name?.trim() || props.p.prefs().userName}
           </Text>
           <Text style={{ numberOfLines: 1, fontSize: 14, color: "rgba(0,0,0,0.5)" }}>
-            {liveAccount()?.email?.trim() || (liveAccount()?.authenticated ? "已登录账户" : `${USER.email} · 本机账户`)}
+            {liveAccount()?.email?.trim() || (liveAccount()?.authenticated ? t("settings.account.signedIn") : t("settings.account.local", { email: USER.email }))}
           </Text>
         </View>
         <Icons name="chevron-right" size={18} color="rgba(0,0,0,0.3)" />
       </View>
       <View style={{ marginTop: 24 }}>
         <Group>
-          {SECTIONS.map(({ id, label, icon }, i) => (
+          {SECTIONS.map(({ id, labelKey, icon }, i) => (
             <Row
               divider={i === 0 ? false : undefined}
               onClick={() => props.onOpen(id)}
               icon={<SoftIcon name={icon} size={30} />}
-              title={label}
+              title={t(labelKey)}
               right={
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.4)" }}>

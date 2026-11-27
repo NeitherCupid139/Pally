@@ -41,6 +41,7 @@ import {
   soulResult,
 } from "../bridge"
 import type { Bot } from "../data"
+import { t } from "../i18n"
 import {
   MemoryBookshelf,
   type MemoryBookKind,
@@ -100,7 +101,7 @@ export function parseNoteContent(
 
   if (lines.length === 0) {
     return {
-      title: (explicitTitle ?? "").trim() || "空白笔记",
+      title: (explicitTitle ?? "").trim() || t("mem.blankNote"),
       summary: "",
       checklist: [],
       hasMoreChecklist: false,
@@ -175,7 +176,7 @@ export function parseNoteContent(
 export function formatNoteDate(ts: number): string {
   const d = new Date(ts)
   if (Number.isNaN(d.getTime())) return ""
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+  return t("date.ymd", { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() })
 }
 
 /** 按预估高度贪心分配元素到左右两列（等高优先左列），形成真双列瀑布流。 */
@@ -203,10 +204,10 @@ export function splitMasonryColumns<T>(
 }
 
 function sourceLabel(memory: MemoryItem): string {
-  if (memory.agent_id === LEGACY) return "历史共享"
-  if (memory.source === "user") return "手动记录"
-  if (memory.source === "assistant") return "助理记录"
-  return "记忆"
+  if (memory.agent_id === LEGACY) return t("mem.tagLegacy")
+  if (memory.source === "user") return t("mem.tagUser")
+  if (memory.source === "assistant") return t("mem.tagAssistant")
+  return t("mem.tagDefault")
 }
 
 function soulBlocks(text: string): { id: string; text: string; order: number }[] {
@@ -316,14 +317,14 @@ export default function MemoryManager(props: {
       if (serial !== loadSerial || requestedBotId !== botId()) return
       if (!registered.ok) {
         loading.set(false)
-        error.set(registered.error || "登记当前助理失败")
+        error.set(registered.error || t("mem.registerFailed"))
         return
       }
       const r = await settingsCall("memory.list", { agent_id: requestedBotId })
       if (serial !== loadSerial || requestedBotId !== botId()) return
       loading.set(false)
       if (!r.ok) {
-        error.set(r.error || "读取记忆失败")
+        error.set(r.error || t("mem.loadFailed"))
         return
       }
       const rows = (r.data as { memories?: MemoryItem[] } | undefined)?.memories
@@ -349,9 +350,9 @@ export default function MemoryManager(props: {
       soulLoading.set(false)
       if (soulSaving()) {
         soulSaving.set(false)
-        soulError.set(r.error || "保存人格底稿失败，请重试。")
+        soulError.set(r.error || t("mem.soulSaveFailed"))
       } else {
-        soulError.set(r.error || "读取人格底稿失败")
+        soulError.set(r.error || t("mem.soulLoadFailed"))
       }
       return
     }
@@ -477,17 +478,17 @@ export default function MemoryManager(props: {
   const buildMenuEntries = (memory: MemoryItem): MenuEntry[] => {
     if (memory.agent_id === LEGACY) return []
     return [
-      { label: "编辑", icon: "pencil" },
+      { label: t("common.edit"), icon: "pencil" },
       { label: "---", separator: true },
-      { label: "删除", icon: "trash", danger: true },
+      { label: t("common.delete"), icon: "trash", danger: true },
     ]
   }
 
   const pickCardMenu = (memory: MemoryItem, label: string) => {
     menuTarget.set(null)
-    if (label === "编辑") {
+    if (label === t("common.edit")) {
       openEditModal(memory)
-    } else if (label === "删除") {
+    } else if (label === t("common.delete")) {
       deleteTarget.set(memory)
     }
   }
@@ -516,7 +517,7 @@ export default function MemoryManager(props: {
     saving.set(false)
     if (botId() !== id) return
     if (!result.ok) {
-      saveError.set(result.error || "保存失败，请重试。")
+      saveError.set(result.error || t("mem.saveFailed"))
       return
     }
     editTarget.set(null)
@@ -538,11 +539,11 @@ export default function MemoryManager(props: {
     if (botId() !== id) return
     deleteTarget.set(null)
     if (!result.ok) {
-      error.set(result.error || "删除失败，请重试。")
+      error.set(result.error || t("mem.deleteFailed"))
       return
     }
     if (!(result.data as { deleted?: boolean } | undefined)?.deleted) {
-      error.set("这条记忆已不存在，已刷新。")
+      error.set(t("mem.notFoundRefreshed"))
       loadMemories(id)
       return
     }
@@ -570,7 +571,7 @@ export default function MemoryManager(props: {
   effect(() => {
     const book = activeBook()
     memoryBookOpen.set(book !== null)
-    memoryBookTitle.set(book === "memory" ? "长期记忆" : book === "soul" ? "人格底稿" : "")
+    memoryBookTitle.set(book === "memory" ? t("mem.longTermTitle") : book === "soul" ? t("mem.soulTitle") : "")
   })
 
   const openSoulEditModal = () => {
@@ -656,15 +657,15 @@ export default function MemoryManager(props: {
     const sourceBadge = () => {
       const m = item()
       if (m.agent_id === LEGACY) {
-        return <Chip color="warning" soft>历史共享</Chip>
+        return <Chip color="warning" soft>{t("mem.tagLegacy")}</Chip>
       }
       if (m.source === "user") {
-        return <Chip color="accent" soft>手动记录</Chip>
+        return <Chip color="accent" soft>{t("mem.tagUser")}</Chip>
       }
       if (m.source === "assistant") {
-        return <Chip color="default" soft>助理记录</Chip>
+        return <Chip color="default" soft>{t("mem.tagAssistant")}</Chip>
       }
-      return <Chip color="default" soft>记忆</Chip>
+      return <Chip color="default" soft>{t("mem.tagDefault")}</Chip>
     }
 
     const renderBody = () => (
@@ -736,7 +737,7 @@ export default function MemoryManager(props: {
           when={isLegacy()}
           else={
             <Button
-              accessibilityLabel={`编辑记忆：${parsed().title}`}
+              accessibilityLabel={`${t("mem.editMemory")}：${parsed().title}`}
               onPress={() => openEditModal(item())}
               style={{
                 width: "100%",
@@ -771,7 +772,7 @@ export default function MemoryManager(props: {
           >
             <View ref={(node) => { menuNodes[item().id] = node }}>
               <Button
-                accessibilityLabel="更多操作"
+                accessibilityLabel={t("mem.moreActions")}
                 onPress={() => openCardMenu(item())}
                 style={{
                   width: 26,
@@ -807,7 +808,7 @@ export default function MemoryManager(props: {
     const isCore = () => block().order === 0
     return (
       <Button
-        accessibilityLabel={`编辑人格底稿：${parsed().title}`}
+        accessibilityLabel={`${t("mem.editSoul")}：${parsed().title}`}
         onPress={openSoulEditModal}
         style={{
           borderRadius: 18,
@@ -854,7 +855,7 @@ export default function MemoryManager(props: {
 
         <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 2 }}>
           <Chip color={isCore() ? "accent" : "default"} soft>
-            {isCore() ? "核心设定" : `原则 #${block().order + 1}`}
+            {isCore() ? t("mem.coreSetting") : t("mem.principleN", { n: block().order + 1 })}
           </Chip>
         </View>
       </Button>
@@ -873,9 +874,9 @@ export default function MemoryManager(props: {
       <If when={!bridgeOnline()}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 22 }}>
           <Icons name="book" size={22} color="rgba(0,0,0,0.32)" />
-          <Text style={{ fontSize: 13, fontWeight: "600" }}>记忆不可用</Text>
+          <Text style={{ fontSize: 13, fontWeight: "600" }}>{t("mem.unavailTitle")}</Text>
           <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-            连接本机 pally 后，可翻开当前助理的长期记忆与人格底稿。
+            {t("mem.unavailBody")}
           </Text>
         </View>
       </If>
@@ -883,9 +884,9 @@ export default function MemoryManager(props: {
       <If when={bridgeOnline() && !bot()}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 22 }}>
           <Icons name="book" size={22} color="rgba(0,0,0,0.32)" />
-          <Text style={{ fontSize: 13, fontWeight: "600" }}>先选择一个助理</Text>
+          <Text style={{ fontSize: 13, fontWeight: "600" }}>{t("mem.pickBotTitle")}</Text>
           <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-            每个助理各有自己的记忆书架，长期记忆与人格底稿不会混在一起。
+            {t("mem.pickBotBody")}
           </Text>
         </View>
       </If>
@@ -893,7 +894,7 @@ export default function MemoryManager(props: {
       {/* 阶段 1：记忆书架（点击直接进入对应书籍） */}
       <If when={bridgeOnline() && !!bot() && activeBook() === null}>
         <MemoryBookshelf
-          botName={() => bot()?.name ?? "当前助理"}
+          botName={() => bot()?.name ?? t("mem.currentBotFallback")}
           memoryCount={() => items()?.length ?? 0}
           latestPreview={() => latestMemoryPreview()}
           memoryLoading={() => loading() && items() === null}
@@ -926,12 +927,12 @@ export default function MemoryManager(props: {
                   opacity: memorySearchOpen() ? 0 : 1,
                 }}
               >
-                {`${filteredMemories().length} 条记忆`}
+                {t("mem.countLabel", { count: filteredMemories().length })}
               </Text>
               <If when={!searchPresence.mounted()}>
                 <View style={{ flexShrink: 0 }}>
                   <StyledButton
-                    label="搜索"
+                    label={() => t("common.search")}
                     icon="search"
                     iconOnly
                     variant={2}
@@ -967,7 +968,7 @@ export default function MemoryManager(props: {
                     autoFocus
                     value={query()}
                     onChange={({ value }: { value: string }) => query.set(value)}
-                    placeholder="搜索记忆…"
+                    placeholder={t("mem.searchPlaceholder")}
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -978,7 +979,7 @@ export default function MemoryManager(props: {
                     }}
                   />
                   <CloseButton
-                    label="收起搜索"
+                    label={t("tab.collapseSearch")}
                     onPress={() => {
                       query.set("")
                       memorySearchOpen.set(false)
@@ -997,7 +998,7 @@ export default function MemoryManager(props: {
           >
             <If when={loading() && items() === null}>
               <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
-                正在读取记忆…
+                {t("mem.loading")}
               </Text>
             </If>
 
@@ -1014,7 +1015,7 @@ export default function MemoryManager(props: {
               >
                 <Text style={{ fontSize: 12, lineHeight: 17, color: INK_DANGER }}>{error()}</Text>
                 <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                  <StyledButton label="重试" variant={2} size="sm" onPress={() => loadMemories()} />
+                  <StyledButton label={() => t("common.retry")} variant={2} size="sm" onPress={() => loadMemories()} />
                 </View>
               </View>
             </If>
@@ -1023,10 +1024,10 @@ export default function MemoryManager(props: {
               <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
                 <Icons name={query().trim() ? "search" : "book-open"} size={20} color="rgba(0,0,0,0.26)" />
                 <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>
-                  {query().trim() ? "没有找到匹配的记忆" : "还没有记忆卡片"}
+                  {query().trim() ? t("mem.searchEmptyTitle") : t("mem.emptyTitle")}
                 </Text>
                 <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                  {query().trim() ? "试试换个关键词，或清空搜索。" : "对话中对助理说「记住……」，会自动沉淀到这里。"}
+                  {query().trim() ? t("mem.searchEmptySub") : t("mem.emptySub")}
                 </Text>
               </View>
             </If>
@@ -1072,10 +1073,10 @@ export default function MemoryManager(props: {
             }}
           >
             <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-              {`${soulContent().trim().length} 字`}
+              {t("mem.charCount", { count: soulContent().trim().length })}
             </Text>
             <StyledButton
-              label="编辑人格底稿"
+              label={() => t("mem.editSoul")}
               icon="pencil"
               iconOnly
               variant={2}
@@ -1106,18 +1107,18 @@ export default function MemoryManager(props: {
 
             <If when={soulLoading() && !soulContent().trim()}>
               <Text style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: INK_MUTED }}>
-                正在读取人格底稿…
+                {t("mem.soulLoading")}
               </Text>
             </If>
 
             <If when={!soulLoading() && !soulContent().trim()}>
               <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
                 <Icons name="file-text" size={20} color="rgba(0,0,0,0.26)" />
-                <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>还没有人格底稿</Text>
+                <Text style={{ fontSize: 13, fontWeight: "600", color: INK_MAIN }}>{t("mem.soulEmptyTitle")}</Text>
                 <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: INK_MUTED }}>
-                  写下它的性格、口吻和边界，每次对话前都会先翻看。
+                  {t("mem.soulEmptySub")}
                 </Text>
-                <StyledButton label="写下底稿" icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
+                <StyledButton label={() => t("mem.writeSoul")} icon="pencil" variant={0} size="sm" onPress={openSoulEditModal} />
               </View>
             </If>
 
@@ -1172,20 +1173,20 @@ export default function MemoryManager(props: {
       {/* 通用弹窗：编辑长期记忆 */}
       <Modal open={() => editTarget() !== null} onClose={() => editTarget.set(null)} width={400} padding={20}>
         <View style={{ width: "100%", gap: 12 }}>
-          <Text style={{ fontSize: 16, fontWeight: "600" }}>编辑记忆</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600" }}>{t("mem.editMemory")}</Text>
           <KitInput
             multiline
             value={() => editDraft()}
             onChange={(value) => editDraft.set(value)}
-            placeholder="记忆内容"
+            placeholder={t("mem.memoryPlaceholder")}
           />
           <If when={saveError() !== ""}>
             <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{saveError()}</Text>
           </If>
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingTop: 2 }}>
-            <StyledButton label="取消" variant={2} size="sm" onPress={() => editTarget.set(null)} />
+            <StyledButton label={() => t("common.cancel")} variant={2} size="sm" onPress={() => editTarget.set(null)} />
             <StyledButton
-              label={saving() ? "保存中…" : "保存修改"}
+              label={() => (saving() ? t("common.saving") : t("mem.saveChanges"))}
               icon="check"
               variant={0}
               size="sm"
@@ -1195,31 +1196,31 @@ export default function MemoryManager(props: {
           </View>
         </View>
         <View style={{ position: "absolute", top: 14, right: 14, zIndex: 10 }}>
-          <CloseButton label="关闭" onPress={() => editTarget.set(null)} />
+          <CloseButton label={t("common.close")} onPress={() => editTarget.set(null)} />
         </View>
       </Modal>
 
       {/* 通用弹窗：编辑人格底稿 */}
       <Modal open={() => soulEditOpen()} onClose={() => soulEditOpen.set(false)} width={420} padding={20}>
         <View style={{ width: "100%", gap: 12 }}>
-          <Text style={{ fontSize: 16, fontWeight: "600" }}>编辑人格底稿</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600" }}>{t("mem.editSoul")}</Text>
           <KitInput
             multiline
             value={() => soulDraft()}
             onChange={(next) => soulDraft.set(next)}
-            placeholder="它是个什么样的助理？说话风格、做事习惯、你希望它记住的原则（空行分段会自动拆成多张卡片）"
+            placeholder={t("mem.soulPlaceholder")}
           />
           <If when={soulError() !== ""}>
             <Text style={{ fontSize: 12, lineHeight: 16, color: INK_DANGER }}>{soulError()}</Text>
           </If>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 2 }}>
             <Text style={{ flex: 1, fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
-              助理也会随你的反馈往这里追加调整
+              {t("mem.soulHint")}
             </Text>
             <View style={{ flexDirection: "row", gap: 8 }}>
-              <StyledButton label="取消" variant={2} size="sm" onPress={() => soulEditOpen.set(false)} />
+              <StyledButton label={() => t("common.cancel")} variant={2} size="sm" onPress={() => soulEditOpen.set(false)} />
               <StyledButton
-                label={soulSaving() ? "保存中…" : "保存底稿"}
+                label={() => (soulSaving() ? t("common.saving") : t("mem.saveSoul"))}
                 icon="check"
                 variant={0}
                 size="sm"
@@ -1230,17 +1231,17 @@ export default function MemoryManager(props: {
           </View>
         </View>
         <View style={{ position: "absolute", top: 14, right: 14, zIndex: 10 }}>
-          <CloseButton label="关闭" onPress={() => soulEditOpen.set(false)} />
+          <CloseButton label={t("common.close")} onPress={() => soulEditOpen.set(false)} />
         </View>
       </Modal>
 
       <AlertDialog
         open={() => deleteTarget() !== null}
         onOpenChange={(open) => { if (!open) deleteTarget.set(null) }}
-        heading="删除这条记忆？"
-        body="删除会永久移除当前助理的这条记忆，无法恢复。"
-        cancel="取消"
-        confirm={deleting() ? "删除中…" : "删除"}
+        heading={t("mem.deleteHeading")}
+        body={t("mem.deleteBody")}
+        cancel={t("common.cancel")}
+        confirm={deleting() ? t("tab.deleting") : t("common.delete")}
         confirmVariant={3}
         status="danger"
         onConfirm={() => {

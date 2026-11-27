@@ -12,7 +12,6 @@ import type { CartItem } from "../../components/src/kit/kit-cart"
 import type { TodoItem } from "../../components/src/kit/kit-todo"
 import type { TimelineStep } from "../../components/src/kit/kit-timeline"
 import type { HabitDay } from "../../components/src/kit/kit-habit"
-import type { MeetingAction } from "../../components/src/kit/kit-meeting"
 import type { SplitExpense } from "../../components/src/kit/kit-split"
 import { FACE_IDS, type FaceId } from "../../components/src/kit/agent-face-portraits"
 import { AGENT_FACE_IDS } from "../../components/src/kit/agent-face-data"
@@ -421,20 +420,6 @@ export interface SnippetCardView {
 	note?: string
 }
 
-/** 会议纪要卡（```meeting 围栏；生成型内容——纪要就是模型自己的整理）。 */
-export interface MeetingCardView {
-	title: string
-	/** 会议时间（「11-17 14:00」；缺省不显示）。 */
-	date?: string
-	/** 出席人名单（缺省不显示）。 */
-	attendees?: string[]
-	/** 要点（结论 / 决定），1–12 条。 */
-	points: string[]
-	/** 行动项（0–10 条）。 */
-	actions?: MeetingAction[]
-	/** 脚注备注。 */
-	note?: string
-}
 
 /** 分账卡（```split 围栏；账目必须来自用户原话，分摊与转账由 UI 确定性计算，
  *  模型只给原始账目、不写结论）。 */
@@ -1611,7 +1596,6 @@ export type CardView =
   | { type: "timeline"; data: TimelineCardView }
   | { type: "habit"; data: HabitCardView }
   | { type: "snippet"; data: SnippetCardView }
-  | { type: "meeting"; data: MeetingCardView }
   | { type: "split"; data: SplitCardView }
   | { type: "chart"; data: ChartCardView }
   | { type: "expense"; data: ExpenseCardView }
@@ -2074,7 +2058,7 @@ export interface Prefs {
   userName: string
   /** 绑定的邮箱提供商：apple / gmail / outlook / other。 */
   mailProvider?: "apple" | "gmail" | "outlook" | "other"
-  /** 界面语言：zh-CN / zh-TW / en / ja。 */
+  /** 界面语言：system / zh-CN / zh-TW / ja / ko / en。 */
   language?: string
   /** 时区：system / Asia/Shanghai / America/New_York 等。 */
   timeZone?: string
