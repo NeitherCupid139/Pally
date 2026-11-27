@@ -160,6 +160,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"soft-icons": "圆润彩色图标集：源自登录卡的 23 枚高饱和 Canvas 矢量图标，支持任意尺寸缩放，用于登录卡、工作面板与设置页导航。",
 	"connect-apps-card": "连接应用卡：纯白圆角方卡上旋转圆环展示常用应用图标（邮件 / 日历 / GitHub / 提醒事项 / Slack / Notion），引导一键连接应用。",
 	"plan-stamp-card": "三档会员套餐卡：黑/白/黑三联编辑海报风格（Free 虹彩像素矩阵 / Plus 暖白霞光穹顶 / Pro 星芒点阵），支持月付/年付切换与选中态。",
+	"invite-card": "邀请：顶部轨道头像与链环徽标、中部可复制邀请链接胶囊与底部多渠道快捷分享按钮。",
 	"todo-card": "待办卡：展示任务清单与完成状态。",
 	"countdown-card": "日期卡：倒数日 / 日期间隔 / 周数三种日期读数。",
 	"habit-card": "习惯打卡卡：展示多日打卡记录与连续天数。",

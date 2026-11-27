@@ -129,6 +129,7 @@ import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
 import { LoginCardDemo } from "./LoginCardDemo";
 import { SubscriptionHubCardDemo } from "./SubscriptionHubCardDemo";
 import { PlanStampCardDemo } from "./PlanStampCardDemo";
+import { InviteCardDemo } from "./InviteCardDemo";
 import { CategoryPickerDemo } from "../../../shared/components/src/kit/kit-category-picker";
 import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
@@ -615,6 +616,8 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"connect-apps-card": SubscriptionHubCardDemo,
 	// ---- Plan Stamp Card ----
 	"plan-stamp-card": PlanStampCardDemo,
+	// ---- Invite Card（邀请） ----
+	"invite-card": InviteCardDemo,
 	// ---- Category Picker ----
 	"kit-category-picker": CategoryPickerDemo,
 	// ---- Weather Day Switcher ----

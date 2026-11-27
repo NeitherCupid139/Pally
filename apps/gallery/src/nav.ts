@@ -258,6 +258,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "login-card", label: "LoginCard", mono: true },
 			{ id: "connect-apps-card", label: "ConnectAppsCard", mono: true },
 			{ id: "plan-stamp-card", label: "PlanStampCard", mono: true },
+			{ id: "invite-card", label: "InviteCard", mono: true },
 			{ id: "todo-card", label: "TodoCard", mono: true },
 			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
