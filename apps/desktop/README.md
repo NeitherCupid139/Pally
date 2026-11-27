@@ -15,7 +15,7 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    不入库）。内置的首方模块不依赖下载；签名的下载包是可选增强（见第 8 条）。
    `nsh` 缺失或版本不等于 `.nsh-version` 时构建直接失败；`NSH_ALLOW_STUB=1`
    只用于无 `nsh` 环境跑 Rust 单测，产物带 `PALLY_NSH_STUB` 标记，不能运行界面。
-2. **主窗口与菜单**（`src/main.rs`）：`1200×800` 的 `NSWindow`，标题 `Pally`，
+2. **主窗口与菜单**（`src/main.rs`）：默认 `1200×800`、最小 `900×640` 的 `NSWindow`，标题 `Pally`，
    内容视图是 `AppView`（会话 / 任务 / 设置等低风险界面）。窗口位置/尺寸跨启动
    记忆（`setFrameAutosaveName`）。菜单栏由本壳自持：
    `Pally`（关于 / 检查更新… / 退出；「检查更新…」随 Sparkle 接线待清理）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,、配对 iPhone… ⇧⌘P）、
@@ -67,13 +67,11 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      与 Layer 3 玻璃组件），见 [apps/mobile/README.md](../mobile/README.md)。
 7. **窗口装饰**（`build_main_window`）：系统标题栏由壳原生隐藏
    （`setTitlebarAppearsTransparent(true)` + `setTitleVisibility(.hidden)` +
-   `FullSizeContentView`），只留红绿灯、不显示「Pally」标题文字；模块声明的
-   `currentWindow().set({ titleBar: { style: "hidden", height: 52 } })` 只是同一
-   意图（供 nsh 开发宿主用），宿主不依赖它——它的属性在内容视图挂进来之前就
-   发出，可能整条被丢掉。主窗口另挂一个无 item 的 `.unified` `NSToolbar`，
-   AppKit 因此把标题栏维持为 52pt、红绿灯中心 26pt，nsh 的重排全部成为 no-op；
-   没有它，双击缩放的动画边界上 AppKit 会按裸标题栏（32pt / 中心 16pt）重排、
-   nsh 的 frame 观察者再拉回，红绿灯抖动。工具栏无 item，窗口外观不因此改变。
+   `setTitlebarSeparatorStyle(.none)` + `FullSizeContentView`），不挂 `NSToolbar`，
+   窗口顶部无原生 header 与分割线，只留红绿灯浮在内容区左上角；同时以
+   `setMinSize` / `setContentMinSize` 约束最小宽高为 `900×640`。模块开发入口
+   `DevApp.tsx` 的 `currentWindow().set({ titleBar: { style: "hidden" }, minSize: { width: 900, height: 640 } })`
+   与之保持同一意图（供 nsh 开发宿主用）。
 8. **签名下发**（`src/packages.rs` + `trust/`）：启动时读信任材料
    （`PALLY_TRUST_DIR` → 可执行文件旁的 `trust/` → 源码树），
    `~/Library/Application Support/Pally/packages/*.nshpkg` 中有验签通过的包就

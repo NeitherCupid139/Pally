@@ -43,8 +43,8 @@ use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem, NSToolbar, NSWindow,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem, NSTitlebarSeparatorStyle, NSWindow,
+    NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
@@ -251,13 +251,15 @@ fn main() -> std::process::ExitCode {
     // Craft（ADR-0037）：记下 view 与主产物，供「原地换应用 / 退回主界面」用。
     craft::install(view.clone(), main);
     window.setContentView(Some(&view.view()));
-    window.center();
-    window.makeKeyAndOrderFront(None);
+    // NSH 0.7.0（window model v2）：桌面端 `mount` 会为根组件打开隐式 `"main"` 窗口，
+    // 宿主创建的 `window` 仅作为不可见容器持有 `AppView`（与 `nsh-platform-macos::run_app` 一致），
+    // 不调用 `makeKeyAndOrderFront`，避免后台多出一个空白窗口。
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
     app.run();
     drop(_context_menu_guard);
     drop(view);
+    drop(window);
     drop(delegate);
     std::process::ExitCode::SUCCESS
 }
@@ -327,11 +329,20 @@ fn install_logging() {
     nsh_engine::logging::install(options);
 }
 
+/// 主窗口默认与最小尺寸（pt）：高于 768 桌面断点，兼顾 220+ 侧栏与主内容区。
+const MAIN_WINDOW_DEFAULT_WIDTH: f64 = 1200.0;
+const MAIN_WINDOW_DEFAULT_HEIGHT: f64 = 800.0;
+const MAIN_WINDOW_MIN_WIDTH: f64 = 900.0;
+const MAIN_WINDOW_MIN_HEIGHT: f64 = 640.0;
+
 /// 主窗口：NSH 模块的展示面（会话 / 任务 / 设置等低风险界面全在这里）。
 fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1200.0, 800.0));
-    // `FullSizeContentView`：内容铺到窗口顶边——Sidebar 顶行（52pt）与工具栏同高，
-    // 原生红绿灯压在内容上，而不是把内容挤到标题栏下面去。
+    let frame = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(MAIN_WINDOW_DEFAULT_WIDTH, MAIN_WINDOW_DEFAULT_HEIGHT),
+    );
+    // `FullSizeContentView`：内容铺到窗口顶边，不显示顶部 header / 工具栏，
+    // 原生红绿灯直接浮在内容区左上角。
     let style = NSWindowStyleMask::Titled
         | NSWindowStyleMask::Closable
         | NSWindowStyleMask::Miniaturizable
@@ -349,29 +360,31 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     };
     // SAFETY: releasedWhenClosed 对非 panel 窗口总是安全；窗口由本函数返回值持有。
     unsafe { window.setReleasedWhenClosed(false) };
-    // 窗口标题只给 Dock / 窗口切换器 / 辅助技术用：标题栏本身不显示文字
-    // （`setTitle` + 下面两行的组合与模块声明的
-    // `currentWindow().set({ titleBar: { style: "hidden", height: 52 } })` 同一结果）。
+    // 窗口标题只给 Dock / 窗口切换器 / 辅助技术用：标题栏本身不显示文字。
     window.setTitle(&NSString::from_str("Pally"));
-    // 窗口装饰归宿主（COMPAT C-23）：系统标题栏透明、标题文字隐藏，只留红绿灯。
-    // 模块侧的 `currentWindow().set` 只是同一意图的声明——它的属性在内容视图挂进
-    // 宿主窗口之前就发出，宿主窗口这时还没与模块的 surface 关联，可能整条被丢掉；
-    // 壳在这里直接设一遍，不依赖那个时机。
+    // 窗口装饰归宿主（COMPAT C-23）：隐藏系统标题栏与分割线，不挂 NSToolbar，
+    // 让内容区通顶无原生 header。
     window.setTitlebarAppearsTransparent(true);
     window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
-    // 空 unified 工具栏：AppKit 原生把标题栏撑到 52pt、红绿灯中心 26pt
-    // （与模块 `titleBar.height` 的目标一致）。没有它，双击缩放的
-    // 动画边界上 AppKit 会按裸标题栏重排红绿灯（中心 16pt），nsh 的
-    // 观察者再拉回 26pt——两边来回拉扯就是红绿灯抖动；有了它，AppKit
-    // 自己维护的几何与 nsh 写入的目标重合，nsh 的重排全部变 no-op。
-    let toolbar =
-        NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("pally.titlebar"));
-    window.setToolbar(Some(&toolbar));
-    window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+    window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
 
-    // 窗口位置/尺寸跨启动记忆：有保存值就恢复，没有才居中。
+    // 限制最小宽高，避免窗口缩得过窄触发桌面双栏/弹窗挤压。
+    let min_size = NSSize::new(MAIN_WINDOW_MIN_WIDTH, MAIN_WINDOW_MIN_HEIGHT);
+    window.setMinSize(min_size);
+    window.setContentMinSize(min_size);
+
+    // 窗口位置/尺寸跨启动记忆：有保存值就恢复（若历史保存值小于最小尺寸则兜底夹紧），没有才居中。
     let autosave = NSString::from_str("PallyMainWindow");
-    if !window.setFrameUsingName(&autosave) {
+    if window.setFrameUsingName(&autosave) {
+        let mut restored = window.frame();
+        if restored.size.width < MAIN_WINDOW_MIN_WIDTH
+            || restored.size.height < MAIN_WINDOW_MIN_HEIGHT
+        {
+            restored.size.width = restored.size.width.max(MAIN_WINDOW_MIN_WIDTH);
+            restored.size.height = restored.size.height.max(MAIN_WINDOW_MIN_HEIGHT);
+            window.setFrame_display(restored, false);
+        }
+    } else {
         window.center();
     }
     window.setFrameAutosaveName(&autosave);
@@ -706,5 +719,14 @@ mod grant_tests {
                 "模块 grant 不应包含 {cap}（模块不可发起/访问）"
             );
         }
+    }
+
+    #[test]
+    fn main_window_min_size_bounds_are_valid() {
+        assert_eq!(super::MAIN_WINDOW_MIN_WIDTH, 900.0);
+        assert_eq!(super::MAIN_WINDOW_MIN_HEIGHT, 640.0);
+        assert!(super::MAIN_WINDOW_MIN_WIDTH >= 768.0);
+        assert!(super::MAIN_WINDOW_MIN_WIDTH <= super::MAIN_WINDOW_DEFAULT_WIDTH);
+        assert!(super::MAIN_WINDOW_MIN_HEIGHT <= super::MAIN_WINDOW_DEFAULT_HEIGHT);
     }
 }

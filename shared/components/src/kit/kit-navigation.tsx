@@ -6,8 +6,7 @@
 // text-link（主题 --link = 前景色）、CSS 无 disabled 视觉降级；Pagination 页码钮 32 胶囊、hover default-hover、
 // active default 底、nav 钮 px 10；Tabs 是分段控件形态——default 底轨道
 // p 4 圆角 20、**等宽段** h 32 px 16、指示器白胶囊（segment + surface 影）
-// 在段间 translate 滑动 250ms、文字色 150ms；secondary 档为 border-b + 段底
-// 2px accent 条；Menu / Dropdown 为自绘浮层（白卡 p 4、条目 min-h 36 圆角
+// 在段间 translate 滑动 250ms、文字色 150ms；Menu / Dropdown 为自绘浮层（白卡 p 4、条目 min-h 36 圆角
 // 16、hover default、danger 红、勾在起端），由 KitPopover（层 1 Overlay）
 // 承载——根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
 //
@@ -164,7 +163,18 @@ function Link(props: {
 	onPress?: () => void;
 }) {
 	return (
-		<Button onPress={() => props.onPress?.()} accessibilityLabel={props.children} style={{ paddingVertical: 2, gap: 4 }} hoverStyle={{}}>
+		<Button
+			onPress={() => props.onPress?.()}
+			accessibilityLabel={props.children}
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				alignSelf: "flex-start",
+				paddingVertical: 2,
+				gap: 4,
+			}}
+			hoverStyle={{}}
+		>
 			<If when={!!props.iconStart}>
 				<Icons name={props.iconStart ?? "external-link"} size={11} color={T.foreground} />
 			</If>
@@ -357,9 +367,7 @@ function TabBadgeDot(props: { borderColor: string }) {
  * 在 inline-flex 里等分 → **等宽段** h 32 px 16、14 medium muted、选中
  * segment-foreground（= foreground）、非选中 hover opacity .7；指示器 =
  * 选中段 size-full 的白胶囊（segment 底 + surface 影，圆角 24 落夹后 16），
- * translate 过渡 250ms ease-out-fluid，文字色 150ms ease。secondary 档：
- * 容器去底去圆角、border-b border，list p 0，tab 方角，指示器 = 段底 2px
- * accent 条，选中字 foreground。面板 mt 16 + p 8（demo 另加 pt 16）。
+ * translate 过渡 250ms ease-out-fluid，文字色 150ms ease。面板 mt 16 + p 8（demo 另加 pt 16）。
  *
  * 实现：每段 flex 1 等分；指示器是**首段内 absolute inset 0 的持久 View**
  * （宽高跟段走，不碰 width），`translateX` 动画值 = 目标段 x − 首段 x
@@ -375,7 +383,6 @@ function Tabs(props: {
 	/** 与 `tabs` 同序的红点（true 或返回 true 的访问器 = 显示）。 */
 	badges?: (boolean | (() => boolean))[];
 	panels?: string[];
-	secondary?: boolean;
 	size?: "sm" | "md";
 	width?: DimensionValue;
 	active?: number | (() => number);
@@ -390,7 +397,6 @@ function Tabs(props: {
 	label?: string;
 	style?: ViewStyle;
 }) {
-	const secondary = props.secondary === true;
 	const isSm = props.size === "sm";
 	const iconOnly = !!props.icons?.some(Boolean) || !!props.imageIcons?.some(Boolean);
 	const palette = () => props.tone === "dark"
@@ -482,27 +488,15 @@ function Tabs(props: {
 		<View
 			style={{
 				pointerEvents: "none",
-				...(secondary
-					? {
-							position: "absolute",
-							left: 0,
-							right: 0,
-							bottom: 0,
-							height: 2,
-							backgroundColor: T.accent,
-							transform: [{ translateX: shift }],
-						}
-					: {
-							position: "absolute",
-							left: 0,
-							right: 0,
-							top: 0,
-							bottom: 0,
-							borderRadius: isSm ? 12 : 16,
-							backgroundColor: palette().pill,
-							boxShadow: palette().pillShadow,
-							transform: [{ translateX: shift }],
-						}),
+				position: "absolute",
+				left: 0,
+				right: 0,
+				top: 0,
+				bottom: 0,
+				borderRadius: isSm ? 12 : 16,
+				backgroundColor: palette().pill,
+				boxShadow: palette().pillShadow,
+				transform: [{ translateX: shift }],
 			}}
 		/>
 	);
@@ -534,7 +528,7 @@ function Tabs(props: {
 					paddingHorizontal: iconOnly ? 0 : (isSm ? space.x1_5 : space.x4),
 					alignItems: "center",
 					justifyContent: "center",
-					borderRadius: secondary ? 0 : (isSm ? 12 : 16),
+					borderRadius: isSm ? 12 : 16,
 					transitionProperty: "transform",
 					transitionDuration: TDuration.quick,
 					transitionTimingFunction: TCssEase.smoothOut,
@@ -633,16 +627,12 @@ function Tabs(props: {
 			style={[{ width: resolvedWidth, gap: space.x2 }, props.style]}
 		>
 			<View
-				style={
-					secondary
-						? { borderBottomWidth: 1, borderColor: T.border }
-						: { borderRadius: isSm ? 16 : 20, backgroundColor: palette().bar }
-				}
+				style={{ borderRadius: isSm ? 16 : 20, backgroundColor: palette().bar }}
 			>
 				<View
 					role="tablist"
 					accessibilityLabel={props.label}
-					style={{ flexDirection: "row", padding: secondary ? 0 : (isSm ? 2 : space.x1) }}
+					style={{ flexDirection: "row", padding: isSm ? 2 : space.x1 }}
 				>
 					{props.tabs.map(tab)}
 				</View>
@@ -676,9 +666,6 @@ function TabsKitDemo() {
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基本用法">
 				<Tabs tabs={["概览", "分析", "报告"]} panels={panels} />
-			</DemoBlock>
-			<DemoBlock title="次要变体">
-				<Tabs secondary tabs={["概览", "分析", "报告"]} panels={panels} />
 			</DemoBlock>
 			<DemoBlock title="紧凑分段 (sm)">
 				<Tabs size="sm" width={220} tabs={["概览", "分析", "报告"]} />

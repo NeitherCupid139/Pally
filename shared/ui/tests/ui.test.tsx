@@ -179,17 +179,22 @@ test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () =>
   expect(bot.rowJustify).toBe("flex-start")
   expect(bot.toolsAlign).toBe("flex-start")
 
-  // 长消息仍受正文列的双上限约束（78% 视口与 620pt 取小）；窄屏只缩工具，不挤正文。
+  // 长消息按会话可用宽度响应式放宽（用户 780pt / 助理 960pt），同时始终扣出悬浮按钮安全区。
   const longText = "很长的消息正文".repeat(500)
   expect(longText.length).toBeGreaterThan(1000)
-  expect(bot.bubbleMaxWidth).toBe(360 * 0.78) // 78% 视口，620 上限未触
+  expect(bot.bubbleMaxWidth).toBe(360 - 72) // 窄屏扣出 72pt 悬浮操作安全区
+  expect(user.bubbleMaxWidth).toBe(360 - 72)
   expect(bot.bubbleMinWidth).toBe(0)
   expect(user.compact).toBe(true)
   expect(user.buttonSize).toBe(18)
-  const wide = messageRowLayout("bot", 800)
-  expect(wide.compact).toBe(false)
-  expect(wide.bubbleMaxWidth).toBe(620) // 78% × 800 = 624 超上限，被 620 夹住
-  expect(wide.buttonSize).toBe(22)
+  const mid = messageRowLayout("bot", 640)
+  expect(mid.compact).toBe(false)
+  expect(mid.bubbleMaxWidth).toBe(640 - 96) // 900pt 窗口含侧栏时扣出 96pt 悬浮按钮空间
+  expect(mid.buttonSize).toBe(22)
+  const wideBot = messageRowLayout("bot", 1200)
+  const wideUser = messageRowLayout("user", 1200)
+  expect(wideBot.bubbleMaxWidth).toBe(960)
+  expect(wideUser.bubbleMaxWidth).toBe(780)
   expect(messageRowLayout("bot", 480).compact).toBe(false)
 })
 

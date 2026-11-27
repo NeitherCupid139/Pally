@@ -58,6 +58,16 @@ import Onboarding, { type OnboardingComposerHint, type OnboardingPreview, type O
 import { DEFAULT_ASSISTANT } from "./components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./components/Settings"
 import Sidebar from "./components/Sidebar"
+import type { IconsName } from "../../components/src/Icons"
+import {
+  ACTIVE_SPACE_KEY,
+  DEFAULT_SPACES,
+  SPACES_KEY,
+  botSpaceId,
+  parseSpaces,
+  resolveSpaceId,
+  type SidebarSpace,
+} from "./spaces"
 import SidePanel from "./components/SidePanel"
 import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Tab } from "./components/Tasks"
 import type { AppId, Bot, Look, Message, Prefs, Sticker } from "./data"
@@ -239,9 +249,67 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
   createMessageParking(bots, activeId)
   const activeGroupId = signal("")
   const mobileView = signal<"list" | "chat">("list")
-  /** 左侧栏当前屏：`list` = 助理列表，`home` = 负一屏（原主页内容，2026-11-14
-   *  人工指示搬进左栏；主页不再占主内容区，打开即停在会话）。 */
-  const sideScreen = signal<"list" | "home">("list")
+  /** 类 Arc 浏览器的侧边栏空间（默认「生活 / 工作」；持久化在本地 Storage）。 */
+  const spaces = signal<SidebarSpace[]>(DEFAULT_SPACES)
+  const activeSpaceId = signal<string>(DEFAULT_SPACES[0]!.id)
+  const spacesLoaded = signal(false)
+  void Promise.all([
+    getItem(SPACES_KEY).catch(() => null),
+    getItem(ACTIVE_SPACE_KEY).catch(() => null),
+  ]).then(([spacesRaw, activeRaw]) => {
+    const parsed = parseSpaces(spacesRaw)
+    spaces.set(parsed)
+    activeSpaceId.set(resolveSpaceId(parsed, activeRaw))
+    spacesLoaded.set(true)
+  })
+  effect(() => {
+    const list = spaces()
+    const cur = activeSpaceId()
+    if (!spacesLoaded()) return
+    void setItem(SPACES_KEY, JSON.stringify(list)).catch(() => {})
+    void setItem(ACTIVE_SPACE_KEY, cur).catch(() => {})
+  })
+  const selectSpace = (spaceId: string) => {
+    const resolved = resolveSpaceId(spaces(), spaceId)
+    activeSpaceId.set(resolved)
+  }
+  const createSpace = (input: { name: string; icon: IconsName; color: string }) => {
+    const name = input.name.trim()
+    if (!name) return
+    const next: SidebarSpace = {
+      id: uid("sp"),
+      name,
+      icon: input.icon,
+      color: input.color,
+    }
+    spaces.update((list) => [...list, next])
+    activeSpaceId.set(next.id)
+  }
+  const updateSpace = (id: string, patch: { name: string; icon: IconsName; color: string }) => {
+    const name = patch.name.trim()
+    if (!name) return
+    spaces.update((list) =>
+      list.map((s) => (s.id === id ? { ...s, name, icon: patch.icon, color: patch.color } : s)),
+    )
+  }
+  const deleteSpace = (id: string) => {
+    const cur = spaces()
+    if (cur.length <= 1) return
+    const rest = cur.filter((s) => s.id !== id)
+    if (rest.length === cur.length) return
+    const fallbackId = rest[0]!.id
+    spaces.set(rest)
+    if (activeSpaceId() === id) activeSpaceId.set(fallbackId)
+    bots.update((bs) =>
+      bs.map((b) => (b.spaceId === id ? { ...b, spaceId: fallbackId } : b)),
+    )
+    persistBotsNow()
+  }
+  const moveBotToSpace = (botId: string, spaceId: string) => {
+    const resolved = resolveSpaceId(spaces(), spaceId)
+    update(botId, (b) => ({ ...b, spaceId: resolved }))
+    persistBotsNow()
+  }
   const typing = signal<Record<string, boolean>>({})
   const tab = signal<Tab>("home")
   // 偏好 / 连接 / Bot 列表：先渲染默认值，存量（`Storage`，异步）读到即替换；读到之前
@@ -500,7 +568,6 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
   const selectGroup = (id: string) => {
     activeGroupId.set(id)
     mobileView.set("chat")
-    sideScreen.set("list")
     void refreshGroups()
   }
 
@@ -1283,7 +1350,10 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     activeGroupId.set("")
     activeId.set(id)
     mobileView.set("chat")
-    sideScreen.set("list")
+    const target = bots().find((b) => b.id === id)
+    if (target) {
+      activeSpaceId.set(botSpaceId(target, spaces()))
+    }
     update(id, (b) => ({ ...b, unread: false }))
   }
 
@@ -1301,6 +1371,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       desc: d.desc,
       ...d.look,
       time: clock(),
+      spaceId: activeSpaceId(),
       // 创建即完成：只留一条「你创建了 X」的记录，不替用户把招募描述发成第一条消息。
       // 描述留在 `desc`（侧栏副标题 / 助理卡片），发不发第一条由用户自己决定。
       messages: [{ id: uid(), kind: "system", text: `你创建了 ${d.name}` }],
@@ -1311,7 +1382,6 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     activeGroupId.set("")
     activeId.set(id)
     mobileView.set("chat")
-    sideScreen.set("list")
     writeOnboarded()
     persistBotsNow()
     // Soul 交给 CLI（空串 = 清空；创建时没填就不发）。
@@ -1392,12 +1462,9 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     bots.set(rest)
     persistBotsNow()
     if (activeId() === id) {
-      // 删空也合法（bot 列表本就从空开始）：回列表/首页空态，不留黑屏会话。
+      // 删空也合法（bot 列表本就从空开始）：回列表空态，不留黑屏会话。
       activeId.set(rest[0]?.id ?? "")
       mobileView.set("list")
-      // 删空后桌面停在助理列表空态（负一屏只经按钮 / ⌘K 进）；手机端主区没有
-      // 会话页，左栏落负一屏。
-      if (!rest.length && !desktop()) sideScreen.set("home")
     }
   }
 
@@ -1572,7 +1639,10 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     closeDialog()
     closeSearch()
     closeSidePanel()
-    sideScreen.set("list")
+    spaces.set(DEFAULT_SPACES)
+    activeSpaceId.set(DEFAULT_SPACES[0]!.id)
+    void removeItem(SPACES_KEY).catch(() => {})
+    void removeItem(ACTIVE_SPACE_KEY).catch(() => {})
     mobileView.set("list")
     onboarded.set(false)
   }
@@ -1622,29 +1692,12 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       })
     } else {
       mobileView.set("list")
-      // 左栏默认停在助理列表（对话）；负一屏只经左上角按钮 / ⌘K 进（2026-11-15
-      // 人工指示）。手机端例外：主区没有会话页可停，左栏落负一屏（待办 / 邮件 /
-      // 日程三行）才是有用的首屏。
-      sideScreen.set(desktop() ? "list" : "home")
     }
-  }
-
-  /** 负一屏：把原主页内容推到左栏；再按一次回助理列表（负一屏里不画返回钮，
-   *  桌面这枚钮就是唯一的开关）。对话页左上角那枚按钮就是它。 */
-  const toggleHomeScreen = () => {
-    if (sideScreen() === "home") {
-      sideScreen.set("list")
-      return
-    }
-    activeGroupId.set("")
-    sideScreen.set("home")
-    mobileView.set("list")
   }
 
   /** 回助理列表（群聊 / 子页的「返回」）。 */
   const openList = () => {
     activeGroupId.set("")
-    sideScreen.set("list")
     mobileView.set("list")
   }
 
@@ -1769,7 +1822,9 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
         onResumeTask={resumeTaskFromInbox}
         onNewBot={() => openDialog("new-bot")}
         onSettings={() => openDialog("settings")}
-        onHomeScreen={toggleHomeScreen}
+        spaces={() => spaces()}
+        activeSpaceId={() => activeSpaceId()}
+        onSelectSpace={selectSpace}
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
@@ -1796,6 +1851,13 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     >
       <Sidebar
         bots={bots}
+        spaces={() => spaces()}
+        activeSpaceId={() => activeSpaceId()}
+        onSelectSpace={selectSpace}
+        onCreateSpace={createSpace}
+        onUpdateSpace={updateSpace}
+        onDeleteSpace={deleteSpace}
+        onMoveBotToSpace={moveBotToSpace}
         groups={() => groupState().groups}
         activeGroupId={() => activeGroupId()}
         onSelectGroup={selectGroup}
@@ -1806,14 +1868,6 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
         // 手机是单列，侧栏占满整行会把引导对话盖掉。
         preview={() => (onboarded() === false ? onboardingBot() : null)}
         visible={() => (onboarded() === false ? desktop() : desktop() || (onList() && !sideOpen()))}
-        /** 左栏两屏：助理列表 / 负一屏（原主页内容）。 */
-        screen={() => sideScreen()}
-        onScreen={(s) => sideScreen.set(s)}
-        tasks={derivedTasks}
-        connections={realConnections}
-        onConnect={(app) => setConnection(app, true)}
-        onSidePanel={() => toggleSidePanel()}
-        sideOpen={() => sideOpen()}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
@@ -1866,6 +1920,10 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
         <Chat
           bot={() => (onboarded() === false ? onboardingBot() : (bot() ?? onboardingBot()))}
           bots={bots}
+          tasks={derivedTasks}
+          connections={realConnections}
+          onConnect={(app) => setConnection(app, true)}
+          onSelectBot={select}
           // 一个助理都没有（跳过引导 / 全删光）：主区给空态引导卡。
           noBots={() => onboarded() === true && bots().length === 0}
           onCreateFirstBot={() => openDialog("new-bot")}

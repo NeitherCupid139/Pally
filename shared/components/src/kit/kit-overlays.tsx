@@ -750,65 +750,113 @@ function BottomSheet(props: {
 	description?: string;
 	children?: JSX.Element | JSX.Element[];
 }) {
+	/** 临界阻尼弹簧：无过冲，避免面板停靠顶档时底边短暂脱底。 */
+	const SHEET_SPRING = { damping: 38, stiffness: 360 } as const;
+	/** 底部防脱底裙边：即使高初速上甩轻微过冲，底边也始终锚在视口之下。 */
+	const OVERSCROLL = 48;
 	const heights = props.snapPoints;
 	const maxH = Math.max(...heights);
 	const offsets = heights.map((h) => maxH - h);
-	const dismissFloor = offsets[offsets.length - 1] + 60;
-	const y = createAnimatedValue(maxH);
+	/** 最低可见档对应的最大 translateY（offsets 随 heights 升序呈降序，不能取末项）。 */
+	const lowestOffset = Math.max(...offsets);
+	const dismissFloor = Math.min(maxH, lowestOffset + 60);
+	/** 彻底藏于视口底边之下（多留 24px 藏住顶边投影）。 */
+	const hiddenY = maxH + 24;
+	const y = createAnimatedValue(hiddenY);
 	/** 背景幕明暗：随打开 / 离场一起淡入淡出（此前是静态实底，开关时硬切）。 */
 	const dim = createAnimatedValue(0);
 	/** 离场存在性：关掉后先播 150ms 下滑 + 背景幕淡出，播完才卸载。 */
-	const presence = createExitPresence(() => props.open());
-	// JS 侧镜像当前 translateY（move 里自己 set，松手读 stop() 对齐弹簧中途）。
-	let grabOffset = maxH;
-	/** 手势拎过最低档关掉：离场只淡背景幕，不再把面板从屏下拎回来滑一遍。 */
-	let dismissedByDrag = false;
+	const presence = createExitPresence(() => props.open(), { duration: TDuration.quick });
+	let currentY = hiddenY;
+	let grabOffset = offsets[0];
+	let dragging = false;
+	let dragDy = 0;
+	let wasExiting = false;
+
 	effect(() => {
-		if (!props.open()) return;
-		dismissedByDrag = false;
-		grabOffset = offsets[0];
-		if (reduceMotion()) {
-			y.set(offsets[0]);
-			dim.set(1);
+		const isOpen = props.open();
+		const isExiting = presence.exiting();
+		if (isOpen) {
+			const resuming = wasExiting;
+			wasExiting = false;
+			dragging = false;
+			grabOffset = offsets[0];
+			currentY = offsets[0];
+			if (reduceMotion()) {
+				y.set(offsets[0]);
+				dim.set(1);
+				return;
+			}
+			// 仅在彻底关闭后重新打开时归位屏底；离场途中重开则从当前位置顺滑回弹。
+			if (!resuming) {
+				y.set(hiddenY);
+				dim.set(0);
+			}
+			void y.spring(offsets[0], SHEET_SPRING);
+			void dim.timing(1, { duration: TDuration.quick, easing: TEase.smoothOut });
 			return;
 		}
-		// 每次打开都从屏下弹到首档（此前只在挂载时弹一次，重开是瞬间出现）。
-		y.set(maxH);
-		dim.set(0);
-		void y.spring(offsets[0], { damping: 30, stiffness: 320 });
-		void dim.timing(1, { duration: TDuration.quick, easing: TEase.smoothOut });
+		if (isExiting) {
+			wasExiting = true;
+			dragging = false;
+			if (reduceMotion()) {
+				y.set(hiddenY);
+				dim.set(0);
+				return;
+			}
+			// 无论按钮关闭还是拖拽关闭，都从当前位置平滑滑出屏底。
+			void y.timing(hiddenY, { duration: TDuration.quick, easing: TEase.smoothOut });
+			void dim.timing(0, { duration: TDuration.quick, easing: TEase.smoothOut });
+			return;
+		}
+		wasExiting = false;
+		currentY = hiddenY;
 	});
-	effect(() => {
-		if (!presence.exiting()) return;
-		if (!dismissedByDrag) void y.timing(maxH, { duration: TDuration.quick, easing: TEase.smoothOut });
-		void dim.timing(0, { duration: TDuration.quick, easing: TEase.smoothOut });
-	});
+
+	const snapTo = (target: number, velocity = 0) => {
+		grabOffset = target;
+		currentY = target;
+		if (reduceMotion()) {
+			y.set(target);
+			return;
+		}
+		void y.spring(target, velocity !== 0 ? { ...SHEET_SPRING, velocity } : SHEET_SPRING);
+	};
+
 	const pan = PanResponder.create({
 		onMoveShouldSetPanResponder: () => true,
 		onPanResponderGrant: () => {
-			y.stop().then(({ value: v }) => {
-				grabOffset = v;
+			dragging = true;
+			dragDy = 0;
+			grabOffset = currentY;
+			void y.stop().then(({ value: v }) => {
+				if (!dragging) return;
+				grabOffset = v - dragDy;
+				currentY = Math.min(maxH, Math.max(0, grabOffset + dragDy));
 			});
 		},
 		onPanResponderMove: (_e, gs) => {
-			y.set(Math.min(dismissFloor + 60, Math.max(0, grabOffset + gs.dy)));
+			dragDy = gs.dy;
+			const next = Math.min(maxH, Math.max(0, grabOffset + gs.dy));
+			currentY = next;
+			y.set(next);
 		},
 		onPanResponderRelease: (_e, gs) => {
-			y.stop().then(({ value: v }) => {
-				if (v > dismissFloor || (gs.vy > 0.5 && v > offsets[offsets.length - 1] - 20)) {
-					dismissedByDrag = true;
-					props.onOpenChange(false);
-					return;
-				}
-				const snapped = [...offsets].sort((a, b) => Math.abs(a - v) - Math.abs(b - v))[0];
-				grabOffset = snapped;
-				y.spring(snapped, { damping: 30, stiffness: 320 });
-			});
+			dragging = false;
+			if (currentY > dismissFloor || (gs.vy > 0.5 && currentY > lowestOffset - 20)) {
+				props.onOpenChange(false);
+				return;
+			}
+			// 结合松手速度预测落点，轻甩即可自然切换停靠档。
+			const projected = currentY + gs.vy * 140;
+			const snapped = [...offsets].sort((a, b) => Math.abs(a - projected) - Math.abs(b - projected))[0];
+			snapTo(snapped, gs.vy * 1000);
 		},
 		onPanResponderTerminate: () => {
-			y.stop().then(({ value: v }) => {
-				grabOffset = v;
-			});
+			dragging = false;
+			if (!props.open()) return;
+			const snapped = [...offsets].sort((a, b) => Math.abs(a - currentY) - Math.abs(b - currentY))[0];
+			snapTo(snapped);
 		},
 	});
 	return (
@@ -834,8 +882,9 @@ function BottomSheet(props: {
 							position: "absolute",
 							left: 0,
 							right: 0,
-							bottom: 0,
-							height: maxH,
+							bottom: -OVERSCROLL,
+							height: maxH + OVERSCROLL,
+							paddingBottom: OVERSCROLL,
 							borderTopLeftRadius: 24,
 							borderTopRightRadius: 24,
 							backgroundColor: T.surface,

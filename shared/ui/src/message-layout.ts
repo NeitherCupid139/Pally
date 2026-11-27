@@ -3,9 +3,13 @@ import { WIDGET_SIZE, type WidgetSize } from "../../components/src/kit/kit-widge
 export type MessageSide = "user" | "bot"
 
 export const MESSAGE_COMPACT_WIDTH = 480
-export const MESSAGE_BUBBLE_MAX_WIDTH = 620
-/** 助理（bot）回复气泡的独立上限：回复通常更长，放宽以减少无谓换行。 */
-export const MESSAGE_BOT_BUBBLE_MAX_WIDTH = 860
+/** 用户消息气泡上限：放宽到与底部输入框同宽（780pt），长提问不再过早折行。 */
+export const MESSAGE_BUBBLE_MAX_WIDTH = 780
+/** 助理（bot）回复气泡上限：宽屏下进一步放宽到 960pt，减少长文/代码块无谓换行。 */
+export const MESSAGE_BOT_BUBBLE_MAX_WIDTH = 960
+/** 气泡外侧为悬浮操作扇（ActionFan）预留的最小水平安全区（含列表左右留白）。 */
+export const MESSAGE_ACTION_RESERVE = 96
+export const MESSAGE_ACTION_RESERVE_COMPACT = 72
 /** 对话中卡片切到中卡（600×300）所需的最小容器宽度。 */
 export const CARD_MEDIUM_MIN_WIDTH = WIDGET_SIZE.medium.width
 
@@ -44,16 +48,17 @@ export function sameLocalDay(a: number, b: number): boolean {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
 }
 
-export function messageRowLayout(side: MessageSide, viewportWidth: number) {
+export function messageRowLayout(side: MessageSide, availableWidth: number) {
   const user = side === "user"
-  const compact = viewportWidth < MESSAGE_COMPACT_WIDTH
+  const compact = availableWidth < MESSAGE_COMPACT_WIDTH
+  const fanReserve = compact ? MESSAGE_ACTION_RESERVE_COMPACT : MESSAGE_ACTION_RESERVE
+  // 响应式宽度：宽屏下用户 780pt / 助理 960pt；窗口缩窄或打开侧边栏/工作面板时，
+  // 始终扣除 fanReserve，确保气泡外侧为悬浮操作扇（ActionFan）留出足够展示空间。
+  const maxBySpace = Math.max(200, availableWidth - fanReserve)
+  const ratio = user ? 0.84 : 0.92
+  const cap = user ? MESSAGE_BUBBLE_MAX_WIDTH : MESSAGE_BOT_BUBBLE_MAX_WIDTH
   return {
-    // 气泡列按内容收缩（flexShrink 1 + maxWidth）。用户消息沿用 78% 视口与 620pt 双上限；
-    // 助理回复通常更长，放宽到 90% 视口与 860pt，让长文少换行、更易读。
-    // 短消息时操作列紧贴气泡边缘，不再隔着固定列宽的空白。
-    bubbleMaxWidth: user
-      ? Math.min(viewportWidth * 0.78, MESSAGE_BUBBLE_MAX_WIDTH)
-      : Math.min(viewportWidth * 0.9, MESSAGE_BOT_BUBBLE_MAX_WIDTH),
+    bubbleMaxWidth: Math.min(availableWidth * ratio, maxBySpace, cap),
     bubbleMinWidth: 0,
     rowDirection: user ? ("row-reverse" as const) : ("row" as const),
     rowJustify: "flex-start" as const,

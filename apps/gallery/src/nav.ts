@@ -106,7 +106,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "kit-badge", label: "Badge", mono: true },
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
-			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
 			{ id: "mermaid-diagram", label: "MermaidDiagram", mono: true },
 			{ id: "agent-screen", label: "AgentScreen", mono: true },
@@ -149,7 +148,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-tabs", label: "Tabs", mono: true, mobile: "m-tabs" },
 			{ id: "kit-menu", label: "Menu", mono: true, mobile: "m-menu" },
 			{ id: "kit-dropdown", label: "Dropdown", mono: true },
-			{ id: "m-list-group", label: "ListGroup", mono: true },
 		],
 	},
 	{
@@ -158,7 +156,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 		icon: "bell",
 		items: [
 			{ id: "kit-alert", label: "Alert", mono: true, mobile: "m-alert" },
-			{ id: "kit-meter", label: "Meter", mono: true },
 			{ id: "kit-progress-bar", label: "ProgressBar", mono: true },
 			{ id: "kit-progress-circle", label: "ProgressCircle", mono: true },
 			{ id: "kit-skeleton", label: "Skeleton", mono: true, mobile: "m-skeleton" },
@@ -221,15 +218,10 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "kit-chart", label: "Chart", mono: true },
 			{ id: "kit-carousel", label: "Carousel", mono: true },
-			{ id: "kit-flashcard", label: "Flashcard", mono: true },
-			{ id: "kit-focus", label: "FocusTime", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
-			{ id: "kit-map", label: "Map", mono: true },
 			{ id: "sticker", label: "Sticker", mono: true },
 			{ id: "stamp-stack", label: "StampStack", mono: true },
 			{ id: "kit-category-picker", label: "CategoryPicker", mono: true },
-			{ id: "cassette", label: "CassettePlayer", mono: true },
-			{ id: "radio-widget", label: "RadioWidget", mono: true },
 		],
 	},
 	{
@@ -270,6 +262,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "month-card", label: "MonthCard", mono: true },
 			{ id: "worldclock-card", label: "WorldClockCard", mono: true },
 			{ id: "eta-card", label: "EtaCard", mono: true },
+			{ id: "kit-focus", label: "FocusTime", mono: true },
 		],
 	},
 	{
@@ -314,6 +307,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "distance-card", label: "DistanceCard", mono: true },
 			{ id: "fuel-card", label: "FuelCard", mono: true },
 			{ id: "parking-card", label: "ParkingCard", mono: true },
+			{ id: "kit-map", label: "Map", mono: true },
 		],
 	},
 	{
@@ -333,6 +327,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "recipe-card", label: "RecipeCard", mono: true },
 			{ id: "music-card", label: "MusicCard", mono: true },
+			{ id: "radio-widget", label: "RadioWidget", mono: true },
 			{ id: "playback-card", label: "PlaybackCard", mono: true },
 			{ id: "power-card", label: "PowerCard", mono: true },
 			{ id: "paint-card", label: "MaterialCard", mono: true },
@@ -397,6 +392,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "grade-card", label: "GradeCard", mono: true },
 			{ id: "target-card", label: "TargetCard", mono: true },
 			{ id: "quiz-card", label: "QuizCard", mono: true },
+			{ id: "kit-flashcard", label: "Flashcard", mono: true },
 			{ id: "textstats-card", label: "TextStatsCard", mono: true },
 		],
 	},

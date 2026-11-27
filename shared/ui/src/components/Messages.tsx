@@ -1967,6 +1967,8 @@ export function CardMessageView(props: {
   viewport?: () => ActionFanViewport | null
   /** 会话滚动通知订阅（供 ActionFan 悬停时响应滚动重测）。 */
   scrollSource?: ActionFanScrollSource
+  /** 会话列实际宽度（扣除侧栏 / 右侧工作面板后），用于气泡响应式限宽与悬浮按钮留白。 */
+  paneWidth?: () => number
 }): JSX.Element {
   const m = props.m
   const reveal = createMetaReveal()
@@ -2122,6 +2124,8 @@ export default function MessageView(props: {
   viewport?: () => ActionFanViewport | null
   /** 会话滚动通知订阅（供 ActionFan 悬停时响应滚动重测）。 */
   scrollSource?: ActionFanScrollSource
+  /** 会话列实际宽度（扣除侧栏 / 右侧工作面板后），用于气泡响应式限宽与悬浮按钮留白。 */
+  paneWidth?: () => number
 }): JSX.Element {
   // List 虚拟化会复用同一个 cell 并更新 m()；必须按 m().kind 响应式切换分支，
   // 绝不能在挂载时用 const kind = m().kind 静态 switch（会导致用户消息复用成助理气泡）。
@@ -2216,6 +2220,7 @@ export default function MessageView(props: {
           onFanOpenChange={(open) => fanOpen.set(open)}
           viewport={props.viewport}
           scrollSource={props.scrollSource}
+          paneWidth={props.paneWidth}
         />
       </If>
       <If when={m().kind === "system"}>
@@ -2231,6 +2236,7 @@ export default function MessageView(props: {
           menuActions={menuActions}
           viewport={props.viewport}
           scrollSource={props.scrollSource}
+          paneWidth={props.paneWidth}
         />
       </If>
       <If when={m().kind === "approval"}>
@@ -2334,6 +2340,10 @@ export default function MessageView(props: {
   )
 }
 
+/** 全会话共享的行布局计算：把 N 条消息 × 5 次 `windowSize()` 订阅收敛成 2 个共享 computed。 */
+const sharedUserRowLayout = computed(() => messageRowLayout("user", windowSize().width))
+const sharedBotRowLayout = computed(() => messageRowLayout("bot", windowSize().width))
+
 function UserView(props: {
   m: () => Extract<Message, { kind: "user" }>
   a: Actions
@@ -2345,10 +2355,13 @@ function UserView(props: {
   onFanOpenChange?: (open: boolean) => void
   viewport?: () => ActionFanViewport | null
   scrollSource?: ActionFanScrollSource
+  paneWidth?: () => number
 }) {
   const reveal = createMetaReveal()
   const fanOpen = signal(false)
-  const layout = () => messageRowLayout("user", windowSize().width)
+  const layout = props.paneWidth
+    ? computed(() => messageRowLayout("user", props.paneWidth!()))
+    : sharedUserRowLayout
   const sentAt = props.m().sentAt
   const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
   const enter = isFresh ? bubbleEnterMotion("right") : null
@@ -2676,9 +2689,12 @@ function BotView(props: {
   onFanOpenChange?: (open: boolean) => void
   viewport?: () => ActionFanViewport | null
   scrollSource?: ActionFanScrollSource
+  paneWidth?: () => number
 }) {
   const reveal = createMetaReveal()
-  const layout = () => messageRowLayout("bot", windowSize().width)
+  const layout = props.paneWidth
+    ? computed(() => messageRowLayout("bot", props.paneWidth!()))
+    : sharedBotRowLayout
   const sentAt = props.m().sentAt
   const isFresh = sentAt === undefined || Date.now() - sentAt < 4000
   const enter = isFresh ? bubbleEnterMotion("left") : null

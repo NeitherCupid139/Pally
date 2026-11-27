@@ -1,5 +1,5 @@
-// 套件 · 展示族 —— Badge / Chip / TagGroup / Avatar(-Group) / Card / Separator /
-// Surface / Toolbar / Kbd / Typography / Text / Table / ListBox / ListGroup。
+// 套件 · 展示族 —— Badge / Chip / Avatar(-Group) / Card / Separator /
+// Surface / Toolbar / Kbd / Typography / Text / Table。
 //
 // 视觉规格（桌面档）：Badge = Anchor 锚定 + 四角
 // placement 外抛 min/4、primary/secondary/soft × 五色、sm 16 / md 28 / lg 32
@@ -37,7 +37,7 @@ import { Checkbox, FieldLabel, Input } from "./kit-forms";
 import { Link } from "./kit-navigation";
 
 // ---------------------------------------------------------------------------
-// Chip / TagGroup / Badge
+// Chip / Badge
 // ---------------------------------------------------------------------------
 
 type ChipColor = "accent" | "success" | "warning" | "danger" | "default";
@@ -140,44 +140,6 @@ function ChipDemo() {
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
 					<Chip color="accent" soft closable>可移除</Chip>
 					<Chip color="danger" soft closable>已弃用</Chip>
-				</View>
-			</DemoBlock>
-		</View>
-	);
-}
-
-function TagGroupDemo() {
-	const tags = signal(["工作", "个人", "紧急", "想法", "稍后"]);
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基本用法">
-				<View style={{ gap: space.x1 }}>
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>标签</Text>
-					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x1_5 }}>
-						{["旅行", "美食", "音乐"].map((tag) => (
-							<Chip color="accent" soft>{tag}</Chip>
-						))}
-					</View>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="可移除">
-				<View style={{ gap: space.x1 }}>
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>标签</Text>
-					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x1_5 }}>
-						{tags().map((tag) => (
-							<Chip
-								color="accent"
-								soft
-								closable
-								onClose={() => tags.update((prev) => prev.filter((t) => t !== tag))}
-							>
-								{tag}
-							</Chip>
-						))}
-					</View>
-					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						{tags().length === 0 ? "所有标签已移除" : `剩余 ${tags().length} 个标签`}
-					</Text>
 				</View>
 			</DemoBlock>
 		</View>
@@ -1696,8 +1658,9 @@ type TableColumnSpec = {
 	label?: string;
 	flex?: number;
 	width?: number;
+	minWidth?: number;
 	sortable?: boolean;
-	align?: "start" | "end";
+	align?: "start" | "center" | "end";
 	header?: JSX.Element;
 	paddingEnd?: number;
 };
@@ -1724,8 +1687,10 @@ function TableHeaderCell(props: {
 	const secondary = props.variant === "secondary";
 	// 文字 flexShrink 1：格子被压窄时换行而不是压到邻格上（Yoga 子项默认不缩、
 	// 也没有 min-width:auto，HTML 表格的自动换行要靠这个补回来）。
+	const textAlign = column.align === "end" ? "right" : column.align === "center" ? "center" : "left";
+	const justifyContent = column.align === "end" ? "flex-end" : column.align === "center" ? "center" : "flex-start";
 	const label = (fg: string) => (
-		<Text style={{ flexShrink: 1, fontSize: text.xs.size, fontWeight: "500", color: fg }}>
+		<Text style={{ flexShrink: 1, fontSize: text.xs.size, fontWeight: "500", color: fg, textAlign }}>
 			{column.label}
 		</Text>
 	);
@@ -1738,6 +1703,7 @@ function TableHeaderCell(props: {
 				alignItems: "stretch",
 				flex: column.width === undefined ? (column.flex ?? 1) : undefined,
 				width: column.width,
+				minWidth: column.width === undefined ? (column.minWidth ?? 0) : undefined,
 				backgroundColor: secondary ? T.surfaceSecondary : "transparent",
 				borderTopLeftRadius: secondary && props.first ? TABLE_CARD_RADIUS : 0,
 				borderBottomLeftRadius: secondary && props.first ? TABLE_CARD_RADIUS : 0,
@@ -1753,7 +1719,8 @@ function TableHeaderCell(props: {
 							flexDirection: "row",
 							alignItems: "center",
 							flexGrow: 1,
-							justifyContent: column.align === "end" ? "flex-end" : "flex-start",
+							minWidth: 0,
+							justifyContent,
 							paddingLeft: space.x4,
 							paddingRight: column.paddingEnd ?? space.x4,
 							paddingVertical: space.x2_5,
@@ -1801,13 +1768,20 @@ function TableHeaderCell(props: {
 					style={{
 						position: "absolute",
 						right: 0,
-						top: 10,
-						width: 1,
-						height: 16,
-						borderRadius: 2,
-						backgroundColor: T.separator,
+						top: 0,
+						bottom: 0,
+						justifyContent: "center",
 					}}
-				/>
+				>
+					<View
+						style={{
+							width: 1,
+							height: 16,
+							borderRadius: 2,
+							backgroundColor: T.separator,
+						}}
+					/>
+				</View>
 			</If>
 		</View>
 	);
@@ -1840,12 +1814,15 @@ function TableHeader(props: {
 function TableCell(props: {
 	flex?: number;
 	width?: number;
-	align?: "start" | "end";
+	minWidth?: number;
+	align?: "start" | "center" | "end";
 	paddingStart?: number;
 	paddingEnd?: number;
 	label?: string;
 	children?: JSX.Element;
 }) {
+	const textAlign = props.align === "end" ? "right" : props.align === "center" ? "center" : "left";
+	const justifyContent = props.align === "end" ? "flex-end" : props.align === "center" ? "center" : "flex-start";
 	return (
 		<View
 			style={{
@@ -1853,7 +1830,8 @@ function TableCell(props: {
 				alignItems: "center",
 				flex: props.width === undefined ? (props.flex ?? 1) : undefined,
 				width: props.width,
-				justifyContent: props.align === "end" ? "flex-end" : "flex-start",
+				minWidth: props.width === undefined ? (props.minWidth ?? 0) : undefined,
+				justifyContent,
 				paddingLeft: props.paddingStart ?? space.x4,
 				paddingRight: props.paddingEnd ?? space.x4,
 				paddingVertical: space.x3,
@@ -1861,7 +1839,7 @@ function TableCell(props: {
 			}}
 		>
 			<If when={props.label !== undefined} else={props.children}>
-				<Text style={{ flexShrink: 1, fontSize: text.sm.size, color: T.foreground }}>
+				<Text style={{ flexShrink: 1, fontSize: text.sm.size, color: T.foreground, textAlign }}>
 					{props.label ?? ""}
 				</Text>
 			</If>
@@ -1871,7 +1849,7 @@ function TableCell(props: {
 
 /** 表体行：primary 白底 + hover surface/40；选中走宿主 selectedStyle
  * surface/10（无派生冻结）；末行无下边线并带白卡底部圆角；secondary 行
- * 透明、hover default/50。 */
+ * 透明、hover default/50。无 onPress/selected 时退回 View，避免拦截可选文本。 */
 function TableRow(props: {
 	variant?: TableVariant;
 	selected?: () => boolean;
@@ -1882,23 +1860,33 @@ function TableRow(props: {
 	children?: JSX.Element | JSX.Element[];
 }) {
 	const secondary = props.variant === "secondary";
+	const interactive = props.onPress !== undefined || props.selected !== undefined;
+	const rowStyle: ViewStyle = {
+		flexDirection: "row",
+		alignItems: "stretch",
+		backgroundColor: secondary ? "transparent" : T.surface,
+		borderBottomWidth: props.last ? 0 : 1,
+		borderBottomColor: T.separatorTertiary,
+		borderTopLeftRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
+		borderTopRightRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
+		borderBottomLeftRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
+		borderBottomRightRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
+	};
+	const hoverStyle: ViewStyle = { backgroundColor: secondary ? T.defaultSoft : T.hoverTint };
+	if (!interactive) {
+		return (
+			<View style={rowStyle} hoverStyle={hoverStyle}>
+				{props.children}
+			</View>
+		);
+	}
 	return (
 		<Button
 			onPress={props.onPress}
 			selected={props.selected?.() ?? false}
 			accessibilityLabel={props.label ?? "表格行"}
-			style={{
-				flexDirection: "row",
-				alignItems: "stretch",
-				backgroundColor: secondary ? "transparent" : T.surface,
-				borderBottomWidth: props.last ? 0 : 1,
-				borderBottomColor: T.separatorTertiary,
-				borderTopLeftRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
-				borderTopRightRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
-				borderBottomLeftRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
-				borderBottomRightRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
-			}}
-			hoverStyle={{ backgroundColor: secondary ? T.defaultSoft : T.hoverTint }}
+			style={rowStyle}
+			hoverStyle={hoverStyle}
 			selectedStyle={{ backgroundColor: T.defaultSoft }}
 		>
 			{props.children}
@@ -1927,6 +1915,8 @@ function TableRoot(props: {
 		<View
 			style={{
 				alignSelf: "stretch",
+				maxWidth: "100%",
+				minWidth: 0,
 				overflow: "hidden",
 				backgroundColor: secondary ? "transparent" : T.surfaceSecondary,
 				borderRadius: secondary ? 0 : TABLE_ROOT_RADIUS,
@@ -1935,9 +1925,11 @@ function TableRoot(props: {
 			}}
 		>
 			<If when={props.minWidth !== undefined} else={props.children}>
-				<Scroll horizontal contentStyle={{ flexGrow: 1 }}>
-					<View style={{ flexGrow: 1, minWidth: props.minWidth }}>{props.children}</View>
-				</Scroll>
+				<View style={{ borderRadius: secondary ? 0 : TABLE_CARD_RADIUS, overflow: "hidden" }}>
+					<Scroll horizontal contentStyle={{ flexGrow: 1 }}>
+						<View style={{ flexGrow: 1, minWidth: props.minWidth }}>{props.children}</View>
+					</Scroll>
+				</View>
 			</If>
 			<If when={props.footer !== undefined}>{props.footer}</If>
 		</View>
@@ -2064,21 +2056,6 @@ const TABLE_STATUS_COLOR = {
 	停用: "danger",
 	休假: "warning",
 } as const;
-
-/** 用户行：Name / Role / Status / Email 四格纯文本。 */
-const userRow = (
-	user: (typeof TABLE_USERS)[number],
-	variant?: TableVariant,
-	first?: boolean,
-	last?: boolean,
-) => (
-	<TableRow variant={variant} first={first} last={last}>
-		<TableCell label={user.name} />
-		<TableCell label={user.role} />
-		<TableCell label={user.status} />
-		<TableCell label={user.email} />
-	</TableRow>
-);
 
 /** 各演示的数据集 —— 与 原规格 文档示例逐条相同。 */
 const TABLE_ALL_USERS = [
@@ -2511,14 +2488,6 @@ function TableDemo() {
 					))}
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="次级形态">
-				<TableRoot variant="secondary">
-					<TableHeader columns={TABLE_COLUMNS} variant="secondary" />
-					{TABLE_USERS.map((user, index) =>
-						userRow(user, "secondary", index === 0, index === TABLE_USERS.length - 1)
-					)}
-				</TableRoot>
-			</DemoBlock>
 			<DemoBlock title="异步加载">
 				<TableRoot>
 					<TableHeader columns={TABLE_COLUMNS} />
@@ -2863,51 +2832,6 @@ function TableDemo() {
 	);
 }
 
-// ---------------------------------------------------------------------------
-// ListBox / ListGroup
-// ---------------------------------------------------------------------------
-
-const LIST_ITEMS: { id: string; label: string; icon: IconsName }[] = [
-	{ id: "home", label: "首页", icon: "house" },
-	{ id: "search", label: "搜索", icon: "search" },
-	{ id: "notifications", label: "通知", icon: "bell" },
-	{ id: "settings", label: "设置", icon: "settings" },
-];
-
-/** ListGroup：分节标题 + 条目（移动端列表形态）。 */
-function ListGroupDemo() {
-	const row = (item: (typeof LIST_ITEMS)[number]) => (
-		<Button
-			onPress={() => {}}
-			accessibilityLabel={item.label}
-			style={{
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space.x3,
-				minHeight: 36,
-				paddingHorizontal: space.x2,
-				borderRadius: 12,
-			}}
-			hoverStyle={{ backgroundColor: T.defaultBg }}
-		>
-			<Icons name={item.icon} size={16} color={T.muted} />
-			<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{item.label}</Text>
-		</Button>
-	);
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基本用法">
-				<View style={{ gap: space.x1, width: 320 }}>
-					<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.muted }}>分组 1</Text>
-					{LIST_ITEMS.slice(0, 2).map(row)}
-					<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.muted, marginTop: space.x2 }}>分组 2</Text>
-					{LIST_ITEMS.slice(2).map(row)}
-				</View>
-			</DemoBlock>
-		</View>
-	);
-}
-
 export {
 	Avatar,
 	AvatarDemo,
@@ -2926,7 +2850,6 @@ export {
 	ChipDemo,
 	Kbd,
 	KbdDemo,
-	ListGroupDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,
@@ -2937,7 +2860,6 @@ export {
 	TableRow,
 	TableScrollBody,
 	TableCell,
-	TagGroupDemo,
 	TextKitDemo,
 	ToolbarDemo,
 	TypographyDemo,

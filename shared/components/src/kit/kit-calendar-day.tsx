@@ -545,32 +545,54 @@ export function CalendarDayCard(props: CalendarDayCardProps) {
 	);
 
 	const tabH = medium ? CD_TAB_H : 42;
+	const dateMeta = (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				flexWrap: medium ? "wrap" : "nowrap",
+				flexShrink: 0,
+			}}
+		>
+			<SoftText
+				text={headerDate}
+				still={still}
+				style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}
+			/>
+			<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> · </Text>
+			<SoftText
+				text={headerCount}
+				still={still}
+				style={{
+					fontSize: 12,
+					lineHeight: 16,
+					color: CD_STAGE.muted,
+					fontVariant: ["tabular-nums"],
+				}}
+			/>
+			<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> 场会议</Text>
+		</View>
+	);
+
 	const dateHead = (
-		<View style={{ flexDirection: "column", gap: 2 }}>
+		<View
+			style={
+				medium
+					? { flexDirection: "column", gap: 2 }
+					: {
+							flexDirection: "row",
+							alignItems: "center",
+							justifyContent: "space-between",
+							gap: 8,
+						}
+			}
+		>
 			<SoftText
 				text={headerDay}
 				still={still}
 				style={{ fontSize: medium ? 28 : 20, lineHeight: medium ? 34 : 25, fontWeight: "500", color: CD_STAGE.fg }}
 			/>
-			<View style={{ flexDirection: "row", alignItems: "flex-start", flexWrap: "wrap" }}>
-				<SoftText
-					text={headerDate}
-					still={still}
-					style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}
-				/>
-				<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> · </Text>
-				<SoftText
-					text={headerCount}
-					still={still}
-					style={{
-						fontSize: 12,
-						lineHeight: 16,
-						color: CD_STAGE.muted,
-						fontVariant: ["tabular-nums"],
-					}}
-				/>
-				<Text style={{ fontSize: 12, lineHeight: 16, color: CD_STAGE.muted }}> 场会议</Text>
-			</View>
+			{dateMeta}
 		</View>
 	);
 

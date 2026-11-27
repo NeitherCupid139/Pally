@@ -177,10 +177,20 @@ export function ActionFan(props: {
 	const closeGap = still ? 0 : (clamp(stagger, 0, 100) / 100) * 22;
 
 	let timers: number[] = [];
+	let prevOn: boolean | null = null;
 	effect(() => {
 		timers.forEach(clearTimeout);
 		timers = [];
 		const isOn = on();
+		// 首次挂载且初始为收起态时，anims 已是 0：跳过无意义的定时器和原生 timing(0) 风暴
+		// （20 条可见消息 × 4 颗按钮原本会在进会话/滚动复用时瞬间排 80 个定时器）。
+		if (prevOn === null) {
+			prevOn = isOn;
+			if (!isOn) return;
+		} else if (prevOn === isOn) {
+			return;
+		}
+		prevOn = isOn;
 		props.onOpenChange?.(isOn);
 		const gap = isOn ? openGap : closeGap;
 		for (let i = 0; i < n; i += 1) {

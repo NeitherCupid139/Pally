@@ -19,12 +19,16 @@ import { ButtonGroup } from "../../../components/src/kit/kit-buttons"
 import { Track } from "../../../components/src/kit/kit-feedback"
 import { Avatar as KitAvatar } from "../../../components/src/kit/kit-display"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
-import { MenuBody, Tabs, type MenuEntry } from "../../../components/src/kit/kit-navigation"
-import type { AppId, Bot, Message } from "../data"
+import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
+import type { Bot, Message } from "../data"
 import { cardToText, weatherToText } from "../card-text"
 import type { GroupView } from "./AssistantGroupsPage"
-import type { Task } from "./Tasks"
-import Home from "./Home"
+import {
+  SPACE_COLORS,
+  SPACE_ICONS,
+  botSpaceId,
+  type SidebarSpace,
+} from "../spaces"
 import { initialsOf, MAX_PINS } from "../data"
 import { effectivePlanFromStatus } from "./BillingDialogs"
 import { TIERS } from "./onboarding/tiers"
@@ -84,7 +88,7 @@ import {
 } from "../bridge"
 import type { UsageDailyRow } from "../bridge"
 import Avatar from "./Avatar"
-import { Icons } from "../../../components/src/Icons"
+import { Icons, type IconsName } from "../../../components/src/Icons"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 
 /** 消息时间戳 → `YYYY-MM-DD HH:MM`（缺 sentAt 返回空串，导出时不标）。 */
@@ -575,43 +579,18 @@ function UnreadDot(props: { size: number; top: number; right: number; border: nu
   )
 }
 
-/** 左栏两屏（对话列表 / 负一屏）切换页：与右侧面板 `PanelPage` 同口径，
- *  每次成为当前屏按切换方向播 ±8pt 水平平移淡入（与底部 Tabs 胶囊同向）。 */
-function SidebarScreenPane(props: {
-  id: "list" | "home"
-  screen: () => "list" | "home"
-  dir: () => 1 | -1
-  children: JSX.Element | JSX.Element[]
-}) {
-  const enter = createMotion({ enter: pageSlideSpec(props.dir()) })
-  let first = true
-  effect(() => {
-    const active = props.screen() === props.id
-    if (!active) return
-    if (first) {
-      first = false
-      return
-    }
-    if (reduceMotion()) return
-    void enter.play(pageSlideSpec(props.dir()))
-  })
-  const active = () => props.screen() === props.id
-  return (
-    <View
-      style={[
-        { flex: 1, minHeight: 0, flexDirection: "column" },
-        enter.style,
-        { display: active() ? "flex" : "none" },
-      ]}
-    >
-      {props.children}
-    </View>
-  )
-}
-
 export default function Sidebar(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
   bots: () => Bot[]
+  /** 类 Arc 浏览器的空间列表（如「生活」「工作」及用户自建空间）。 */
+  spaces: () => SidebarSpace[]
+  activeSpaceId: () => string
+  onSelectSpace: (spaceId: string) => void
+  onCreateSpace: (input: { name: string; icon: IconsName; color: string }) => void
+  onUpdateSpace: (id: string, patch: { name: string; icon: IconsName; color: string }) => void
+  onDeleteSpace: (id: string) => void
+  /** 将指定助理移动到另一个空间。 */
+  onMoveBotToSpace: (botId: string, spaceId: string) => void
   /** 群组与助理并列在左栏；数据来自 CLI 协作列表。 */
   groups: () => GroupView[]
   activeGroupId: () => string
@@ -624,15 +603,6 @@ export default function Sidebar(props: {
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
-  /** 左栏两屏：`list` = 助理列表，`home` = 负一屏（原主页内容，见 COMPAT C-123）。 */
-  screen: () => "list" | "home"
-  onScreen: (screen: "list" | "home") => void
-  /** 负一屏要用的主页数据与动作（原 Home 的入参，原样透传）。 */
-  tasks: () => Task[]
-  connections: () => Record<AppId, boolean>
-  onConnect: (app: AppId) => void
-  onSidePanel: () => void
-  sideOpen: () => boolean
   onSearch?: () => void
   onSelect: (id: string) => void
   onNew: () => void
@@ -710,17 +680,76 @@ export default function Sidebar(props: {
   }
   const desktop = useIsDesktop()
 
-  /** 左栏两屏（对话 / 负一屏）切换方向与懒挂载状态：与底部 Tabs 胶囊同向滑动。 */
-  const screenDir = signal<1 | -1>(1)
-  const visitedHome = signal(props.screen() === "home")
-  let lastScreen = props.screen()
-  effect(() => {
-    const next = props.screen()
-    if (next === "home" && !visitedHome()) visitedHome.set(true)
-    if (next === lastScreen) return
-    screenDir.set(next === "home" ? 1 : -1)
-    lastScreen = next
+  /** 当前激活的空间与该空间下的助理列表。 */
+  const currentSpace = computed<SidebarSpace>(
+    () => props.spaces().find((s) => s.id === props.activeSpaceId()) ?? props.spaces()[0]!,
+  )
+  const spaceBots = computed(() => {
+    const spaces = props.spaces()
+    const target = currentSpace().id
+    return bots().filter((b) => botSpaceId(b, spaces) === target)
   })
+
+  /** 空间切换水平滑入动效（类 Arc 左右切空间，按索引方向播 ±8pt 平移淡入）。 */
+  const spaceMotion = createMotion({ enter: pageSlideSpec(1) })
+  let lastSpaceId = props.activeSpaceId()
+  effect(() => {
+    const next = props.activeSpaceId()
+    if (next === lastSpaceId) return
+    const spaces = props.spaces()
+    const prevIdx = spaces.findIndex((s) => s.id === lastSpaceId)
+    const nextIdx = spaces.findIndex((s) => s.id === next)
+    lastSpaceId = next
+    if (reduceMotion()) return
+    const dir: 1 | -1 = prevIdx >= 0 && nextIdx >= 0 && nextIdx < prevIdx ? -1 : 1
+    void spaceMotion.play(pageSlideSpec(dir))
+  })
+
+  /** 新建 / 编辑空间弹窗状态。 */
+  const spaceModalMode = signal<"create" | "edit" | null>(null)
+  const spaceEditId = signal<string | null>(null)
+  const spaceNameDraft = signal("")
+  const spaceIconDraft = signal<IconsName>("folder")
+  const spaceColorDraft = signal<string>(SPACE_COLORS[0]!)
+  const openCreateSpace = () => {
+    closeMenu()
+    closeAccountMenu()
+    closeNewMenu()
+    closePairing()
+    spaceEditId.set(null)
+    spaceNameDraft.set("")
+    const usedIcons = new Set(props.spaces().map((s) => s.icon))
+    const nextIcon = SPACE_ICONS.find((ic) => !usedIcons.has(ic)) ?? "folder"
+    spaceIconDraft.set(nextIcon)
+    spaceColorDraft.set(SPACE_COLORS[props.spaces().length % SPACE_COLORS.length]!)
+    spaceModalMode.set("create")
+  }
+  const openEditSpace = (sp: SidebarSpace) => {
+    closeMenu()
+    closeAccountMenu()
+    closeNewMenu()
+    closePairing()
+    spaceEditId.set(sp.id)
+    spaceNameDraft.set(sp.name)
+    spaceIconDraft.set(sp.icon)
+    spaceColorDraft.set(sp.color)
+    spaceModalMode.set("edit")
+  }
+  const closeSpaceModal = () => {
+    spaceModalMode.set(null)
+    spaceEditId.set(null)
+  }
+  const saveSpaceModal = () => {
+    const name = spaceNameDraft().trim()
+    if (!name) return
+    const payload = { name, icon: spaceIconDraft(), color: spaceColorDraft() }
+    if (spaceModalMode() === "create") {
+      props.onCreateSpace(payload)
+    } else if (spaceModalMode() === "edit" && spaceEditId()) {
+      props.onUpdateSpace(spaceEditId()!, payload)
+    }
+    closeSpaceModal()
+  }
 
   const MIN_SIDEBAR_WIDTH = 220
   const MAX_SIDEBAR_WIDTH = 500
@@ -769,11 +798,11 @@ export default function Sidebar(props: {
   /** 底部账户菜单 / 连接手机浮层宽度：随侧栏宽度走（左右各留 8pt）。 */
   const bottomPopoverWidth = () => Math.max(204, width() - 16)
 
-  const pins = computed(() => bots().filter((b) => b.pinned))
+  const pins = computed(() => spaceBots().filter((b) => b.pinned))
   // 非置顶会话最近活跃在前：按最后一条消息的 sentAt 倒序；没消息的按原相对
   // 顺序沉底（新建会话在数组头，天然排在最前）。置顶区维持原数组序。
   const list = computed(() =>
-    bots()
+    spaceBots()
       .filter((b) => !b.pinned)
       .map((b, i) => ({ b, i, at: b.messages.at(-1)?.sentAt ?? 0 }))
       .sort((a, b) => b.at - a.at || a.i - b.i)
@@ -957,6 +986,17 @@ export default function Sidebar(props: {
   const menuEntries = (): MenuEntry[] => {
     const b = menuBot()
     if (!b) return []
+    const curSid = botSpaceId(b, props.spaces())
+    const otherSpaces = props.spaces().filter((s) => s.id !== curSid)
+    const moveEntries: MenuEntry[] = otherSpaces.length
+      ? [
+          { label: "", separator: true },
+          ...otherSpaces.map((s) => ({
+            label: `移到「${s.name}」`,
+            icon: s.icon,
+          })),
+        ]
+      : []
     return [
       {
         label: b.pinned ? "取消置顶" : canPinBot(b) ? "置顶" : `置顶位已满（${pinCap()}）`,
@@ -966,6 +1006,7 @@ export default function Sidebar(props: {
       { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
       { label: "重命名", icon: "pencil" },
       { label: "导出对话", icon: "copy" },
+      ...moveEntries,
       { label: "", separator: true },
       { label: "解除招募", icon: "trash", danger: true },
     ]
@@ -991,6 +1032,14 @@ export default function Sidebar(props: {
       renameId.set(b.id)
     } else if (label === "导出对话") exportTranscript(b)
     else if (label === "解除招募") dangerId.set(b.id)
+    else if (label.startsWith("移到「") && label.endsWith("」")) {
+      const targetName = label.slice(3, -1)
+      const target = props.spaces().find((s) => s.name === targetName)
+      if (target) {
+        props.onMoveBotToSpace(b.id, target.id)
+        announce(`已将「${b.name}」移到「${target.name}」空间`)
+      }
+    }
   }
   /** 桌面悬停进出：离开时先确认自己还是当前悬停行，免得 i 行 → j 行时被 i 清掉。 */
   const hoverOn = (id: string) => () => hoverId.set(id)
@@ -1085,71 +1134,91 @@ export default function Sidebar(props: {
         </View>
       )}
 
-      {/* 左栏两屏内容容器：负一屏懒挂载 + 保活隐藏，切屏按方向播 ±8pt 平移淡入。 */}
-      <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
-      {/* 负一屏（原主页内容，2026-11-14 人工指示搬进左栏）：桌面不画任何 chrome——
-          标题、返回、右侧面板钮都不要，对话页那枚「负一屏」钮再按一次就切回列表。
-          移动端没有那枚钮（列表页上会话是卸载的），留一枚返回 + 搜索 / 新建。 */}
-      <If when={visitedHome()}>
-        <SidebarScreenPane id="home" screen={props.screen} dir={screenDir}>
-          <If when={!desktop}>
+      {/* 当前空间内容容器：切换空间时按方向播 ±8pt 水平平移淡入（类 Arc 空间切换）。 */}
+      <View
+        style={[
+          { flex: 1, minHeight: 0, flexDirection: "column", position: "relative", overflow: "hidden" },
+          spaceMotion.style,
+        ]}
+      >
+      {/* 桌面端空间标题行：展示当前空间图标、名称、助理数量与编辑入口。 */}
+      <If when={desktop}>
+        <View
+          style={{
+            flexShrink: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingLeft: 14,
+            paddingRight: 10,
+            paddingTop: 2,
+            paddingBottom: 6,
+            gap: 8,
+          }}
+        >
+          <View
+            role="button"
+            accessibilityLabel={`编辑「${currentSpace().name}」空间`}
+            onPress={() => openEditSpace(currentSpace())}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              minWidth: 0,
+              flexShrink: 1,
+              borderRadius: 10,
+              paddingHorizontal: 6,
+              paddingVertical: 4,
+              marginLeft: -6,
+              cursor: "pointer",
+              ...MOTION_FEEDBACK,
+            }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.045)" }}
+            activeStyle={{ backgroundColor: "rgba(0,0,0,0.07)" }}
+          >
             <View
               style={{
-                flexShrink: 0,
-                flexDirection: "row",
+                width: 22,
+                height: 22,
+                borderRadius: 7,
+                backgroundColor: "rgba(0,0,0,0.055)",
                 alignItems: "center",
-                gap: 8,
-                paddingHorizontal: 8,
-                paddingTop: 10,
-                paddingBottom: 2,
+                justifyContent: "center",
+                flexShrink: 0,
               }}
             >
-              <StyledButton
-                label="助理列表"
-                icon="chevron-left"
-                iconOnly
-                variant={2}
-                size="sm"
-                onPress={() => props.onScreen("list")}
-              />
-              <View style={{ flex: 1 }} />
-              <StyledButton
-                label="搜索"
-                icon="search"
-                iconOnly
-                variant={2}
-                size="sm"
-                onPress={props.onSearch}
-              />
-              <View ref={newButtonRef}>
-                <StyledButton
-                  label="新建助理或群组"
-                  icon="plus"
-                  iconOnly
-                  variant={0}
-                  size="sm"
-                  onPress={openNewMenu}
-                />
-              </View>
+              <Icons name={currentSpace().icon} size={13} strokeWidth={2.2} color={currentSpace().color} />
             </View>
-          </If>
-          <Home
-            tasks={props.tasks}
-            connections={props.connections}
-            visible={() => props.screen() === "home"}
-            compact={() => true}
-            fade={() => ({ edge: bg().base, top: bg().top, bottom: bg().bottom })}
-            onConnect={props.onConnect}
-            onOpen={props.onSelect}
-            onSidePanel={props.onSidePanel}
-            sideOpen={props.sideOpen}
+            <Text
+              style={{
+                numberOfLines: 1,
+                flexShrink: 1,
+                fontSize: 14,
+                fontWeight: "600",
+                letterSpacing: -0.15,
+                color: "#141414",
+              }}
+            >
+              {currentSpace().name}
+            </Text>
+            <If when={spaceBots().length > 0}>
+              <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.36)" }}>
+                {spaceBots().length}
+              </Text>
+            </If>
+          </View>
+          <StyledButton
+            label={`管理「${currentSpace().name}」空间`}
+            icon="ellipsis"
+            iconOnly
+            variant={4}
+            size="sm"
+            onPress={() => openEditSpace(currentSpace())}
           />
-        </SidebarScreenPane>
+        </View>
       </If>
 
-      {/* 助理列表这一屏 */}
-      <SidebarScreenPane id="list" screen={props.screen} dir={screenDir}>
-      {/* 移动端大标题（只在助理列表这一屏；负一屏有自己的标题行） */}
+      {/* 移动端大标题：展示当前空间名称与状态 */}
       <If when={!desktop}>
         <View style={{ flexShrink: 0, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10 }}>
           <View
@@ -1160,14 +1229,21 @@ export default function Sidebar(props: {
               gap: 12,
             }}
           >
-            <View>
-              <Text style={{ fontSize: 34, fontWeight: "600", lineHeight: 38, letterSpacing: -0.68 }}>
-                助理
-              </Text>
+            <View
+              role="button"
+              accessibilityLabel={`管理「${currentSpace().name}」空间`}
+              onPress={() => openEditSpace(currentSpace())}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Icons name={currentSpace().icon} size={22} strokeWidth={2.2} color={currentSpace().color} />
+                <Text style={{ fontSize: 32, fontWeight: "600", lineHeight: 38, letterSpacing: -0.68 }}>
+                  {currentSpace().name}
+                </Text>
+              </View>
               <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
                 {(() => {
-                  const n = bots().filter((b) => props.typing()[b.id]).length
-                  return n ? `${n} 个在干活` : "一切妥当"
+                  const n = spaceBots().filter((b) => props.typing()[b.id]).length
+                  return n ? `${n} 个在干活` : `${spaceBots().length} 位助理`
                 })()}
               </Text>
             </View>
@@ -1227,13 +1303,28 @@ export default function Sidebar(props: {
           </Each>
         </If>
 
-        {/* 无助理空态：一个都还没建时列表不能只是一片空白。 */}
-        <If when={!props.preview?.() && bots().length === 0}>
-          <View style={{ alignItems: "center", gap: 5, paddingHorizontal: 18, paddingVertical: 24 }}>
-            <Text style={{ fontSize: 13.5, fontWeight: "600", color: "rgba(0,0,0,0.65)" }}>还没有助理</Text>
-            <Text style={{ textAlign: "center", fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.42)" }}>
-              先创建一个，然后开始
+        {/* 空态：全局无助理 vs 当前空间尚无助理。 */}
+        <If when={!props.preview?.() && spaceBots().length === 0}>
+          <View style={{ alignItems: "center", gap: 8, paddingHorizontal: 18, paddingVertical: 28 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: "600", color: "rgba(0,0,0,0.65)", textAlign: "center" }}>
+              {bots().length === 0 ? "还没有助理" : `「${currentSpace().name}」里还没有助理`}
             </Text>
+            <Text style={{ textAlign: "center", fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.42)" }}>
+              {bots().length === 0
+                ? "先创建一个，然后开始"
+                : "在这里招募新助理，或在其它空间的助理菜单里移动过来"}
+            </Text>
+            <If when={bots().length > 0}>
+              <View style={{ marginTop: 4 }}>
+                <StyledButton
+                  label="招募到此空间"
+                  icon="plus"
+                  variant={1}
+                  size="sm"
+                  onPress={props.onNew}
+                />
+              </View>
+            </If>
           </View>
         </If>
 
@@ -1525,88 +1616,159 @@ export default function Sidebar(props: {
           </Text>
         )}
       </ScrollShadow>
-      </SidebarScreenPane>
       </View>
 
-      {/* 底部操作区：桌面放头像菜单 + 对话/负一屏切换 Tabs + 连接手机；移动端居中放对话/负一屏切换 Tabs。 */}
-      <If
-        when={desktop}
-        else={
+      {/* 底部操作区：类 Arc 浏览器空间切换栏——桌面放「头像菜单 + 空间切换条 + 连接手机」，移动端居中放空间切换条。 */}
+      {(() => {
+        const spaceSwitcher = (
           <View
+            accessibilityLabel="空间切换"
             style={{
-              flexShrink: 0,
-              paddingHorizontal: 12,
-              paddingTop: 6,
-              paddingBottom: 14,
+              flexDirection: "row",
               alignItems: "center",
+              gap: 2,
+              padding: 3,
+              borderRadius: 999,
+              backgroundColor: "rgba(0,0,0,0.05)",
             }}
           >
-            <Tabs
-              tabs={["对话", "负一屏"]}
-              icons={["message-circle", "layout-dashboard"]}
-              size="sm"
-              active={() => (props.screen() === "home" ? 1 : 0)}
-              onChange={(index) => props.onScreen(index === 1 ? "home" : "list")}
-              label="侧栏视图切换"
-            />
-          </View>
-        }
-      >
-        <View
-          style={{
-            flexShrink: 0,
-            paddingHorizontal: 8,
-            paddingTop: 4,
-            paddingBottom: 14,
-          }}
-        >
-          <View ref={bottomBarRef} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <View style={{ alignSelf: "flex-start" }}>
-              <StyledButton
-                label="账户菜单"
-                iconOnly
-                size="sm"
-                variant={4}
-                onPress={openAccountMenu}
-                lead={
+            <Each of={props.spaces()} key={(s) => s.id}>
+              {(s) => {
+                const active = () => s().id === currentSpace().id
+                const showName = () => props.spaces().length <= 3 && active()
+                return (
                   <View
+                    role="button"
+                    accessibilityLabel={`切换到「${s().name}」空间`}
+                    onPress={() => props.onSelectSpace(s().id)}
+                    onLongPress={() => openEditSpace(s())}
                     style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 999,
-                      backgroundColor: "rgba(0,0,0,0.05)",
+                      flexDirection: "row",
                       alignItems: "center",
                       justifyContent: "center",
+                      gap: 5,
+                      height: 28,
+                      paddingHorizontal: showName() ? 10 : 8,
+                      borderRadius: 999,
+                      backgroundColor: active() ? "#FFFFFF" : "transparent",
+                      boxShadow: active() ? "0 1px 3px rgba(0,0,0,0.08)" : undefined,
+                      cursor: "pointer",
+                      ...MOTION_FEEDBACK,
                     }}
+                    hoverStyle={{
+                      backgroundColor: active() ? "#FFFFFF" : "rgba(0,0,0,0.06)",
+                    }}
+                    activeStyle={{ transform: [{ scale: 0.95 }] }}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-                      {initialsOf(props.userName())}
-                    </Text>
+                    <Icons
+                      name={s().icon}
+                      size={14}
+                      strokeWidth={active() ? 2.2 : 1.9}
+                      color={active() ? s().color : "rgba(0,0,0,0.46)"}
+                    />
+                    <If when={showName()}>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: "600",
+                          color: "#141414",
+                          numberOfLines: 1,
+                        }}
+                      >
+                        {s().name}
+                      </Text>
+                    </If>
                   </View>
-                }
-              />
-            </View>
-            <Tabs
-              tabs={["对话", "负一屏"]}
-              icons={["message-circle", "layout-dashboard"]}
-              size="sm"
-              active={() => (props.screen() === "home" ? 1 : 0)}
-              onChange={(index) => props.onScreen(index === 1 ? "home" : "list")}
-              label="侧栏视图切换"
-            />
-            <View style={{ alignSelf: "flex-start" }}>
-              <StyledButton
-                label="连接手机"
-                icon="smartphone"
-                iconOnly
-                size="sm"
-                variant={3}
-                onPress={openPairing}
-              />
+                )
+              }}
+            </Each>
+            <View
+              role="button"
+              accessibilityLabel="新建空间"
+              onPress={openCreateSpace}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 999,
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                ...MOTION_FEEDBACK,
+              }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)", transform: [{ scale: 0.94 }] }}
+            >
+              <Icons name="plus" size={13} strokeWidth={2.2} color="rgba(0,0,0,0.45)" />
             </View>
           </View>
-        </View>
-      </If>
+        )
+        return (
+          <If
+            when={desktop}
+            else={
+              <View
+                style={{
+                  flexShrink: 0,
+                  paddingHorizontal: 12,
+                  paddingTop: 6,
+                  paddingBottom: 14,
+                  alignItems: "center",
+                }}
+              >
+                {spaceSwitcher}
+              </View>
+            }
+          >
+            <View
+              style={{
+                flexShrink: 0,
+                paddingHorizontal: 8,
+                paddingTop: 4,
+                paddingBottom: 14,
+              }}
+            >
+              <View ref={bottomBarRef} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <View style={{ alignSelf: "flex-start" }}>
+                  <StyledButton
+                    label="账户菜单"
+                    iconOnly
+                    size="sm"
+                    variant={4}
+                    onPress={openAccountMenu}
+                    lead={
+                      <View
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 999,
+                          backgroundColor: "rgba(0,0,0,0.05)",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+                          {initialsOf(props.userName())}
+                        </Text>
+                      </View>
+                    }
+                  />
+                </View>
+                {spaceSwitcher}
+                <View style={{ alignSelf: "flex-start" }}>
+                  <StyledButton
+                    label="连接手机"
+                    icon="smartphone"
+                    iconOnly
+                    size="sm"
+                    variant={3}
+                    onPress={openPairing}
+                  />
+                </View>
+              </View>
+            </View>
+          </If>
+        )
+      })()}
 
       {/* 账户菜单：与「连接手机」同一口径——宽度随侧栏、圆角 20、只靠 overlay 阴影、
           p 10 / gap 10、无描边。个人信息与订阅 / 用量走 MenuBody 的 header 槽位，
@@ -1837,6 +1999,104 @@ export default function Sidebar(props: {
           </Modal>
         )}
       </If>
+
+      {/* 新建 / 编辑空间弹窗（类 Arc 空间：名称 + 图标 + 点缀色 + 删除） */}
+      <Modal open={() => spaceModalMode() !== null} onClose={closeSpaceModal} width={380}>
+        <View style={{ gap: 14 }}>
+          <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
+            {spaceModalMode() === "create" ? "新建空间" : "管理空间"}
+          </Text>
+          <KitInput
+            value={() => spaceNameDraft()}
+            onChange={(next: string) => spaceNameDraft.set(next)}
+            placeholder="例如：生活、工作、学习"
+          />
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>图标</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {SPACE_ICONS.map((ic) => {
+                const picked = () => spaceIconDraft() === ic
+                return (
+                  <View
+                    role="button"
+                    accessibilityLabel={`选择图标 ${ic}`}
+                    onPress={() => spaceIconDraft.set(ic)}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: picked() ? "rgba(0,0,0,0.09)" : "rgba(0,0,0,0.03)",
+                      borderWidth: picked() ? 1.5 : 1,
+                      borderColor: picked() ? spaceColorDraft() : "rgba(0,0,0,0.06)",
+                      cursor: "pointer",
+                      ...MOTION_FEEDBACK,
+                    }}
+                    hoverStyle={{ backgroundColor: "rgba(0,0,0,0.07)" }}
+                  >
+                    <Icons name={ic} size={16} color={picked() ? spaceColorDraft() : "rgba(0,0,0,0.6)"} />
+                  </View>
+                )
+              })}
+            </View>
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>颜色</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {SPACE_COLORS.map((c) => {
+                const picked = () => spaceColorDraft() === c
+                return (
+                  <View
+                    role="button"
+                    accessibilityLabel={`选择颜色 ${c}`}
+                    onPress={() => spaceColorDraft.set(c)}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 999,
+                      backgroundColor: c,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderWidth: picked() ? 2.5 : 0,
+                      borderColor: "#FFFFFF",
+                      boxShadow: picked() ? `0 0 0 1.5px ${c}` : undefined,
+                      cursor: "pointer",
+                    }}
+                  />
+                )
+              })}
+            </View>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 2 }}>
+            <If
+              when={spaceModalMode() === "edit" && props.spaces().length > 1 && !!spaceEditId()}
+              else={<View />}
+            >
+              <StyledButton
+                label="删除空间"
+                variant={6}
+                size="sm"
+                onPress={() => {
+                  const id = spaceEditId()
+                  closeSpaceModal()
+                  if (id) props.onDeleteSpace(id)
+                }}
+              />
+            </If>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <StyledButton label="取消" variant={4} size="sm" onPress={closeSpaceModal} />
+              <StyledButton
+                label={spaceModalMode() === "create" ? "创建" : "保存"}
+                variant={0}
+                size="sm"
+                disabled={() => spaceNameDraft().trim() === ""}
+                onPress={saveSpaceModal}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* 删除的二次确认：画廊 AlertDialog（红档）。开的时候才挂载，名字当场算。 */}
       <If when={dangerBot()}>

@@ -11,7 +11,7 @@ export function SnapshotToolbarDemo() {
 	const snaps = signal(0);
 	const mode = signal("整个屏幕");
 	return (
-		<View style={{ gap: 12, alignSelf: "flex-start", width: "100%" }}>
+		<View style={{ gap: 12, width: 520, maxWidth: "100%" }}>
 			<SnapshotToolbar
 				onSnap={() => snaps.set(snaps() + 1)}
 				onModeChange={(i) => mode.set(["整个屏幕", "所选窗口", "所选区域"][i])}

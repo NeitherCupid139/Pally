@@ -87,7 +87,7 @@ export function PlanStampCardDemo() {
 		billingInterval() === "monthly" ? activeTier().monthlyPrice : activeTier().yearlyPrice;
 
 	return (
-		<View style={{ width: "100%", maxWidth: 880, gap: 16 }}>
+		<View style={{ width: 880, maxWidth: "100%", gap: 16 }}>
 			<View
 				style={{
 					flexDirection: "row",

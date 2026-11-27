@@ -11,7 +11,6 @@
 //   常显复制钮），与任务结果的 ```snippet 围栏同一颗组件
 
 import {
-	Scroll,
 	Text,
 	View,
 	computed,
@@ -34,8 +33,15 @@ import {
 	type TextViewStyles,
 	type TextViewTable,
 } from "nsh/base";
-import { type IconsName } from "../Icons";
+import { Icons, type IconsName } from "../Icons";
 import { T } from "./kit";
+import {
+	TableCell,
+	TableHeader,
+	TableRoot,
+	TableRow,
+	type TableColumnSpec,
+} from "./kit-display";
 import { Alert, type AlertStatus } from "./kit-feedback";
 import { Checkbox } from "./kit-forms";
 import { SnippetCard } from "./kit-snippet";
@@ -55,8 +61,6 @@ export interface MarkdownProps {
 	onTaskToggle?: (index: number, checked: boolean) => void;
 }
 
-const TABLE_ROOT_RADIUS = 20;
-const TABLE_CARD_RADIUS = 16;
 
 const ALERT_MAP: Record<
 	TextViewAlert,
@@ -189,14 +193,29 @@ function transformDocument(doc: TextViewDocument): {
 	};
 }
 
+/** 统计字符串视觉宽度单位（非 ASCII 计 2，ASCII 计 1）。 */
+function visualUnits(value: string): number {
+	let len = 0;
+	for (const ch of value) {
+		len += ch.charCodeAt(0) > 0x7f ? 2 : 1;
+	}
+	return len;
+}
+
 /** 估算内联节点纯文本宽度（用于宽表横向滚动的最小列宽计算）。 */
 function inlineTextLength(nodes: TextViewInline[]): number {
 	let len = 0;
 	for (const node of nodes) {
-		if ("text" in node && typeof node.text === "string") {
-			for (const ch of node.text) {
-				len += ch.charCodeAt(0) > 0x7f ? 2 : 1;
-			}
+		if (node.type === "text" || node.type === "keyboard") {
+			len += visualUnits(node.text);
+		} else if (node.type === "code") {
+			len += visualUnits(node.code) + 2;
+		} else if (node.type === "math") {
+			len += visualUnits(node.tex);
+		} else if (node.type === "footnoteReference") {
+			len += visualUnits(node.label) + 2;
+		} else if (node.type === "image") {
+			len += Math.max(4, visualUnits(node.alt ?? ""));
 		} else if ("content" in node && Array.isArray(node.content)) {
 			len += inlineTextLength(node.content);
 		}
@@ -204,7 +223,18 @@ function inlineTextLength(nodes: TextViewInline[]): number {
 	return len;
 }
 
-/** Markdown 表格：对齐套件 `Table`（primary）视觉规格。 */
+/** 若单元格全是纯文本节点则直接提取文本，避免每个单元格套一层 TextView。 */
+function plainInlineText(nodes: TextViewInline[]): string | null {
+	if (nodes.length === 0) return "";
+	let out = "";
+	for (const node of nodes) {
+		if (node.type !== "text") return null;
+		out += node.text;
+	}
+	return out;
+}
+
+/** Markdown 表格：直接复用 `kit-display` 的 `TableRoot / TableHeader / TableRow / TableCell`。 */
 function MarkdownTable(props: {
 	table: TextViewTable;
 	selectable?: boolean;
@@ -213,28 +243,51 @@ function MarkdownTable(props: {
 	lineHeight: number;
 	color: string;
 }) {
-	const colCount = props.table.head.length;
 	const rows = props.table.rows ?? [];
 	const aligns = props.table.align ?? [];
+	const totalCols = Math.max(
+		props.table.head.reduce((sum, cell) => sum + Math.max(1, cell.colspan ?? 1), 0),
+		1,
+	);
 
-	// 按每列最长文本估算合理最小宽，窄表自然撑满容器，宽表在卡内横向滚动。
-	const colWidths = props.table.head.map((headCell, colIdx) => {
-		let maxUnits = inlineTextLength(headCell.content);
-		for (const row of rows) {
-			const cell = row[colIdx];
-			if (cell) {
-				maxUnits = Math.max(maxUnits, inlineTextLength(cell.content));
-			}
+	// 按每列最长内容估算最小宽：窄表自然撑满容器，宽表在卡内横向滚动。
+	const colUnits = new Array<number>(totalCols).fill(0);
+	let headCursor = 0;
+	for (const headCell of props.table.head) {
+		const span = Math.max(1, headCell.colspan ?? 1);
+		const perCol = inlineTextLength(headCell.content) / span;
+		for (let s = 0; s < span && headCursor + s < totalCols; s++) {
+			colUnits[headCursor + s] = Math.max(colUnits[headCursor + s], perCol);
 		}
-		return Math.min(200, Math.max(84, maxUnits * 8 + 36));
-	});
+		headCursor += span;
+	}
+	for (const row of rows) {
+		let cursor = 0;
+		for (const cell of row) {
+			const span = Math.max(1, cell.colspan ?? 1);
+			const perCol = inlineTextLength(cell.content) / span;
+			for (let s = 0; s < span && cursor + s < totalCols; s++) {
+				colUnits[cursor + s] = Math.max(colUnits[cursor + s], perCol);
+			}
+			cursor += span;
+		}
+	}
+	const colWidths = colUnits.map((units) => Math.min(220, Math.max(84, Math.ceil(units * 8 + 36))));
 	const totalMinWidth = colWidths.reduce((sum, w) => sum + w, 0);
 
-	const justifyFor = (colIdx: number): "flex-start" | "center" | "flex-end" => {
+	const spanWidth = (start: number, span: number) => {
+		let sum = 0;
+		for (let s = 0; s < span && start + s < colWidths.length; s++) {
+			sum += colWidths[start + s];
+		}
+		return sum || 84;
+	};
+
+	const cellAlignFor = (colIdx: number): "start" | "center" | "end" => {
 		const a = aligns[colIdx];
-		if (a === "right") return "flex-end";
+		if (a === "right") return "end";
 		if (a === "center") return "center";
-		return "flex-start";
+		return "start";
 	};
 
 	const textAlignFor = (colIdx: number): "left" | "center" | "right" => {
@@ -244,129 +297,112 @@ function MarkdownTable(props: {
 		return "left";
 	};
 
-	const renderInline = (content: TextViewInline[], style: TextStyle) => (
-		<TextView
-			document={{ blocks: [{ type: "paragraph", content }] }}
-			selectable={props.selectable}
-			links={props.links}
-			style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
-			styles={{
-				root: { ...style, maxWidth: "100%", minWidth: 0 },
-				paragraph: { marginTop: 0, marginBottom: 0, textAlign: style.textAlign },
-			}}
-		/>
-	);
+	const renderInline = (content: TextViewInline[], style: TextStyle) => {
+		const plain = plainInlineText(content);
+		if (plain !== null) {
+			return <Text style={{ flexShrink: 1, ...style }}>{plain}</Text>;
+		}
+		return (
+			<TextView
+				document={{ blocks: [{ type: "paragraph", content }] }}
+				selectable={props.selectable}
+				links={props.links}
+				style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
+				styles={{
+					root: { ...style, maxWidth: "100%", minWidth: 0 },
+					paragraph: { ...style, marginTop: 0, marginBottom: 0 },
+				}}
+			/>
+		);
+	};
+
+	const columns: TableColumnSpec[] = [];
+	let colCursor = 0;
+	for (let idx = 0; idx < props.table.head.length; idx++) {
+		const headCell = props.table.head[idx];
+		const span = Math.max(1, headCell.colspan ?? 1);
+		const width = spanWidth(colCursor, span);
+		const align = cellAlignFor(colCursor);
+		const plain = plainInlineText(headCell.content);
+		columns.push({
+			id: `col-${idx}`,
+			flex: width,
+			minWidth: width,
+			align,
+			label: plain !== null ? plain : undefined,
+			header:
+				plain !== null
+					? undefined
+					: renderInline(headCell.content, {
+							fontSize: text.xs.size,
+							lineHeight: 16,
+							fontWeight: "500",
+							color: T.muted,
+							textAlign: textAlignFor(colCursor),
+						}),
+		});
+		colCursor += span;
+	}
 
 	return (
-		<View
-			style={{
-				alignSelf: "stretch",
-				maxWidth: "100%",
-				minWidth: 0,
-				overflow: "hidden",
-				backgroundColor: T.surfaceSecondary,
-				borderRadius: TABLE_ROOT_RADIUS,
-				paddingHorizontal: space.x1,
-				paddingBottom: space.x1,
-			}}
-		>
-			<Scroll horizontal contentStyle={{ flexGrow: 1 }}>
-				<View style={{ flexGrow: 1, minWidth: totalMinWidth }}>
-					{/* 表头：坐落于灰底上，列间 1×16 竖线分隔，无底边线 */}
-					<View style={{ flexDirection: "row", alignItems: "stretch" }}>
-						{props.table.head.map((cell, colIdx) => {
-							const isLast = colIdx === colCount - 1;
-							return (
-								<View
-									style={{
-										flexDirection: "row",
-										alignItems: "center",
-										justifyContent: justifyFor(colIdx),
-										flex: colWidths[colIdx],
-										minWidth: colWidths[colIdx],
-										paddingHorizontal: space.x4,
-										paddingVertical: space.x2_5,
-									}}
-								>
-									{renderInline(cell.content, {
-										fontSize: text.xs.size,
-										lineHeight: 16,
-										fontWeight: "500",
-										color: T.muted,
-										textAlign: textAlignFor(colIdx),
-									})}
-									<If when={!isLast}>
-										<View
-											style={{
-												position: "absolute",
-												right: 0,
-												top: 10,
-												width: 1,
-												height: 16,
-												borderRadius: 2,
-												backgroundColor: T.separator,
-											}}
-										/>
-									</If>
-								</View>
-							);
-						})}
+		<TableRoot minWidth={totalMinWidth}>
+			<TableHeader columns={columns} />
+			<If
+				when={rows.length > 0}
+				else={
+					<View
+						style={{
+							minHeight: 108,
+							alignItems: "center",
+							justifyContent: "center",
+							gap: space.x2,
+							borderRadius: 16,
+							backgroundColor: T.surface,
+						}}
+					>
+						<Icons name="inbox" size={20} color={T.muted} />
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>暂无数据</Text>
 					</View>
-
-					{/* 表体白卡：首行上圆角 16、末行下圆角 16 且无底边线、悬停浅灰 */}
-					<If when={rows.length > 0}>
-						<View style={{ borderRadius: TABLE_CARD_RADIUS, overflow: "hidden" }}>
-							{rows.map((row, rowIdx) => {
-								const isFirst = rowIdx === 0;
-								const isLast = rowIdx === rows.length - 1;
-								return (
-									<View
-										style={{
-											flexDirection: "row",
-											alignItems: "stretch",
-											backgroundColor: T.surface,
-											borderBottomWidth: isLast ? 0 : 1,
-											borderBottomColor: T.separatorTertiary,
-											borderTopLeftRadius: isFirst ? TABLE_CARD_RADIUS : 0,
-											borderTopRightRadius: isFirst ? TABLE_CARD_RADIUS : 0,
-											borderBottomLeftRadius: isLast ? TABLE_CARD_RADIUS : 0,
-											borderBottomRightRadius: isLast ? TABLE_CARD_RADIUS : 0,
-										}}
-										hoverStyle={{ backgroundColor: T.hoverTint }}
-									>
-										{props.table.head.map((_, colIdx) => {
-											const cell = row[colIdx];
-											return (
-												<View
-													style={{
-														flexDirection: "row",
-														alignItems: "center",
-														justifyContent: justifyFor(colIdx),
-														flex: colWidths[colIdx],
-														minWidth: colWidths[colIdx],
-														paddingHorizontal: space.x4,
-														paddingVertical: space.x3,
-													}}
-												>
-													<If when={cell !== undefined && cell.content.length > 0}>
-														{renderInline(cell?.content ?? [], {
-															fontSize: props.fontSize,
-															lineHeight: props.lineHeight,
-															color: props.color,
-															textAlign: textAlignFor(colIdx),
-														})}
-													</If>
-												</View>
-											);
-										})}
-									</View>
-								);
-							})}
-						</View>
-					</If>
-				</View>
-			</Scroll>
-		</View>
+				}
+			>
+				{rows.map((row, rowIdx) => {
+					const renderedCells: JSX.Element[] = [];
+					let cursor = 0;
+					for (let i = 0; i < row.length && cursor < totalCols; i++) {
+						const cell = row[i];
+						const span = Math.max(1, cell.colspan ?? 1);
+						const width = spanWidth(cursor, span);
+						const align = cellAlignFor(cursor);
+						const textAlign = textAlignFor(cursor);
+						renderedCells.push(
+							<TableCell flex={width} minWidth={width} align={align}>
+								<If when={cell.content.length > 0}>
+									{renderInline(cell.content, {
+										fontSize: props.fontSize,
+										lineHeight: props.lineHeight,
+										color: props.color,
+										textAlign,
+									})}
+								</If>
+							</TableCell>,
+						);
+						cursor += span;
+					}
+					while (cursor < totalCols) {
+						const width = colWidths[cursor] ?? 84;
+						renderedCells.push(
+							<TableCell flex={width} minWidth={width} align={cellAlignFor(cursor)} />,
+						);
+						cursor += 1;
+					}
+					return (
+						<TableRow first={rowIdx === 0} last={rowIdx === rows.length - 1}>
+							{renderedCells}
+						</TableRow>
+					);
+				})}
+			</If>
+		</TableRoot>
 	);
 }
 
@@ -411,15 +447,39 @@ function MarkdownCodeBlock(props: { block: TextViewCodeBlock }) {
 	);
 }
 
+/** Markdown 解析结果 LRU 缓存（默认选项）：原生 List 滚动复用 cell 或切会话回来时
+ *  直接命中缓存，不再重复跑 CommonMark + GFM 解析与节点变换。 */
+const MARKDOWN_PARSE_CACHE_LIMIT = 160;
+const markdownParseCache = new Map<
+	string,
+	{ document: TextViewDocument; payloads: Map<string, CustomPayload> }
+>();
+
+function parseMarkdownCached(markdown: string, options?: MarkdownOptions) {
+	if (options !== undefined) {
+		return transformDocument(TextView.parse(markdown, options));
+	}
+	const hit = markdownParseCache.get(markdown);
+	if (hit) {
+		markdownParseCache.delete(markdown);
+		markdownParseCache.set(markdown, hit);
+		return hit;
+	}
+	const result = transformDocument(TextView.parse(markdown));
+	markdownParseCache.set(markdown, result);
+	if (markdownParseCache.size > MARKDOWN_PARSE_CACHE_LIMIT) {
+		const oldest = markdownParseCache.keys().next().value;
+		if (oldest !== undefined) markdownParseCache.delete(oldest);
+	}
+	return result;
+}
+
 export function Markdown(props: MarkdownProps) {
 	const fontSize = () => props.fontSize ?? 14;
 	const lineHeight = () => props.lineHeight ?? 21;
 	const fgColor = () => props.color ?? T.foreground;
 
-	const parsed = computed(() => {
-		const doc = TextView.parse(props.markdown, props.options);
-		return transformDocument(doc);
-	});
+	const parsed = computed(() => parseMarkdownCached(props.markdown, props.options));
 
 	const renderCustomNode = (
 		node: TextViewCustomNode,

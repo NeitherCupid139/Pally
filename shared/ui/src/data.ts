@@ -1770,6 +1770,8 @@ export interface Bot extends Look {
   time: string
   unread?: boolean
   pinned?: boolean
+  /** 所属侧边栏空间 id（类 Arc 空间，缺省归入默认空间）。 */
+  spaceId?: string
   messages: Message[]
   /** 该助理绑定的模型（模型 id；缺省 = 跟随全局默认模型）。 */
   model?: string

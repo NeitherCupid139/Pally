@@ -30,7 +30,7 @@ import {
   type ListRef,
   type ViewRef,
 } from "nsh"
-import { APPS, APP_CATEGORIES, APP_CATEGORY, mergedCardFence, panelApps, type Bot, type Look, type Message } from "../data"
+import { APPS, APP_CATEGORIES, APP_CATEGORY, INITIAL_CONNECTIONS, mergedCardFence, panelApps, type AppId, type Bot, type Look, type Message } from "../data"
 import { surfacesForMessage } from "../a2ui/store"
 import { KitPopover, StyledButton, T } from "../../../components/src/kit/kit"
 import { createPopup } from "../../../uisdk/src"
@@ -61,7 +61,8 @@ import {
   type ComposerMentionTab,
   type WorkspaceFileEntry,
 } from "../composer-mention"
-import { parseCliTaskTitle } from "./Tasks"
+import { parseCliTaskTitle, type Task } from "./Tasks"
+import { HomeWidgetsSection } from "./home/embedded"
 import { toolMeta } from "./trace-rows"
 import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
@@ -1868,19 +1869,6 @@ function HistoryVeilRow(props: {
   )
 }
 
-interface RecommendTile {
-  id: string
-  title: string
-  prompt: string
-  bg: string
-  bgGradient?: string
-  darkText?: boolean
-  iconApp?: string
-  secondIconApp?: string
-  fallbackIcon: IconsName
-  accentEmoji?: boolean
-}
-
 interface RecommendListCard {
   id: string
   title: string
@@ -1890,63 +1878,6 @@ interface RecommendListCard {
   fallbackIcon: IconsName
   iconBg: string
 }
-
-const RECOMMEND_HERO_ROW: RecommendTile[] = [
-  {
-    id: "car-rental",
-    title: "搜索旅行租车",
-    prompt: "帮我搜索周末旅行租车方案，对比车型、价格和取还车地点",
-    bg: "#B80B0A",
-    iconApp: "ctrip",
-    fallbackIcon: "car",
-  },
-  {
-    id: "work-plan",
-    title: "整理今日工作安排",
-    prompt: "帮我整理今天的工作日程与待办优先级，列出一份执行清单",
-    bg: "#247A72",
-    iconApp: "feishu",
-    fallbackIcon: "list-checks",
-  },
-]
-
-const RECOMMEND_QUAD_ROW: RecommendTile[] = [
-  {
-    id: "save-time",
-    title: "用 Pally 省时间",
-    prompt: "帮我梳理哪些日常重复工作可以交给 Pally 定时自动完成",
-    bg: "#ECEFF4",
-    bgGradient: "linear-gradient(135deg, #F3F5F8 0%, #E4E8F0 100%)",
-    darkText: true,
-    fallbackIcon: "sparkles",
-    accentEmoji: true,
-  },
-  {
-    id: "tickets",
-    title: "查找景点门票",
-    prompt: "帮我查找附近热门景点的开放时间、门票价格和预约攻略",
-    bg: "#EC1818",
-    iconApp: "dianping",
-    fallbackIcon: "map-pin",
-  },
-  {
-    id: "nutrition",
-    title: "查看膳食营养记录",
-    prompt: "帮我规划今天的三餐膳食搭配，兼顾热量控制和营养均衡",
-    bg: "#247850",
-    iconApp: "apple-health",
-    fallbackIcon: "heart",
-  },
-  {
-    id: "mail-cal",
-    title: "连接邮件和日历",
-    prompt: "帮我查看今天未读的重要邮件和接下来的日历日程安排",
-    bg: "#2C8AE6",
-    iconApp: "gmail",
-    secondIconApp: "outlook",
-    fallbackIcon: "mail",
-  },
-]
 
 interface RecommendSectionSpec {
   id: string
@@ -2257,128 +2188,6 @@ const RECOMMEND_SECTIONS: RecommendSectionSpec[] = [
   },
 ]
 
-function RecommendTileCard(props: {
-  tile: RecommendTile
-  tall?: boolean
-  onPick: (prompt: string) => void
-}) {
-  const t = props.tile
-  const primarySrc = () => (t.iconApp ? appIcon(t.iconApp) : undefined)
-  const secondarySrc = () => (t.secondIconApp ? appIcon(t.secondIconApp) : undefined)
-  return (
-    <View
-      role="button"
-      accessibilityLabel={t.title}
-      onPress={() => props.onPick(t.prompt)}
-      style={{
-        flex: 1,
-        minWidth: 0,
-        height: props.tall ? 116 : 114,
-        borderRadius: 20,
-        backgroundColor: t.bg,
-        backgroundImage: t.bgGradient,
-        padding: 14,
-        justifyContent: "space-between",
-        overflow: "hidden",
-        position: "relative",
-        cursor: "pointer",
-        ...MOTION_FEEDBACK,
-      }}
-      hoverStyle={{ opacity: 0.94, transform: [{ scale: 0.992 }] }}
-      activeStyle={{ opacity: 0.88, transform: [{ scale: 0.975 }] }}
-    >
-      <If
-        when={!t.accentEmoji}
-        else={
-          <>
-            <Text
-              style={{
-                fontSize: 15,
-                fontWeight: "600",
-                color: "#1F2329",
-                numberOfLines: 2,
-              }}
-            >
-              {t.title}
-            </Text>
-            <View
-              style={{
-                position: "absolute",
-                right: 10,
-                bottom: -6,
-                width: 56,
-                height: 56,
-                borderRadius: 28,
-                backgroundColor: "#FFC21A",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Icons name="sparkles" size={24} color="#FFFFFF" />
-            </View>
-          </>
-        }
-      >
-        <>
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                backgroundColor: "#FFFFFF",
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-              }}
-            >
-              <If
-                when={!!primarySrc()}
-                else={<Icons name={t.fallbackIcon} size={18} color={t.bg} />}
-              >
-                <Image src={primarySrc()!} style={{ width: 26, height: 26, borderRadius: 6 }} />
-              </If>
-            </View>
-            <If when={!!t.secondIconApp}>
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  backgroundColor: "#FFFFFF",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  overflow: "hidden",
-                  marginLeft: -8,
-                  borderWidth: 2,
-                  borderColor: t.bg,
-                }}
-              >
-                <If
-                  when={!!secondarySrc()}
-                  else={<Icons name="calendar" size={18} color={t.bg} />}
-                >
-                  <Image src={secondarySrc()!} style={{ width: 24, height: 24, borderRadius: 5 }} />
-                </If>
-              </View>
-            </If>
-          </View>
-          <Text
-            style={{
-              fontSize: 15,
-              fontWeight: "600",
-              color: t.darkText ? "#1F2329" : "#FFFFFF",
-              numberOfLines: 1,
-            }}
-          >
-            {t.title}
-          </Text>
-        </>
-      </If>
-    </View>
-  )
-}
-
 interface RecommendCityMeta {
   id: string
   code: string
@@ -2651,9 +2460,13 @@ function detectDefaultCity(messages: readonly Message[]): RecommendCityMeta {
 }
 
 /** 顶栏左侧「推荐」薄雾浮层：沿用原历史浮层的柔白遮罩与轻盈动效，
- *  顶部左侧展示当前城市三枚齿孔邮票，右侧展示自动定位城市问候，下方为彩色快捷场景卡与多分组推荐列表。 */
+ *  顶部左侧展示当前城市三枚齿孔邮票，右侧展示自动定位城市问候，中间为可自定义的小组件区（任务看板 / 日历 / 提醒事项 / 邮件），下方为多分组推荐列表。 */
 function RecommendVeil(props: {
   bot: () => Bot
+  tasks: () => Task[]
+  connections: () => Record<AppId, boolean>
+  onConnect: (app: AppId) => void
+  onSelectBot: (botId: string) => void
   onClose: () => void
   onPick: (text: string) => void
   exiting?: () => boolean
@@ -2733,11 +2546,8 @@ function RecommendVeil(props: {
         overflow: "hidden",
       }}
     >
-      {/* 薄雾白幕遮罩：点击空白处或按 ESC 轻盈收起。 */}
+      {/* 薄雾白幕遮罩：点击空白处不关闭，仅通过顶部灵动岛触发位（或选中推荐项）收起。 */}
       <View
-        role="button"
-        accessibilityLabel="收起推荐"
-        onPress={props.onClose}
         style={[
           {
             position: "absolute",
@@ -2836,37 +2646,17 @@ function RecommendVeil(props: {
             </View>
           </View>
 
-          {/* 第一行：两张宽幅品牌色场景卡 */}
-          <View style={{ flexDirection: "row", gap: 12, width: "100%" }}>
-            {RECOMMEND_HERO_ROW.map((tile) => (
-              <RecommendTileCard tile={tile} tall onPick={props.onPick} />
-            ))}
-          </View>
-
-          {/* 第二行：四张紧凑场景卡（窄屏自动折为 2×2） */}
-          <If
-            when={!compact()}
-            else={
-              <View style={{ gap: 12, width: "100%" }}>
-                <View style={{ flexDirection: "row", gap: 12, width: "100%" }}>
-                  {RECOMMEND_QUAD_ROW.slice(0, 2).map((tile) => (
-                    <RecommendTileCard tile={tile} onPick={props.onPick} />
-                  ))}
-                </View>
-                <View style={{ flexDirection: "row", gap: 12, width: "100%" }}>
-                  {RECOMMEND_QUAD_ROW.slice(2, 4).map((tile) => (
-                    <RecommendTileCard tile={tile} onPick={props.onPick} />
-                  ))}
-                </View>
-              </View>
-            }
-          >
-            <View style={{ flexDirection: "row", gap: 12, width: "100%" }}>
-              {RECOMMEND_QUAD_ROW.map((tile) => (
-                <RecommendTileCard tile={tile} onPick={props.onPick} />
-              ))}
-            </View>
-          </If>
+          {/* 中部小组件区（原负一屏小组件：任务看板 / 日历 / 提醒事项 / 邮件，可自定义增删与排序） */}
+          <HomeWidgetsSection
+            tasks={props.tasks}
+            connections={props.connections}
+            onConnect={props.onConnect}
+            onOpenBot={(botId) => {
+              props.onClose()
+              props.onSelectBot(botId)
+            }}
+            compact={compact}
+          />
 
           {/* 多分组双列浅灰推荐卡片（推荐 / 健康生活 / 效率与办公 / 出行与本地 / 影音与日常） */}
           <Each of={RECOMMEND_SECTIONS} key={(s) => s.id}>
@@ -3347,6 +3137,11 @@ export default function Chat(props: {
     addEnabled: boolean
     lockedPlaceholder?: string | null
   }
+  /** 推荐浮层内嵌小组件的数据与交互回调（任务看板 / 日历 / 提醒事项 / 邮件）。 */
+  tasks?: () => Task[]
+  connections?: () => Record<AppId, boolean>
+  onConnect?: (app: AppId) => void
+  onSelectBot?: (botId: string) => void
   /** 一个助理都没有（跳过引导 / 全删光）：主区给空态引导卡，不显示问候气泡。 */
   noBots?: () => boolean
   /** 空态卡上的「创建第一个助理」。 */
@@ -3363,6 +3158,8 @@ export default function Chat(props: {
   /** 会话主视口的页面级纵坐标范围（扣掉顶部导航栏与底部输入框遮挡），供气泡 ActionFan 按视角决定落上角 / 落下角 / 隐藏。 */
   let chatPaneRef: ViewRef | null = null
   const chatPaneFrame = signal<{ top: number; height: number } | null>(null)
+  /** 会话主列实际可用宽度（扣除侧栏与右侧工作面板后的真实宽度），用于气泡响应式限宽与悬浮按钮留白。 */
+  const chatPaneWidth = signal<number>(windowSize().width)
   const measureChatPane = () => {
     const node = chatPaneRef
     if (!node) return
@@ -3370,6 +3167,10 @@ export default function Chat(props: {
       if (!m) return
       const nextTop = m.pagePosition.y
       const nextHeight = m.bounds.size.height
+      const nextWidth = Math.round(m.bounds.size.width)
+      if (nextWidth > 0 && nextWidth !== chatPaneWidth()) {
+        chatPaneWidth.set(nextWidth)
+      }
       const prev = chatPaneFrame()
       if (!prev || prev.top !== nextTop || prev.height !== nextHeight) {
         chatPaneFrame.set({ top: nextTop, height: nextHeight })
@@ -3416,6 +3217,9 @@ export default function Chat(props: {
   const markChatScroll = (y: number) => {
     if (lastScrollY !== null && Math.abs(y - lastScrollY) < 0.5) return
     lastScrollY = y
+    // 没有任何悬停中的 ActionFan 监听滚动时，不创建/重置 120ms 防抖定时器，
+    // 避免 120Hz 滚动期间每帧都向原生桥派发 clearTimeout / setTimeout。
+    if (scrollListeners.size === 0 && !scrollingNow) return
     if (!scrollingNow) {
       scrollingNow = true
       scrollListeners.forEach((fn) => fn("start"))
@@ -3617,22 +3421,46 @@ export default function Chat(props: {
   const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
 
   /** 消息流渲染行：消息之间按本地日历日插一行日期分隔（今天 / 昨天 / M月D日）。
-   *  computed 缓存——只在可见消息 / 交接消息变化时重算，不随每次渲染重建。 */
+   *  computed 缓存 + 按 Message 引用复用行对象：单条消息更新时其余行引用不变，
+   *  原生 List 不会对整屏已挂载 cell 触发无谓的响应式重算。 */
   type StreamRow =
     | { kind: "msg"; m: Message }
     | { kind: "day"; key: string; label: string }
+  const msgRowCache = new WeakMap<Message, { kind: "msg"; m: Message }>()
+  const dayRowCache = new Map<string, { kind: "day"; key: string; label: string }>()
+  let prevStreamRows: StreamRow[] = []
   const streamRows = computed<StreamRow[]>(() => {
     const rows: StreamRow[] = []
+    const now = Date.now()
     let prev: number | null = null
     for (const m of visibleMessages()) {
       const at = m.sentAt
       // 没有时间戳的旧行不插分隔线，避免落到 1970。
       if (at !== undefined && (prev === null || !sameLocalDay(prev, at))) {
-        rows.push({ kind: "day", key: `day:${at}`, label: dayDividerLabel(at, Date.now()) })
+        const key = `day:${at}`
+        const label = dayDividerLabel(at, now)
+        let dayRow = dayRowCache.get(key)
+        if (!dayRow || dayRow.label !== label) {
+          dayRow = { kind: "day", key, label }
+          dayRowCache.set(key, dayRow)
+        }
+        rows.push(dayRow)
         prev = at
       }
-      rows.push({ kind: "msg", m })
+      let msgRow = msgRowCache.get(m)
+      if (!msgRow) {
+        msgRow = { kind: "msg", m }
+        msgRowCache.set(m, msgRow)
+      }
+      rows.push(msgRow)
     }
+    if (
+      rows.length === prevStreamRows.length &&
+      rows.every((row, i) => row === prevStreamRows[i])
+    ) {
+      return prevStreamRows
+    }
+    prevStreamRows = rows
     return rows
   })
 
@@ -3917,7 +3745,11 @@ export default function Chat(props: {
         chatPaneRef = node
         if (node) measureChatPane()
       }}
-      onLayout={() => measureChatPane()}
+      onLayout={({ bounds }) => {
+        const w = Math.round(bounds.size.width)
+        if (w > 0 && w !== chatPaneWidth()) chatPaneWidth.set(w)
+        measureChatPane()
+      }}
       style={{
         position: "relative",
         minWidth: 0,
@@ -3997,6 +3829,7 @@ export default function Chat(props: {
                   onJumpQuote={jumpToMessage}
                   viewport={chatViewport}
                   scrollSource={chatScrollSource}
+                  paneWidth={chatPaneWidth}
                 />
               ) : (
                 <DayDivider label={() => (r() as { label: string }).label} dimmed={() => flashId() !== null} />
@@ -4128,6 +3961,7 @@ export default function Chat(props: {
                 onToggleSelect={toggleSelect}
                 viewport={chatViewport}
                 scrollSource={chatScrollSource}
+                paneWidth={chatPaneWidth}
               />
             }
           >
@@ -4137,10 +3971,14 @@ export default function Chat(props: {
       </List>
       </If>
 
-      {/* 推荐薄雾浮层：沿用原历史浮层的白幕遮罩与轻盈动效，展示彩色场景卡与双列推荐列表。 */}
+      {/* 推荐薄雾浮层：顶部城市邮票 + 中部小组件区 + 下方双列推荐列表。 */}
       <If when={historyPresence.mounted()}>
         <RecommendVeil
           bot={bot}
+          tasks={() => props.tasks?.() ?? []}
+          connections={() => props.connections?.() ?? INITIAL_CONNECTIONS}
+          onConnect={(app) => props.onConnect?.(app)}
+          onSelectBot={(id) => props.onSelectBot?.(id)}
           exiting={historyPresence.exiting}
           onClose={() => history.setOpen(false)}
           onPick={(text) => {
@@ -4427,10 +4265,10 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：正式会话给打开右侧工作面板；引导态不显示跳过钮。 */}
+          {/* 右：正式会话给打开右侧工作面板；引导态与打开推荐页时隐藏。 */}
           <View style={{ flex: 1, pointerEvents: "none" }} />
           <If when={!props.onboarding?.()}>
-            <If when={!props.sideOpen()}>
+            <If when={!props.sideOpen() && !history.open()}>
               <View style={{ zIndex: 10 }}>
                 <StyledButton
                   label="打开右侧面板"

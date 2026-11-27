@@ -21,10 +21,11 @@ import {
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type ViewRef,
+	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
 import { Icons, type IconsName } from "../Icons";
-import { DemoBlock, StyledButton, T, TShadow } from "./kit";
+import { DemoBlock, StyledButton, T } from "./kit";
 import { createPopup, createRovingFocus, createSelection, createTypeahead } from "../../../uisdk/src";
 import {
 	FOCUS_RING,
@@ -496,15 +497,13 @@ export function CategoryTriggerButton<T extends string = string>(props: {
 	);
 }
 
-/** 像历史记录按钮一样的薄雾遮罩分类浮层：遮罩只覆盖到分类选项高度，点击外部即收起。 */
-export function CategoryVeil<T extends string = string>(props: {
+/** 薄雾遮罩面板本体（供 CategoryVeil 与 CategoryPicker 共用，保证边缘渐隐与动效一致）。 */
+function CategoryVeilSurface<T extends string = string>(props: {
 	options: readonly CategoryOption<T>[];
 	value: () => T;
-	onChange: (next: T) => void;
-	onClose: () => void;
+	onSelect: (next: T) => void;
 	exiting?: () => boolean;
-	/** 顶部留白（避开顶栏搜索/分类行，默认 44）。 */
-	topOffset?: number;
+	style?: ViewStyle;
 }) {
 	const panelMotion = createMotion({
 		enter: {
@@ -535,6 +534,68 @@ export function CategoryVeil<T extends string = string>(props: {
 
 	return (
 		<View
+			style={[
+				{
+					paddingHorizontal: 16,
+					maskImage:
+						"linear-gradient(to right, transparent 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 90%, transparent 100%)",
+				},
+				props.style ?? {},
+				panelMotion.style,
+			]}
+		>
+			<View
+				style={{
+					width: "100%",
+					borderBottomLeftRadius: 18,
+					borderBottomRightRadius: 18,
+					overflow: "hidden",
+				}}
+			>
+				{/* 上下渐变只铺在空白带里，分类胶囊本身保持清晰不被遮掉。 */}
+				<View
+					style={{
+						height: 16,
+						backgroundImage:
+							"linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.97) 100%)",
+					}}
+				/>
+				<View
+					style={{
+						backgroundImage:
+							"linear-gradient(to bottom, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.92) 72%, rgba(255,255,255,0.84) 100%)",
+					}}
+				>
+					<CategoryCloud
+						options={props.options}
+						value={props.value}
+						onSelect={props.onSelect}
+					/>
+				</View>
+				<View
+					style={{
+						height: 24,
+						backgroundImage:
+							"linear-gradient(to bottom, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0) 100%)",
+					}}
+				/>
+			</View>
+		</View>
+	);
+}
+
+/** 像历史记录按钮一样的薄雾遮罩分类浮层：遮罩只覆盖到分类选项高度，点击外部即收起。 */
+export function CategoryVeil<T extends string = string>(props: {
+	options: readonly CategoryOption<T>[];
+	value: () => T;
+	onChange: (next: T) => void;
+	onClose: () => void;
+	exiting?: () => boolean;
+	/** 顶部留白（避开顶栏搜索/分类行，默认 44）。 */
+	topOffset?: number;
+}) {
+	return (
+		<View
 			style={{
 				position: "absolute",
 				top: 0,
@@ -558,60 +619,21 @@ export function CategoryVeil<T extends string = string>(props: {
 					backgroundColor: "transparent",
 				}}
 			/>
-			<View
-				style={[
-					{
-						position: "absolute",
-						top: props.topOffset ?? 44,
-						right: 0,
-						left: 0,
-						paddingHorizontal: 16,
-						maskImage:
-							"linear-gradient(to right, transparent 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 90%, transparent 100%)",
-					},
-					panelMotion.style,
-				]}
-			>
-				<View
-					style={{
-						width: "100%",
-						borderBottomLeftRadius: 18,
-						borderBottomRightRadius: 18,
-						overflow: "hidden",
-					}}
-				>
-					{/* 上下渐变只铺在空白带里，分类胶囊本身保持清晰不被遮掉。 */}
-					<View
-						style={{
-							height: 16,
-							backgroundImage:
-								"linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.97) 100%)",
-						}}
-					/>
-					<View
-						style={{
-							backgroundImage:
-								"linear-gradient(to bottom, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.92) 72%, rgba(255,255,255,0.84) 100%)",
-						}}
-					>
-						<CategoryCloud
-							options={props.options}
-							value={props.value}
-							onSelect={(id) => {
-								props.onChange(id);
-								props.onClose();
-							}}
-						/>
-					</View>
-					<View
-						style={{
-							height: 24,
-							backgroundImage:
-								"linear-gradient(to bottom, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0) 100%)",
-						}}
-					/>
-				</View>
-			</View>
+			<CategoryVeilSurface
+				options={props.options}
+				value={props.value}
+				exiting={props.exiting}
+				style={{
+					position: "absolute",
+					top: props.topOffset ?? 44,
+					right: 0,
+					left: 0,
+				}}
+				onSelect={(id) => {
+					props.onChange(id);
+					props.onClose();
+				}}
+			/>
 		</View>
 	);
 }
@@ -626,7 +648,7 @@ export function CategoryPicker<T extends string = string>(props: CategoryPickerP
 		if (node) lastAnchor = node;
 		return node ?? lastAnchor;
 	};
-	const presence = createExitPresence(() => popup.open() && !!triggerRef(), { duration: 180 });
+	const presence = createExitPresence(() => popup.open() && !!triggerRef(), { duration: TDuration.quick });
 	const close = () => popup.setOpen(false);
 	const alignCenter = () => props.align === "center";
 
@@ -653,34 +675,23 @@ export function CategoryPicker<T extends string = string>(props: CategoryPickerP
 					anchor={anchor()}
 					placement="bottom"
 					align={alignCenter() ? "center" : "start"}
-					offset={8}
+					offset={0}
 					margin={8}
 					onPressOutside={close}
 					onCancel={close}
-					style={{ width: 320, maxWidth: "92%" }}
+					style={{ width: 360, maxWidth: "92%" }}
 				>
-					<View
-						style={{
-							padding: 12,
-							borderRadius: 18,
-							backgroundColor: "rgba(255,255,255,0.92)",
-							borderWidth: 1,
-							borderColor: T.border,
-							boxShadow: TShadow.overlay,
+					<CategoryVeilSurface
+						options={props.options}
+						value={props.value}
+						exiting={presence.exiting}
+						onSelect={(id) => {
+							props.onChange(id);
+							if (props.closeOnSelect !== false) {
+								close();
+							}
 						}}
-					>
-						<CategoryCloud
-							options={props.options}
-							value={props.value}
-							animateOnMount={false}
-							onSelect={(id) => {
-								props.onChange(id);
-								if (props.closeOnSelect !== false) {
-									close();
-								}
-							}}
-						/>
-					</View>
+					/>
 				</Overlay>
 			</If>
 		</View>

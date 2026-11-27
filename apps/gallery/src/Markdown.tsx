@@ -4,9 +4,9 @@
 // （`TaskDetailPage.tsx`）都是这一颗：CommonMark + GFM（表格、任务列表、脚注、告警）
 // 与文内 HTML，自带阅读排版（半粗标题；普通引用与告警都走套件 Alert 卡；
 // 代码块复用 SnippetCard 的深底 / 行号 / 复制钮），
-// 表格走 `markdownTableStyles()` 覆盖成套件 Table 的样式（见该文件注释），
+// 表格直接复用套件 Table 组件（TableRoot / TableHeader / TableRow / TableCell），
 // 颜色走主题令牌，深色外观一并生效。这一页把每种元素各摆一遍；用法照主 app 的那份
-// （`selectable` + `links="open"` + `markdownTableStyles()` + 代码块的宽块覆盖），
+// （`selectable` + `links="open"`），
 // 所以这里看到的就是回复里看到的。
 //
 // 两处不在这一页：`renderMath`（公式不挂它也能排，见「公式」块）、`renderImage`

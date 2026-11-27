@@ -45,18 +45,15 @@ import {
 	CardDemo,
 	ChipDemo,
 	KbdDemo,
-	ListGroupDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,
-	TagGroupDemo,
 	TextKitDemo,
 	ToolbarDemo,
 	TypographyDemo,
 } from "../../../shared/components/src/kit/kit-display";
 import {
 	AlertDemo,
-	MeterDemo,
 	ProgressBarDemo,
 	ProgressCircleDemo,
 	SkeletonDemo,
@@ -145,7 +142,6 @@ import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-g
 import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinking";
 import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
 import { LuggageDemo } from "../../../shared/components/src/kit/kit-luggage";
-import { CassetteDemo } from "../../../shared/components/src/kit/kit-cassette";
 import { RadioDemo } from "../../../shared/components/src/kit/kit-radio";
 
 // ---------------------------------------------------------------------------
@@ -669,7 +665,6 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-switch": KitSwitchDemo,
 	"kit-badge": BadgeDemo,
 	"kit-chip": ChipDemo,
-	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,
 	"kit-card": CardDemo,
 	"kit-separator": SeparatorDemo,
@@ -685,8 +680,6 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-focus": FocusTimeDemo,
 	"kit-celebration": CelebrationDemo,
 	"stamp-stack": StampStackDemo,
-	// ---- Cassette（磁带播放机） ----
-	"cassette": CassetteDemo,
 	// ---- RadioWidget（复古收音机） ----
 	"radio-widget": RadioDemo,
 	"kit-map": MapDemo,
@@ -700,7 +693,6 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-menu": KitMenuDemo,
 	"kit-dropdown": DropdownDemo,
 	"kit-alert": AlertDemo,
-	"kit-meter": MeterDemo,
 	"kit-progress-bar": ProgressBarDemo,
 	"kit-progress-circle": ProgressCircleDemo,
 	"kit-skeleton": SkeletonDemo,
@@ -747,14 +739,12 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"m-slider": SliderDemo,
 	"m-switch": KitSwitchDemo,
 	"m-menu": KitMenuDemo,
-	"m-tag-group": TagGroupDemo,
 	"m-chip": ChipDemo,
 	"m-avatar": AvatarDemo,
 	"m-card": CardDemo,
 	"m-separator": SeparatorDemo,
 	"m-surface": SurfaceDemo,
 	"m-accordion": AccordionDemo,
-	"m-list-group": ListGroupDemo,
 	"m-tabs": TabsKitDemo,
 	"m-alert": AlertDemo,
 	"m-skeleton": SkeletonDemo,

@@ -947,7 +947,10 @@ function StampVerifyBadge(props: { item: StampItem; visible: () => boolean }) {
 
 interface StampOriginRect {
 	centerX: number;
+	/** 点击瞬间（含悬停上浮）的中心 Y，作为飞出起点。 */
 	centerY: number;
+	/** 静止回落（不含悬停上浮）的中心 Y，作为关闭飞回落点，避免落定后下跳 10pt。 */
+	restCenterY: number;
 	width: number;
 	height: number;
 }
@@ -961,10 +964,22 @@ interface InspectPayload {
 function StampInspectOverlay(props: {
 	payload: () => InspectPayload | null;
 	onClose: () => void;
+	/** 飞回动画彻底结束、Overlay 卸载后的回调：此时才恢复原位邮票可见，避免重影。 */
+	onExited?: () => void;
 }) {
 	const open = () => props.payload() !== null;
 	const presence = createExitPresence(open, { duration: 310 });
 	const lastPayload = signal<InspectPayload | null>(props.payload());
+
+	// 通知外层：Overlay 彻底卸载后再显示原位邮票，实现零重影、零空帧的无缝交接。
+	let wasMounted = false;
+	effect(() => {
+		const mounted = presence.mounted();
+		if (wasMounted && !mounted) {
+			props.onExited?.();
+		}
+		wasMounted = mounted;
+	});
 
 	// 共享元素 FLIP 过渡动画值：位移、缩放、旋转角 + 遮罩透明度
 	const flyX = createAnimatedValue(0);
@@ -986,13 +1001,14 @@ function StampInspectOverlay(props: {
 		return { win, stampW, stampH };
 	};
 
-	const computeOriginDelta = (p: InspectPayload | null) => {
+	const computeOriginDelta = (p: InspectPayload | null, returning = false) => {
 		const { win, stampW } = computeTargetSize();
 		if (!p) return { dx: 0, dy: 0, sc: 0.72, rot: 0 };
 		const rot = p.item.fanAngle;
 		if (!p.origin) return { dx: 0, dy: 24, sc: 0.56, rot };
+		const targetY = returning ? p.origin.restCenterY : p.origin.centerY;
 		const dx = p.origin.centerX - win.width / 2;
-		const dy = p.origin.centerY - win.height / 2;
+		const dy = targetY - win.height / 2;
 		const sc = Math.max(0.22, Math.min(0.95, p.origin.width / stampW));
 		return { dx, dy, sc, rot };
 	};
@@ -1031,14 +1047,14 @@ function StampInspectOverlay(props: {
 	effect(() => {
 		if (!presence.exiting()) return;
 		if (reduceMotion()) return;
-		const { dx, dy, sc, rot } = computeOriginDelta(lastPayload());
-		void tiltX.timing(0, { duration: 180, easing: TEase.smoothOut });
-		void tiltY.timing(0, { duration: 180, easing: TEase.smoothOut });
+		const { dx, dy, sc, rot } = computeOriginDelta(lastPayload(), true);
+		void tiltX.timing(0, { duration: 220, easing: TEase.smoothOut });
+		void tiltY.timing(0, { duration: 220, easing: TEase.smoothOut });
 		void flyX.timing(dx, { duration: 300, easing: TEase.smoothOut });
 		void flyY.timing(dy, { duration: 300, easing: TEase.smoothOut });
 		void flyScale.timing(sc, { duration: 300, easing: TEase.smoothOut });
 		void flyRot.timing(rot, { duration: 300, easing: TEase.smoothOut });
-		void backdropAlpha.timing(0, { duration: 250, easing: TEase.smoothOut });
+		void backdropAlpha.timing(0, { duration: 240, easing: TEase.smoothOut });
 	});
 
 	const rotZ = flyRot.interpolate({ inputRange: [-45, 45], outputRange: ["-45deg", "45deg"] });
@@ -1212,9 +1228,11 @@ function FanStampItem(props: {
 					props.onInspect(props.stamp, null);
 					return;
 				}
+				const restCenterY = m.pagePosition.y + props.height / 2 + props.stamp.fanOffsetY;
 				props.onInspect(props.stamp, {
 					centerX: m.pagePosition.x + props.width / 2 + props.stamp.fanOffsetX,
-					centerY: m.pagePosition.y + props.height / 2 + props.stamp.fanOffsetY + lift,
+					centerY: restCenterY + lift,
+					restCenterY,
 					width: props.width,
 					height: props.height,
 				});
@@ -1292,6 +1310,8 @@ export function StampStack(props: StampStackProps) {
 	const stamps = () => props.stamps ?? DEFAULT_STAMPS;
 	const hoveredId = signal<string | null>(null);
 	const inspected = signal<InspectPayload | null>(null);
+	/** 正在放大检视或正在飞回原位的邮票 id：直到飞回动画彻底结束才恢复显示，防止回飞途中原位提前出现导致重影。 */
+	const hiddenStampId = signal<string | null>(null);
 	const bare = props.bare ?? false;
 	const showVerifyBadge = props.showVerifyBadge ?? true;
 	const STAMP_W = props.stampWidth ?? 204;
@@ -1333,10 +1353,11 @@ export function StampStack(props: StampStackProps) {
 						height={STAMP_H}
 						showVerifyBadge={showVerifyBadge}
 						hoveredId={hoveredId}
-						hiddenId={() => inspected()?.item.id ?? null}
+						hiddenId={hiddenStampId}
 						onHoverChange={(id) => hoveredId.set(id)}
 						onInspect={(s, origin) => {
 							hoveredId.set(null);
+							hiddenStampId.set(s.id);
 							inspected.set({ item: s, origin });
 							props.onInspect?.(s);
 						}}
@@ -1361,7 +1382,13 @@ export function StampStack(props: StampStackProps) {
 				</Text>
 			</If>
 
-			<StampInspectOverlay payload={inspected} onClose={() => inspected.set(null)} />
+			<StampInspectOverlay
+				payload={inspected}
+				onClose={() => inspected.set(null)}
+				onExited={() => {
+					if (inspected() === null) hiddenStampId.set(null);
+				}}
+			/>
 		</View>
 	);
 }

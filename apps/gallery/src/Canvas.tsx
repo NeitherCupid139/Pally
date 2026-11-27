@@ -13,14 +13,20 @@ import { cardSlotWidth, galleryDeviceSize, isCardPage } from "./card-size";
 
 const MOBILE_WIDTH = 402;
 
-/** 需要较宽展示空间的组件（表格 / 日历 / 图表 / 全文排版等）。 */
-const WIDE_IDS: ReadonlySet<string> = new Set([
-	"kit-table", "kit-calendar", "kit-range-calendar", "kit-chart", "markdown", "icons",
-	"kit-color-picker", "kit-map", "kit-form", "kit-combo-box",
-	"kit-autocomplete", "kit-typography", "kit-pagination", "kit-scroll-shadow",
-	"kit-accordion", "kit-thinking", "kit-taskrows", "kit-input-otp", "kit-input-group",
-	"action-node",
-]);
+/** 需要显式容器宽度的组件（流式宽排版给 720pt，其余依赖 100% 宽度的组件按自身最大宽度给值以水平居中）。 */
+const STAGE_WIDTHS: Readonly<Record<string, number>> = {
+	"kit-table": 720,
+	"kit-chart": 720,
+	"markdown": 720,
+	"icons": 720,
+	"kit-map": 720,
+	"kit-typography": 720,
+	"kit-scroll-shadow": 720,
+	"kit-thinking": 380,
+	"kit-taskrows": 440,
+	"kit-celebration": 480,
+	"mermaid-diagram": 560,
+};
 
 export interface StageProps {
 	/** 当前选中的组件 id。 */
@@ -34,13 +40,13 @@ export interface StageProps {
 export function CanvasStage(props: StageProps) {
 	const item = () => navItemOf(props.activeId());
 
-	// 宽度约束：移动端统一 402pt，卡片按自身 small/medium 真实尺寸自然居中，宽件给 720pt。
+	// 宽度约束：移动端统一 402pt，需显式宽度的组件按 STAGE_WIDTHS，其余按自身真实尺寸自然居中。
 	const containerWidth = (): number | undefined => {
 		const id = props.activeId();
 		if (props.preview() === "mobile") return MOBILE_WIDTH;
-		if (isCardPage(id)) return undefined;
 		if (id.startsWith("m-")) return MOBILE_WIDTH;
-		if (WIDE_IDS.has(id)) return 720;
+		if (STAGE_WIDTHS[id] !== undefined) return STAGE_WIDTHS[id];
+		if (isCardPage(id)) return undefined;
 		return undefined;
 	};
 

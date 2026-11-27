@@ -22,15 +22,14 @@ nsh-base = "=0.7.0"
 # 0.7.0 起 Speech 迁入官方 nshm 模块 `nsh-extra`（`kit-voice.tsx` 从 `"nsh-extra"` 导入）。
 nsh-extra = { version = "=0.7.0", features = ["speech"] }
 objc2 = "0.6"
-# 标题栏空工具栏（`NSToolbar`）在 nsh 自身的 feature 集之外：直接引同版本
-# objc2-app-kit 补这个 feature（cargo 的 feature 是加法，两处声明合并）。
+# 窗口与原生面板所需的 AppKit 能力在 nsh 自身的 feature 集之外：直接引同版本
+# objc2-app-kit 补齐（cargo 的 feature 是加法，两处声明合并）。
 # 2026-10-27 宿主原生组件撤销后，玻璃 / 开关 / 搜索框 / 图片视图 / 字体度量
 # 那批 feature 一并删掉——壳里只剩窗口与原生面板。
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"std",
 	"block2",
 	"NSEvent",
-	"NSToolbar",
 	"NSButton",
 	"NSDockTile",
 	"NSImage",

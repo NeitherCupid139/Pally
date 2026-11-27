@@ -12,6 +12,7 @@ import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"
+import type { SidebarSpace } from "../spaces"
 import type { Bot } from "../data"
 import { messageSearchText } from "../card-text"
 import type { LiveTask, LiveTaskInboxItem, TaskResumeResult } from "../bridge"
@@ -74,8 +75,10 @@ export interface CommandPaletteProps {
   onResumeTask: (id: string) => void
   onNewBot: () => void
   onSettings: () => void
-  /** 负一屏：左栏切到原主页内容那一屏。 */
-  onHomeScreen: () => void
+  /** 类 Arc 侧边栏空间切换。 */
+  spaces?: () => SidebarSpace[]
+  activeSpaceId?: () => string
+  onSelectSpace?: (spaceId: string) => void
   appearance: () => "system" | "light" | "dark"
   onAppearanceChange: (mode: "system" | "light" | "dark") => void
 }
@@ -172,18 +175,18 @@ export default function CommandPalette(props: CommandPaletteProps) {
           props.onOpenInbox()
         },
       },
-      {
-        id: "action:home",
-        kind: "action",
-        title: "负一屏",
-        desc: "在左栏看总览看板与组件",
-        icon: "panel-left",
+      ...(props.spaces?.() ?? []).map((sp) => ({
+        id: `action:space:${sp.id}`,
+        kind: "action" as const,
+        title: `切换到「${sp.name}」空间`,
+        desc: props.activeSpaceId?.() === sp.id ? "当前所在空间" : "切换左侧边栏到该空间",
+        icon: sp.icon,
         category: "快捷导航",
         action: () => {
           props.onClose()
-          props.onHomeScreen()
+          props.onSelectSpace?.(sp.id)
         },
-      },
+      })),
       {
         id: "action:theme",
         kind: "action",

@@ -1,4 +1,4 @@
-// 套件 · 反馈族 —— Alert / Meter / ProgressBar / ProgressCircle / Skeleton(-Group) /
+// 套件 · 反馈族 —— Alert / ProgressBar / ProgressCircle / Skeleton(-Group) /
 // Spinner。
 //
 // 视觉规格（桌面档）：Alert白底 px 16 py 12
@@ -259,31 +259,6 @@ function Track(props: {
 	);
 }
 
-function MeterDemo() {
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基础">
-				<View style={{ width: 320 }}>
-					<Track value={0.6} label="存储空间" showValue />
-				</View>
-			</DemoBlock>
-			<DemoBlock title="颜色">
-				<View style={{ width: 320, gap: space.x4 }}>
-					{TRACK_KEYS.map((color) => (
-						<Track value={0.7} color={color} label={TRACK_LABELS[color]} showValue />
-					))}
-				</View>
-			</DemoBlock>
-			<DemoBlock title="尺寸">
-				<View style={{ width: 320, gap: space.x4 }}>
-					<Track value={0.5} height={4} label="小" showValue />
-					<Track value={0.5} height={8} label="中" showValue />
-					<Track value={0.5} height={12} label="大" showValue />
-				</View>
-			</DemoBlock>
-		</View>
-	);
-}
 
 function ProgressBarDemo() {
 	return (
@@ -463,7 +438,6 @@ function SpinnerDemo() {
 export {
 	Alert,
 	AlertDemo,
-	MeterDemo,
 	ProgressBarDemo,
 	ProgressCircle,
 	ProgressCircleDemo,

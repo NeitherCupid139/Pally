@@ -38,13 +38,15 @@ export const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.E
   },
 }
 
-// 默认布局：空（2026-11-22 人工指示：负一屏一开始就是空的——看板与日历 /
-// 提醒事项 / 邮件卡都不默认上）。要组件经「自定义主页 → 添加组件」自己加；
-// 天气 / 健康 / 音乐 / 便签 / 回忆没有数据源，2026-11-02 随示例数据收口
-// 整体移出目录（要真数据得先有连接器，ROADMAP P1.12）。
-export const DEFAULT_LAYOUT: Slot[] = []
+// 推荐页小组件区默认布局：任务看板占满一行，下方并排日历与提醒事项；
+// 邮件等其余组件可经「自定义 → 添加组件」自由增删与拖拽调整宽度。
+export const DEFAULT_LAYOUT: Slot[] = [
+  { id: "board", size: "m" },
+  { id: "calendar", size: "s" },
+  { id: "reminders", size: "s" },
+]
 
-export const LAYOUT_KEY = "bots.home.widgets.v2"
+export const LAYOUT_KEY = "bots.recommend.widgets.v1"
 /** 存量布局解析：校验过的 Slot 数组（空数组合法——主页可以清空）；
  *  没存过或坏数据回默认布局（= 空）。v1 键的存量被旧迁移逻辑（短布局一律
  *  弹回默认）污染成看板 + 三卡，弃用不再读。 */
