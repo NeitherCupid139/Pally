@@ -1,14 +1,11 @@
-// 卡片尺寸与画廊双尺寸展示工具：
-//   - small:  300 × 300（1:1）
-//   - medium: 600 × 300（2:1）
-// 画廊卡片页默认同屏展示 small 与 medium 两个实例。
+// 卡片展示容器：统一按单一标准尺寸渲染卡片，不再提供 small / medium 双尺寸切换。
 
 import { Text, View, signal, type JSX } from "nsh";
 import { T } from "../../../shared/components/src/kit/kit";
 import { type WidgetSize } from "../../../shared/components/src/kit/kit-widget";
 import { CATEGORY_NAV } from "./nav";
 
-/** 卡片示例形态口径（兼容旧版 `"s" | "m"` 与新版 `"small" | "medium"`）。 */
+/** 卡片示例形态口径（保留兼容导出）。 */
 export type CardSize = "s" | "m";
 
 /** 三端档位（保留兼容导出）。 */
@@ -19,7 +16,7 @@ export const DEVICE_SIZE_SPEC: Record<
 	{ label: string; width: number; card: CardSize }
 > = {
 	mobile: { label: "移动端", width: 402, card: "m" },
-	tablet: { label: "平板", width: 567, card: "s" },
+	tablet: { label: "平板", width: 567, card: "m" },
 	desktop: { label: "电脑", width: 760, card: "m" },
 };
 
@@ -43,33 +40,51 @@ export function cardSlotWidth(size: DeviceSize): number {
 	return DEVICE_SIZE_SPEC[size].width;
 }
 
-/** 画廊双尺寸展示容器：同屏展示 small（300×300）与 medium（600×300）。 */
+/** 卡片网格规格（列 × 行）。 */
+export interface CardGridSize {
+	cols: number;
+	rows: number;
+}
+
+/** 固定网格的卡片：这些卡片在画廊里按 75pt 单元格吸附到网格上。 */
+const FIXED_GRID: Record<string, CardGridSize> = {
+	"create-assistant-card": { cols: 8, rows: 4 },
+	"connect-apps-card": { cols: 8, rows: 4 },
+	"login-card": { cols: 6, rows: 8 },
+};
+
+/** 网格卡当前预览的规格（由 GridCardDemo 的规格切换驱动）。 */
+const gridCardSpan = signal<CardGridSize>({ cols: 8, rows: 4 });
+
+export function currentGridCardSpan(): CardGridSize {
+	return gridCardSpan();
+}
+
+export function setGridCardSpan(next: CardGridSize): void {
+	gridCardSpan.set(next);
+}
+
+/** 卡片页的网格尺寸；不在网格上的卡片返回 null。 */
+export function cardGridSize(id: string): CardGridSize | null {
+	if (id === "grid-card") return gridCardSpan();
+	return FIXED_GRID[id] ?? null;
+}
+
+/** 画廊单卡展示容器：统一渲染标准尺寸，不再并排展示 Small / Medium 两档。
+ *  medium = 600×300 = 8×4 格；盒数显示在右栏检查器里。 */
 export function CardSizes(props: {
 	render: (size: WidgetSize) => JSX.Element;
 	/** 可选分组标题（用于多方案并排页）。 */
 	title?: string;
 }) {
 	return (
-		<View style={{ gap: 10 }}>
+		<View style={{ gap: 10, alignItems: "flex-start" }}>
 			<If when={!!props.title}>
 				<Text style={{ fontSize: 12, fontWeight: "600", letterSpacing: 0.4, color: T.foreground }}>
 					{props.title}
 				</Text>
 			</If>
-			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
-				<View style={{ gap: 8 }}>
-					<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>
-						Small · 300 × 300
-					</Text>
-					{props.render("small")}
-				</View>
-				<View style={{ gap: 8 }}>
-					<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: T.muted }}>
-						Medium · 600 × 300
-					</Text>
-					{props.render("medium")}
-				</View>
-			</View>
+			{props.render("medium")}
 		</View>
 	);
 }

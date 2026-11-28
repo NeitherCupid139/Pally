@@ -21,12 +21,12 @@ import {
 	signal,
 	type AnimatedValue,
 } from "nsh";
-import { Icons, type IconsName } from "../Icons";
 import type { AgentFacePortrait } from "./agent-face";
 import { AGENT_FACE_EXPRESSIONS, type AgentFaceExpression } from "./agent-face-eyes";
 import { AgentHead3D } from "./agent-head-3d";
 import { AGENT_CHARACTER_IDS } from "./agent-head-characters";
 import { StyledButton } from "./kit";
+import { SoftIcon, type SoftIconName } from "./kit-soft-icons";
 import { TEase } from "./motion";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
@@ -62,8 +62,7 @@ interface BubbleState {
 	portraitIndex: number;
 	state: AgentFaceExpression;
 	tint: string;
-	badgeBg: string;
-	badgeIcon: IconsName;
+	badgeIcon: SoftIconName;
 }
 
 /** 柔和粉彩气泡底色池（薄荷绿 / 暖黄 / 淡紫 / 天蓝 / 柔桃 / 浅粉）。 */
@@ -78,16 +77,16 @@ const BUBBLE_TINTS = [
 	"#D6E4FF",
 ] as const;
 
-/** 助理能力角标池（白描边圆徽标，贴在气泡右下角）。 */
-const BADGE_POOL: readonly { bg: string; icon: IconsName }[] = [
-	{ bg: "#0A84FF", icon: "sparkles" },
-	{ bg: "#FF9500", icon: "mail" },
-	{ bg: "#3B5BDB", icon: "calendar" },
-	{ bg: "#22A355", icon: "check" },
-	{ bg: "#AF52DE", icon: "code" },
-	{ bg: "#FF3B30", icon: "bell" },
-	{ bg: "#0EA5E9", icon: "globe" },
-	{ bg: "#1C1C1E", icon: "terminal" },
+/** 助理能力角标池（白底圆徽标 + 统一 SoftIcon，贴在气泡右下角）。 */
+const BADGE_POOL: readonly SoftIconName[] = [
+	"sparkle",
+	"mail",
+	"calendar",
+	"tasks",
+	"code",
+	"bell",
+	"globe",
+	"terminal",
 ];
 
 /** small（300 × 300）上方气泡区布局（高 156px，顶部边缘自然裁切）。 */
@@ -162,8 +161,8 @@ function BubbleNode(props: {
 	onPop: () => void;
 }) {
 	const { slot } = props;
-	const badgeSize = Math.round(Math.max(20, Math.min(28, slot.d * 0.34)));
-	const badgeIconSize = Math.round(badgeSize * 0.52);
+	const badgeSize = Math.round(Math.max(22, Math.min(30, slot.d * 0.36)));
+	const badgeIconSize = Math.round(badgeSize * 0.72);
 	const faceSize = Math.round(slot.d * 0.88);
 
 	return (
@@ -211,15 +210,13 @@ function BubbleNode(props: {
 						width: badgeSize,
 						height: badgeSize,
 						borderRadius: badgeSize / 2,
-						backgroundColor: props.state().badgeBg,
-						borderWidth: 2.5,
-						borderColor: "#FFFFFF",
+						backgroundColor: "#FFFFFF",
 						alignItems: "center",
 						justifyContent: "center",
-						boxShadow: "0 2px 6px rgba(0,0,0,0.14)",
+						boxShadow: "0 2px 8px rgba(0,0,0,0.14), 0 0 0 1px rgba(0,0,0,0.04)",
 					}}
 				>
-					<Icons name={props.state().badgeIcon} size={badgeIconSize} color="#FFFFFF" strokeWidth={2.4} />
+					{() => <SoftIcon name={props.state().badgeIcon} size={badgeIconSize} />}
 				</View>
 			</If>
 		</View>
@@ -239,8 +236,7 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 			portraitIndex: i % portraitCount,
 			...pickFace(i * 3),
 			tint: BUBBLE_TINTS[i % BUBBLE_TINTS.length]!,
-			badgeBg: BADGE_POOL[i % BADGE_POOL.length]!.bg,
-			badgeIcon: BADGE_POOL[i % BADGE_POOL.length]!.icon,
+			badgeIcon: BADGE_POOL[i % BADGE_POOL.length]!,
 		}),
 	);
 	const scales = slots.map(() => createAnimatedValue(1));
@@ -282,13 +278,12 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 				BUBBLE_TINTS[tintIdx] === prev.tint
 					? BUBBLE_TINTS[(tintIdx + 1) % BUBBLE_TINTS.length]!
 					: BUBBLE_TINTS[tintIdx]!;
-			const badge = BADGE_POOL[(waveEpoch * 2 + i) % BADGE_POOL.length]!;
+			const badgeIcon = BADGE_POOL[(waveEpoch * 2 + i) % BADGE_POOL.length]!;
 			return {
 				portraitIndex: candidate,
 				...pickFace(waveEpoch * 7 + i * 3),
 				tint: nextTint,
-				badgeBg: badge.bg,
-				badgeIcon: badge.icon,
+				badgeIcon,
 			};
 		});
 	};
@@ -431,24 +426,6 @@ export function CreateAssistantCard(props: CreateAssistantCardProps) {
 							justifyContent: "space-between",
 						}}
 					>
-						<View
-							style={{
-								alignSelf: "flex-start",
-								flexDirection: "row",
-								alignItems: "center",
-								gap: 5,
-								paddingHorizontal: 10,
-								paddingVertical: 5,
-								borderRadius: 999,
-								backgroundColor: "rgba(8,144,255,0.09)",
-							}}
-						>
-							<Icons name="sparkles" size={12} color="#0890FF" strokeWidth={2.2} />
-							<Text style={{ fontSize: 11.5, fontWeight: "600", color: "#0890FF" }}>
-								Pally 助理
-							</Text>
-						</View>
-
 						<View style={{ gap: 10 }}>
 							<Text
 								style={{

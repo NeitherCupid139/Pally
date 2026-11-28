@@ -64,6 +64,8 @@ export interface LoginCardProps {
 	onCancel?: () => void;
 	/** 卡片最大宽度（默认 480）。 */
 	maxWidth?: number;
+	/** 卡片最小高度（默认随内容；画廊按 6×8 网格传 600）。 */
+	height?: number;
 	/** 顶部品牌名（默认 "Pally"）。 */
 	brandName?: string;
 	/** 底部双色标题前缀（默认 "登录账号，让 "）。 */
@@ -422,6 +424,8 @@ export function LoginCard(props: LoginCardProps) {
 			style={{
 				width: props.maxWidth ?? 480,
 				maxWidth: "100%",
+				minHeight: props.height,
+				justifyContent: props.height ? "space-between" : undefined,
 				borderRadius: 28,
 				overflow: "hidden",
 				backgroundColor: cardBg(),

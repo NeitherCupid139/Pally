@@ -275,7 +275,7 @@ function ColorArea(props: {
 		onPanResponderMove: (e) => pick(e.locationX, e.locationY),
 	});
 	return (
-		<View {...pan.panHandlers} style={{ width: size, height: size }}>
+		<View {...pan.panHandlers} testID="color-area" style={{ width: size, height: size }}>
 			{/* 底色单独一层并裁圆角：拇指是它的兄弟，贴边 / 贴角时不会被
 			    `overflow: hidden` 切掉一块。 */}
 			<View
@@ -317,7 +317,9 @@ function ColorAreaDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
-				<View style={{ gap: space.x2 }}>
+				{/* 定宽列 + 等宽数字：拖拽时数值位数变化不再撑宽 / 收窄整列，
+				    色域本身也就不会随每帧的读数左右抖动。 */}
+				<View style={{ gap: space.x2, width: 240, alignItems: "center" }}>
 					<ColorArea
 						hue={hue}
 						sat={sat}
@@ -327,7 +329,7 @@ function ColorAreaDemo() {
 							val.set(v);
 						}}
 					/>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+					<Text style={{ fontSize: text.sm.size, color: T.muted, fontVariant: ["tabular-nums"] }}>
 						{`${hsvToHex(hue(), sat(), val()).toUpperCase()} · 饱和度 ${Math.round(sat() * 100)}% · 明度 ${Math.round(val() * 100)}%`}
 					</Text>
 				</View>

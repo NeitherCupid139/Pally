@@ -1781,11 +1781,11 @@ export function drawSoftIcon(
 			break;
 		}
 		case "globe": {
-			// 网络浏览：碧海青胖圆地球 + 纯白经纬弧线
+			// 网络浏览：浅蓝胖圆地球 + 纯白经纬弧线
 			cx.save();
 			cx.translate(38, 38);
 			cx.rotate(-0.06);
-			cx.fillStyle = "#06B6D4";
+			cx.fillStyle = "#7FC4FF";
 			cx.beginPath();
 			cx.arc(0, 0, 27.5, 0, Math.PI * 2);
 			cx.fill();
@@ -1793,7 +1793,7 @@ export function drawSoftIcon(
 			cx.beginPath();
 			cx.arc(0, 0, 27.5, 0, Math.PI * 2);
 			cx.clip();
-			cx.fillStyle = "#0891B2";
+			cx.fillStyle = "#4FA6F0";
 			cx.fillRect(0, -30, 30, 60);
 			cx.strokeStyle = "#FFFFFF";
 			cx.lineWidth = 4.6;

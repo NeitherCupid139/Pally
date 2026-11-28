@@ -447,6 +447,21 @@ fn fence_body(v: &Value) -> String {
     )
 }
 
+/// 按股票代码或公司名拉取真实行情数据（供 `stock_quote` 工具给 A2UI 渲染）。
+pub async fn fetch_quote(query: &str) -> crate::error::Result<Value> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Err(crate::error::Error::tool("stock_quote", "缺少股票代码或公司名"));
+    }
+    let client = http_client()
+        .ok_or_else(|| crate::error::Error::tool("stock_quote", "HTTP 客户端初始化失败"))?;
+    let req = request_of(&json!({ "symbol": q }))
+        .ok_or_else(|| crate::error::Error::tool("stock_quote", "无法解析股票代码或公司名"))?;
+    build_view(&client, &req)
+        .await
+        .ok_or_else(|| crate::error::Error::tool("stock_quote", format!("暂时取不到「{q}」的行情")))
+}
+
 pub async fn fill_fences(text: &str) -> String {
     const MARKER: &str = "```stock";
     let mut out = String::with_capacity(text.len());

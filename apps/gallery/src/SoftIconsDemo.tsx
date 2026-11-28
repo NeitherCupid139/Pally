@@ -12,6 +12,9 @@ import {
 
 const SIZES = [24, 30, 48, 64] as const;
 
+/** 画廊不展示天气图标（天气卡自己用，不在图标清单里露出）。 */
+const GALLERY_ICONS = SOFT_ICON_NAMES.filter((name) => !name.startsWith("weather-"));
+
 export function SoftIconsDemo() {
 	const sizeIdx = signal(2);
 	const picked = signal<SoftIconName>("assistant");
@@ -19,7 +22,7 @@ export function SoftIconsDemo() {
 
 	return (
 		<View style={{ gap: 20 }}>
-			<DemoBlock title={`全套图标（${SOFT_ICON_NAMES.length} 枚）`}>
+			<DemoBlock title={`全套图标（${GALLERY_ICONS.length} 枚）`}>
 				<View style={{ gap: 14 }}>
 					<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
 						<Tabs
@@ -33,7 +36,7 @@ export function SoftIconsDemo() {
 					</View>
 
 					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-						{SOFT_ICON_NAMES.map((name) => {
+						{GALLERY_ICONS.map((name) => {
 							const active = () => picked() === name;
 							return (
 								<View

@@ -647,7 +647,16 @@ function DialogDemo() {
 					if (!next) open.set(false);
 				}}
 				backdropStyle={{ backgroundColor: T.backdrop }}
-				style={{ alignSelf: "center" }}
+				// nsh/base 的 Dialog 弹层从顶部排内容，只靠 alignSelf 会贴在视口顶端、
+				// 上缘被切掉。把弹层铺满整屏、自己居中，卡片再嵌一层（box-none 让
+				// 背景幕仍能接到点击）。
+				style={{
+					width: "100%",
+					height: "100%",
+					alignItems: "center",
+					justifyContent: "center",
+					pointerEvents: "box-none",
+				}}
 			>
 				<OverlayCard width={320}>
 					<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>

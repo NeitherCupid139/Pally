@@ -145,12 +145,10 @@ import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinki
 import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
 import { LuggageDemo } from "../../../shared/components/src/kit/kit-luggage";
 import { RadioDemo } from "../../../shared/components/src/kit/kit-radio";
-import { LanyardBadgeDemo } from "../../../shared/components/src/kit/kit-lanyard";
 import { ChatComposerDemo } from "./ChatComposerDemo";
 import { VoiceRecorderDemo } from "./VoiceRecorderDemo";
 import { ChoiceCardDemo } from "./ChoiceCardDemo";
 import { DocCardDemo } from "./DocCardDemo";
-import { DissolveDemo } from "./DissolveDemo";
 import { NowPlayingDemo } from "../../../shared/components/src/kit/kit-now-playing";
 import { AnimatedNumberDemo } from "../../../shared/components/src/kit/kit-animated-number";
 
@@ -698,8 +696,6 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"voice-recorder": VoiceRecorderDemo,
 	"choice-card": ChoiceCardDemo,
 	"doc-card": DocCardDemo,
-	"lanyard-badge": LanyardBadgeDemo,
-	"dissolve": DissolveDemo,
 	// ---- RadioWidget（复古收音机） ----
 	"radio-widget": RadioDemo,
 	// ---- NowPlayingCard（黑胶唱机） ----

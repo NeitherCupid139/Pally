@@ -441,6 +441,9 @@ export function PeelSticker(props: {
 	return (
 		<View
 			accessibilityLabel={`贴纸 ${readE()}`}
+			// 点贴纸本身即撕下：角上只有这一颗时，这是唯一的移除入口（选择器里再点
+			// 同一颗也能移除，但用户的第一反应是直接点贴纸）。
+			onPress={() => props.onRemove?.()}
 			onMouseEnter={() => {
 				if (still) {
 					hoverLift.set(1);
@@ -461,6 +464,7 @@ export function PeelSticker(props: {
 				height: S,
 				position: "relative",
 				transformOrigin: "30% 100%",
+				cursor: "pointer",
 			}}
 		>
 			<View style={[{ width: "100%", height: "100%" }, still ? {} : enter.style]}>

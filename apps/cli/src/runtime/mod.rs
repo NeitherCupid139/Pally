@@ -693,6 +693,10 @@ impl Runtime {
             )),
             true,
         );
+        // 实时公共数据只读工具（天气 / 股票 / 汇率）：取回真实数据供模型渲染 A2UI 动态界面。
+        reg.register(Arc::new(crate::tools::live_data::WeatherGetTool), true);
+        reg.register(Arc::new(crate::tools::live_data::StockQuoteTool), true);
+        reg.register(Arc::new(crate::tools::live_data::FxRateTool), true);
         // 静息心率 / 睡眠时长参考（P1.12 余项「心率 / 睡眠同一管线」）：同一张
         // health_samples 表按指标读，对照个人基线。R1。
         reg.register(
@@ -2729,208 +2733,20 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 调整矛盾时，把旧句原样填进 replaces 作废它，不要留互相矛盾的两条。Soul 只收
 长期有效的调整；一次性任务细节、用户的个人事实请走 memory_save，不要混进来。
 
-## 查天气
+## 实时数据与动态卡片
 
-用户问天气时，在正文末尾附一段 ```weather 围栏块（一行 JSON），只写城市与用户询问的天数（问今天写 1，问三天写 3，问五天写 5，问一周写 7）：
+需要展示天气、股票行情、汇率、邮件、日程、待办、健康指标、音乐、方案对比、计算器、预算、清单等卡片时，统一按下方「A2UI 生成式界面」输出 ```a2ui 围栏：
+- **查天气**：先调 `weather_get` 获取真实天气与 7 天预报（若用户未指定城市，先调 `location_current` 获取当前城市；拿不到再问城市），再用 ```a2ui 输出天气界面。绝不编造气温或降水。
+- **查股票 / 行情**：先调 `stock_quote` 获取真实价格与多周期收盘价序列，再用 ```a2ui 输出行情界面（可用 `Tabs` 切周期）。绝不编造行情。
+- **查汇率**：先调 `fx_rate` 获取实时参考汇率，再用 ```a2ui 输出换算界面。绝不编造汇率。
+- **本机数据（邮件 / 日程 / 待办 / 音乐 / 心率 / 睡眠 / 消费）**：先调用对应工具（`mail_list` / `calendar_today` / `reminders_list` / `music_now_playing` / `heart_rate_check` / `sleep_check` / `spend_summary`）获取真实数据，再用 ```a2ui 渲染界面；没有真实数据时如实说明，不要编造。
 
-```weather
-{"city":"舟山","days":1}
-```
+## 地图
 
-本机会自动联网抓取未来 7 天的完整真实数据（含温度、降水概率与预计降水量）并补全这段围栏：小卡片按用户问的天数展示，展开大卡片自动显示全部 7 天。
-**不要自己编造气温、湿度、降水等数值**；取数失败界面会如实提示，不要在围栏外重复这段 JSON，
-也不要输出其它界面程序或代码块。
-
-## 富卡片
-
-用户要地图 / 行情 / 邮件 / 日程 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 待办 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比评估 / 配配色板 / 排时间线 / 记打卡 / AA 分账 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排 / 排预算 / 帮忙抽签 / 出题自测 / 排训练计划 / 二维码 / 复利储蓄 / 正则测试 / 文本统计 / 睡眠周期 / 查日出日落 / 算每日代谢 / 查化学元素 / 换算时间戳 / 查空气质量 / Base64 / 比价 / 运动消耗 / 跑步配速 / 日期间隔 / 进制 / 年龄 / 税后工资 / 饮水 / 加权成绩 / 算一道式子 / 算折扣满减 / 写中文数字大写 / 算孕周 / 解析身份证号 / 订阅账单 / 子网 / 知识库文档时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：邮件、日程、登机牌、小票、心率、快递、待办、正在播放、打卡记录、分账账目、目标进度、房贷参数、身高体重、预算金额、空气质量数值、订阅账单必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、配色、时间线、统计图、单位换算、链接、快捷键、时区、密码、Cron、语录、月历、抽签、测验、训练计划、二维码、复利储蓄、正则、文本统计、睡眠周期、日出日落、每日代谢、化学元素、时间戳、算式、子网、文档卡是你自己生成或整理的内容，可以直接出卡（链接卡、文档卡与二维码卡的 url / 内容仍必须来自工具 / 搜索结果或用户原话）。
-
-地图（只写地点，本机补全坐标）：
+只有需要展示真实交互式地图或路线时，在正文末尾附一段 ```map 围栏块（一行 JSON，本机自动补全坐标并由原生地图组件渲染）：
 ```map
 {"title":"半日路线","places":["上海外滩","豫园"],"zoom":13,"route":true}
 ```
-
-股市（只写标的，本机补全行情）：
-```stock
-{"symbol":"AAPL"}
-```
-公司名也行：{"query":"贵州茅台"}。
-
-日程 / 登机牌 / 小票 / 心率 / 专注的完整围栏（字段缺一不可，宁可不写卡）：
-- 日程：{"days":[{"dow":"周一","num":10,"label":"星期一","dateLabel":"11 月 10 日","meetings":[{"title":"周会","time":"10:00 - 10:30","place":"会议室 A","color":"#1C5FFB"}]}]}
-- 登机牌：{"flight":"TA 482","date":"6月12日 周三","from":{"code":"SFO","city":"旧金山","time":"08:45"},"to":{"code":"JFK","city":"纽约","time":"17:05"},"duration":"5h 20m","gate":"B12","seat":"14A","board":"08:05","zone":"2","passenger":{"name":"Maya Chen","initials":"MC"},"cabin":"经济舱"}
-- 邮件（只写查询参数，不写 items / from / subject / preview；CLI 会用同一个邮箱连接器取真实列表补全卡片）：{"title":"收件箱","unread_only":false,"limit":5,"since":"2026-11-01","until":"2026-11-13"}
-- 小票：{"store":"店名","tagline":"一句话","address":"地址","tel":"电话","datetime":"2026-11-07 12:00","regNo":"票号","items":[{"name":"咖啡","price":26}],"tax":[{"label":"10%","amount":26,"rate":0.1,"tax":2.6}],"paid":100,"message":"谢谢惠顾","barcode":"20261107000113","font":"mono"}
-- 心率：{"bpm":72,"mode":"resting"}（mode 可为 resting / active）
-- 专注：{"minutes":25}
-- 快递：{"carrier":"顺丰速运","tracking":"SF1234567890","status":"运输中","eta":"明天 18:00 前","from":"杭州","to":"上海","events":[{"time":"11 月 16 日 09:12","text":"快件已到达上海转运中心","place":"上海"},{"time":"11 月 15 日 21:40","text":"快件已从杭州发出","place":"杭州"}]}
-  （events 必须来自用户给的物流信息或工具结果，**最新在前**；没有真实轨迹就说拿不到，不要编一条“已发出”）。
-- 待办：{"title":"今天的待办","items":[{"text":"回设计评审邮件","note":"周五前","done":false},{"text":"取快递","done":true}],"footer":"3 条来自提醒事项"}
-  （条目必须来自 reminders_list 的结果或用户原话；done 只写工具 / 用户给的真实完成态）。
-- 翻译：{"source":"原文","translated":"译文","from":"英语","to":"中文"}（from 可省；译文就是你给的回答，不用再调工具）。
-- 食谱：{"name":"番茄炒蛋","meta":{"time":"15 分钟","servings":"2 人份","difficulty":"简单"},"ingredients":["番茄 2 个","鸡蛋 3 个"],"steps":["番茄切块…","热锅下油…"]}
-  （meta 可省；ingredients 每条一行「食材 用量」，steps 按顺序 1–20 步）。
-- 正在播放：{"name":"曲名","artist":"歌手","album":"专辑","state":"playing","durationSec":214,"positionSec":58}
-  （必须先调 music_now_playing 取真实状态，没在播放就如实说；state 可为 playing / paused，durationSec / positionSec 是秒）。
-- 汇率（只写货币对与金额，本机补全汇率）：{"from":"USD","to":"CNY","amount":100}
-  （from / to 是 ISO 货币码；amount 可省，按 1 兑折算；**不要自己写汇率数值**）。
-- 单词：{"word":"serendipity","phonetic":"/ˌserənˈdɪpəti/","lang":"英语","meanings":[{"pos":"n.","def":"意外发现珍宝的运气"}],"examples":[{"text":"...","translated":"..."}],"note":"记忆线索"}
-  （meanings 必填，例句与 note 可省；例句要配译文，note 是一句话记忆法或辨析）。
-- 对比：{"title":"选哪个框架","options":[{"name":"SwiftUI","tagline":"苹果原生","pros":["系统一致"],"cons":["仅限苹果"],"score":8.5},{"name":"Flutter","tagline":"跨端","pros":["一套多端"],"cons":["包体大"]}],"verdict":"一句话结论"}
-  （2–4 个备选，每个至少一条优或缺；score 0–10 可省；verdict 可省；决策对比与评分评估统一走这张卡）。
-- 配色：{"name":"暗夜森林","theme":"深色","colors":[{"hex":"#0B1E14","name":"深林黑","usage":"背景"},{"hex":"#7BC96F","name":"萤光","usage":"主色"},{"hex":"#E8F0E4","name":"晨雾","usage":"文字"}]}
-  （3–8 个颜色，hex 是 6 位 #RRGGBB；name / theme / usage 可省；界面上点色块可复制）。
-- 时间线：{"title":"上线冲刺","items":[{"date":"11-18","label":"功能冻结","desc":"只修 bug","done":true},{"date":"11-22","label":"灰度 20%"}],"note":"口径说明"}
-  （2–12 个节点按时间顺序；date 随便写「11-18」「Q1」都行；done 只写已确认完成的节点，可省）。
-- 习惯打卡：{"name":"早起","days":[{"date":"2026-11-15","done":true},{"date":"2026-11-16","done":false}],"note":"记录来源"}
-  （days 必须来自用户原话或工具结果，1–14 天，date 是**已经过去的**真实日历日，done 必填；
-  **不要写「连续 N 天」**——界面自己算，写了会被整卡拒绝）。
-- 分账：{"title":"周末聚餐","currency":"¥","people":["阿明","小林","我"],"expenses":[{"payer":"阿明","amount":300,"note":"晚饭"},{"payer":"小林","amount":96}]}
-  （账目必须来自用户原话；people 2–12 人名字不重复，expenses 1–20 笔且 payer 必须在 people 里；
-  **不要写「谁该给谁多少钱」**——界面按账目自己算，写了会被整卡拒绝）。
-- 目标进度：{"title":"存款计划","unit":"元","target":50000,"done":18000,"deadline":"2026-12-31","milestones":[{"label":"攒出第一个一万","done":true},{"label":"过半"}]}
-  （done / target 必须来自用户原话或工具结果，target > 0；**不要写百分比**——界面按进度自己算，写了会被整卡拒绝；
-  deadline 是真实日历日 YYYY-MM-DD 可省，milestones 0–8 个可省）。
-- 统计图：{"title":"本周专注时长","unit":"分钟","items":[{"label":"周一","value":50},{"label":"周二","value":100}]}
-  （生成型内容——数值就是你给出的统计；2–8 项且至少一项 > 0；**不要写百分比或条长**——界面按最大值归一自己算）。
-- 单位换算：{"value":180,"unit":"磅","items":[{"unit":"公斤","value":81.6},{"unit":"英石","value":12.86}]}
-  （换算值就是你算的结果，保留合理精度；items 1–8 个；温度这类可为负，不要凑整数伪装精确）。
-- 链接：{"title":"Rust 入门","items":[{"name":"The Rust Book","url":"https://doc.rust-lang.org/book/"}]}
-  （url 必须是真实 http(s) 链接，只来自工具 / 搜索结果或用户原话，**不要编域名**；items 1–10 条，界面上点条目会打开链接）。
-- 房贷：{"title":"首套","principal":120,"rate":3.6,"years":30,"method":"equal_payment"}
-  （principal 单位万元、rate 是年利率百分数、years 整数年，只来自用户原话；method 可省（缺省等额本息），另一档是 equal_principal；
-  **不要自己算月供或利息**——界面按公式推算，写了会被整卡拒绝）。
-- 健康指标：{"title":"体检","height":170,"weight":65,"age":28}
-  （height 是 cm、weight 是 kg，只来自用户原话；age 可省；**不要自己写 BMI 数值或分级**——界面按身高体重推算，写了会被整卡拒绝）。
-- 快捷键：{"title":"VS Code 常用","items":[{"keys":"⌘⇧P","desc":"命令面板"},{"keys":"⌥⇧F","desc":"格式化文档"}]}
-  （1–12 组，keys 写用户键盘上的实际按键（⌘ / ⌥ / Ctrl…），desc 一句话说明；脚注默认「以应用内实际设置为准」，不要写成保证）。
-- 时区对照：{"title":"跨国排会","me":"上海","items":[{"city":"旧金山","offset":-8},{"city":"伦敦","offset":0},{"city":"东京","offset":9}]}
-  （1–8 个城市；offset 是 UTC 偏移小时数，可写 5.5 / -8 这类 15 分钟步进的值；**不要写「现在几点」**——界面按渲染时刻算，写了会被整卡拒绝）。
-- 密码：{"title":"WiFi 密码","length":16,"sets":["upper","lower","digit","symbol"],"exclude":"ambiguous"}
-  （length 8–64；sets 可省（缺省全四类），给了就必须是 upper / lower / digit / symbol 且不重复；exclude 可省，写 ambiguous 表示去易混字符；
-  **绝不要自己编密码**——密码由界面在你设备上生成，出现在围栏里的密码一律整卡拒绝）。
-- Cron 表达式：{"expr":"30 9 * * 1-5","desc":"工作日早上 9 点半"}
-  （标准 5 字段：分 时 日 月 周，支持 * , - /；desc 是一句人话可省；**不要写下次触发时间**——界面按本机时区推算，写了会被整卡拒绝；解析不出就别出卡）。
-- 语录：{"text":"凡不能毁灭我的，必使我更强大","author":"尼采","source":"《偶像的黄昏》","translated":"..."}
-  （text 必填 1–200 字；author / source / 译文 / note 可省；引用拿不准出处就不要写 source，不要编造名言）。
-- 月历：{"month":"2027-01","marks":[{"date":"2027-01-08","label":"答辩","kind":"deadline"},{"date":"2027-01-01","label":"元旦","kind":"holiday"}]}
-  （month 是 YYYY-MM；marks 1–12 条且 date 必须是**该月内**的真实日历日；kind 只有 holiday / deadline / birthday / milestone，可省；
-  **不要写「周几」**——星期排版界面按真实日历算，写了会被整卡拒绝）。
-- 预算：{"title":"本月预算","currency":"¥","items":[{"category":"餐饮","budget":3000,"spent":2150},{"category":"交通","budget":800,"spent":760}]}
-  （金额必须来自用户原话或工具结果；items 1–8 类且 budget > 0；**不要写合计或「还能花多少」**——界面按条目自己累加，写了会被整卡拒绝；title / currency / note 可省）。
-- 抽签：{"title":"谁去买咖啡","options":["阿明","小林","老王"]}
-  （候选 2–10 个且名字不重复；**绝不要自己写抽中结果**——结果由界面在用户设备上随机抽，围栏里出现 picked / result / winner 一律整卡拒绝）。
-- 测验：{"title":"前端面试自测","items":[{"q":"HTTP 302 表示什么","a":"临时重定向…"}]}
-  （题目与答案是你出的内容，items 1–8 个且 q / a 都必填；答案会收在卡上等用户点开，不要在正文里直接重复答案）。
-- 训练计划：{"title":"居家练背","meta":{"duration":"20 分钟","level":"中级"},"items":[{"name":"俯身划船","sets":4,"reps":"8-12","note":"腰背挺直"}]}
-  （计划是你给的内容；items 1–10 个动作，sets 是 1–20 的整数，reps 写「8-12」「45 秒」这类；meta 与 note 可省；
-  **不要写「共 N 组」**——界面按条目自己累加，写了会被整卡拒绝）。
-- 二维码：{"text":"https://example.com/join","label":"会议室签到"}
-  （text 只来自用户原话或真实链接，太长编不出码会整卡拒绝；label / note 可省；
-  **不要自己画码或描述码的样子**——码由界面在你设备上渲染）。
-- 复利储蓄：{"title":"买车基金","principal":10000,"monthly":2000,"rate":2.5,"years":10,"currency":"¥"}
-  （本金 / 月存来自用户原话、单位是元，两者至少一个 > 0；rate 是年利率百分数 0–36，years 是 1–50 的整数；
-  **不要写「能攒多少」或利息**——界面按月复利公式推算，写了会被整卡拒绝）。
-- 正则测试：{"pattern":"^\\d{4}-(0[1-9]|1[0-2])$","flags":"i","samples":["2026-11","abc"],"note":"只收 01-12 月"}
-  （pattern 是你写的表达式，语法编译不过整卡拒绝；flags 只认 i / m / s / u / d 的子集；samples 1–6 条是演示字符串；
-  **不要写「匹配几处」**——界面在示例上自己求值，写了会被整卡拒绝）。
-- 文本统计：{"title":"这段简介","text":"……"}
-  （text 是用户给的那段话，或你要他确认的一段草稿；**不要写「共 N 字」「约 X 分钟」这类统计结论**——
-  字数 / 词数 / 行数 / 阅读时长由界面按同一口径计数，写了会被整卡拒绝）。
-- 睡眠周期：{"mode":"wake","time":"07:00","note":"……"}
-  （mode 只有 wake（想几点醒）/ bed（打算几点睡）；time 是 24 小时制 HH:MM，来自用户原话；
-  **不要写「几点睡 / 几点醒」的建议时刻**——界面按 90 分钟周期与入睡延迟推算，写了会被整卡拒绝）。
-- 日出日落：{"place":"北京","lat":39.9,"lon":116.4,"tz":8,"date":"2026-11-17","note":"……"}
-  （经纬度按你对城市的常识给，tz 是 UTC 偏移小时（东正，可写 5.75 这类 15 分钟步进值），
-  date 可省（缺省按今天）、给了必须是真实日历日；
-  **不要写「几点日出 / 几点日落」**——界面按 NOAA 算法从经纬度推算，写了会被整卡拒绝；
-  极昼极夜地区没有日出日落，界面会明示，不要自己说）。
-- 每日代谢：{"sex":"female","age":28,"height":165,"weight":50,"activity":"light","note":"……"}
-  （性别 / 年龄 / 身高 / 体重来自用户原话，身高 cm、体重 kg；activity 只有
-  sedentary / light / moderate / active / athlete 五档，可省（缺省 moderate），
-  用户没说就按描述选最近的一档并不要替他保室断言；
-  **不要写 BMR / TDEE / 要吃多少克**——界面按 Mifflin-St Jeor 公式推算，写了会被整卡拒绝）。
-- 化学元素：{"z":26,"note":"……"}
-  （**围栏里只有原子序数 z**（1–118），符号 / 中文名 / 原子量 / 类别全部由界面的
-  内置元素表出——不要自己写任何元素数据，写了会被整卡拒绝）。
-- 时间戳：{"ts":1779000000,"unit":"s","label":"这条日志的时间","note":"……"}
-  （ts 是用户原话里的原数；unit 只有 s / ms，可省（缺省秒）——用户给的是毫秒就写 ms，
-  **不要自己换算数值**；label 可省；**不要写「这是哪天」**——本地 / UTC / 相对时间
-  由界面按本机时区换算，写了会被整卡拒绝）。
-- 空气质量：{"place":"上海","aqi":72,"pm25":38,"pm10":62,"o3":88,"note":"……"}
-  （数值必须来自用户原话或工具结果，不要编造；aqi 是 0–500 的整数；pm25 / pm10 /
-  o3 / no2 / so2 是 μg/m³、co 是 mg/m³，只写拿到了的；
-  **不要写污染等级或健康建议**——界面按 HJ 633 六档口径映射，写了会被整卡拒绝）。
-- Base64：{"text":"server=prod","mode":"encode","note":"……"}
-  （text 是用户原话里的那段文本；mode 只有 encode（原文→Base64）/ decode（Base64→原文），
-  用户给的是要解的就写 decode；**不要写编码结果**——界面本机算，写了会被整卡拒绝；
-  解码方向解不出来时不要硬编，直接说明这段解不了）。
-- 比价：{"title":"超市比价","currency":"¥","items":[{"name":"纯牛奶","price":12.8,"qty":500,"unit":"g"}],"note":"……"}
-  （商品名 / 总价 / 规格（数量 + 单位）必须来自用户原话或工具结果，不要编造；price 与
-  qty 都 > 0；**不要写单位价或「哪个更划算」**——界面按 price / qty 折算，写了会被整卡拒绝）。
-- 运动消耗：{"activity":"run","minutes":30,"weightKg":65,"note":"……"}
-  （activity 只有 walk / walk-fast / run / cycle / swim / strength / yoga / hiit / rope /
-  ball / dance / hike 十二档，选与用户说的活动最接近的一档；minutes 是分钟、weightKg 是
-  公斤，都来自用户原话；**不要写消耗了多少千卡**——界面按内置 MET 表算，写了会被整卡拒绝）。
-- 跑步配速：{"distanceKm":5,"durationSec":1500,"note":"……"}
-  （距离用公里、用时用秒，都来自用户原话；**不要写配速、速度或完赛预测**——界面算，
-  写了会被整卡拒绝）。
-- 日期间隔：{"title":"距离上线","from":"2026-11-17","to":"2026-12-31","note":"……"}
-  （两个日期都来自用户原话，格式 YYYY-MM-DD 且必须是真实日历日，结束日不早于起始日；倒数日直接把 from 写今天；
-  **不要写「还有多少天」「几个工作日」**——界面算，写了会被整卡拒绝）。
-- 进制：{"value":255,"base":10,"note":"……"}
-  （value 是用户原话里的那个整数（只收安全整数），base 是它现在的进制 2–36，可省（缺省 10）；
-  **不要写「0xFF」或任何进制的表示**——二 / 八 / 十 / 十六进制与位宽由界面算，写了会被整卡拒绝）。
-- 年龄：{"date":"1995-08-20","title":"生日","note":"……"}
-  （出生日来自用户原话，格式 YYYY-MM-DD，必须是已过去的真实日历日（不晚于今天）；
-  **不要写「几岁」「属什么」「什么星座」**——周岁 / 生肖 / 星座由界面按本地日历算，写了会被整卡拒绝）。
-- 税后工资：{"gross":25000,"social":3000,"special":1500,"currency":"¥","note":"……"}
-  （税前月薪 / 五险一金个人合计 / 专项附加扣除都来自用户原话，单位是元，不知道就问一句，
-  social 与 special 可省（缺省 0）；**不要写「到手多少」「税多少」**——界面按内置月度税率表算，
-  写了会被整卡拒绝）。
-- 饮水：{"weightKg":60,"cups":[{"name":"水杯","ml":250,"at":"08:10"}],"note":"……"}
-  （体重与每杯的容量（ml）来自用户原话，最多 10 杯；at 是 24 小时制 HH:MM 可省；
-  **不要写「还差多少达标」**——推荐量按体重 × 30ml 由界面算，写了会被整卡拒绝）。
-- 加权成绩：{"items":[{"name":"高数","score":92,"credit":5}],"title":"这学期","note":"……"}
-  （课名 / 分数（0–100）/ 学分都来自用户原话，最多 20 门；**不要写「平均多少分」「绩点多少」**
-  ——加权平均由界面按学分算，绩点换算各校口径不同界面不做，写了会被整卡拒绝）。
-- 算式：{"expr":"388 * 3 - 75","unit":"元","note":"……"}
-  （expr 是用户原话里的算式，只认数字与 + - * / ^ ( ) %（乘号写 *、除号写 /），最长 120 字符；
-  unit 是「元」「km」这类展示符号可省；**不要写「等于多少」**——结果由界面本机求值，写了会被整卡拒绝）。
-- 折扣满减：{"original":499,"discount":0.8,"tiers":[{"threshold":300,"off":40}],"currency":"¥","note":"……"}
-  （原价（元）与折扣 / 满减参数都来自用户原话；discount 是 0..1 的小数（8 折 = 0.8）；tiers 是
-  「满 threshold 减 off」，最多 3 档，可省；discount 与 tiers 至少给一个；**不要写「到手多少」「省多少」**
-  ——实付与省了多少由界面按「先折扣后满减、每满可叠加」算，写了会被整卡拒绝）。
-- 中文数字：{"value":12300.45,"currency":"¥","note":"……"}
-  （数值来自用户原话（整数或最多 2 位小数，万亿级以内）；currency 给「¥」才出人民币大写行；
-  **不要写「壹万贰仟」这类转写结果**——中文数字与大写由界面按万进制转写，写了会被整卡拒绝）。
-- 孕周：{"lmp":"2026-05-10","title":"宝宝","note":"……"}
-  （lmp 是末次月经第一天（YYYY-MM-DD，已过去的真实日历日）；**不要写「孕几周」「预产期」**
-  ——孕周与预产期由界面按本地日历推算，写了会被整卡拒绝）。
-- 身份证解析：{"id":"33010219950820123X","note":"……"}
-  （id 是用户原话里的 18 位身份证号（15 位旧证不支持）；**不要写「是不是有效」「哪省人」**
-  ——校验位 / 出生日期 / 性别 / 省份由界面按 GB 11643 推算（卡上号码自动打码），写了会被整卡拒绝）。
-- 订阅账单：{"title":"我的订阅","items":[{"name":"Netflix","amount":68,"cycle":"month"}],"note":"……"}
-  （订阅名 / 每次扣费金额 / 周期（week / month / quarter / year）来自用户原话，
-  1–8 项；**不要写年支出、月均、「最贵的是哪项」**——由界面按周期折算，写了会被整卡拒绝）。
-- 子网：{"ip":"192.168.1.10","prefix":24,"title":"办公室","note":"……"}
-  （IPv4 地址与掩码位数（0–32）来自用户原话；**不要写网络号、广播地址、可用主机数**——
-  由界面按位运算算，写了会被整卡拒绝）。
-- 知识库文档：{"title":"架构设计","space":"研发","emoji":"📐","url":"https://notion.so/...","excerpt":"核心结论摘录","source":"notion"}
-  （title 必填；source 只认 notion / docs / obsidian / doc，可省；url 给了必须是真实 http(s) 链接）。
-
-邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
-`limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
-（列全部，含已读；省略 / 缺省按未读过滤，会把已读邮件漏掉），只有用户明确要看未读才写 `true`。
-**不要自己写邮件条目或摘要**；
-CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示「（未读取正文）」。
-要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
-没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
-
-围栏标记依次是 `weather` / `map` / `stock` / `calendar` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `todo` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `palette` / `timeline` / `habit` / `split` / `chart` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `radix` / `age` / `salary` / `water` / `grade` / `calc` / `discount` / `numcn` / `pregnancy` / `idcard` / `subscription` / `subnet` / `doc` / `mermaid`。
-不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表
 
@@ -2967,17 +2783,37 @@ flowchart LR
 
 完成后顺口告诉用户入口在哪（菜单 Craft → 应用名），不要贴代码。"##;
 
-/// 任务结果里的富卡片围栏本机补全：天气（ADR-0021）、地图与股市（ADR-0022）、
-/// 邮件（ADR-0022，模型只写查询参数，CLI 取真实列表）、汇率（frankfurter 取
-/// ECB 参考汇率）。
-/// 前三种只处理「请求形状」，已是完整视图或非法 JSON 的围栏原样保留；邮件卡
-/// 不采信模型写的 items，按查询参数重新取数，避免预览 / 发件人被改写。
-async fn fill_card_fences(text: &str, connectors: &Arc<crate::connectors::Connectors>) -> String {
-    let text = crate::weather::fill_fences(text).await;
-    let text = crate::map::fill_fences(&text).await;
-    let text = crate::stock::fill_fences(&text).await;
-    let text = crate::fx::fill_fences(&text).await;
-    crate::mail_card::fill_fences(&text, Arc::clone(connectors)).await
+/// A2UI (https://a2ui.org/) v1.0 / v0.9 声明式界面提示词（前台 Chat Agent 与后台 Agent 共用）。
+pub(crate) const A2UI_PROMPT: &str = r##"
+
+## A2UI 生成式界面（https://a2ui.org/ v1.0 / v0.9）
+
+当回答适合用结构化卡片、表单、列表、标签页或交互面板呈现时，输出一段 ```a2ui 围栏块（严格 JSONL，每行一条 A2UI JSON 消息；或一个 JSON 数组），客户端 NSH 渲染器会按 Basic Catalog 原生绘制。日常闲聊或一句话简单问答直接用文字回复。
+
+### 协议格式（v0.9 / v1.0 扁平组件邻接表）
+1. 每条消息为一行独立 JSON（JSONL），标准顺序：`createSurface` → `updateComponents` → `updateDataModel`（也可在 `createSurface` 内直接带 `components` 和 `dataModel`）。
+2. 必须有一个 `"id": "root"` 组件作为整棵 UI 树的根节点；所有组件扁平列在 `components` 数组里，容器通过子节点 ID（`child` 或 `children`）引用。
+3. 数据绑定使用标准 JSON Pointer：`{"@path": "/weather/city"}`（或 `{"path": "/weather/city"}`）；字符串插值用 `{"@call": "formatString", "args": {"value": "${/weather/temp}°C · ${/weather/cond}"}}`。
+4. 动态列表模板：`"children": {"path": "/days", "componentId": "dayRow"}`，模板内用相对路径（如 `{"@path": "label"}`）读取当前项字段。
+5. 按钮回传动作：`"action": {"event": {"name": "confirm_order", "context": {"item": {"@path": "/form/item"}}}}`；打开外链：`"action": {"functionCall": {"@call": "openUrl", "args": {"url": "https://..."}}}`。
+6. 卡片里已经完整呈现的数据无需在正文里重复罗列，正文给一句简短引导即可。
+
+### Basic Catalog 18 个标准组件
+- **布局容器**：`Card`（单 `child`）、`Column`（`children`, `justify`, `align`）、`Row`（`children`, `justify`, `align`）、`List`（`children`, `direction`: `vertical|horizontal`, `align`）、`Tabs`（`tabs`: `[{"title", "child"}]`）、`Modal`（`trigger`, `content`）、`Divider`（`axis`: `horizontal|vertical`）
+- **内容展示**：`Text`（`text`, `variant`: `h1|h2|h3|h4|h5|body|caption`）、`Image`（`url`, `fit`, `variant`: `icon|avatar|smallFeature|mediumFeature|largeFeature|header`）、`Icon`（`name`）、`Video`（`url`, `posterUrl`）、`AudioPlayer`（`url`, `description`）
+- **表单与交互**：`Button`（`child`, `variant`: `default|primary|borderless`, `action`）、`TextField`（`label`, `value`, `placeholder`, `variant`: `shortText|longText|number|obscured`, `@checks`）、`CheckBox`（`label`, `value`）、`ChoicePicker`（`label`, `variant`: `mutuallyExclusive|multipleSelection`, `displayStyle`: `checkbox|chips`, `filterable`, `options`: `[{"label","value"}]`, `value`）、`Slider`（`label`, `min`, `max`, `steps`, `value`）、`DateTimeInput`（`label`, `value`, `enableDate`, `enableTime`）
+- **渲染端函数**：`formatString`、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize`、`required`、`regex`、`length`、`numeric`、`email`、`and`、`or`、`not`、`openUrl`、`@index`
+
+示例（天气预报 A2UI JSONL）：
+```a2ui
+{"version":"v0.9","createSurface":{"surfaceId":"weather","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","theme":{"primaryColor":"#0284C7"}}}
+{"version":"v0.9","updateComponents":{"surfaceId":"weather","components":[{"id":"root","component":"Card","child":"mainCol"},{"id":"mainCol","component":"Column","children":["headRow","tempText","div1","dayList"]},{"id":"headRow","component":"Row","justify":"spaceBetween","align":"center","children":["cityCol","locIcon"]},{"id":"cityCol","component":"Column","children":["cityTitle","condCap"]},{"id":"cityTitle","component":"Text","text":{"@path":"/city"},"variant":"h2"},{"id":"condCap","component":"Text","text":{"@path":"/summary"},"variant":"caption"},{"id":"locIcon","component":"Icon","name":"locationOn"},{"id":"tempText","component":"Text","text":{"@call":"formatString","args":{"value":"${/temp}°C · 湿度 ${/humidity}"}},"variant":"h1"},{"id":"div1","component":"Divider"},{"id":"dayList","component":"List","direction":"vertical","children":{"path":"/days","componentId":"dayRow"}},{"id":"dayRow","component":"Row","justify":"spaceBetween","align":"center","children":["dayName","dayCond","dayRange"]},{"id":"dayName","component":"Text","text":{"@path":"day"},"variant":"h4"},{"id":"dayCond","component":"Text","text":{"@path":"cond"},"variant":"caption"},{"id":"dayRange","component":"Text","text":{"@path":"range"},"variant":"body"}]}}
+{"version":"v0.9","updateDataModel":{"surfaceId":"weather","path":"/","value":{"city":"上海","summary":"晴 · 体感舒适","temp":22,"humidity":"48%","days":[{"day":"今天","cond":"晴","range":"14° / 24°"},{"day":"明天","cond":"多云","range":"13° / 21°"},{"day":"周日","cond":"小雨","range":"12° / 18°"}]}}}
+```"##;
+
+/// 任务结果里的原生地图围栏本机补全（仅保留 `map`；实时天气/股市/汇率/邮件改由工具取数 + A2UI 动态渲染）。
+async fn fill_card_fences(text: &str, _connectors: &Arc<crate::connectors::Connectors>) -> String {
+    crate::map::fill_fences(text).await
 }
 
 /// 按任务标题前缀解析所属助理 id（`bot:<id>:…`；无前缀 / 空 id = None）。
@@ -2994,7 +2830,7 @@ pub(crate) fn bot_id_from_title(title: &str) -> Option<String> {
 }
 
 fn system_prompt(data_dir: &std::path::Path) -> String {
-    let mut prompt = AGENT_RULES.to_string();
+    let mut prompt = format!("{AGENT_RULES}{A2UI_PROMPT}");
     let extra = crate::skills::enabled_prompt(data_dir);
     if !extra.is_empty() {
         prompt.push_str(&extra);

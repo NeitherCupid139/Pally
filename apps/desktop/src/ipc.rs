@@ -82,6 +82,7 @@ pub struct ChatStreamStartReceipt {
 }
 
 impl ChatStreamStartReceipt {
+    #[allow(dead_code)]
     pub fn parse(value: &serde_json::Value) -> Result<Self, String> {
         let id = |key: &str| -> Result<String, String> {
             let value = value[key]

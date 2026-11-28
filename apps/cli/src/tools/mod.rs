@@ -31,6 +31,7 @@ pub mod calendar;
 pub mod chat_control;
 pub mod craft;
 pub mod health;
+pub mod live_data;
 pub mod location;
 pub mod mail;
 pub mod meme;
@@ -181,7 +182,7 @@ impl Registry {
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             // 当前定位（ADR-0043）：坐标由宿主原生取、经原生专用端点回传，
             // 本机只读事实——与 connector.read 同级（对外披露面见 PERMISSIONS.md）。
-            "location_current" => Risk::R1,
+            "location_current" | "weather_get" | "stock_quote" | "fx_rate" => Risk::R1,
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "memory_save" | "memory_search" | "memory_delete" => Risk::R1, // 本库长期记忆读写：与 BASE_RULES memory.* 同级
             "project_note" => Risk::R1, // 本库项目共享上下文写：与 BASE_RULES project.write 同级
@@ -845,7 +846,8 @@ fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
         "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read" | "mood_check"
         | "heart_rate_check" | "sleep_check" | "spend_summary" | "memory_search"
         | "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
-        | "calendar_today" | "location_current" | "webfetch" | "meme_lookup" | "skill_read" => {
+        | "calendar_today" | "location_current" | "weather_get" | "stock_quote" | "fx_rate"
+        | "webfetch" | "meme_lookup" | "skill_read" => {
             ActionType::ReadOnly
         }
         // memory_save installs a guarded local compensation before returning success.
@@ -872,7 +874,9 @@ pub fn tool_action(tool: &str) -> String {
         // 工具名判级，BASE_RULES 不认识 → 兜底 R1 且不在白名单 → 每次读信都
         // 弹审批（2026-11-12 Nova 批准风暴实证）。
         "mail_list" | "mail_read" | "photos_recent" | "music_now_playing" | "notes_list"
-        | "reminders_list" | "calendar_today" => "connector.read",
+        | "reminders_list" | "calendar_today" | "weather_get" | "stock_quote" | "fx_rate" => {
+            "connector.read"
+        }
         // 邮件发信：对外通信，R2 逐次确认（BASE_RULES `mail.send` 槽位）。
         "mail_send" => "mail.send",
         "mood_check" | "heart_rate_check" | "sleep_check" => "connector.read",

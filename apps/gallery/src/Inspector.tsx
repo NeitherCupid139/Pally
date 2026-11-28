@@ -10,7 +10,9 @@ import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { StyledButton } from "../../../shared/components/src/kit/kit";
 import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
 import { ColorSwatch } from "../../../shared/components/src/kit/kit-colors";
-import { navItemOf, type Preview } from "./nav";
+import { navItemOf, navSectionOf, type Preview } from "./nav";
+import { CARD_GRID_CELL } from "../../../shared/components/src/kit/kit-grid-card";
+import { cardGridSize } from "./card-size";
 
 export interface InspectorProps {
 	/** 当前正在查看的组件 id。 */
@@ -34,6 +36,7 @@ const BG_PALETTE = ["#ffffff", "#f5f5f5", "#171717", "#0d99ff", "#7c3aed"];
 export function Inspector(props: InspectorProps) {
 	const id = () => props.activeId();
 	const item = () => navItemOf(id());
+	const gridSize = () => (navSectionOf(id()) === "cards" ? cardGridSize(id()) : null);
 	const copied = signal("");
 
 	const copyComponent = () => {
@@ -72,6 +75,29 @@ export function Inspector(props: InspectorProps) {
 						onPress={() => copyComponent()}
 					/>
 				</View>
+
+				{/* 网格尺寸：卡片页写明这张卡占多少格（网格卡跟随规格切换） */}
+				<If when={gridSize() !== null}>
+					<View style={{ gap: 4 }}>
+						<Text style={labelStyle}>网格尺寸</Text>
+						<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+							<Text
+								style={{
+									fontSize: 18,
+									lineHeight: 22,
+									fontWeight: "700",
+									color: color.foreground,
+									fontVariant: ["tabular-nums"],
+								}}
+							>
+								{`${gridSize()?.cols} × ${gridSize()?.rows}`}
+							</Text>
+							<Text style={{ fontSize: 11.5, color: color.mutedForeground, fontVariant: ["tabular-nums"] }}>
+								{`${(gridSize()?.cols ?? 0) * CARD_GRID_CELL} × ${(gridSize()?.rows ?? 0) * CARD_GRID_CELL} pt`}
+							</Text>
+						</View>
+					</View>
+				</If>
 
 				{/* 主题颜色：深浅色切换 */}
 				<View style={{ gap: 4 }}>

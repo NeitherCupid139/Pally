@@ -228,8 +228,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "stamp-stack", label: "StampStack", mono: true },
 			{ id: "kit-category-picker", label: "CategoryPicker", mono: true },
 			{ id: "choice-card", label: "ChoiceCard", mono: true },
-			{ id: "lanyard-badge", label: "LanyardBadge", mono: true },
-			{ id: "dissolve", label: "Dissolve", mono: true },
 		],
 	},
 	{
@@ -248,42 +246,23 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 
 	// =========================================================================
-	// =========================================================================
-	// 信息卡片（瘦身版：6 大纯白融合原语 + 独立拟物王牌卡 + 引导账号卡）
+	// 信息卡片（A2UI NSH 原生渲染 + 网格规范示例 + 引导账号卡）
 	// =========================================================================
 	{
-		title: "UI4A 纯白原语",
+		title: "A2UI (NSH)",
 		section: "cards",
-		icon: "sparkle",
+		icon: "sparkles",
 		items: [
-			{ id: "ui4a-studio", label: "UI4AStudio", mono: true },
-			{ id: "vault-card", label: "VaultCard", mono: true },
-			{ id: "metric-card", label: "MetricCard", mono: true },
-			{ id: "caffeine-card", label: "WaveCard", mono: true },
-			{ id: "fx-card", label: "SwapCard", mono: true },
-			{ id: "trip-card", label: "ScheduleCard", mono: true },
-			{ id: "record-card", label: "RecordCard", mono: true },
+			{ id: "a2ui-weather", label: "天气 · JSONL 列表", mono: false },
+			{ id: "a2ui-booking", label: "改签 · v1.0 双向表单", mono: false },
+			{ id: "a2ui-v08", label: "兼容 · v0.8 协议", mono: false },
 		],
 	},
 	{
-		title: "专属拟物卡",
+		title: "网格规范",
 		section: "cards",
-		icon: "heart",
-		items: [
-			{ id: "weather-card", label: "WeatherCard", mono: true },
-			{ id: "kit-map", label: "Map", mono: true },
-			{ id: "stock-card", label: "StockCard", mono: true },
-			{ id: "heart-rate-card", label: "HeartRateCard", mono: true },
-			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
-			{ id: "event-card", label: "EventCard", mono: true },
-			{ id: "boarding-pass", label: "BoardingPass", mono: true },
-			{ id: "japanese-receipt", label: "ViennaReceipt", mono: true },
-			{ id: "countdown-card", label: "DateCard", mono: true },
-			{ id: "kit-focus", label: "TimerCard", mono: true },
-			{ id: "snippet-card", label: "SnippetCard", mono: true },
-			{ id: "now-playing-card", label: "NowPlayingCard", mono: true },
-			{ id: "radio-widget", label: "RadioWidget", mono: true },
-		],
+		icon: "layout-dashboard",
+		items: [{ id: "grid-card", label: "网格卡 · Grid", mono: false }],
 	},
 	{
 		title: "引导与账号",

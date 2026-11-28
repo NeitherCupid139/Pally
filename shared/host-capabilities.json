@@ -1,4 +1,5 @@
 {
+  "application": true,
   "clipboard": true,
   "speech": true,
   "network": {

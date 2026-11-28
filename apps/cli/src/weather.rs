@@ -750,7 +750,7 @@ fn build_view(place: &str, raw: &Value, requested_days: i64) -> Value {
 }
 
 /// 城市 → 完整 7 天视图。先查本机城市表；未命中再走在线地理编码，仍查不到如实报错。
-async fn fetch_view(city: &str, requested_days: i64) -> Result<Value> {
+pub async fn fetch_view(city: &str, requested_days: i64) -> Result<Value> {
     let city = city.trim();
     if city.is_empty() {
         return Err(Error::tool("weather", "缺少城市名"));

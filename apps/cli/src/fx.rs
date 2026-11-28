@@ -104,6 +104,17 @@ fn fence_body(v: &Value) -> String {
     )
 }
 
+/// 按货币对与金额拉取实时参考汇率（供 `fx_rate` 工具给 A2UI 渲染）。
+pub async fn fetch_rate(from: &str, to: &str, amount: f64) -> crate::error::Result<Value> {
+    let client = http_client()
+        .ok_or_else(|| crate::error::Error::tool("fx_rate", "HTTP 客户端初始化失败"))?;
+    let req = request_of(&json!({ "from": from, "to": to, "amount": amount }))
+        .ok_or_else(|| crate::error::Error::tool("fx_rate", "货币代码或金额不合法（需 3 位 ISO 代码）"))?;
+    build_view(&client, &req)
+        .await
+        .ok_or_else(|| crate::error::Error::tool("fx_rate", format!("暂时取不到 {from}/{to} 汇率")))
+}
+
 pub async fn fill_fences(text: &str) -> String {
     const MARKER: &str = "```fx";
     let mut out = String::with_capacity(text.len());

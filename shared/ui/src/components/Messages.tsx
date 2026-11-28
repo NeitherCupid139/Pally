@@ -16,7 +16,7 @@ import { t } from "../i18n"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { approvalIntent } from "./trace-rows"
 import { answerAsk, approvalDecision, bridgeReady, decideApproval, liveApprovals, liveAsks, liveTasks, openExternal, type LiveAsk, type LiveApproval } from "../bridge"
-import { UI4ASurface, extractUI4ABlocks, type UI4AActionContract } from "../ui4a"
+import { A2UISurface, extractA2UIBlocks, type A2UIUserAction } from "../a2ui"
 import { KitPopover, T, TShadow } from "../../../components/src/kit/kit"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import { Markdown } from "../../../components/src/kit/kit-markdown"
@@ -2380,9 +2380,9 @@ function BotView(props: {
             >
               {() => {
                 const raw = props.m().text
-                const segs = extractUI4ABlocks(raw)
-                const hasUI4A = segs.some((s) => s.kind === "ui4a")
-                if (!hasUI4A) {
+                const segs = extractA2UIBlocks(raw)
+                const hasA2UI = segs.some((s) => s.kind === "a2ui")
+                if (!hasA2UI) {
                   return (
                     <Markdown
                       markdown={raw}
@@ -2395,9 +2395,9 @@ function BotView(props: {
                     />
                   )
                 }
-                const handleUI4AAction = (contract: UI4AActionContract) => {
-                  if (contract.execution !== "agent") return
-                  const summary = contract.userMessage || `[UI4A:${contract.name}] ${JSON.stringify(contract.state)}`
+                const handleA2UIAction = (act: A2UIUserAction) => {
+                  const ctxStr = Object.keys(act.context).length > 0 ? ` ${JSON.stringify(act.context)}` : ""
+                  const summary = `[A2UI userAction:${act.name}]${ctxStr}`
                   if (props.a.retry) props.a.retry(props.bot().id, summary)
                   else props.a.compose?.(summary)
                 }
@@ -2415,11 +2415,11 @@ function BotView(props: {
                           style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
                         />
                       ) : (
-                        <UI4ASurface
+                        <A2UISurface
                           surfaceId={`${props.m().id}:${seg.blockIndex}`}
-                          code={seg.code}
+                          payload={seg.payload}
                           streaming={!seg.closed}
-                          onAction={handleUI4AAction}
+                          onAction={handleA2UIAction}
                         />
                       ),
                     )}

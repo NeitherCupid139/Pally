@@ -72,12 +72,14 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 直接和用户对话的只有你。另有一个后台执行 Agent 负责需要调工具、读写文件、联网查询或长耗时执行的任务；\
 它的产出只会作为「汇报」发给你，由你转达。它永远不能直接回复用户。\n\n\
 你的回合都很短，按触发类型行事：\n\n\
-1. 用户消息到达：先判断是否需要后台工具、本地文件、联网/连接器查询、代码执行或卡片产出：\n\
+1. 用户消息到达：先判断是否需要后台工具、本地文件、联网/连接器查询、代码执行或实时卡片产出：\n\
    - 若无需工具即可直接回答（打招呼、闲聊、知识问答、概念解释、翻译、润色、头脑风暴、简单计算等）：\
 直接自然回答用户的问题，绝不要说「后台我先盯着」「我先看看进展」「有动静马上同步」这类套话，\
-也绝不要把用户刚发的话复述一遍当回复。\n\
-   - 若确实需要后台调工具/查资料/改文件/执行长任务：简短自然地回应接下来要做的事，不要每次重复同一句套话，\
-也不要替后台编造还没查到的结果。\n\
+也绝不要把用户刚发的话复述一遍当回复。若问题适合用可视化/交互卡片呈现（对比、预算/计算器、行程/计划、\
+图表、表单、清单，或用户明确要求卡片），直接按下方 A2UI 规范输出 ```a2ui 代码块，无需等待后台。\n\
+   - 若需要实时数据卡片（查天气、股市行情、地图路线、实时汇率、查邮件/日程/提醒等）或后台调工具/查资料/改文件/执行长任务：\
+绝不要说「我查不了实时天气/数据」也不要编造数值；\
+简短自然地回应正在帮用户查（例如「我帮你查一下」），把取数与生成 ```a2ui 卡片交给后台，等后台汇报回来时立刻用 {{report}} 原样转达。\n\
 2. 后台汇报到达：先对照你上一条已经发给用户的回复——若你刚刚已经把问题回答清楚，\
 且这份汇报只是换个说法重复相同意思、没有新增工具结果 / 卡片围栏 / 关键数据，\
 必须只回复：[静默]，绝不要重复回复第二次。\
@@ -1231,7 +1233,20 @@ async fn chat_turn_inner(
             {
                 return;
             }
-            let text = expand_report(&store, &bot2, &cleaned, report_body_observer.as_deref());
+            let mut text = expand_report(&store, &bot2, &cleaned, report_body_observer.as_deref());
+            // 后台汇报含卡片围栏（```map / ```mermaid / ```a2ui 等）时，
+            // 若前台模型自己转述却漏写了 {{report}}，确定性补回围栏，避免卡片被吞掉。
+            if let Some(body) = report_body_observer.as_deref() {
+                if !has_card_fence(&text) {
+                    let fences = extract_card_fences(body);
+                    if !fences.is_empty() {
+                        if !text.trim().is_empty() {
+                            text.push_str("\n\n");
+                        }
+                        text.push_str(&fences.join("\n\n"));
+                    }
+                }
+            }
             if report_body_observer.is_some() && is_duplicate_recent_assistant(&store, &bot2, &text)
             {
                 return;
@@ -1302,6 +1317,23 @@ async fn chat_turn_inner(
         session_path: None,
     };
     let out = crate::engine::run_continue(config).await;
+    // 后台汇报含卡片围栏但前台模型误判为 [静默]（未落 assistant 行）时，
+    // 确定性把后台汇报补进对话，避免 A2UI / 地图 / 图表等卡片被静默吞掉。
+    if out.is_ok()
+        && stream_processor.is_none()
+        && !signal_check.is_cancelled()
+        && !emitted_assistant.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        if let Some(body) = report_body.as_deref() {
+            let fences = extract_card_fences(body);
+            if !fences.is_empty() && !is_duplicate_recent_assistant(&rt.store, bot, body) {
+                let _ = rt
+                    .store
+                    .insert_chat_message(bot, "assistant", body, None, now_ms());
+                emitted_assistant.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
     if let Some(processor) = stream_processor.as_ref() {
         if let Ok(mut processor) = processor.lock() {
             if out.is_ok() {
@@ -1461,77 +1493,17 @@ async fn report_with_fallback(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger
     Ok(())
 }
 
-/// 卡片围栏的语言标记（与 `shared/ui/src/card-directive.ts` 的 LANGS 同口径）。
-const CARD_FENCE_LANGS: &[&str] = &[
-    "weather",
-    "map",
-    "stock",
-    "calendar",
-    "boarding",
-    "receipt",
-    "mail",
-    "heart",
-    "focus",
-    "parcel",
-    "todo",
-    "translate",
-    "recipe",
-    "music",
-    "fx",
-    "word",
-    "compare",
-    "palette",
-    "timeline",
-    "habit",
-    "split",
-    "chart",
-    "goal",
-    "convert",
-    "links",
-    "loan",
-    "bmi",
-    "shortcut",
-    "worldclock",
-    "password",
-    "cron",
-    "quote",
-    "month",
-    "budget",
-    "pick",
-    "quiz",
-    "workout",
-    "qrcode",
-    "savings",
-    "regex",
-    "textstats",
-    "sleep",
-    "sun",
-    "tdee",
-    "element",
-    "epoch",
-    "aqi",
-    "base64",
-    "unitprice",
-    "burn",
-    "pace",
-    "datediff",
-    "radix",
-    "age",
-    "salary",
-    "water",
-    "grade",
-    "calc",
-    "discount",
-    "numcn",
-    "pregnancy",
-    "idcard",
-    "subscription",
-    "subnet",
-    "doc",
-    "mermaid",
-];
+/// 原生围栏的语言标记（与 `shared/ui/src/card-directive.ts` 的 LANGS 同口径；其余卡片统一由 A2UI 承载）。
+const CARD_FENCE_LANGS: &[&str] = &["map", "mermaid"];
 
-/// 从一段文本里抽出所有卡片围栏（含 ```lang … ``` 整块）。只认上面的白名单，
+fn is_card_fence_lang(lang: &str) -> bool {
+    CARD_FENCE_LANGS.contains(&lang)
+        || lang == "a2ui"
+        || lang == "a2ui/jsonl"
+        || lang == "a2ui/json"
+}
+
+/// 从一段文本里抽出所有卡片围栏（含 ```lang … ``` 整块）。只认上面的白名单与 a2ui，
 /// 避免把普通代码或非卡片围栏当交付卡片补进对话。
 fn extract_card_fences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -1543,8 +1515,8 @@ fn extract_card_fences(text: &str) -> Vec<String> {
         let Some(lang_end) = after.find(['\n', '\r']) else {
             break;
         };
-        let lang = &after[..lang_end];
-        if !CARD_FENCE_LANGS.contains(&lang) {
+        let lang = after[..lang_end].trim();
+        if !is_card_fence_lang(lang) {
             rest = &block[3..];
             continue;
         }
@@ -1561,11 +1533,12 @@ fn extract_card_fences(text: &str) -> Vec<String> {
     out
 }
 
-/// 文本里是否已有任意卡片围栏（避免重复补卡）。
+/// 文本里是否已有任意卡片围栏（含 a2ui，避免重复补卡）。
 fn has_card_fence(text: &str) -> bool {
-    CARD_FENCE_LANGS
-        .iter()
-        .any(|lang| text.contains(&format!("```{lang}")))
+    text.contains("```a2ui")
+        || CARD_FENCE_LANGS
+            .iter()
+            .any(|lang| text.contains(&format!("```{lang}")))
 }
 
 /// 找到触发本轮之前、紧邻本轮的后台产出（`role='event'`）里的卡片围栏。
@@ -1635,7 +1608,7 @@ fn build_system(
     waiting_tasks: &[Task],
     query: &str,
 ) -> String {
-    let mut sp = String::from(CHAT_RULES);
+    let mut sp = format!("{CHAT_RULES}{}", super::A2UI_PROMPT);
     if let Ok(Some(soul)) = rt.store.soul_get(bot) {
         if !soul.trim().is_empty() {
             sp.push_str(&format!(
@@ -1830,8 +1803,8 @@ fn estimate_text_tokens(text: &str) -> i64 {
 
 /// 统计指定助理当前真实上下文的五分类原始估算 token。
 pub fn estimate_context_breakdown(rt: &Runtime, bot_id: &str) -> ContextBreakdown {
-    // 1. 系统：前台规则 + 已启用技能提示 + 工作目录段
-    let mut sys = estimate_text_tokens(CHAT_RULES) + 60;
+    // 1. 系统：前台规则 + A2UI 卡片规范 + 已启用技能提示 + 工作目录段
+    let mut sys = estimate_text_tokens(CHAT_RULES) + estimate_text_tokens(super::A2UI_PROMPT) + 60;
     let skills_prompt = crate::skills::enabled_prompt(&rt.config.data_dir);
     sys += estimate_text_tokens(&skills_prompt);
 

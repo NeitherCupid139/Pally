@@ -68,10 +68,14 @@ test("跨组直达：Spotlight 搜索面板搜到别的分类直达该组件", a
 
 test("卡片组件：右栏移动端 / 桌面端切换在位可切", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("label:分组 日程与效率");
-	await app.press("label:图层 TodoCard");
+	await app.press("label:标签 卡片");
+	await app.press("label:分组 网格规范");
+	await app.press("label:图层 网格卡 · Grid");
 	const texts = app.texts();
-	expect(texts).toContain("TodoCard");
+	expect(texts).toContain("网格卡 · Grid");
+	expect(texts).toContain("4×4");
+	expect(texts).toContain("8×6");
+	expect(texts).toContain("8×8");
 	expect(texts).toContain("移动端");
 	expect(texts).toContain("桌面端");
 	await app.press("label:移动端");
