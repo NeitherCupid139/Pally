@@ -90,8 +90,12 @@ import { RecipeCard } from "../../../shared/components/src/kit/kit-recipe";
 import { MusicCard } from "../../../shared/components/src/kit/kit-music";
 import { MermaidDiagram } from "../../../shared/components/src/kit/kit-diagram";
 import { type WidgetSize } from "../../../shared/components/src/kit/kit-widget";
+import { VaultCard } from "../../../shared/components/src/kit/kit-vault";
+import { MetricCard } from "../../../shared/components/src/kit/kit-metric";
+import { RecordCard } from "../../../shared/components/src/kit/kit-record";
+import { SwapCard } from "../../../shared/components/src/kit/kit-swap";
 import { CardSizes } from "./card-size";
-import { A2UIStudioDemo } from "./a2ui-studio";
+import { UI4AStudioDemo } from "./ui4a-studio";
 
 /** 同一条卡的多个设计档，每档同屏展示 small 与 medium。 */
 function Variants(props: { designs: { label: string; render: (size: WidgetSize) => JSX.Element }[] }) {
@@ -105,7 +109,189 @@ function Variants(props: { designs: { label: string; render: (size: WidgetSize) 
 }
 
 export const CARD_DEMOS: Record<string, () => JSX.Element> = {
-	"a2ui-playground": () => <A2UIStudioDemo />,
+	"ui4a-studio": () => <UI4AStudioDemo />,
+	"vault-card": () => (
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 纯白代码片段（code · 浅灰凹槽 + 轻量着色）",
+					render: (size) => (
+						<VaultCard
+							size={size}
+							variant="code"
+							title="debounce.ts"
+							badge="TypeScript"
+							content={`// 防抖封装\nexport function debounce(fn: () => void, ms = 300) {\n  let timer = 0;\n  return () => { clearTimeout(timer); timer = setTimeout(fn, ms); };\n}`}
+							note="浅灰内陷代码槽 + 一键复制，彻底告别突兀黑块"
+						/>
+					),
+				},
+				{
+					label: "派生 2 · Git Diff 审查（diff）",
+					render: (size) => (
+						<VaultCard
+							size={size}
+							variant="diff"
+							title="kit-navigation.tsx"
+							badge="diff"
+							lines={[
+								{ kind: "ctx", text: "const isControlled = props.active !== undefined;" },
+								{ kind: "del", text: "const internalActive = signal(0);" },
+								{ kind: "add", text: "const selection = createSelection({ items: tabItems, mode: 'single' });" },
+								{ kind: "add", text: "const roving = createRovingFocus({ items: tabItems, orientation: 'horizontal' });" },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 3 · 本机密码（secret · 同原语派生 PasswordCard）",
+					render: (size) => <PasswordCard size={size} title="WiFi 密码" length={16} exclude="ambiguous" />,
+				},
+				{
+					label: "派生 4 · 键值参数表（kv · 点选复制）",
+					render: (size) => (
+						<VaultCard
+							size={size}
+							variant="kv"
+							title="IPv4 子网 · 10.24.8.0/22"
+							badge="CIDR"
+							entries={[
+								{ key: "网络地址", value: "10.24.8.0", accent: "#2563EB" },
+								{ key: "广播地址", value: "10.24.11.255" },
+								{ key: "可用主机", value: "1,022 台", accent: "#16A34A" },
+								{ key: "子网掩码", value: "255.255.252.0" },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 5 · 二维码（qr）",
+					render: (size) => (
+						<VaultCard
+							size={size}
+							variant="qr"
+							title="连接 Pally 移动端"
+							badge="QR"
+							content="https://pally.ai/pair?code=849201"
+							caption="扫码自动填充本机配对码"
+						/>
+					),
+				},
+			]}
+		/>
+	),
+	"metric-card": () => (
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 纯白精密倒数时计（dial · 重做 DateCard）",
+					render: (size) => <CountdownCard size={size} title="2027 新年倒数" date="2027-01-01" tag="目标日" />,
+				},
+				{
+					label: "派生 2 · 纯白精密专注计时（timer · 重做 TimerCard）",
+					render: (size) => <MetricCard size={size} variant="timer" title="深度专注" subtitle="拖动刻度或按方向键调时长" minutes={25} />,
+				},
+				{
+					label: "派生 3 · 200° 弧形仪表盘（gauge）",
+					render: (size) => <BmiCard size={size} title="体检 BMI" height={170} weight={65} age={28} />,
+				},
+				{
+					label: "派生 4 · 360° 环形占比（ring）",
+					render: (size) => (
+						<MetricCard
+							size={size}
+							variant="ring"
+							title="11 月账单构成"
+							badgeText="结余 32%"
+							accent="#10B981"
+							valueText="¥9,210"
+							subtitle="本月总支出"
+							slices={[
+								{ label: "居住与水电", value: 4800, color: "#3B82F6", display: "¥4,800", sub: "52%" },
+								{ label: "餐饮日用", value: 2650, color: "#10B981", display: "¥2,650", sub: "29%" },
+								{ label: "交通出行", value: 1120, color: "#F59E0B", display: "¥1,120", sub: "12%" },
+							]}
+						/>
+					),
+				},
+			]}
+		/>
+	),
+	"record-card": () => (
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 纯白锯齿小票（receipt · 去黑框重做 ViennaReceipt）",
+					render: (size) => (
+						<RecordCard
+							size={size}
+							variant="receipt"
+							title="VIENNA COFFEE ROASTERS"
+							subtitle="NO.00419 · 2026-11-28 09:15"
+							status="已支付"
+							items={[
+								{ label: "Flat White ×2", value: "€8.40", sub: "燕麦奶 +€0.60" },
+								{ label: "Kouign-Amann ×1", value: "€4.20" },
+								{ label: "VAT (10%)", value: "€1.26" },
+							]}
+							details={[
+								{ label: "支付方式", value: "Apple Pay · •••• 4821" },
+								{ label: "费用分类", value: "差旅餐饮" },
+								{ label: "商户城市", value: "Vienna, AT" },
+							]}
+							totalLabel="TOTAL EUR"
+							totalValue="€13.86"
+							code="VCR-20261128-00419"
+						/>
+					),
+				},
+				{
+					label: "派生 2 · 纯白登机牌（pass）",
+					render: (size) => (
+						<RecordCard
+							size={size}
+							variant="pass"
+							title="NH 920 · 全日空"
+							subtitle="2026-12-03 · T2 航站楼"
+							accent="#2563EB"
+							status="准点"
+							fromCode="PVG"
+							fromLabel="上海浦东 13:25"
+							toCode="NRT"
+							toLabel="东京成田 17:15"
+							items={[
+								{ label: "登机口 / 舱位", value: "D74 · 商务舱", sub: "12:45 开始登机" },
+								{ label: "座位号", value: "04A · 靠窗" },
+								{ label: "托运行李", value: "2 件 · 32 kg" },
+							]}
+							code="NH920-PVGNRT-04A"
+						/>
+					),
+				},
+				{
+					label: "派生 3 · 氛围里程碑（spotlight）",
+					render: (size) => (
+						<RecordCard
+							size={size}
+							variant="spotlight"
+							title="Pally 2.0 发布"
+							subtitle="2026-12-15 10:00 · 剩余 17 天"
+							accent="#6366F1"
+							status="冲刺中"
+							plateTop="DEC"
+							plateMain="15"
+							progress={{ ratio: 0.78, label: "里程碑进度", value: "78%" }}
+							stats={[
+								{ label: "剩余阻塞", value: "2 项", accent: "#6366F1" },
+								{ label: "用例通过", value: "352 / 352" },
+								{ label: "负责人", value: "Core" },
+							]}
+						/>
+					),
+				},
+			]}
+		/>
+	),
 	"todo-card": () => (
 		<CardSizes
 			render={(size) => (

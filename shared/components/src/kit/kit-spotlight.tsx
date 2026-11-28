@@ -12,8 +12,10 @@ import {
 	WIDGET_PLATE_SHADOW,
 	isMediumWidget,
 	widgetAlpha,
+	widgetPalette,
 	widgetSurfaceStyle,
 	type WidgetSizeInput,
+	type WidgetSurface,
 } from "./kit-widget";
 
 export interface SpotlightStat {
@@ -43,6 +45,10 @@ export interface SpotlightCardProps {
 	aside?: () => JSX.Element;
 	/** 底部备注。 */
 	note?: string;
+	/** 卡面材质（light / dark / paper / tinted）。 */
+	surface?: WidgetSurface;
+	/** 视觉变体：calendar（跨界日历牌）/ hero（全幅氛围大字头图）/ badge（圆形勋章牌）。 */
+	variant?: "calendar" | "hero" | "badge";
 	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
 	width?: number;
@@ -54,18 +60,24 @@ const PLATE_SHADOW = WIDGET_PLATE_SHADOW;
 
 export function SpotlightCard(props: SpotlightCardProps) {
 	const medium = isMediumWidget(props.size);
-	const tintAlpha = () => (colorScheme() === "dark" ? 0.22 : 0.14);
-	const badgeAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.11);
-	const bannerH = medium ? 92 : 64;
+	const effectiveSurface: WidgetSurface = props.surface ?? "light";
+	const palette = () => widgetPalette(effectiveSurface, props.accent);
+	const variant = props.variant ?? "calendar";
+	const tintAlpha = () => (palette().isDark ? 0.28 : 0.16);
+	const badgeAlpha = () => (palette().isDark ? 0.24 : 0.12);
+	const bannerH = variant === "hero" ? (medium ? 112 : 84) : medium ? 92 : 64;
 
-	/** 氛围头图：极淡主题色渐变，底边平滑溶入 T.surface，消除硬切缝（同 EventCard） */
+	/** 氛围头图：主题色柔光渐变，底边平滑溶入卡面底色，消除硬切缝 */
 	const banner = (
 		<View
 			style={{
 				position: "relative",
 				height: bannerH,
-				backgroundColor: widgetAlpha(props.accent, tintAlpha()),
+				backgroundColor: widgetAlpha(props.accent, variant === "hero" ? tintAlpha() * 1.35 : tintAlpha()),
 				overflow: "hidden",
+				justifyContent: "flex-end",
+				paddingHorizontal: 18,
+				paddingBottom: 10,
 			}}
 			accessibilityElementsHidden
 		>
@@ -78,7 +90,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 					width: 132,
 					height: 132,
 					borderRadius: 66,
-					backgroundColor: widgetAlpha(props.accent, 0.16),
+					backgroundColor: widgetAlpha(props.accent, 0.2),
 				}}
 			/>
 			<View
@@ -90,9 +102,19 @@ export function SpotlightCard(props: SpotlightCardProps) {
 					height: 10,
 					borderRadius: 5,
 					backgroundColor: props.accent,
-					boxShadow: `0 0 0 8px ${widgetAlpha(props.accent, 0.18)}`,
+					boxShadow: `0 0 0 8px ${widgetAlpha(props.accent, 0.2)}`,
 				}}
 			/>
+			<If when={variant === "hero"}>
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, zIndex: 1 }}>
+					<Text style={{ ...WIDGET_NUM, fontSize: 30, lineHeight: 34, fontWeight: "700", color: props.accent }}>
+						{props.plateMain}
+					</Text>
+					<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: palette().muted }}>
+						{props.plateTop}
+					</Text>
+				</View>
+			</If>
 			<View
 				style={{
 					position: "absolute",
@@ -100,58 +122,61 @@ export function SpotlightCard(props: SpotlightCardProps) {
 					right: 0,
 					bottom: 0,
 					height: 28,
-					backgroundImage: `linear-gradient(to bottom, transparent, ${T.surface})`,
+					backgroundImage: `linear-gradient(to bottom, transparent, ${palette().bg})`,
 					pointerEvents: "none",
 				}}
 			/>
 		</View>
 	);
 
-	/** 跨界悬浮方牌（EventCard 同款 marginTop 负边距） */
-	const plate = (
-		<View
-			style={{
-				marginTop: medium ? -26 : -24,
-				width: medium ? 50 : 46,
-				height: medium ? 50 : 46,
-				borderRadius: 12,
-				backgroundColor: T.surface,
-				boxShadow: PLATE_SHADOW,
-				alignItems: "center",
-				justifyContent: "center",
-				flexShrink: 0,
-			}}
-		>
-			<Text style={{ fontSize: 10, lineHeight: 13, fontWeight: "600", color: props.accent }}>
-				{props.plateTop}
-			</Text>
-			<Text
+	/** 跨界悬浮牌（calendar 方牌 / badge 圆形勋章 / hero 隐藏） */
+	const plate =
+		variant === "hero" ? null : (
+			<View
 				style={{
-					...WIDGET_NUM,
-					fontSize: props.plateMain.length > 2 ? 15 : 20,
-					lineHeight: 23,
-					fontWeight: "600",
-					marginTop: -1,
-					color: T.foreground,
+					marginTop: medium ? -26 : -24,
+					width: medium ? 50 : 46,
+					height: medium ? 50 : 46,
+					borderRadius: variant === "badge" ? 25 : 12,
+					backgroundColor: palette().isDark ? "#1F1F26" : T.surface,
+					borderWidth: variant === "badge" ? 2 : 0,
+					borderColor: variant === "badge" ? props.accent : "transparent",
+					boxShadow: palette().isDark ? palette().cardShadow : PLATE_SHADOW,
+					alignItems: "center",
+					justifyContent: "center",
+					flexShrink: 0,
 				}}
 			>
-				{props.plateMain}
-			</Text>
-		</View>
-	);
+				<Text style={{ fontSize: 10, lineHeight: 13, fontWeight: "600", color: props.accent }}>
+					{props.plateTop}
+				</Text>
+				<Text
+					style={{
+						...WIDGET_NUM,
+						fontSize: props.plateMain.length > 2 ? 15 : 20,
+						lineHeight: 23,
+						fontWeight: "600",
+						marginTop: -1,
+						color: palette().fg,
+					}}
+				>
+					{props.plateMain}
+				</Text>
+			</View>
+		);
 
 	const progressBar = (
 		<If when={!!props.progress}>
 			<View style={{ gap: 5 }}>
 				<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-					<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, color: T.muted }}>
+					<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, color: palette().muted }}>
 						{props.progress?.label ?? ""}
 					</Text>
 					<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: props.accent }}>
 						{props.progress?.value ?? ""}
 					</Text>
 				</View>
-				<View style={{ height: 6, borderRadius: 999, backgroundColor: T.hoverTint, overflow: "hidden" }}>
+				<View style={{ height: 6, borderRadius: 999, backgroundColor: palette().hoverTint, overflow: "hidden" }}>
 					<View
 						style={{
 							height: 6,
@@ -169,7 +194,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 		<View style={{ flexDirection: "row", gap: 10 }}>
 			{props.stats.slice(0, 3).map((st) => (
 				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
+					<Text style={{ fontSize: 11, lineHeight: 14, color: palette().muted, numberOfLines: 1 }}>
 						{st.label}
 					</Text>
 					<Text
@@ -178,7 +203,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 							fontSize: 14,
 							lineHeight: 19,
 							fontWeight: "600",
-							color: st.accent ?? T.foreground,
+							color: st.accent ?? palette().fg,
 							numberOfLines: 1,
 						}}
 					>
@@ -195,7 +220,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 			role="group"
 			accessibilityLabel={props.accessibilityLabel ?? props.title}
 			style={{
-				...widgetSurfaceStyle(props.size, props.width),
+				...widgetSurfaceStyle(props.size, props.width, effectiveSurface, props.accent),
 				flexDirection: medium ? "row" : "column",
 			}}
 		>
@@ -233,7 +258,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 										lineHeight: 27,
 										fontWeight: "600",
 										letterSpacing: -0.6,
-										color: T.foreground,
+										color: palette().fg,
 										numberOfLines: 1,
 									}}
 									adjustsFontSizeToFit
@@ -241,7 +266,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 									{props.title}
 								</Text>
 								<If when={!!props.subtitle}>
-									<Text style={{ ...WIDGET_NUM, marginTop: 3, fontSize: 12, lineHeight: 16, color: T.muted, numberOfLines: 1 }}>
+									<Text style={{ ...WIDGET_NUM, marginTop: 3, fontSize: 12, lineHeight: 16, color: palette().muted, numberOfLines: 1 }}>
 										{props.subtitle}
 									</Text>
 								</If>
@@ -284,7 +309,7 @@ export function SpotlightCard(props: SpotlightCardProps) {
 									lineHeight: 30,
 									fontWeight: "600",
 									letterSpacing: -0.6,
-									color: T.foreground,
+									color: palette().fg,
 									numberOfLines: 1,
 								}}
 								adjustsFontSizeToFit
@@ -292,21 +317,21 @@ export function SpotlightCard(props: SpotlightCardProps) {
 								{props.title}
 							</Text>
 							<If when={!!props.subtitle}>
-								<Text style={{ ...WIDGET_NUM, marginTop: 4, fontSize: 12, lineHeight: 17, color: T.muted, numberOfLines: 2 }}>
+								<Text style={{ ...WIDGET_NUM, marginTop: 4, fontSize: 12, lineHeight: 17, color: palette().muted, numberOfLines: 2 }}>
 									{props.subtitle}
 								</Text>
 							</If>
 						</View>
 
 						<If when={!!props.note}>
-							<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
+							<Text style={{ fontSize: 11, lineHeight: 15, color: palette().muted, numberOfLines: 1 }}>
 								{props.note}
 							</Text>
 						</If>
 					</View>
 				</View>
 
-				<View style={{ width: 1, marginVertical: 20, backgroundColor: T.surfaceSeparator }} />
+				<View style={{ width: 1, marginVertical: 20, backgroundColor: palette().separator }} />
 
 				{/* Medium 右栏：进度 / 扩展明细 + 关键指标 */}
 				<View style={{ flex: 1, minWidth: 0, padding: 20, justifyContent: "space-between" }}>

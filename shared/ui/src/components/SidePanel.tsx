@@ -18,7 +18,6 @@ import {
   createMotion,
 } from "nsh"
 import { StyledButton, T } from "../../../components/src/kit/kit"
-import { createResize } from "../../../uisdk/src"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import {
@@ -190,28 +189,28 @@ export default function SidePanel(props: {
       .catch(() => {})
   })
 
-  /** 拖拽改宽走 uisdk 的 resize 行为：区间夹取、逐帧跟手、松手才落盘。 */
-  const resize = createResize({
-    value: width,
-    min: MIN_PANEL_WIDTH,
-    max: maxPanelWidth,
-    onChange: (next) => {
-      width.set(next)
-      void setItem("pally.panel_width", String(next)).catch(() => {})
-    },
-  })
-  effect(() => {
-    if (resize.dragging()) width.set(resize.value())
-  })
-  const isDragging = resize.dragging
+  /** 拖拽改宽：区间夹取、逐帧跟手、松手才落盘。 */
+  const isDragging = signal(false)
+  let dragStartWidth = width()
+  const commitResize = () => {
+    if (!isDragging()) return
+    isDragging.set(false)
+    void setItem("pally.panel_width", String(width())).catch(() => {})
+  }
   // 面板贴窗口右缘：向左拖（dx 为负）变宽。
   const resizePan = PanResponder.create({
     onStartShouldSetPanResponder: () => isDesk() && !presence.exiting(),
     onMoveShouldSetPanResponder: () => isDesk() && !presence.exiting(),
-    onPanResponderGrant: () => resize.begin(),
-    onPanResponderMove: (_e, gs) => resize.drag(-gs.dx),
-    onPanResponderRelease: () => resize.commit(),
-    onPanResponderTerminate: () => resize.commit(),
+    onPanResponderGrant: () => {
+      dragStartWidth = width()
+      isDragging.set(true)
+    },
+    onPanResponderMove: (_e, gs) => {
+      if (!isDragging()) return
+      width.set(clampWidth(dragStartWidth - gs.dx))
+    },
+    onPanResponderRelease: commitResize,
+    onPanResponderTerminate: commitResize,
   })
   /** null = 工作台；其余 = 栈里推入的一页。 */
   const page = signal<SidePanelPage | null>(null)

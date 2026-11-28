@@ -24,6 +24,7 @@ use crate::util::now_ms;
 
 pub mod ask;
 pub mod chat;
+pub mod chat_stream;
 pub mod run;
 pub mod scheduler;
 pub mod task;

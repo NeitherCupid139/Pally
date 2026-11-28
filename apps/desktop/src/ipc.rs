@@ -184,7 +184,7 @@ impl SseParser {
     }
 }
 
-/// 与 CLI 契约同一套 id 语法（apps/cli/src/a2ui/mod.rs 的 `valid_opaque_id`）：
+/// 与 CLI 契约同一套 id 语法（apps/cli/src/runtime/chat_stream.rs 的 `valid_opaque_id`）：
 /// 字母数字 + `-` `_` `.` `:`。聊天流的 owner 是 `chat:<bot>` 伪任务（含冒号），
 /// 桌面壳只做形状校验、不另设更严的字集——否则 CLI 合法的回执会在壳侧被拒。
 pub fn validate_id(value: &str, name: &str) -> Result<(), String> {
@@ -202,18 +202,6 @@ pub fn validate_id(value: &str, name: &str) -> Result<(), String> {
 fn validate_source_message_id(value: &str) -> Result<(), String> {
     if value.parse::<i64>().ok().filter(|seq| *seq > 0).is_none() {
         return Err("sourceMessageId 必须是正数十进制 feed 序号".into());
-    }
-    Ok(())
-}
-
-fn validate_a2ui_envelope(value: &serde_json::Value, keys: &[&str]) -> Result<(), String> {
-    let object = value.as_object().ok_or("A2UI envelope 必须是对象")?;
-    if object.get("version").and_then(serde_json::Value::as_str) != Some("1.0") {
-        return Err("A2UI envelope version 必须为 1.0".into());
-    }
-    let count = keys.iter().filter(|key| object.contains_key(**key)).count();
-    if count != 1 || object.len() != 2 {
-        return Err("A2UI envelope 必须只含 version 与一个官方消息字段".into());
     }
     Ok(())
 }
@@ -245,28 +233,9 @@ impl ChatStreamFrame {
             return Err("stream frame 的 taskId 与 sessionId 不一致".into());
         }
         match kind.as_str() {
-            "text_delta"
-                if value["text"].is_string()
-                    && value["envelope"].is_null()
-                    && value["error"].is_null() => {}
-            "a2ui" if value["text"].is_null() && value["error"].is_null() => {
-                validate_a2ui_envelope(
-                    &value["envelope"],
-                    &[
-                        "createSurface",
-                        "updateComponents",
-                        "updateDataModel",
-                        "deleteSurface",
-                        "callRendererFunction",
-                        "agentFunctionResponse",
-                    ],
-                )?;
-            }
-            "complete"
-                if value["text"].is_null()
-                    && value["envelope"].is_null()
-                    && value["error"].is_null() => {}
-            "error" if value["text"].is_null() && value["envelope"].is_null() => {
+            "text_delta" if value["text"].is_string() && value["error"].is_null() => {}
+            "complete" if value["text"].is_null() && value["error"].is_null() => {}
+            "error" if value["text"].is_null() => {
                 let error = value["error"]
                     .as_object()
                     .ok_or("error frame 缺少 error 对象")?;
@@ -281,7 +250,7 @@ impl ChatStreamFrame {
                     return Err("error frame 字段不完整".into());
                 }
             }
-            "text_delta" | "a2ui" | "complete" | "error" => {
+            "text_delta" | "complete" | "error" => {
                 return Err(format!("stream frame {kind} payload 不符合 tagged union"));
             }
             _ => return Err(format!("未知 chat stream frame type：{kind}")),
@@ -297,72 +266,6 @@ impl ChatStreamFrame {
             value,
         })
     }
-}
-
-pub fn validate_renderer_event(value: &serde_json::Value) -> Result<(), String> {
-    validate_a2ui_envelope(
-        value,
-        &[
-            "action",
-            "callAgentFunction",
-            "rendererFunctionResponse",
-            "error",
-        ],
-    )
-}
-
-/// Builds the only host route for raw official renderer-to-agent A2UI events.
-/// The WebView cannot choose a URL or claim native user activation.
-pub fn build_a2ui_renderer_event(
-    args: &serde_json::Value,
-) -> Result<(String, serde_json::Value), String> {
-    let id = |key: &str| -> Result<String, String> {
-        let value = args[key]
-            .as_str()
-            .ok_or_else(|| format!("A2UI renderer event 缺少 {key}"))?;
-        validate_id(value, key)?;
-        Ok(value.to_string())
-    };
-    let task_id = id("taskId")?;
-    let session_id = id("sessionId")?;
-    let source_message_id = id("sourceMessageId")?;
-    let stream_id = id("streamId")?;
-    let event_id = id("eventId")?;
-    if task_id != session_id {
-        return Err("A2UI renderer event 的 taskId 与 sessionId 不一致".into());
-    }
-    validate_source_message_id(&source_message_id)?;
-    let event = args
-        .get("event")
-        .cloned()
-        .ok_or("A2UI renderer event 缺少 event")?;
-    validate_renderer_event(&event)?;
-
-    let mut body = serde_json::json!({
-        "taskId": task_id,
-        "sessionId": session_id,
-        "sourceMessageId": source_message_id,
-        "streamId": stream_id,
-        "eventId": event_id,
-        "event": event,
-        "userActivation": false,
-    });
-    if let Some(model) = args.get("a2uiRendererDataModel") {
-        let object = model
-            .as_object()
-            .ok_or("a2uiRendererDataModel 必须是对象")?;
-        if object.len() != 2
-            || object.get("version").and_then(serde_json::Value::as_str) != Some("1.0")
-            || !object
-                .get("surfaces")
-                .is_some_and(serde_json::Value::is_object)
-        {
-            return Err("a2uiRendererDataModel 必须是 v1.0 的 {version, surfaces}".into());
-        }
-        body["a2uiRendererDataModel"] = model.clone();
-    }
-    let path = format!("/v1/a2ui/sessions/{session_id}/events");
-    Ok((path, body))
 }
 
 /// 读取一段 SSE 连接；调用方在断线后用最后一个 seq 重连补拉。
@@ -877,67 +780,6 @@ mod url_tests {
         assert_eq!(frame.seq, 1);
         let bad_source = raw.replace("\"42\"", "\"feed-42\"");
         assert!(super::ChatStreamFrame::parse(&bad_source).is_err());
-    }
-
-    #[test]
-    fn renderer_event_builder_pins_cli_route_and_never_claims_user_activation() {
-        let args = serde_json::json!({
-            "taskId": "task-1",
-            "sessionId": "task-1",
-            "sourceMessageId": "42",
-            "streamId": "stream-1",
-            "eventId": "event-1",
-            "event": { "version": "1.0", "action": {} },
-            "userActivation": true,
-            "a2uiRendererDataModel": { "version": "1.0", "surfaces": { "s1": {} } },
-        });
-        let (path, body) = super::build_a2ui_renderer_event(&args).expect("valid renderer event");
-        assert_eq!(path, "/v1/a2ui/sessions/task-1/events");
-        assert_eq!(body["taskId"], "task-1");
-        assert_eq!(body["eventId"], "event-1");
-        assert_eq!(body["event"], args["event"]);
-        assert_eq!(body["userActivation"], false);
-        let refusal = serde_json::json!({
-            "taskId": "task-1",
-            "sessionId": "task-1",
-            "sourceMessageId": "42",
-            "streamId": "stream-1",
-            "eventId": "event-2",
-            "event": {
-                "version": "1.0",
-                "rendererFunctionResponse": {
-                    "functionCallId": "call-1",
-                    "error": {
-                        "code": "INVALID_FUNCTION_CALL",
-                        "message": "Function 'openUrl' requires user activation context to execute."
-                    }
-                }
-            }
-        });
-        let (_, refusal_body) =
-            super::build_a2ui_renderer_event(&refusal).expect("official function refusal envelope");
-        assert_eq!(
-            refusal_body["event"]["rendererFunctionResponse"]["functionCallId"],
-            "call-1"
-        );
-        assert_eq!(
-            refusal_body["event"]["rendererFunctionResponse"]["error"]["code"],
-            "INVALID_FUNCTION_CALL"
-        );
-        assert_eq!(
-            refusal_body["event"]["rendererFunctionResponse"]["error"]["message"],
-            "Function 'openUrl' requires user activation context to execute."
-        );
-        assert_eq!(refusal_body["userActivation"], false);
-        assert!(super::build_a2ui_renderer_event(&serde_json::json!({
-            "taskId": "task-1",
-            "sessionId": "task-2",
-            "sourceMessageId": "42",
-            "streamId": "stream-1",
-            "eventId": "event-1",
-            "event": { "version": "1.0", "action": {} },
-        }))
-        .is_err());
     }
 
     #[test]

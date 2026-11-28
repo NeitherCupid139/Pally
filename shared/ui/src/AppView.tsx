@@ -78,10 +78,7 @@ import { clock, previousUserPrompt, quotePrefix, uid, useIsDesktop } from "./lib
 import { planCardReply } from "./card-directive"
 import { cardToText, weatherToText } from "./card-text"
 import { parseStickerReply } from "./sticker-directive"
-import { isRecord } from "./a2ui/protocol"
-import { a2uiStore, surfacesForMessage } from "./a2ui/store"
-import { upsertStableAssistantMessage } from "./a2ui/chat-row"
-import { selectChatRowsToApply } from "./chat-feed"
+import { selectChatRowsToApply, upsertStableAssistantMessage } from "./chat-feed"
 import { taskResumeRouteCompatible } from "./task-inbox"
 import { CANVAS_BG, fontScale, fontScaleFactor } from "./theme"
 import { applyLanguagePref, t } from "./i18n"
@@ -1043,10 +1040,9 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
       if (stableId) {
         const existing = bot.messages.find((m) => m.kind === "bot" && m.id === stableId && (!taskId || !m.taskId || m.taskId === taskId))
         const resolvedTaskId = taskId ?? (existing?.kind === "bot" ? existing.taskId : undefined)
-        const hasSurface = surfacesForMessage(row.bot_id, stableId, resolvedTaskId).length > 0
         const hasText = plan.text.length > 0
         // 新建行用 feed 行的 created_at 落位（补放旧行时才能插回正确的时间顺序）。
-        if (hasText || hasSurface || existing) upsertStreamMessage(row.bot_id, resolvedTaskId, stableId, plan.text, undefined, true, row.created_at, replayed)
+        if (hasText || existing) upsertStreamMessage(row.bot_id, resolvedTaskId, stableId, plan.text, undefined, true, row.created_at, replayed)
       } else if (plan.text && !replayed) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
       for (const item of plan.cards) {
         // 卡片与同回合正文共用 created_at：补放时按时间插位，不挂到会话尾部。
@@ -1061,13 +1057,6 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     trimConsumedRowTexts()
   }
 
-  let restoredA2UI = false
-  effect(() => {
-    const botIds = bots().map((item) => item.id)
-    if (!botIds.length || restoredA2UI) return
-    restoredA2UI = true
-    void a2uiStore.loadKnown(botIds)
-  })
   // chat.send 响应的 userSeq 回执：回填刚发出那条用户消息的 feedSeq——
   // 编辑重发从此有 CLI feed 锚（与旧流式回执同口径，通道换成 chatSend）。
   effect(() => {

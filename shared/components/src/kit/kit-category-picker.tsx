@@ -26,7 +26,6 @@ import {
 import { Button } from "nsh/base";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, StyledButton, T } from "./kit";
-import { createPopup, createRovingFocus, createSelection, createTypeahead } from "../../../uisdk/src";
 import {
 	FOCUS_RING,
 	MOTION_FEEDBACK,
@@ -314,26 +313,35 @@ function CategoryCloud<T extends string = string>(props: {
 	/** 触发一次入场错峰动画（默认 true）。 */
 	animateOnMount?: boolean;
 }) {
-	/** 分类选中归 uisdk 的 selection；外部 `value` 变化时同步回来。 */
-	const selection = createSelection({
-		items: () => props.options.map((opt) => ({ id: opt.id })),
-		defaultSelected: [props.value()],
-		onSelectionChange: (ids) => {
-			const next = ids[ids.length - 1];
-			if (next) props.onSelect(next as T);
-		},
-	});
-	effect(() => selection.setSelected([props.value()]));
-	/** 键盘：方向键走 roving，可打印字符按分类名前缀跳转，Enter 选中。 */
-	const roving = createRovingFocus({
-		items: () => props.options.map((opt) => ({ id: opt.id })),
-		orientation: "horizontal",
-	});
-	const typeahead = createTypeahead({
-		items: () => props.options.map((opt) => ({ id: opt.id })),
-		getLabel: (entry) => props.options.find((opt) => opt.id === entry.id)?.label,
-		onMatch: (id) => roving.setActive(id),
-	});
+	/** 键盘：方向键漫游，可打印字符按分类名前缀跳转，Enter 选中。 */
+	const activeId = signal<string | null>(props.value());
+	let typeBuffer = "";
+	let lastTypeAt = 0;
+	const moveFocus = (delta: number) => {
+		const n = props.options.length;
+		if (n === 0) return;
+		const pos = props.options.findIndex((opt) => opt.id === activeId());
+		const next = pos < 0 ? (delta > 0 ? 0 : n - 1) : ((pos + delta) % n + n) % n;
+		activeId.set(props.options[next]!.id);
+	};
+	const typePrefix = (key: string) => {
+		if (Array.from(key).length !== 1) return;
+		const now = Date.now();
+		if (now - lastTypeAt > 500) typeBuffer = "";
+		lastTypeAt = now;
+		const q = `${typeBuffer}${key}`.trim().toLowerCase();
+		if (!q) return;
+		const hit = props.options.find((opt) => opt.label.trim().toLowerCase().startsWith(q));
+		if (hit) {
+			typeBuffer = q;
+			activeId.set(hit.id);
+			return;
+		}
+		const single = key.trim().toLowerCase();
+		typeBuffer = single;
+		const retry = props.options.find((opt) => opt.label.trim().toLowerCase().startsWith(single));
+		if (retry) activeId.set(retry.id);
+	};
 	const still = reduceMotion();
 	const scales = props.options.map(() =>
 		createAnimatedValue(still || props.animateOnMount === false ? 1 : 0.84),
@@ -387,12 +395,27 @@ function CategoryCloud<T extends string = string>(props: {
 			focusable
 			onKeyDown={(event) => {
 				if (event.key === "Enter" || event.key === " ") {
-					const id = roving.activeId();
+					const id = activeId();
 					if (id) props.onSelect(id as T);
 					return;
 				}
-				if (roving.handleKey(event.key)) return;
-				typeahead.type(event.key);
+				if (event.key === "ArrowRight" || event.key === "Right") {
+					moveFocus(1);
+					return;
+				}
+				if (event.key === "ArrowLeft" || event.key === "Left") {
+					moveFocus(-1);
+					return;
+				}
+				if (event.key === "Home" && props.options.length > 0) {
+					activeId.set(props.options[0]!.id);
+					return;
+				}
+				if (event.key === "End" && props.options.length > 0) {
+					activeId.set(props.options[props.options.length - 1]!.id);
+					return;
+				}
+				typePrefix(event.key);
 			}}
 			style={{
 				width: "100%",
@@ -407,7 +430,7 @@ function CategoryCloud<T extends string = string>(props: {
 			}}
 		>
 			{props.options.map((opt, idx) => {
-				const active = () => selection.isSelected(opt.id);
+				const active = () => props.value() === opt.id;
 				return (
 					<View
 						style={{
@@ -421,8 +444,8 @@ function CategoryCloud<T extends string = string>(props: {
 						<Button
 							accessibilityLabel={opt.label}
 							onPress={() => {
-								roving.setActive(opt.id);
-								selection.select(opt.id);
+								activeId.set(opt.id);
+								props.onSelect(opt.id);
 							}}
 							style={{
 								height: 36,
@@ -639,8 +662,7 @@ export function CategoryVeil<T extends string = string>(props: {
 }
 
 export function CategoryPicker<T extends string = string>(props: CategoryPickerProps<T>) {
-	/** 浮层开合归 uisdk 的 popup 行为。 */
-	const popup = createPopup({ defaultOpen: props.defaultOpen ?? false });
+	const open = signal(props.defaultOpen ?? false);
 	const triggerRef = signal<ViewRef | null>(null);
 	let lastAnchor: ViewRef | null = null;
 	const anchor = () => {
@@ -648,8 +670,8 @@ export function CategoryPicker<T extends string = string>(props: CategoryPickerP
 		if (node) lastAnchor = node;
 		return node ?? lastAnchor;
 	};
-	const presence = createExitPresence(() => popup.open() && !!triggerRef(), { duration: TDuration.quick });
-	const close = () => popup.setOpen(false);
+	const presence = createExitPresence(() => open() && !!triggerRef(), { duration: TDuration.quick });
+	const close = () => open.set(false);
 	const alignCenter = () => props.align === "center";
 
 	return (
@@ -665,9 +687,9 @@ export function CategoryPicker<T extends string = string>(props: CategoryPickerP
 				<CategoryTriggerButton
 					options={props.options}
 					value={props.value}
-					open={popup.open}
+					open={open}
 					buttonPrefix={props.buttonPrefix}
-					onPress={popup.toggle}
+					onPress={() => open.update((v) => !v)}
 				/>
 			</View>
 			<If when={presence.mounted()}>

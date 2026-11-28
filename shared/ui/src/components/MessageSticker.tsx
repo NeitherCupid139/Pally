@@ -27,7 +27,6 @@ import { Button } from "nsh/base"
 import type { Sticker } from "../data"
 import { Icons } from "../../../components/src/Icons"
 import { KitPopover, T } from "../../../components/src/kit/kit"
-import { createPopup } from "../../../uisdk/src"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import {
   FlyingSticker,
@@ -144,15 +143,18 @@ export function StickerAddButton(props: {
 }) {
   const fan = () => props.tone === "fan"
   const size = () => (fan() ? 36 : props.size?.() ?? 22)
-  /** 选择器开合归 uisdk 的 popup 行为；外部只关心开合回调。 */
-  const popup = createPopup({ onOpenChange: (next) => props.onOpenChange?.(next) })
+  const open = signal(false)
+  const setOpen = (next: boolean) => {
+    open.set(next)
+    props.onOpenChange?.(next)
+  }
   const anchor = signal<ViewRef | null>(null)
 
   return (
     <View ref={(node) => anchor.set(node)} style={{ flexDirection: "row" }}>
       <Button
         accessibilityLabel="贴贴纸"
-        onPress={popup.toggle}
+        onPress={() => setOpen(!open())}
         style={{
           width: size(),
           height: size(),
@@ -172,24 +174,24 @@ export function StickerAddButton(props: {
           name="sticker"
           size={fan() ? 16 : size() < 20 ? 11 : 13}
           weight={2}
-          color={popup.open() ? "#0485f7" : fan() ? T.foreground : "rgba(0,0,0,0.45)"}
+          color={open() ? "#0485f7" : fan() ? T.foreground : "rgba(0,0,0,0.45)"}
         />
       </Button>
       <KitPopover
-        open={popup.open}
+        open={open}
         anchor={() => anchor()}
         width={stickerPickerWidth()}
         placement="top"
         align={props.align}
         offset={8}
-        onClose={() => popup.setOpen(false)}
+        onClose={() => setOpen(false)}
       >
         <StickerPicker
           onPick={(emoji) => {
             // 直接同步贴上并收起选择器：不再在 Overlay 关闭前异步等待 measure，
             // 避免 Overlay 内坐标测量失败或竞态导致贴纸贴不上。
             props.onStick(emoji)
-            popup.setOpen(false)
+            setOpen(false)
           }}
         />
       </KitPopover>

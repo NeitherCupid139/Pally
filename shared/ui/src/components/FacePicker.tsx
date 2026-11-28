@@ -6,7 +6,7 @@
 //   四周气泡紧贴中心向边缘逐级微缩并柔和融入深色背景，无空隙断层；
 // - 支持 2D 鼠标/触控拖拽（PanResponder + 惯性回弹）与触控板双向滑动（onWheel）；
 // - 点击任意气泡即选中并平滑滑入镜头中心放大，高亮双层亮白外环光晕；
-// - 选择与键盘漫游归 uisdk（`createSelection` + `createRovingFocus`），对外保持 FaceId 兼容。
+// - 支持方向键切换与回车选中，对外保持 FaceId 兼容。
 
 import {
   PanResponder,
@@ -18,7 +18,6 @@ import {
   signal,
   type WheelEvent,
 } from "nsh"
-import { createRovingFocus, createSelection } from "../../../uisdk/src"
 import { AgentHead3D } from "../../../components/src/kit/agent-head-3d"
 import { AGENT_CHARACTERS, type AgentCharacterId } from "../../../components/src/kit/agent-head-characters"
 import type { FaceId } from "../../../components/src/kit/agent-face-portraits"
@@ -148,20 +147,13 @@ export default function FacePicker(props: {
   let animTargetX = panX
   let animTargetY = panY
 
-  /** 单选：点选即替换；外部 `face` 变化时同步回来，不回调 `onChange`。 */
-  const selection = createSelection({
-    items,
-    defaultSelected: [currentChar()],
-    onSelectionChange: (ids) => {
-      const next = ids[ids.length - 1] as AgentCharacterId | undefined
-      if (next) props.onChange(CHARACTER_TO_FACE[next] ?? "monalisa")
-    },
-  })
-  const roving = createRovingFocus({
-    items,
-    orientation: "both",
-    defaultActiveId: currentChar(),
-  })
+  const activeId = signal<AgentCharacterId>(currentChar())
+  const moveFocus = (delta: number) => {
+    const n = AGENT_CHARACTERS.length
+    const pos = AGENT_CHARACTERS.findIndex((c) => c.id === activeId())
+    const next = pos < 0 ? (delta > 0 ? 0 : n - 1) : ((pos + delta) % n + n) % n
+    activeId.set(AGENT_CHARACTERS[next]!.id)
+  }
 
   // 每枚气泡 4 个原生 AnimatedValue：拖拽 / 惯性 / 点选居中全部直推原生层，零重渲染
   const bubbleAnims = AGENT_CHARACTERS.map((_, idx) => {
@@ -233,8 +225,7 @@ export default function FacePicker(props: {
   let lastSyncedChar: AgentCharacterId = currentChar()
   effect(() => {
     const next = currentChar()
-    selection.setSelected([next])
-    roving.setActive(next)
+    activeId.set(next)
     if (next !== lastSyncedChar) {
       lastSyncedChar = next
       centerOnChar(next)
@@ -252,8 +243,8 @@ export default function FacePicker(props: {
   effect(() => () => stopTween())
 
   const pick = (id: AgentCharacterId) => {
-    roving.setActive(id)
-    selection.select(id)
+    activeId.set(id)
+    props.onChange(CHARACTER_TO_FACE[id] ?? "monalisa")
     lastSyncedChar = id
     centerOnChar(id)
   }
@@ -346,15 +337,23 @@ export default function FacePicker(props: {
               onPress={() => pick(c.id)}
               onMouseEnter={() => hoveredId.set(c.id)}
               role="option"
-              focusable={roving.activeId() === c.id}
+              focusable={activeId() === c.id}
               accessibilityLabel={c.label}
-              accessibilityState={{ selected: selection.isSelected(c.id) }}
+              accessibilityState={{ selected: currentChar() === c.id }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   pick(c.id)
                   return
                 }
-                roving.handleKey(event.key)
+                if (event.key === "ArrowRight" || event.key === "Right" || event.key === "ArrowDown" || event.key === "Down") {
+                  moveFocus(1)
+                } else if (event.key === "ArrowLeft" || event.key === "Left" || event.key === "ArrowUp" || event.key === "Up") {
+                  moveFocus(-1)
+                } else if (event.key === "Home") {
+                  activeId.set(AGENT_CHARACTERS[0]!.id)
+                } else if (event.key === "End") {
+                  activeId.set(AGENT_CHARACTERS[AGENT_CHARACTERS.length - 1]!.id)
+                }
               }}
               style={{
                 position: "absolute",
@@ -372,7 +371,7 @@ export default function FacePicker(props: {
               }}
             >
               {/* 选中态外环光晕：深色内隙 + 亮白细环（同参考图） */}
-              <If when={selection.isSelected(c.id)}>
+              <If when={currentChar() === c.id}>
                 <View
                   style={{
                     position: "absolute",

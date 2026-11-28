@@ -30,8 +30,11 @@ import {
 	type CanvasSize,
 } from "nsh";
 import { hasNative } from "../native";
+import { Icons } from "../Icons";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
+import { Tabs } from "./kit-navigation";
+import { WIDGET_CARD_SHADOW } from "./kit-widget";
 
 /** 宿主 WebView 地图（ADR-0026）：整份状态走单一 `state` prop，点钉子回 `select`。 */
 const PallyMapHost = nativeComponent<
@@ -385,15 +388,24 @@ export function MapView(props: MapViewProps) {
 		<View
 			style={{
 				width: width(),
-				borderRadius: 18,
-				borderWidth: 1,
-				borderColor: T.border,
-				backgroundColor: "#F2EFE9",
-				boxShadow: TShadow.surface,
+				borderRadius: 24,
+				padding: 6,
+				backgroundColor: T.surface,
+				boxShadow: WIDGET_CARD_SHADOW,
 				overflow: "hidden",
-				gap: 0,
+				position: "relative",
 			}}
 		>
+			<View
+				style={{
+					width: "100%",
+					height: height(),
+					borderRadius: 18,
+					backgroundColor: "#F2EFE9",
+					overflow: "hidden",
+					position: "relative",
+				}}
+			>
 			{/* 宿主有 WebView 地图（ADR-0026）就走它，否则 TSX 瓦片兜底 */}
 			<If
 				when={hasNative("PallyMap")}
@@ -546,7 +558,7 @@ export function MapView(props: MapViewProps) {
 						</Each>
 					</View>
 
-					{/* 高德风格悬浮控件：标准/卫星切换 + 缩放胶囊 + 重置视野 */}
+					{/* Pally 纯白悬浮控件：套件 Tabs（标准/卫星）+ 圆润缩放白胶囊 + 重置视野 */}
 					<View
 						style={{
 							position: "absolute",
@@ -558,73 +570,25 @@ export function MapView(props: MapViewProps) {
 						}}
 					>
 						<If when={provider() === "amap"}>
-							<View
-								style={{
-									flexDirection: "row",
-									backgroundColor: "rgba(255,255,255,0.94)",
-									borderRadius: 10,
-									borderWidth: 0.5,
-									borderColor: "rgba(0,0,0,0.08)",
-									overflow: "hidden",
-									boxShadow: TShadow.surface,
-								}}
-							>
-								<View
-									role="button"
-									accessibilityLabel="标准地图"
-									onPress={() => layerMode.set("standard")}
-									style={{
-										height: 26,
-										paddingHorizontal: 9,
-										alignItems: "center",
-										justifyContent: "center",
-										backgroundColor: layerMode() === "standard" ? "#18181B" : "transparent",
-									}}
-								>
-									<Text
-										style={{
-											fontSize: 11,
-											fontWeight: "600",
-											color: layerMode() === "standard" ? "#FFFFFF" : "rgba(0,0,0,0.58)",
-										}}
-									>
-										标准
-									</Text>
-								</View>
-								<View
-									role="button"
-									accessibilityLabel="卫星地图"
-									onPress={() => layerMode.set("satellite")}
-									style={{
-										height: 26,
-										paddingHorizontal: 9,
-										alignItems: "center",
-										justifyContent: "center",
-										backgroundColor: layerMode() === "satellite" ? "#18181B" : "transparent",
-									}}
-								>
-									<Text
-										style={{
-											fontSize: 11,
-											fontWeight: "600",
-											color: layerMode() === "satellite" ? "#FFFFFF" : "rgba(0,0,0,0.58)",
-										}}
-									>
-										卫星
-									</Text>
-								</View>
-							</View>
+							<Tabs
+								size="sm"
+								width={108}
+								tabs={["标准", "卫星"]}
+								active={() => (layerMode() === "satellite" ? 1 : 0)}
+								onChange={(i) => layerMode.set(i === 1 ? "satellite" : "standard")}
+								barColor="rgba(255,255,255,0.88)"
+								pillColor="#FFFFFF"
+								label="地图图层切换"
+							/>
 						</If>
 
 						<View
 							style={{
 								backgroundColor: "rgba(255,255,255,0.94)",
-								borderRadius: 10,
-								borderWidth: 0.5,
-								borderColor: "rgba(0,0,0,0.08)",
-								overflow: "hidden",
+								borderRadius: 999,
+								paddingVertical: 2,
 								alignItems: "center",
-								boxShadow: TShadow.surface,
+								boxShadow: "0 4px 14px rgba(0,0,0,0.09), 0 0 0 1px rgba(0,0,0,0.05)",
 							}}
 						>
 							<View
@@ -632,19 +596,19 @@ export function MapView(props: MapViewProps) {
 								accessibilityLabel="放大"
 								onPress={() => stepZoom(1)}
 								hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
-								style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}
+								style={{ width: 32, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" }}
 							>
-								<Text style={{ fontSize: 15, fontWeight: "500", color: "#262626" }}>+</Text>
+								<Icons name="plus" size={14} color="#18181B" />
 							</View>
-							<View style={{ width: 18, height: 1, backgroundColor: "rgba(0,0,0,0.08)" }} />
+							<View style={{ width: 16, height: 1, backgroundColor: "rgba(0,0,0,0.08)" }} />
 							<View
 								role="button"
 								accessibilityLabel="缩小"
 								onPress={() => stepZoom(-1)}
 								hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
-								style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}
+								style={{ width: 32, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" }}
 							>
-								<Text style={{ fontSize: 15, fontWeight: "500", color: "#262626" }}>−</Text>
+								<Icons name="minus" size={14} color="#18181B" />
 							</View>
 						</View>
 
@@ -652,38 +616,36 @@ export function MapView(props: MapViewProps) {
 							role="button"
 							accessibilityLabel="重置视野"
 							onPress={resetView}
-							hoverStyle={{ backgroundColor: "rgba(245,245,245,0.96)" }}
+							hoverStyle={{ backgroundColor: "rgba(245,245,245,0.98)" }}
 							style={{
-								width: 30,
-								height: 30,
-								borderRadius: 10,
+								width: 32,
+								height: 32,
+								borderRadius: 16,
 								backgroundColor: "rgba(255,255,255,0.94)",
-								borderWidth: 0.5,
-								borderColor: "rgba(0,0,0,0.08)",
 								alignItems: "center",
 								justifyContent: "center",
-								boxShadow: TShadow.surface,
+								boxShadow: "0 4px 14px rgba(0,0,0,0.09), 0 0 0 1px rgba(0,0,0,0.05)",
 							}}
 						>
-							<Text style={{ fontSize: 14, fontWeight: "500", color: "#262626" }}>◎</Text>
+							<Icons name="crosshair" size={14} color="#18181B" />
 						</View>
 					</View>
-	
+
 					{/* 底部署名，不随地图拖动 */}
 					<View
 						style={{
 							position: "absolute",
-							right: 6,
-							bottom: 6,
-							paddingHorizontal: 6,
-							paddingVertical: 2,
-							borderRadius: 4,
+							left: 10,
+							top: 10,
+							paddingHorizontal: 8,
+							paddingVertical: 3,
+							borderRadius: 999,
 							backgroundColor: "rgba(255,255,255,0.88)",
 							pointerEvents: "none",
 						}}
 					>
-						<Text style={{ fontSize: 9, color: "rgba(0,0,0,0.6)" }}>
-							{provider() === "osm" ? "© OpenStreetMap contributors" : "© 高德地图"}
+						<Text style={{ fontSize: 10, fontWeight: "500", color: "rgba(24,24,27,0.62)" }}>
+							{provider() === "osm" ? "© OpenStreetMap" : "© 高德地图"}
 						</Text>
 					</View>
 					</View>
@@ -704,42 +666,49 @@ export function MapView(props: MapViewProps) {
 				/>
 			</If>
 
-			{/* 底部当前选中地点卡 */}
+			{/* 底部悬浮纯白地点卡（替代硬切灰线拼接） */}
 			<If when={Boolean(activeMarker())}>
 				<View
 					style={{
-						padding: space.x3,
+						position: "absolute",
+						left: 10,
+						right: 10,
+						bottom: 10,
+						paddingHorizontal: 14,
+						paddingVertical: 10,
+						borderRadius: 16,
 						backgroundColor: T.surface,
-						borderTopWidth: 1,
-						borderTopColor: T.border,
+						boxShadow: "0 8px 24px -4px rgba(0,0,0,0.14), 0 0 0 1px rgba(0,0,0,0.05)",
 						flexDirection: "row",
 						alignItems: "center",
 						justifyContent: "space-between",
 						gap: space.x2,
+						zIndex: 25,
 					}}
 				>
-					<View style={{ gap: 2, flex: 1 }}>
+					<View style={{ gap: 2, flex: 1, minWidth: 0 }}>
 						<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-							<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
+							<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground, numberOfLines: 1, flexShrink: 1 }}>
 								{activeMarker().title}
 							</Text>
 							<If when={Boolean(activeMarker().category)}>
 								<View
 									style={{
-										paddingHorizontal: 6,
-										paddingVertical: 1,
-										borderRadius: 4,
-										backgroundColor: T.defaultBg,
+										paddingHorizontal: 7,
+										paddingVertical: 2,
+										borderRadius: 999,
+										backgroundColor: T.hoverTint,
+										flexShrink: 0,
 									}}
 								>
-									<Text style={{ fontSize: 10, color: T.muted, fontWeight: "500" }}>
+									<Text style={{ fontSize: 10, color: T.muted, fontWeight: "600" }}>
 										{activeMarker().category ?? ""}
 									</Text>
 								</View>
 							</If>
 						</View>
 						<If when={Boolean(activeMarker().note)}>
-							<Text style={{ fontSize: text.xs.size, color: T.muted }}>
+							<Text style={{ fontSize: text.xs.size, color: T.muted, numberOfLines: 1 }}>
 								{activeMarker().note ?? ""}
 							</Text>
 						</If>
@@ -760,6 +729,7 @@ export function MapView(props: MapViewProps) {
 					/>
 				</View>
 			</If>
+			</View>
 		</View>
 	);
 }

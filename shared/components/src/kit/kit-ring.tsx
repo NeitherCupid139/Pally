@@ -9,15 +9,19 @@ import {
 	Text,
 	View,
 	colorScheme,
+	signal,
 	type CanvasRenderingContext2D,
 } from "nsh";
+import { Button } from "nsh/base";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,
 	isMediumWidget,
 	widgetAlpha,
+	widgetPalette,
 	widgetSurfaceStyle,
 	type WidgetSizeInput,
+	type WidgetSurface,
 } from "./kit-widget";
 
 export interface RingSlice {
@@ -50,6 +54,8 @@ export interface RingCardProps {
 	total?: number;
 	/** 底部口径说明（medium 左栏底部）。 */
 	note?: string;
+	/** 卡面材质（light / dark / paper / tinted）。 */
+	surface?: WidgetSurface;
 	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
 	width?: number;
@@ -115,16 +121,36 @@ function drawRing(
 export function RingCard(props: RingCardProps) {
 	const medium = isMediumWidget(props.size);
 	const accentHex = props.badgeColor ?? props.slices[0]?.color ?? T.accent;
-	const tintAlpha = () => (colorScheme() === "dark" ? 0.16 : 0.09);
-	const badgeAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.11);
-	const trackColor = () =>
-		colorScheme() === "dark" ? "rgba(250,250,250,0.08)" : "rgba(24,24,27,0.06)";
+	const effectiveSurface: WidgetSurface = props.surface ?? "light";
+	const palette = () => widgetPalette(effectiveSurface, accentHex);
+	const tintAlpha = () => (palette().isDark ? 0.16 : 0.09);
+	const badgeAlpha = () => (palette().isDark ? 0.22 : 0.11);
+	const trackColor = () => palette().track;
+
+	/** 构成段选中与键盘漫游：点击/方向键高亮某一段并在环心预览其读数，再点取消回到总览。 */
+	const selectedIdx = signal<number | null>(null);
+	const moveSlice = (delta: number) => {
+		const n = props.slices.length;
+		if (n === 0) return;
+		const cur = selectedIdx();
+		if (cur === null) {
+			selectedIdx.set(delta > 0 ? 0 : n - 1);
+			return;
+		}
+		selectedIdx.set(((cur + delta) % n + n) % n);
+	};
+	const activeSlice = () => {
+		const idx = selectedIdx();
+		return idx !== null ? props.slices[idx] : undefined;
+	};
+	const displayCenterValue = () => activeSlice()?.display ?? props.centerValue;
+	const displayCenterLabel = () => activeSlice()?.label ?? props.centerLabel;
 
 	const ringSize = medium ? 168 : 146;
 
 	const topBar = (
 		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: palette().fg, flex: 1, minWidth: 0, numberOfLines: 1 }}>
 				{props.title}
 			</Text>
 			<If when={!!props.badgeText}>
@@ -165,20 +191,21 @@ export function RingCard(props: RingCardProps) {
 				<Text
 					style={{
 						...WIDGET_NUM,
-						fontSize: props.centerValue.length > 6 ? (medium ? 22 : 19) : (medium ? 30 : 26),
+						...(palette().mono ? { fontFamily: "monospace" } : {}),
+						fontSize: displayCenterValue().length > 6 ? (medium ? 22 : 19) : (medium ? 30 : 26),
 						lineHeight: medium ? 34 : 30,
 						fontWeight: "600",
 						letterSpacing: -1,
-						color: T.foreground,
+						color: activeSlice()?.color ?? palette().fg,
 						numberOfLines: 1,
 					}}
 					adjustsFontSizeToFit
 				>
-					{props.centerValue}
+					{displayCenterValue()}
 				</Text>
-				<If when={!!props.centerLabel}>
-					<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
-						{props.centerLabel}
+				<If when={!!displayCenterLabel()}>
+					<Text style={{ fontSize: 11, lineHeight: 14, color: palette().muted, numberOfLines: 1 }}>
+						{displayCenterLabel()}
 					</Text>
 				</If>
 			</View>
@@ -194,7 +221,7 @@ export function RingCard(props: RingCardProps) {
 			role="group"
 			accessibilityLabel={props.accessibilityLabel ?? `${props.title} ${props.centerValue}`}
 			style={{
-				...widgetSurfaceStyle(props.size, props.width),
+				...widgetSurfaceStyle(props.size, props.width, effectiveSurface, accentHex),
 				padding: medium ? 20 : 16,
 				flexDirection: medium ? "row" : "column",
 				gap: medium ? 20 : 0,
@@ -213,11 +240,11 @@ export function RingCard(props: RingCardProps) {
 								<View style={{ flex: 1, minWidth: 0 }}>
 									<View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
 										<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: s.color, flexShrink: 0 }} />
-										<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
+										<Text style={{ fontSize: 11, lineHeight: 14, color: palette().muted, numberOfLines: 1 }}>
 											{s.label}
 										</Text>
 									</View>
-									<Text style={{ ...WIDGET_NUM, fontSize: 13.5, lineHeight: 18, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+									<Text style={{ ...WIDGET_NUM, fontSize: 13.5, lineHeight: 18, fontWeight: "600", color: palette().fg, numberOfLines: 1 }}>
 										{s.display}
 									</Text>
 								</View>
@@ -231,45 +258,63 @@ export function RingCard(props: RingCardProps) {
 					{topBar}
 					{ringBlock}
 					<If when={!!props.note} else={<View style={{ height: 4 }} />}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, textAlign: "center", numberOfLines: 1 }}>
+						<Text style={{ fontSize: 11, lineHeight: 15, color: palette().muted, textAlign: "center", numberOfLines: 1 }}>
 							{props.note}
 						</Text>
 					</If>
 				</View>
 
-				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+				<View style={{ width: 1, backgroundColor: palette().separator }} />
 
 				{/* Medium 右栏：带色条的构成明细 */}
-				<View style={{ flex: 1, minWidth: 0, justifyContent: "center", gap: 8 }}>
-					{visibleMedium.map((s) => (
-						<View
-							style={{
-								flexDirection: "row",
-								alignItems: "center",
-								gap: 12,
-								paddingVertical: 10,
-								paddingLeft: 10,
-								paddingRight: 14,
-								borderRadius: 12,
-								backgroundColor: widgetAlpha(s.color, tintAlpha()),
-							}}
-						>
-							<View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: s.color }} />
-							<View style={{ flex: 1, minWidth: 0 }}>
-								<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
-									{s.label}
-								</Text>
-								<If when={!!s.sub}>
-									<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-										{s.sub}
+				<View
+					focusable
+					onKeyDown={(e) => {
+						if (e.key === "ArrowDown" || e.key === "Down") moveSlice(1);
+						else if (e.key === "ArrowUp" || e.key === "Up") moveSlice(-1);
+						else if (e.key === "Home" && props.slices.length > 0) selectedIdx.set(0);
+						else if (e.key === "End" && props.slices.length > 0) selectedIdx.set(props.slices.length - 1);
+					}}
+					style={{ flex: 1, minWidth: 0, justifyContent: "center", gap: 8 }}
+				>
+					{visibleMedium.map((s, idx) => {
+						const isSel = () => selectedIdx() === idx;
+						return (
+							<Button
+								role="option"
+								accessibilityLabel={`${s.label} ${s.display}`}
+								selected={isSel()}
+								onPress={() => selectedIdx.set(isSel() ? null : idx)}
+								style={{
+									flexDirection: "row",
+									alignItems: "center",
+									gap: 12,
+									paddingVertical: 10,
+									paddingLeft: 10,
+									paddingRight: 14,
+									borderRadius: 12,
+									backgroundColor: widgetAlpha(s.color, isSel() ? tintAlpha() * 2 : tintAlpha()),
+									borderWidth: 1,
+									borderColor: isSel() ? s.color : "transparent",
+								}}
+							>
+								<View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: s.color }} />
+								<View style={{ flex: 1, minWidth: 0 }}>
+									<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: palette().fg, numberOfLines: 1 }}>
+										{s.label}
 									</Text>
-								</If>
-							</View>
-							<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground, flexShrink: 0 }}>
-								{s.display}
-							</Text>
-						</View>
-					))}
+									<If when={!!s.sub}>
+										<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 15, color: palette().muted, numberOfLines: 1 }}>
+											{s.sub}
+										</Text>
+									</If>
+								</View>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: palette().fg, flexShrink: 0 }}>
+									{s.display}
+								</Text>
+							</Button>
+						);
+					})}
 				</View>
 			</If>
 		</View>

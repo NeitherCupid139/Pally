@@ -31,9 +31,7 @@ import {
   type ViewRef,
 } from "nsh"
 import { APPS, APP_CATEGORIES, APP_CATEGORY, INITIAL_CONNECTIONS, mergedCardFence, panelApps, type AppId, type Bot, type Look, type Message } from "../data"
-import { surfacesForMessage } from "../a2ui/store"
 import { KitPopover, StyledButton, T } from "../../../components/src/kit/kit"
-import { createPopup } from "../../../uisdk/src"
 import { Alert } from "../../../components/src/kit/kit-feedback"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { SoftIcon } from "../../../components/src/kit/kit-soft-icons"
@@ -567,8 +565,7 @@ export function Composer(props: {
     }
   })
   const multiline = () => wideLayout()
-  /** 添加菜单开合走 uisdk 的 popup 行为。 */
-  const menu = createPopup()
+  const menuOpen = signal(false)
   /** KitPopover 的锚点与实测宽：锚在整个输入框容器上，使浮层与输入框等宽对齐。 */
   const composerAnchor = signal<ViewRef | null>(null)
   const composerW = signal(0)
@@ -582,7 +579,7 @@ export function Composer(props: {
   const hasTag = (id: ComposerCapabilityId) => activeTags().includes(id)
   const toggleTag = (id: ComposerCapabilityId) => {
     activeTags.update((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
-    menu.setOpen(false)
+    menuOpen.set(false)
     inputRef()?.focus()
   }
   const removeTag = (id: ComposerCapabilityId) => {
@@ -648,7 +645,7 @@ export function Composer(props: {
   let skillsLoadedForBot = ""
   effect(() => {
     if (!mentionOpen()) return
-    if (menu.open()) menu.setOpen(false)
+    if (menuOpen()) menuOpen.set(false)
     const botId = props.bot().id
     if (skillsLoadedForBot === botId && mentionSkills().length > 0) return
     skillsLoadedForBot = botId
@@ -834,7 +831,7 @@ export function Composer(props: {
   effect(() => {
     const id = props.bot().id
     voice.cancel()
-    menu.setOpen(false)
+    menuOpen.set(false)
     activeTags.set([])
     mentions.set([])
     dismissedMentionAt.set(null)
@@ -871,7 +868,7 @@ export function Composer(props: {
   }
   const onPressVoice = () => {
     if (!voiceEnabled() && !recording()) return
-    menu.setOpen(false)
+    menuOpen.set(false)
     voice.tapMic()
   }
 
@@ -934,7 +931,7 @@ export function Composer(props: {
           disabled={() => !addEnabled()}
           onPress={() => {
             if (!addEnabled()) return
-            menu.toggle()
+            menuOpen.update((v) => !v)
           }}
         />
       }
@@ -1436,13 +1433,13 @@ export function Composer(props: {
         </VoiceBeam>
       </View>
       <KitPopover
-        open={menu.open}
+        open={menuOpen}
         anchor={composerAnchor}
         width={() => (composerW() > 0 ? composerW() : undefined)}
         placement="top"
         align="start"
         offset={8}
-        onClose={() => menu.setOpen(false)}
+        onClose={() => menuOpen.set(false)}
       >
         <View
           style={{
@@ -1461,7 +1458,7 @@ export function Composer(props: {
             role="button"
             accessibilityLabel={t("chat.pickWorkspace")}
             onPress={() => {
-              menu.setOpen(false)
+              menuOpen.set(false)
               void pickWorkspace(props.bot().id)
             }}
             style={{
@@ -3296,10 +3293,10 @@ export default function Chat(props: {
   // 消息流尾部窗口化（默认 ~80 条，切会话重置；防长时间对话 DOM/渲染爆炸）。
   const CHAT_WINDOW_SIZE = 80
   const windowLimit = signal(CHAT_WINDOW_SIZE)
-  /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿；开合归 uisdk 的 popup。 */
-  const history = createPopup()
+  /** 顶栏左侧「历史对话」薄雾浮层状态与回填草稿。 */
+  const historyOpen = signal(false)
   /** 离场存在性：收起时先播 150ms 淡出再卸载（不再一帧闪没）。 */
-  const historyPresence = createExitPresence(() => history.open())
+  const historyPresence = createExitPresence(() => historyOpen())
   const historyPick = signal<{ text: string; nonce: number } | null>(null)
   /** 多选删除模式状态、待确认删除的消息 id 与正在播放尘埃消散动画的消息 id 集合。 */
   const selectMode = signal(false)
@@ -3324,7 +3321,7 @@ export default function Chat(props: {
     selectedIds.set(new Set())
   }
   const enterSelectMode = (initialId?: string) => {
-    history.setOpen(false)
+    historyOpen.set(false)
     editModalOpen.set(false)
     clearFlash()
     selectMode.set(true)
@@ -3393,8 +3390,8 @@ export default function Chat(props: {
     startSelect: props.onDeleteMessages ? (id) => enterSelectMode(id) : undefined,
   }
   effect(() => {
-    if (!history.open()) return
-    return keymap.bind("escape", () => history.setOpen(false), { when: "always" })
+    if (!historyOpen()) return
+    return keymap.bind("escape", () => historyOpen.set(false), { when: "always" })
   })
   effect(() => {
     if (!selectMode()) return
@@ -3422,7 +3419,7 @@ export default function Chat(props: {
     return out
   })
   const jumpToHistoryMessage = async (id: string) => {
-    history.setOpen(false)
+    historyOpen.set(false)
     const all = bot().messages
     const at = all.findIndex((m) => m.id === id)
     if (at >= 0 && all.length - at > windowLimit()) windowLimit.set(all.length)
@@ -3435,7 +3432,7 @@ export default function Chat(props: {
       lastBotId = currentId
       flushPendingDeletes()
       windowLimit.set(CHAT_WINDOW_SIZE)
-      history.setOpen(false)
+      historyOpen.set(false)
       exitSelectMode()
       confirmDeleteIds.set(null)
       clearFlash()
@@ -3450,8 +3447,8 @@ export default function Chat(props: {
       if (handoffId && message.id === handoffId) return false
       if (message.kind !== "bot" || message.text.trim() !== "") return true
       // 正文为空的助理行不画空泡泡：无论流式占位还是已完成但正文被拆成卡片/贴纸
-      // 的回合，都不再多留一枚空白气泡；仅保留挂着 A2UI 表面的行。
-      return surfacesForMessage(bot().id, message.id, message.taskId).length > 0
+      // 的回合，都不再多留一枚空白气泡。
+      return false
     })
   }
   const hasMore = () => bot().messages.length > windowLimit()
@@ -3739,18 +3736,18 @@ export default function Chat(props: {
 
   const toggleRecommend = () => {
     if (props.onboarding?.() || props.noBots?.()) return
-    const next = !history.open()
+    const next = !historyOpen()
     if (next) {
       editModalOpen.set(false)
       exitSelectMode()
       clearFlash()
     }
-    history.setOpen(next)
+    historyOpen.set(next)
   }
 
   const openEditModal = () => {
     if (props.onboarding?.() || props.noBots?.()) return
-    history.setOpen(false)
+    historyOpen.set(false)
     const id = bot().id
     if (id && bridgeStatus() === "online") {
       void refreshWorkspace(id)
@@ -3798,7 +3795,7 @@ export default function Chat(props: {
       }}
     >
       {/* 顶部渐隐层：滚动区通顶延伸到顶栏按钮与灵动岛背后，由顶向下柔和淡出。 */}
-      <If when={!history.open()}>
+      <If when={!historyOpen()}>
         <View
           style={{
             position: "absolute",
@@ -4019,9 +4016,9 @@ export default function Chat(props: {
           onConnect={(app) => props.onConnect?.(app)}
           onSelectBot={(id) => props.onSelectBot?.(id)}
           exiting={historyPresence.exiting}
-          onClose={() => history.setOpen(false)}
+          onClose={() => historyOpen.set(false)}
           onPick={(text) => {
-            history.setOpen(false)
+            historyOpen.set(false)
             historyPick.set({ text, nonce: Date.now() })
           }}
         />
@@ -4203,8 +4200,8 @@ export default function Chat(props: {
                 borderRadius: 22,
                 backgroundColor: "#FFFFFF",
                 borderWidth: 1,
-                borderColor: history.open() ? "rgba(0,0,0,0.16)" : "rgba(0,0,0,0.07)",
-                boxShadow: history.open()
+                borderColor: historyOpen() ? "rgba(0,0,0,0.16)" : "rgba(0,0,0,0.07)",
+                boxShadow: historyOpen()
                   ? "0 12px 36px -10px rgba(0,0,0,0.26), 0 2px 8px rgba(0,0,0,0.07)"
                   : "0 10px 34px -12px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.05)",
                 flexDirection: "row",
@@ -4216,7 +4213,7 @@ export default function Chat(props: {
               {/* 左+中主体区：独立点击切换推荐页（不与右侧锁按钮嵌套，避免事件冒泡互串） */}
               <View
                 role={props.onboarding?.() || props.noBots?.() ? undefined : "button"}
-                accessibilityLabel={`${bot().name}，${islandSubtitle()}，点击${history.open() ? "收起" : "打开"}推荐`}
+                accessibilityLabel={`${bot().name}，${islandSubtitle()}，点击${historyOpen() ? "收起" : "打开"}推荐`}
                 onPress={props.onboarding?.() || props.noBots?.() ? undefined : toggleRecommend}
                 style={{
                   flex: 1,
@@ -4307,7 +4304,7 @@ export default function Chat(props: {
           {/* 右：正式会话给打开右侧工作面板；引导态与打开推荐页时隐藏。 */}
           <View style={{ flex: 1, pointerEvents: "none" }} />
           <If when={!props.onboarding?.()}>
-            <If when={!props.sideOpen() && !history.open()}>
+            <If when={!props.sideOpen() && !historyOpen()}>
               <View style={{ zIndex: 10 }}>
                 <StyledButton
                   label={() => t("chat.openSidePanel")}

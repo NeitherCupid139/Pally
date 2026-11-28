@@ -918,6 +918,58 @@ const MIGRATIONS: &[&str] = &[
         ON tasks(state, updated_at DESC)
         WHERE state = 'succeeded' AND result IS NOT NULL;
     "#,
+    // v41：清理历史协议表，建立独立的纯文本聊天流表（chat_streams / chat_stream_frames / chat_start_requests）。
+    r#"
+    DROP TABLE IF EXISTS a2ui_renderer_events;
+    DROP TABLE IF EXISTS a2ui_pending_functions;
+    DROP TABLE IF EXISTS a2ui_surfaces;
+    DROP TABLE IF EXISTS a2ui_session_envelopes;
+    DROP TABLE IF EXISTS a2ui_stream_frames;
+    DROP TABLE IF EXISTS a2ui_start_requests;
+    DROP TABLE IF EXISTS a2ui_streams;
+    DROP TABLE IF EXISTS a2ui_sessions;
+    DROP INDEX IF EXISTS idx_chat_messages_a2ui_owner;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_stream_owner
+        ON chat_messages(seq, task_id, bot_id);
+    CREATE TABLE IF NOT EXISTS chat_streams (
+        stream_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        source_message_id INTEGER NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','complete','error')),
+        last_seq INTEGER NOT NULL DEFAULT 0 CHECK(last_seq >= 0),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        CHECK(session_id = task_id),
+        FOREIGN KEY(source_message_id, task_id, bot_id)
+            REFERENCES chat_messages(seq, task_id, bot_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_streams_session_created
+        ON chat_streams(session_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS chat_start_requests (
+        bot_id TEXT NOT NULL,
+        request_id TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        stream_id TEXT REFERENCES chat_streams(stream_id),
+        status TEXT NOT NULL CHECK(status IN ('processing','complete','error')),
+        receipt_json TEXT,
+        error_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(bot_id, request_id),
+        CHECK((status='complete' AND receipt_json IS NOT NULL AND error_code IS NULL)
+            OR (status='error' AND receipt_json IS NULL AND error_code IS NOT NULL)
+            OR (status='processing' AND receipt_json IS NULL AND error_code IS NULL))
+    );
+    CREATE TABLE IF NOT EXISTS chat_stream_frames (
+        stream_id TEXT NOT NULL REFERENCES chat_streams(stream_id),
+        seq INTEGER NOT NULL CHECK(seq > 0),
+        frame_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY(stream_id, seq)
+    );
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
@@ -1725,7 +1777,7 @@ impl Store {
     pub fn export_data(&self) -> Result<serde_json::Value> {
         // 导出表清单必须覆盖 schema 的**全部**业务表——`export_covers_all_schema_tables`
         // 单测直接对照 sqlite_master 清点，新迁移建表漏补这里会红。换机导出漏表 =
-        // 用户核心资产静默丢失（NFR-PORT-1；联邦表、记忆 / 会话 / 协作 / A2UI
+        // 用户核心资产静默丢失（NFR-PORT-1；联邦表、记忆 / 会话 / 协作 / 聊天流
         // 先后漏过两次）。
         const TABLES: &[&str] = &[
             "tasks",
@@ -1785,15 +1837,10 @@ impl Store {
             "collab_previews",
             "collab_preview_items",
             "collab_idempotency",
-            // A2UI 交互面：流 / 流帧 / 会话 / 交互面 / 起始请求 / 待决函数 / 渲染事件 / 信封。
-            "a2ui_streams",
-            "a2ui_stream_frames",
-            "a2ui_sessions",
-            "a2ui_surfaces",
-            "a2ui_start_requests",
-            "a2ui_pending_functions",
-            "a2ui_renderer_events",
-            "a2ui_session_envelopes",
+            // 流式聊天：流 / 流帧 / 起始请求幂等表（v41）。
+            "chat_streams",
+            "chat_stream_frames",
+            "chat_start_requests",
         ];
         self.with(|conn| {
             let mut out = serde_json::Map::new();
@@ -4861,9 +4908,9 @@ impl Store {
     }
 
     /// 编辑重发：原地更新一条 user 行的正文并解除任务绑定（重跑回合时经
-    /// A2UI 流重新锚定）。bot 归属与 role 双重校验，返回是否命中。
-    /// **feed 行不删**：A2UI 多表外键引用 assistant 行，截断会级联破坏卡片
-    /// 数据；编辑语义 = 以该行 seq 为锚重跑回合（`upto` 语义天然排除其后
+    /// 聊天流重新锚定）。bot 归属与 role 双重校验，返回是否命中。
+    /// **feed 行不删**：聊天流表外键引用 assistant 行，截断会级联破坏数据；
+    /// 编辑语义 = 以该行 seq 为锚重跑回合（`upto` 语义天然排除其后
     /// 内容），旧行保留作历史。
     pub fn update_chat_message_text(&self, bot_id: &str, seq: i64, text: &str) -> Result<bool> {
         self.with(|conn| {
@@ -4885,39 +4932,23 @@ impl Store {
         let mut deleted = 0usize;
         for &seq in seqs {
             tx.execute(
-                "DELETE FROM a2ui_renderer_events WHERE bot_id = ?1 AND source_message_id = ?2",
-                rusqlite::params![bot_id, seq],
-            )?;
-            tx.execute(
-                "DELETE FROM a2ui_pending_functions WHERE bot_id = ?1 AND source_message_id = ?2",
-                rusqlite::params![bot_id, seq],
-            )?;
-            tx.execute(
-                "DELETE FROM a2ui_surfaces WHERE bot_id = ?1 AND source_message_id = ?2",
-                rusqlite::params![bot_id, seq],
-            )?;
-            tx.execute(
-                "DELETE FROM a2ui_session_envelopes WHERE bot_id = ?1 AND source_message_id = ?2",
-                rusqlite::params![bot_id, seq],
-            )?;
-            tx.execute(
-                "DELETE FROM a2ui_stream_frames
+                "DELETE FROM chat_stream_frames
                  WHERE stream_id IN (
-                     SELECT stream_id FROM a2ui_streams
+                     SELECT stream_id FROM chat_streams
                      WHERE bot_id = ?1 AND source_message_id = ?2
                  )",
                 rusqlite::params![bot_id, seq],
             )?;
             tx.execute(
-                "DELETE FROM a2ui_start_requests
+                "DELETE FROM chat_start_requests
                  WHERE stream_id IN (
-                     SELECT stream_id FROM a2ui_streams
+                     SELECT stream_id FROM chat_streams
                      WHERE bot_id = ?1 AND source_message_id = ?2
                  )",
                 rusqlite::params![bot_id, seq],
             )?;
             tx.execute(
-                "DELETE FROM a2ui_streams WHERE bot_id = ?1 AND source_message_id = ?2",
+                "DELETE FROM chat_streams WHERE bot_id = ?1 AND source_message_id = ?2",
                 rusqlite::params![bot_id, seq],
             )?;
             deleted += tx.execute(
@@ -4930,7 +4961,7 @@ impl Store {
 
     /// 删除指定助理的一条或多条对话消息（按 `seq` 批量删除，单事务）。
     ///
-    /// 先按外键依赖顺序清理引用该 `chat_messages` 行的 A2UI 记录，再删除
+    /// 先按外键依赖顺序清理引用该 `chat_messages` 行的流式记录，再删除
     /// `chat_messages` 本身，避免 `PRAGMA foreign_keys = ON` 下触发 FK 报错。
     /// 仅删除归属 `bot_id` 的行；不存在或不属于该助理的 `seq` 静默跳过。
     /// 返回实际删除的 `chat_messages` 行数。
@@ -4989,7 +5020,7 @@ impl Store {
     }
 
     /// 删除指定助理在 `after_seq` 之后（严格大于）的所有对话消息（编辑重发截断用）。
-    /// 同样按外键依赖顺序清理关联 A2UI 表，避免旧回复回流或重启复活。
+    /// 同样按外键依赖顺序清理关联聊天流表，避免旧回复回流或重启复活。
     pub fn delete_chat_messages_after(&self, bot_id: &str, after_seq: i64) -> Result<usize> {
         let bot_id = bot_id.trim();
         if bot_id.is_empty() {
@@ -6727,7 +6758,7 @@ mod port_tests {
 
     /// 导出必须覆盖 schema 里的**全部**业务表：新迁移建表后忘记补 `export_data`
     /// 的 `TABLES` 清单，换机导出就会静默丢数据（联邦表、记忆 / 会话 / 协作 /
-    /// A2UI 先后漏过两次）。这条护栏直接对照 sqlite_master 清点，只放行
+    /// 聊天流先后漏过多次）。这条护栏直接对照 sqlite_master 清点，只放行
     /// sqlite 内部表、FTS 虚表及其 shadow 表（索引由正文重建，不随快照走）。
     #[test]
     fn export_covers_all_schema_tables() {
@@ -6969,4 +7000,4 @@ mod collab_assignment_run_migration_tests {
     }
 }
 
-pub mod a2ui;
+pub mod chat_stream;

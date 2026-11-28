@@ -5,7 +5,7 @@
 //!   `emit("snapshotDelta", …)` 增量下发，无变化但探测成功时发 `emit("heartbeat", …)`。
 //! - **模块 → 宿主**：`ref.command(...)`（主线程到达）：
 //!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send/stream`，真实 SSE
-//!     帧经 `emit("chat.stream.frame", …)` 回模块；A2UI renderer event 只转发到 CLI。
+//!     帧经 `emit("chat.stream.frame", …)` 回模块。
 //!   - `createTask {prompt, botId, mode}` → 后台 `POST /v1/task/chat`；
 //!   - `decideApproval {id, approved, secondFactor?}` → 后台 `POST /v1/approval/decide`
 //!     （2026-11-11：确认由应用内 Kit 审批弹窗采集，宿主只转发意图；
@@ -375,54 +375,6 @@ impl NativeComponent for PallyBridge {
                                 ),
                             );
                         }
-                    }
-                });
-            }
-            "a2ui.renderer.event" => {
-                let (path, body) = match ipc::build_a2ui_renderer_event(args) {
-                    Ok(request) => request,
-                    Err(error) => {
-                        eprintln!("pally: 忽略无效 A2UI renderer event：{error}");
-                        return;
-                    }
-                };
-                let ctx = self.ctx.clone();
-                let stop = Arc::clone(&self.stop);
-                std::thread::spawn(move || {
-                    let Ok(ep) = ipc::Endpoint::discover() else {
-                        eprintln!("pally: CLI 未运行，A2UI renderer event 未转发");
-                        return;
-                    };
-                    match ipc::request_with_timeout(
-                        &ep,
-                        "POST",
-                        &path,
-                        Some(&body),
-                        false,
-                        std::time::Duration::from_secs(20),
-                    ) {
-                        Ok(response) => {
-                            let stream = response["data"]["stream"].clone();
-                            if stream.is_null() {
-                                return;
-                            }
-                            let receipt = match ipc::ChatStreamStartReceipt::parse(&stream) {
-                                Ok(receipt) => receipt,
-                                Err(error) => {
-                                    eprintln!("pally: CLI 返回无效 A2UI stream receipt：{error}");
-                                    return;
-                                }
-                            };
-                            if receipt.task_id != body["taskId"].as_str().unwrap_or("") {
-                                eprintln!("pally: 忽略不匹配 A2UI stream receipt");
-                                return;
-                            }
-                            emit_chat_stream_started(&ctx, &stream);
-                            if let Err(error) = read_chat_stream(&ctx, &stop, &ep, &receipt) {
-                                eprintln!("pally: A2UI stream 消费失败：{error}");
-                            }
-                        }
-                        Err(error) => eprintln!("pally: A2UI renderer event 转发失败：{error}"),
                     }
                 });
             }
@@ -2287,6 +2239,7 @@ fn build_snapshot_value(ep: &ipc::Endpoint) -> Result<serde_json::Value, String>
     }))
 }
 
+#[allow(dead_code)]
 fn emit_chat_stream_started(ctx: &ComponentContext, receipt: &serde_json::Value) {
     let Some(payload) = chat_stream_started_payload(receipt) else {
         return;
@@ -2382,6 +2335,7 @@ impl ChatSendArgs {
     }
 }
 
+#[allow(dead_code)]
 fn read_chat_stream(
     ctx: &ComponentContext,
     stop: &AtomicBool,
@@ -2431,7 +2385,7 @@ fn read_chat_stream(
             }
             after_seq = frame.seq;
             terminal = frame.kind == "complete" || frame.kind == "error";
-            // 透传服务器帧，不生成/改写 message id 或 A2UI envelope。
+            // 透传服务器帧，不生成/改写 message id。
             ctx.emit("chat.stream.frame", serde_json::Value::String(message.data));
             !terminal
         });

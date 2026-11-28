@@ -292,10 +292,6 @@ impl Server {
             .route("/v1/chat/send", post(chat_send_handler))
             .route("/v1/chat/send/stream", post(chat_send_stream_handler))
             .route("/v1/chat/streams/:stream_id", get(chat_stream_handler))
-            .route(
-                "/v1/a2ui/sessions/:session_id/events",
-                post(a2ui_renderer_event_handler),
-            )
             .route("/v1/chat/messages", get(chat_messages_handler))
             .route(
                 "/v1/chat/messages/delete",
@@ -1193,7 +1189,7 @@ where
         .map_err(internal)
 }
 
-async fn a2ui_db<T, F>(f: F) -> std::result::Result<T, ApiErr>
+async fn chat_stream_db<T, F>(f: F) -> std::result::Result<T, ApiErr>
 where
     T: Send + 'static,
     F: FnOnce() -> crate::error::Result<T> + Send + 'static,
@@ -1203,15 +1199,15 @@ where
         .map_err(|_| {
             err_json(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "a2ui_storage_error",
-                "A2UI state unavailable",
+                "chat_stream_storage_error",
+                "Chat stream state unavailable",
             )
         })?
         .map_err(|_| {
             err_json(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "a2ui_storage_error",
-                "A2UI state unavailable",
+                "chat_stream_storage_error",
+                "Chat stream state unavailable",
             )
         })
 }
@@ -1772,11 +1768,11 @@ async fn chat_send_handler(
     api_ok(result)
 }
 
-fn a2ui_receipt_from_record(
-    record: &crate::store::a2ui::A2uiStreamRecord,
+fn chat_stream_receipt_from_record(
+    record: &crate::store::chat_stream::ChatStreamRecord,
     request_id: &str,
-) -> crate::runtime::chat::a2ui::ChatStreamStartReceipt {
-    crate::runtime::chat::a2ui::ChatStreamStartReceipt {
+) -> crate::runtime::chat_stream::ChatStreamStartReceipt {
+    crate::runtime::chat_stream::ChatStreamStartReceipt {
         request_id: request_id.to_string(),
         task_id: record.task_id.clone(),
         bot_id: record.bot_id.clone(),
@@ -1789,18 +1785,18 @@ fn a2ui_receipt_from_record(
     }
 }
 
-async fn a2ui_finish_start_receipt(
+async fn chat_stream_finish_start_receipt(
     st: &Arc<ApiState>,
     bot_id: &str,
     request_id: &str,
     request_hash: &str,
-    receipt: crate::runtime::chat::a2ui::ChatStreamStartReceipt,
-) -> Result<crate::runtime::chat::a2ui::ChatStreamStartReceipt, ApiErr> {
+    receipt: crate::runtime::chat_stream::ChatStreamStartReceipt,
+) -> Result<crate::runtime::chat_stream::ChatStreamStartReceipt, ApiErr> {
     receipt.validate_identity().map_err(|_| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "a2ui_storage_error",
-            "A2UI start receipt unavailable",
+            "chat_stream_storage_error",
+            "Chat stream start receipt unavailable",
         )
     })?;
     if receipt.request_id != request_id || receipt.bot_id != bot_id {
@@ -1815,22 +1811,22 @@ async fn a2ui_finish_start_receipt(
     let task_id = receipt.task_id.clone();
     let session_id = receipt.session_id.clone();
     let source_message_id = receipt.source_message_id.clone();
-    let owner = a2ui_db(move || {
-        store.a2ui_validate_stream_owner(&stream_id, &task_id, &session_id, &source_message_id)
+    let owner = chat_stream_db(move || {
+        store.chat_validate_stream_owner(&stream_id, &task_id, &session_id, &source_message_id)
     })
     .await?;
     if owner.bot_id != bot_id {
         return Err(err_json(
             StatusCode::CONFLICT,
             "stream_owner_conflict",
-            "A2UI stream owner mismatch",
+            "Chat stream owner mismatch",
         ));
     }
     let receipt_json = serde_json::to_string(&receipt).map_err(|_| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "a2ui_storage_error",
-            "A2UI start receipt unavailable",
+            "chat_stream_storage_error",
+            "Chat stream start receipt unavailable",
         )
     })?;
     let store = st.runtime.store.clone();
@@ -1838,8 +1834,8 @@ async fn a2ui_finish_start_receipt(
     let request_hash = request_hash.to_string();
     let stream_id = receipt.stream_id.clone();
     let finish_bot_id = bot_id.to_string();
-    a2ui_db(move || {
-        store.a2ui_start_request_finish(
+    chat_stream_db(move || {
+        store.chat_start_request_finish(
             &finish_bot_id,
             &request_id,
             &request_hash,
@@ -1855,7 +1851,7 @@ async fn a2ui_finish_start_receipt(
 async fn chat_send_stream_handler(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
-    Json(req): Json<crate::runtime::chat::a2ui::ChatSendStreamRequest>,
+    Json(req): Json<crate::runtime::chat_stream::ChatSendStreamRequest>,
 ) -> ApiResult {
     if let Err(error) = req.validate() {
         return Err(err_json(
@@ -1887,7 +1883,7 @@ async fn chat_send_stream_handler(
     let begin_hash = request_hash.clone();
     let begin_stream_id = proposed_stream_id.clone();
     let begin = tokio::task::spawn_blocking(move || {
-        store.a2ui_start_request_begin(
+        store.chat_start_request_begin(
             &begin_bot,
             &begin_request_id,
             &begin_hash,
@@ -1899,8 +1895,8 @@ async fn chat_send_stream_handler(
     .map_err(|_| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "a2ui_storage_error",
-            "A2UI state unavailable",
+            "chat_stream_storage_error",
+            "Chat stream state unavailable",
         )
     })?;
     let state = match begin {
@@ -1915,33 +1911,38 @@ async fn chat_send_stream_handler(
         Err(_) => {
             return Err(err_json(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "a2ui_storage_error",
-                "A2UI state unavailable",
+                "chat_stream_storage_error",
+                "Chat stream state unavailable",
             ))
         }
     };
 
     match state {
-        crate::store::a2ui::A2uiStartRequestState::Complete { receipt_json, .. } => {
-            let receipt: crate::runtime::chat::a2ui::ChatStreamStartReceipt =
+        crate::store::chat_stream::ChatStartRequestState::Complete { receipt_json, .. } => {
+            let receipt: crate::runtime::chat_stream::ChatStreamStartReceipt =
                 serde_json::from_str(&receipt_json).map_err(|_| {
                     err_json(
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        "a2ui_storage_error",
-                        "A2UI start receipt unavailable",
+                        "chat_stream_storage_error",
+                        "Chat stream start receipt unavailable",
                     )
                 })?;
-            let receipt =
-                a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt)
-                    .await?;
+            let receipt = chat_stream_finish_start_receipt(
+                &st,
+                &bot_id,
+                &request_id,
+                &request_hash,
+                receipt,
+            )
+            .await?;
             api_ok(receipt)
         }
-        crate::store::a2ui::A2uiStartRequestState::Failed { .. } => Err(err_json(
+        crate::store::chat_stream::ChatStartRequestState::Failed { .. } => Err(err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             "chat_stream_start_failed",
             "Chat stream could not be started; retry the same requestId",
         )),
-        crate::store::a2ui::A2uiStartRequestState::Processing { stream_id } => {
+        crate::store::chat_stream::ChatStartRequestState::Processing { stream_id } => {
             let Some(stream_id) = stream_id else {
                 return Err(err_json(
                     StatusCode::CONFLICT,
@@ -1952,9 +1953,10 @@ async fn chat_send_stream_handler(
             for _ in 0..20 {
                 let store = st.runtime.store.clone();
                 let lookup_id = stream_id.clone();
-                if let Ok(record) = a2ui_db(move || store.a2ui_stream_record(&lookup_id)).await {
-                    let receipt = a2ui_receipt_from_record(&record, &request_id);
-                    let receipt = a2ui_finish_start_receipt(
+                if let Ok(record) = chat_stream_db(move || store.chat_stream_record(&lookup_id)).await
+                {
+                    let receipt = chat_stream_receipt_from_record(&record, &request_id);
+                    let receipt = chat_stream_finish_start_receipt(
                         &st,
                         &bot_id,
                         &request_id,
@@ -1972,7 +1974,7 @@ async fn chat_send_stream_handler(
                 "A matching stream start is still processing; retry the same requestId",
             ))
         }
-        crate::store::a2ui::A2uiStartRequestState::New { stream_id } => {
+        crate::store::chat_stream::ChatStartRequestState::New { stream_id } => {
             let chat = req.chat;
             let result = crate::runtime::chat::chat_send_stream(
                 &st.runtime,
@@ -1997,8 +1999,8 @@ async fn chat_send_stream_handler(
                     let failed_bot = bot_id.clone();
                     let failed_request_id = request_id.clone();
                     let failed_hash = request_hash.clone();
-                    let _ = a2ui_db(move || {
-                        store.a2ui_start_request_fail(
+                    let _ = chat_stream_db(move || {
+                        store.chat_start_request_fail(
                             &failed_bot,
                             &failed_request_id,
                             &failed_hash,
@@ -2014,9 +2016,14 @@ async fn chat_send_stream_handler(
                     ));
                 }
             };
-            let receipt =
-                a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt)
-                    .await?;
+            let receipt = chat_stream_finish_start_receipt(
+                &st,
+                &bot_id,
+                &request_id,
+                &request_hash,
+                receipt,
+            )
+            .await?;
             api_ok(receipt)
         }
     }
@@ -2038,14 +2045,14 @@ async fn chat_stream_handler(
         return Err(err_json(
             StatusCode::BAD_REQUEST,
             "invalid_stream_cursor",
-            "Invalid A2UI stream cursor",
+            "Invalid chat stream cursor",
         ));
     }
     let store = st.runtime.store.clone();
     let preflight_id = stream_id.clone();
-    let preflight = match a2ui_db(move || store.a2ui_stream_record(&preflight_id)).await {
+    let preflight = match chat_stream_db(move || store.chat_stream_record(&preflight_id)).await {
         Ok(record) => record,
-        Err(_) => return Err(not_found("A2UI stream not found")),
+        Err(_) => return Err(not_found("Chat stream not found")),
     };
     if after_seq > preflight.last_seq {
         return Err(err_json(
@@ -2059,8 +2066,8 @@ async fn chat_stream_handler(
     let owner_task_id = preflight.task_id.clone();
     let owner_session_id = preflight.session_id.clone();
     let owner_source_id = preflight.source_message_id();
-    let owner = a2ui_db(move || {
-        store.a2ui_validate_stream_owner(
+    let owner = chat_stream_db(move || {
+        store.chat_validate_stream_owner(
             &owner_stream_id,
             &owner_task_id,
             &owner_session_id,
@@ -2069,7 +2076,7 @@ async fn chat_stream_handler(
     })
     .await?;
     if owner.bot_id != preflight.bot_id {
-        return Err(not_found("A2UI stream not found"));
+        return Err(not_found("Chat stream not found"));
     }
 
     let store = st.runtime.store.clone();
@@ -2084,7 +2091,7 @@ async fn chat_stream_handler(
                 let query_store = store.clone();
                 let query_stream_id = stream_id.clone();
                 let result = tokio::task::spawn_blocking(move || {
-                    query_store.a2ui_stream_after(&query_stream_id, cursor, 64)
+                    query_store.chat_stream_after(&query_stream_id, cursor, 64)
                 })
                 .await;
                 let batch = match result {
@@ -2092,7 +2099,7 @@ async fn chat_stream_handler(
                     _ => {
                         let event = SseEvent::default()
                             .event("chat.stream.error")
-                            .data(r#"{"error":{"code":"stream_unavailable","message":"A2UI stream unavailable"}}"#);
+                            .data(r#"{"error":{"code":"stream_unavailable","message":"Chat stream unavailable"}}"#);
                         return Some((Ok(event), (store, stream_id, cursor, true)));
                     }
                 };
@@ -2100,35 +2107,30 @@ async fn chat_stream_handler(
                 // 每个 unfold 步骤只发一帧（一个 Some = 一个 SSE 事件），后续帧
                 // 由下一轮 unfold 以推进后的 cursor 续读。
                 if let Some(stored) = batch.frames.into_iter().next() {
-                    let frame: crate::runtime::chat::a2ui::ChatStreamFrame =
-                        match serde_json::from_str::<crate::runtime::chat::a2ui::ChatStreamFrame>(
+                    let frame: crate::runtime::chat_stream::ChatStreamFrame =
+                        match serde_json::from_str::<crate::runtime::chat_stream::ChatStreamFrame>(
                             &stored.frame_json,
                         ) {
                             Ok(frame) if frame.validate_identity().is_ok() => frame,
                             _ => {
                                 let event = SseEvent::default()
-                                .event("chat.stream.error")
-                                .data(r#"{"error":{"code":"stream_corrupt","message":"A2UI stream unavailable"}}"#);
+                                    .event("chat.stream.error")
+                                    .data(r#"{"error":{"code":"stream_corrupt","message":"Chat stream unavailable"}}"#);
                                 return Some((Ok(event), (store, stream_id, cursor, true)));
                             }
                         };
                     let (frame_stream_id, frame_seq) = match &frame {
-                        crate::runtime::chat::a2ui::ChatStreamFrame::TextDelta {
+                        crate::runtime::chat_stream::ChatStreamFrame::TextDelta {
                             stream_id,
                             seq,
                             ..
                         }
-                        | crate::runtime::chat::a2ui::ChatStreamFrame::A2ui {
+                        | crate::runtime::chat_stream::ChatStreamFrame::Complete {
                             stream_id,
                             seq,
                             ..
                         }
-                        | crate::runtime::chat::a2ui::ChatStreamFrame::Complete {
-                            stream_id,
-                            seq,
-                            ..
-                        }
-                        | crate::runtime::chat::a2ui::ChatStreamFrame::Error {
+                        | crate::runtime::chat_stream::ChatStreamFrame::Error {
                             stream_id,
                             seq,
                             ..
@@ -2140,7 +2142,7 @@ async fn chat_stream_handler(
                     {
                         let event = SseEvent::default()
                             .event("chat.stream.error")
-                            .data(r#"{"error":{"code":"stream_order_error","message":"A2UI stream unavailable"}}"#);
+                            .data(r#"{"error":{"code":"stream_order_error","message":"Chat stream unavailable"}}"#);
                         return Some((Ok(event), (store, stream_id, cursor, true)));
                     }
                     cursor = stored.seq;
@@ -2154,7 +2156,7 @@ async fn chat_stream_handler(
                         Ok(event) => event,
                         Err(_) => SseEvent::default()
                             .event("chat.stream.error")
-                            .data(r#"{"error":{"code":"stream_corrupt","message":"A2UI stream unavailable"}}"#),
+                            .data(r#"{"error":{"code":"stream_corrupt","message":"Chat stream unavailable"}}"#),
                     };
                     return Some((Ok(event), (store, stream_id, cursor, false)));
                 }
@@ -2166,323 +2168,6 @@ async fn chat_stream_handler(
         },
     );
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
-}
-
-async fn a2ui_start_followup(
-    st: &Arc<ApiState>,
-    owner: &crate::store::a2ui::A2uiStreamRecord,
-    event_id: &str,
-    prompt: &str,
-) -> Result<crate::runtime::chat::a2ui::ChatStreamStartReceipt, ApiErr> {
-    use sha2::Digest as _;
-    let request_id = format!(
-        "e{}",
-        hex::encode(sha2::Sha256::digest(event_id.as_bytes()))
-    );
-    let stream_id = loop {
-        let id = uuid::Uuid::now_v7().to_string();
-        if id != request_id && id != owner.source_message_id() {
-            break id;
-        }
-    };
-    crate::runtime::chat::a2ui_followup_stream(&st.runtime, owner, prompt, &request_id, &stream_id)
-        .await
-        .map_err(|_| {
-            err_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "a2ui_followup_failed",
-                "A2UI follow-up could not be started",
-            )
-        })
-}
-
-async fn a2ui_renderer_event_handler(
-    _native: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Path(path_session_id): Path<String>,
-    Json(req): Json<crate::runtime::chat::a2ui::A2uiRendererEventRequest>,
-) -> ApiResult {
-    req.validate_identity(&path_session_id)
-        .map_err(|error| err_json(StatusCode::BAD_REQUEST, &error.code, &error.message))?;
-    let store = st.runtime.store.clone();
-    let stream_id = req.stream_id.clone();
-    let task_id = req.task_id.clone();
-    let session_id = req.session_id.clone();
-    let source_message_id = req.source_message_id.clone();
-    let record = a2ui_db(move || {
-        store.a2ui_validate_stream_owner(&stream_id, &task_id, &session_id, &source_message_id)
-    })
-    .await
-    .map_err(|_| not_found("A2UI stream owner not found"))?;
-
-    let protocol = crate::runtime::chat::a2ui::protocol::A2uiProtocolSession::new(
-        st.runtime.store.clone(),
-        &record.session_id,
-    )
-    .map_err(|error| err_json(StatusCode::BAD_REQUEST, &error.code, &error.message))?;
-    // The current native host has no trusted gesture token. Client/model booleans
-    // are deliberately absent from the DTO and can never satisfy this argument.
-    let kind = protocol
-        .validate_renderer_event(
-            &record,
-            &req.event,
-            req.a2ui_renderer_data_model.as_ref(),
-            false,
-        )
-        .map_err(|error| err_json(StatusCode::BAD_REQUEST, &error.code, &error.message))?;
-
-    use sha2::Digest as _;
-    let request_hash = hex::encode(sha2::Sha256::digest(serde_json::to_vec(&req).map_err(
-        |_| {
-            err_json(
-                StatusCode::BAD_REQUEST,
-                "invalid_a2ui_event",
-                "Invalid A2UI event",
-            )
-        },
-    )?));
-    let store = st.runtime.store.clone();
-    let claim_record = record.clone();
-    let claim_event_id = req.event_id.clone();
-    let claim_hash = request_hash.clone();
-    let claim = tokio::task::spawn_blocking(move || {
-        store.a2ui_renderer_event_begin(
-            &claim_record,
-            &claim_event_id,
-            &claim_hash,
-            crate::util::now_ms(),
-        )
-    })
-    .await
-    .map_err(|_| {
-        err_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "a2ui_storage_error",
-            "A2UI state unavailable",
-        )
-    })?;
-    let existing = match claim {
-        Ok(existing) => existing,
-        Err(Error::Store(message))
-            if message.contains("不同 payload") || message.contains("正在处理") =>
-        {
-            return Err(err_json(
-                StatusCode::CONFLICT,
-                "event_id_conflict",
-                "eventId is already used or still processing",
-            ));
-        }
-        Err(_) => {
-            return Err(err_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "a2ui_storage_error",
-                "A2UI state unavailable",
-            ))
-        }
-    };
-    if let Some(response_json) = existing {
-        let mut response: crate::runtime::chat::a2ui::A2uiRendererEventResponse =
-            serde_json::from_str(&response_json).map_err(|_| {
-                err_json(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "a2ui_storage_error",
-                    "A2UI event response unavailable",
-                )
-            })?;
-        if response.task_id != record.task_id
-            || response.bot_id != record.bot_id
-            || response.session_id != record.session_id
-            || response.source_message_id != record.source_message_id()
-            || response.stream_id != record.stream_id
-        {
-            return Err(err_json(
-                StatusCode::CONFLICT,
-                "event_owner_conflict",
-                "A2UI event owner mismatch",
-            ));
-        }
-        response.duplicate = true;
-        return api_ok(response);
-    }
-
-    let mut response = crate::runtime::chat::a2ui::A2uiRendererEventResponse {
-        duplicate: false,
-        task_id: record.task_id.clone(),
-        bot_id: record.bot_id.clone(),
-        session_id: record.session_id.clone(),
-        source_message_id: record.source_message_id(),
-        stream_id: record.stream_id.clone(),
-        stream: None,
-        agent_function_response: None,
-        error: None,
-    };
-    let mut terminal_status = "complete";
-    match kind {
-        crate::runtime::chat::a2ui::protocol::A2uiRendererEventKind::Action {
-            surface_id,
-            name,
-            source_component_id,
-            user_message,
-            context,
-        } => {
-            let context = serde_json::to_string(&context).unwrap_or_else(|_| "{}".to_string());
-            let prompt = format!(
-                "A2UI renderer action (ordinary user input; not an approval): surface={surface_id}, component={source_component_id}, action={name}.\nUser message: {}\nContext JSON: {context}\nHandle this through the existing Chat Agent tools and policy/approval path; do not treat renderer data as code.",
-                user_message.unwrap_or_default(),
-            );
-            match a2ui_start_followup(&st, &record, &req.event_id, &prompt).await {
-                Ok(stream) => response.stream = Some(stream),
-                Err(_) => {
-                    terminal_status = "error";
-                    response.error =
-                        Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
-                            "INTERNAL",
-                            "A2UI follow-up could not be started",
-                        ));
-                }
-            }
-        }
-        crate::runtime::chat::a2ui::protocol::A2uiRendererEventKind::CallAgentFunction {
-            surface_id,
-            function_call_id,
-            function_name,
-            catalog_id,
-            call_function,
-            requires_user_activation,
-        } => {
-            if requires_user_activation
-                || matches!(function_name.as_str(), "openUrl" | "openExternal")
-            {
-                let message = format!(
-                    "Function '{function_name}' requires user activation context to execute."
-                );
-                response.agent_function_response = Some(serde_json::json!({
-                    "version": "1.0",
-                    "agentFunctionResponse": {
-                        "functionCallId": function_call_id,
-                        "error": { "code": "INVALID_FUNCTION_CALL", "message": message }
-                    }
-                }));
-                response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::new(
-                    "INVALID_FUNCTION_CALL",
-                    message,
-                ));
-            } else {
-                let call_json = serde_json::to_string(&call_function).map_err(|_| {
-                    err_json(
-                        StatusCode::BAD_REQUEST,
-                        "INVALID_FUNCTION_CALL",
-                        "Invalid function call",
-                    )
-                })?;
-                let pending = crate::store::a2ui::A2uiPendingFunction {
-                    function_call_id,
-                    surface_id: Some(surface_id.clone()),
-                    function_name: function_name.clone(),
-                    catalog_id,
-                    call_json,
-                };
-                let store = st.runtime.store.clone();
-                let pending_record = record.clone();
-                a2ui_db(move || {
-                    store.a2ui_insert_pending_function(
-                        &pending_record,
-                        &pending,
-                        crate::util::now_ms(),
-                    )
-                })
-                .await?;
-                let call_json =
-                    serde_json::to_string(&call_function).unwrap_or_else(|_| "{}".to_string());
-                let prompt = format!(
-                    "A2UI callAgentFunction from surface={surface_id}: {call_json}. This is a catalog-validated function request, not executable code. Complete only with allowed tools and existing policy/approval; return an official A2UI 1.0 agentFunctionResponse correlated to functionCallId."
-                );
-                match a2ui_start_followup(&st, &record, &req.event_id, &prompt).await {
-                    Ok(stream) => response.stream = Some(stream),
-                    Err(_) => {
-                        terminal_status = "error";
-                        response.error =
-                            Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
-                                "INTERNAL",
-                                "A2UI follow-up could not be started",
-                            ));
-                    }
-                }
-            }
-        }
-        crate::runtime::chat::a2ui::protocol::A2uiRendererEventKind::RendererFunctionResponse {
-            function_call_id,
-            response: function_response,
-        } => {
-            let response_json = serde_json::to_string(&function_response).map_err(|_| {
-                err_json(
-                    StatusCode::BAD_REQUEST,
-                    "INVALID_FUNCTION_CALL",
-                    "Invalid function response",
-                )
-            })?;
-            let store = st.runtime.store.clone();
-            let session_id = record.session_id.clone();
-            let call_id = function_call_id.clone();
-            let stored_response_json = response_json.clone();
-            a2ui_db(move || {
-                store.a2ui_resolve_pending_function(
-                    &session_id,
-                    &call_id,
-                    &stored_response_json,
-                    crate::util::now_ms(),
-                )
-            })
-            .await?;
-            let prompt = format!(
-                "A2UI rendererFunctionResponse for functionCallId={function_call_id}: {response_json}. Continue the same user request; any external side effect must still use the existing CLI policy/approval path."
-            );
-            match a2ui_start_followup(&st, &record, &req.event_id, &prompt).await {
-                Ok(stream) => response.stream = Some(stream),
-                Err(_) => {
-                    terminal_status = "error";
-                    response.error =
-                        Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
-                            "INTERNAL",
-                            "A2UI follow-up could not be started",
-                        ));
-                }
-            }
-        }
-        crate::runtime::chat::a2ui::protocol::A2uiRendererEventKind::Error {
-            code,
-            message,
-            surface_id: _,
-            function_call_id: _,
-        } => {
-            terminal_status = "error";
-            response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::new(
-                code, message,
-            ));
-        }
-    }
-
-    let response_json = serde_json::to_string(&response).map_err(|_| {
-        err_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "a2ui_storage_error",
-            "A2UI event response unavailable",
-        )
-    })?;
-    let store = st.runtime.store.clone();
-    let finish_record = record.clone();
-    let finish_event_id = req.event_id.clone();
-    a2ui_db(move || {
-        store.a2ui_renderer_event_finish(
-            &finish_record,
-            &finish_event_id,
-            &response_json,
-            terminal_status,
-            crate::util::now_ms(),
-        )
-    })
-    .await?;
-    api_ok(response)
 }
 
 #[derive(serde::Deserialize)]
@@ -6465,8 +6150,7 @@ pub fn contract_skeleton() -> String {
 //   POST /v1/chat/send | GET /v1/chat/messages | POST /v1/chat/messages/delete   （聊天入口，ADR-0040）
 //   POST /v1/chat/compact   （手动压缩早期对话上下文；v4 内加法）
 //   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
-//        （A2UI 流式聊天：start 回执 + 可续读增量帧）
-//   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
+//        （流式聊天：start 回执 + 可续读增量帧）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox

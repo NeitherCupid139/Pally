@@ -6,14 +6,18 @@
 // Cron 触发排期（CronCard）均作为薄适配层由此原型派生。
 
 import { Scroll, Text, View, colorScheme, signal } from "nsh";
+import { Button } from "nsh/base";
+import { Icons } from "../Icons";
 import { T } from "./kit";
 import { Tabs } from "./kit-navigation";
 import {
 	WIDGET_NUM,
 	isMediumWidget,
 	widgetAlpha,
+	widgetPalette,
 	widgetSurfaceStyle,
 	type WidgetSizeInput,
+	type WidgetSurface,
 } from "./kit-widget";
 
 export interface ScheduleItem {
@@ -53,6 +57,10 @@ export interface ScheduleCardProps {
 	defaultIndex?: number;
 	/** 底部备注。 */
 	note?: string;
+	/** 卡面材质（light / dark / paper / tinted）。 */
+	surface?: WidgetSurface;
+	/** 列表视觉变体：calendar（色条日程块）/ timeline（竖轴节点连线）/ checklist（圆圈勾选清单）。 */
+	variant?: "calendar" | "timeline" | "checklist";
 	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
 	width?: number;
@@ -65,8 +73,31 @@ export function ScheduleCard(props: ScheduleCardProps) {
 	const groups = props.groups.length > 0 ? props.groups : [{ tab: "全部", items: [] }];
 	const activeIdx = signal(Math.min(groups.length - 1, Math.max(0, props.defaultIndex ?? 0)));
 	const current = () => groups[activeIdx() % groups.length] ?? groups[0]!;
-	const tint = () => (colorScheme() === "dark" ? 0.14 : 0.07);
+	const effectiveSurface: WidgetSurface = props.surface ?? "light";
+	const primaryAccent = groups[0]?.items[0]?.color ?? T.accent;
+	const palette = () => widgetPalette(effectiveSurface, primaryAccent);
+	const tint = () => (palette().isDark ? 0.16 : 0.08);
 	const hasTabs = groups.length > 1;
+	const variant = props.variant ?? "calendar";
+
+	/** 条目完成态（多选）与方向键漫游。 */
+	const initialDone = groups.flatMap((g, gi) =>
+		g.items.flatMap((item, ii) => (item.done ? [`${gi}:${ii}:${item.title}`] : [])),
+	);
+	const doneIds = signal<string[]>(initialDone);
+	const focusedItemId = signal<string | null>(null);
+	const isDoneId = (id: string) => doneIds().includes(id);
+	const toggleDoneId = (id: string) => {
+		const cur = doneIds();
+		doneIds.set(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+	};
+	const moveListFocus = (delta: number) => {
+		const list = current().items.map((item, ii) => `${activeIdx() % groups.length}:${ii}:${item.title}`);
+		if (list.length === 0) return;
+		const pos = focusedItemId() ? list.indexOf(focusedItemId()!) : -1;
+		const next = pos < 0 ? (delta > 0 ? 0 : list.length - 1) : ((pos + delta) % list.length + list.length) % list.length;
+		focusedItemId.set(list[next] ?? null);
+	};
 
 	const headerBlock = (
 		<View
@@ -81,7 +112,7 @@ export function ScheduleCard(props: ScheduleCardProps) {
 					fontSize: medium ? 24 : 17,
 					lineHeight: medium ? 30 : 22,
 					fontWeight: "600",
-					color: T.foreground,
+					color: palette().fg,
 					numberOfLines: 1,
 					flexShrink: 1,
 				}}
@@ -93,7 +124,7 @@ export function ScheduleCard(props: ScheduleCardProps) {
 					...WIDGET_NUM,
 					fontSize: 11.5,
 					lineHeight: 16,
-					color: T.muted,
+					color: palette().muted,
 					numberOfLines: 1,
 					flexShrink: 0,
 				}}
@@ -110,6 +141,7 @@ export function ScheduleCard(props: ScheduleCardProps) {
 				tabs={tabLabels}
 				active={() => activeIdx()}
 				onChange={(i) => activeIdx.set(i)}
+				tone={palette().isDark ? "dark" : "light"}
 				size="sm"
 				width="100%"
 				label={props.title}
@@ -121,65 +153,154 @@ export function ScheduleCard(props: ScheduleCardProps) {
 		<Scroll scrollbar={false} style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 7 }}>
 			<If when={current().items.length === 0}>
 				<View style={{ paddingVertical: 20, alignItems: "center" }}>
-					<Text style={{ fontSize: 12, lineHeight: 16, color: T.muted }}>暂无安排</Text>
+					<Text style={{ fontSize: 12, lineHeight: 16, color: palette().muted }}>暂无安排</Text>
 				</View>
 			</If>
-			{current().items.map((item) => (
-				<View
-					style={{
-						flexDirection: "row",
-						alignItems: "center",
-						gap: 10,
-						paddingVertical: 8,
-						paddingLeft: 8,
-						paddingRight: 12,
-						borderRadius: 12,
-						backgroundColor: item.done ? T.hoverTint : widgetAlpha(item.color, tint()),
-					}}
-				>
-					<View
-						style={{
-							width: 3,
-							alignSelf: "stretch",
-							minHeight: 22,
-							borderRadius: 2,
-							backgroundColor: item.done ? T.separatorTertiary : item.color,
-						}}
-					/>
-					<View style={{ flex: 1, minWidth: 0 }}>
-						<Text
+			<View
+				focusable
+				onKeyDown={(e) => {
+					if (e.key === "ArrowDown" || e.key === "Down") {
+						moveListFocus(1);
+						return;
+					}
+					if (e.key === "ArrowUp" || e.key === "Up") {
+						moveListFocus(-1);
+						return;
+					}
+					if (e.key === "Home") {
+						const first = current().items[0];
+						if (first) focusedItemId.set(`${activeIdx() % groups.length}:0:${first.title}`);
+						return;
+					}
+					if (e.key === "End") {
+						const lastIdx = current().items.length - 1;
+						const last = current().items[lastIdx];
+						if (last) focusedItemId.set(`${activeIdx() % groups.length}:${lastIdx}:${last.title}`);
+						return;
+					}
+					if (e.key === "Enter" || e.key === " ") {
+						const id = focusedItemId();
+						if (id) toggleDoneId(id);
+					}
+				}}
+				style={{ gap: 7 }}
+			>
+				{current().items.map((item, ii) => {
+					const itemId = `${activeIdx() % groups.length}:${ii}:${item.title}`;
+					const isDone = () => isDoneId(itemId);
+					const isLast = ii === current().items.length - 1;
+					return (
+						<Button
+							role="option"
+							accessibilityLabel={item.title}
+							selected={isDone()}
+							onPress={() => {
+								focusedItemId.set(itemId);
+								toggleDoneId(itemId);
+							}}
 							style={{
-								fontSize: 13,
-								lineHeight: 18,
-								fontWeight: "500",
-								color: item.done ? T.muted : T.foreground,
-								numberOfLines: 1,
+								flexDirection: "row",
+								alignItems: "center",
+								gap: 10,
+								paddingVertical: 8,
+								paddingLeft: variant === "calendar" ? 8 : 10,
+								paddingRight: 12,
+								borderRadius: 12,
+								backgroundColor:
+									variant === "timeline"
+										? palette().hoverTint
+										: isDone()
+											? palette().hoverTint
+											: widgetAlpha(item.color, tint()),
 							}}
 						>
-							{item.title}
-						</Text>
-						<If when={!!item.subtitle}>
-							<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-								{item.subtitle}
-							</Text>
-						</If>
-					</View>
-					<If when={!!item.trailing}>
-						<Text
-							style={{
-								...WIDGET_NUM,
-								fontSize: 12,
-								lineHeight: 16,
-								fontWeight: "600",
-								color: item.done ? T.muted : item.color,
-								flexShrink: 0,
-							}}
-						>
-							{item.trailing}
-						</Text>
-					</If>
-				</View>
-			))}
+							{variant === "checklist" ? (
+								<View
+									style={{
+										width: 18,
+										height: 18,
+										borderRadius: 9,
+										borderWidth: 1.5,
+										borderColor: isDone() ? item.color : palette().separator,
+										backgroundColor: isDone() ? item.color : "transparent",
+										alignItems: "center",
+										justifyContent: "center",
+										flexShrink: 0,
+									}}
+								>
+									<If when={isDone()}>
+										<Icons name="check" size={11} weight={2.6} color="#FFFFFF" />
+									</If>
+								</View>
+							) : variant === "timeline" ? (
+								<View style={{ width: 14, alignItems: "center", alignSelf: "stretch", justifyContent: "center" }}>
+									<View
+										style={{
+											width: 8,
+											height: 8,
+											borderRadius: 4,
+											backgroundColor: isDone() ? palette().muted : item.color,
+										}}
+									/>
+									<If when={!isLast}>
+										<View
+											style={{
+												position: "absolute",
+												top: "58%",
+												bottom: -10,
+												width: 1.5,
+												backgroundColor: palette().separator,
+											}}
+										/>
+									</If>
+								</View>
+							) : (
+								<View
+									style={{
+										width: 3,
+										alignSelf: "stretch",
+										minHeight: 22,
+										borderRadius: 2,
+										backgroundColor: isDone() ? palette().separator : item.color,
+									}}
+								/>
+							)}
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<Text
+									style={{
+										fontSize: 13,
+										lineHeight: 18,
+										fontWeight: "500",
+										color: isDone() ? palette().muted : palette().fg,
+										numberOfLines: 1,
+									}}
+								>
+									{item.title}
+								</Text>
+								<If when={!!item.subtitle}>
+									<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 15, color: palette().muted, numberOfLines: 1 }}>
+										{item.subtitle}
+									</Text>
+								</If>
+							</View>
+							<If when={!!item.trailing}>
+								<Text
+									style={{
+										...WIDGET_NUM,
+										fontSize: 12,
+										lineHeight: 16,
+										fontWeight: "600",
+										color: isDone() ? palette().muted : item.color,
+										flexShrink: 0,
+									}}
+								>
+									{item.trailing}
+								</Text>
+							</If>
+						</Button>
+					);
+				})}
+			</View>
 		</Scroll>
 	);
 
@@ -189,7 +310,7 @@ export function ScheduleCard(props: ScheduleCardProps) {
 			role="group"
 			accessibilityLabel={props.accessibilityLabel ?? props.title}
 			style={{
-				...widgetSurfaceStyle(props.size, props.width),
+				...widgetSurfaceStyle(props.size, props.width, effectiveSurface, primaryAccent),
 				padding: medium ? 20 : 16,
 				flexDirection: medium ? "row" : "column",
 				gap: medium ? 20 : 10,
@@ -211,14 +332,14 @@ export function ScheduleCard(props: ScheduleCardProps) {
 					<View style={{ gap: 10 }}>
 						{tabStrip}
 						<If when={!!props.note}>
-							<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 2 }}>
+							<Text style={{ fontSize: 11, lineHeight: 15, color: palette().muted, numberOfLines: 2 }}>
 								{props.note}
 							</Text>
 						</If>
 					</View>
 				</View>
 
-				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+				<View style={{ width: 1, backgroundColor: palette().separator }} />
 
 				{/* Medium 右栏：带色条条目列表 */}
 				<View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>

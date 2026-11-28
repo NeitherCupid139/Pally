@@ -1,13 +1,6 @@
-// 对话 feed 快照的应用判定（ADR-0033/0040）：壳按 `pally.chatSeq` 游标增量消费
-// assistant 行，但 CLI 对 A2UI 流回合的 feed 行是「回合开始即插空行、正文随帧
-// 原地 UPDATE」（`store/a2ui.rs` 的 `a2ui_start_stream` / 帧变更），行号 seq 不变。
-// 只按 `seq > 游标` 判新时，游标一旦越过在途回合的空占位行，完成后的正文就永远
-// 到不了——表现就是「发了消息，对话里不显示回复」（2026-11-17 人工报）。
-// 所以除新行外，正文相对上次见到的快照有变化的旧行也要重放；从未记录过正文的
-// 旧行（上游历史，或旧版本按旧逻辑被跳过的行）补放一次——应用按稳定 id 幂等，
-// 已在会话里的行原位更新，不会重复；空正文行由应用层的 hasText 守卫拦住。
+import type { Message } from "./data"
 
-/** 快照行参与应用判定只需要这两个字段（bridge 的 `ChatFeedRow` 结构兼容）。 */
+/** 对话 feed 快照的应用判定：壳按 `pally.chatSeq` 游标增量消费 assistant 行。 */
 export interface ChatFeedRowLite {
   seq: number
   text: string
@@ -33,4 +26,41 @@ export function selectChatRowsToApply<T extends ChatFeedRowLite>(
     }
   }
   return [...fresh, ...restale]
+}
+
+/** 按稳定 sourceMessageId 原位更新或按时间戳插位写入助理消息。 */
+export function upsertStableAssistantMessage(
+  messages: Message[],
+  identity: { botId: string; taskId?: string; sourceMessageId: string },
+  text: string,
+  streamId?: string,
+  streamComplete = true,
+  insertSentAt?: number,
+): Message[] {
+  let matched = false
+  const next = messages.map((message) => {
+    if (message.kind !== "bot" || message.id !== identity.sourceMessageId || (identity.taskId !== undefined && message.taskId !== undefined && message.taskId !== identity.taskId)) return message
+    matched = true
+    return {
+      ...message,
+      text,
+      ...(identity.taskId ? { taskId: identity.taskId } : {}),
+      ...(streamId ? { streamId } : {}),
+      streamComplete: message.streamComplete === true || streamComplete,
+    }
+  })
+  if (matched) return next
+  const created: Message = {
+    id: identity.sourceMessageId,
+    kind: "bot",
+    text,
+    ...(identity.taskId ? { taskId: identity.taskId } : {}),
+    ...(streamId ? { streamId } : {}),
+    streamComplete,
+    sentAt: insertSentAt ?? Date.now(),
+  }
+  if (insertSentAt === undefined) return [...messages, created]
+  const at = messages.findIndex((m) => (m.sentAt ?? 0) > insertSentAt)
+  if (at < 0) return [...messages, created]
+  return [...messages.slice(0, at), created, ...messages.slice(at)]
 }

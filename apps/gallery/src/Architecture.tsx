@@ -115,7 +115,7 @@ export const ARCH_GROUPS: ArchGroup[] = [
 				duties: [
 					"页面与交互（只用 NSH 元素）",
 					"消息卡围栏解析（card-directive：严格解析、不补数、不猜字段）",
-					"聊天 feed 回放 / 草稿落盘 / 卡片一览 / 任务收件箱 / A2UI",
+					"聊天 feed 回放 / 草稿落盘 / 卡片一览 / 任务收件箱 / UI4A",
 				],
 				nonDuties: ["业务逻辑（该不该执行 / 风险等级 / 任务状态由 CLI 独断）", "手写契约类型（由 apps/cli/src/api 导出）"],
 				files: ["shared/ui/App.tsx", "shared/ui/src/card-directive.ts", "shared/ui/src/chat-feed.ts"],
@@ -471,7 +471,7 @@ export const ARCH_MERMAID = `flowchart TD
   subgraph uiG["业务 UI · shared/ui"]
     feed["聊天 feed 回放"]
     fences{"消息卡围栏 card-directive"}
-    inbox["卡片一览 · 任务收件箱 · A2UI"]
+    inbox["卡片一览 · 任务收件箱 · UI4A"]
   end
 
   subgraph kitG["组件套件 · shared/components"]

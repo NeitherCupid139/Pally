@@ -11,7 +11,6 @@
 import { Clipboard, Image, PanResponder, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, type Align, type JSX, type ViewRef, type ViewStyle } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
-import { createPopup, createResize } from "../../../uisdk/src"
 import { FOCUS_RING, MOTION_FEEDBACK, SPRING_SNAPPY, TDuration, TEase, pageSlideSpec } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
@@ -508,8 +507,7 @@ export default function Sidebar(props: {
   // 动态值一律经 `props.` 读（见 COMPAT C-28）。
   const bots = () => props.bots()
   const menuId = signal<string | null>(null)
-  /** 账户菜单开合走 uisdk 的 popup 行为。 */
-  const accountMenu = createPopup()
+  const accountMenuOpen = signal(false)
   const accountAnchorNode = signal<ViewRef | null>(null)
   /** 底部操作区整行：账户菜单与连接手机浮层都锚在它上面，在侧栏内水平居中。 */
   let bottomBarNode: ViewRef | null = null
@@ -517,8 +515,7 @@ export default function Sidebar(props: {
     bottomBarNode = node
   }
   /** 连接手机弹窗：一次性邀请由宿主壳转 IPC 创建，链接只用来本地画二维码。 */
-  /** 连接手机浮层开合走 uisdk 的 popup 行为。 */
-  const pairing = createPopup()
+  const pairingOpen = signal(false)
   const pairingAnchorNode = signal<ViewRef | null>(null)
   const pairingAnchor = () => pairingAnchorNode()
   const pairingState = signal<"idle" | "loading" | "ready" | "error">("idle")
@@ -530,8 +527,7 @@ export default function Sidebar(props: {
   let pairingKey = ""
   let pairingSeq = 0
   /** 顶行加号菜单：招募助理 / 创建群组。 */
-  /** 加号菜单开合走 uisdk 的 popup 行为。 */
-  const newMenu = createPopup()
+  const newMenuOpen = signal(false)
   const newMenuAnchorNode = signal<ViewRef | null>(null)
   let newButtonNode: ViewRef | null = null
   const newButtonRef = (node: ViewRef) => {
@@ -546,10 +542,10 @@ export default function Sidebar(props: {
     closeMenu()
     closeAccountMenu()
     newMenuAnchorNode.set(newButtonNode)
-    newMenu.setOpen(true)
+    newMenuOpen.set(true)
   }
   const closeNewMenu = () => {
-    newMenu.setOpen(false)
+    newMenuOpen.set(false)
     newMenuAnchorNode.set(null)
   }
   const pickNewMenu = (label: string) => {
@@ -651,27 +647,28 @@ export default function Sidebar(props: {
       .catch(() => {})
   })
 
-  /** 拖拽改宽走 uisdk 的 resize 行为：区间夹取、逐帧跟手、松手才落盘。 */
-  const resize = createResize({
-    value: width,
-    min: MIN_SIDEBAR_WIDTH,
-    max: MAX_SIDEBAR_WIDTH,
-    onChange: (next) => {
-      width.set(next)
-      void setItem("pally.sidebar_width", String(next)).catch(() => {})
-    },
-  })
-  effect(() => {
-    if (resize.dragging()) width.set(resize.value())
-  })
-  const isDragging = resize.dragging
+  /** 拖拽改宽：区间夹取、逐帧跟手、松手才落盘。 */
+  const isDragging = signal(false)
+  let dragStartWidth = width()
+  const clampWidth = (v: number) => Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, v))
+  const commitResize = () => {
+    if (!isDragging()) return
+    isDragging.set(false)
+    void setItem("pally.sidebar_width", String(width())).catch(() => {})
+  }
   const resizePan = PanResponder.create({
     onStartShouldSetPanResponder: () => desktop,
     onMoveShouldSetPanResponder: () => desktop,
-    onPanResponderGrant: () => resize.begin(),
-    onPanResponderMove: (_e, gs) => resize.drag(gs.dx),
-    onPanResponderRelease: () => resize.commit(),
-    onPanResponderTerminate: () => resize.commit(),
+    onPanResponderGrant: () => {
+      dragStartWidth = width()
+      isDragging.set(true)
+    },
+    onPanResponderMove: (_e, gs) => {
+      if (!isDragging()) return
+      width.set(clampWidth(dragStartWidth + gs.dx))
+    },
+    onPanResponderRelease: commitResize,
+    onPanResponderTerminate: commitResize,
   })
 
   /** 底部账户菜单 / 连接手机浮层宽度：随侧栏宽度走（左右各留 8pt）。 */
@@ -714,7 +711,7 @@ export default function Sidebar(props: {
 
   const openMenuFor = (id: string, anchorNode?: ViewRef | null) => {
     closeNewMenu()
-    accountMenu.setOpen(false)
+    accountMenuOpen.set(false)
     accountAnchorNode.set(null)
     menuAnchorNode.set(anchorNode ?? buttonNodes[id] ?? rowNodes[id] ?? null)
     menuId.set(id)
@@ -725,11 +722,11 @@ export default function Sidebar(props: {
   }
   const accountMenuAnchor = () => accountAnchorNode()
   const closeAccountMenu = () => {
-    accountMenu.setOpen(false)
+    accountMenuOpen.set(false)
     accountAnchorNode.set(null)
   }
   const openAccountMenu = () => {
-    if (accountMenu.open()) {
+    if (accountMenuOpen()) {
       closeAccountMenu()
       return
     }
@@ -737,7 +734,7 @@ export default function Sidebar(props: {
     closeNewMenu()
     closeMenu()
     accountAnchorNode.set(bottomBarNode)
-    accountMenu.setOpen(true)
+    accountMenuOpen.set(true)
   }
   /** 账户菜单条目：走画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */
   const accountMenuEntries = (): MenuEntry[] => [
@@ -754,7 +751,7 @@ export default function Sidebar(props: {
     else if (label === t("sidebar.signOut")) accountLogout()
   }
   const closePairing = () => {
-    pairing.setOpen(false)
+    pairingOpen.set(false)
     pairingAnchorNode.set(null)
     pairingCopied.set(false)
   }
@@ -789,7 +786,7 @@ export default function Sidebar(props: {
     })
   }
   const openPairing = () => {
-    if (pairing.open()) {
+    if (pairingOpen()) {
       closePairing()
       return
     }
@@ -797,7 +794,7 @@ export default function Sidebar(props: {
     closeNewMenu()
     closeMenu()
     pairingAnchorNode.set(bottomBarNode)
-    pairing.setOpen(true)
+    pairingOpen.set(true)
     if (pairingState() === "loading") return
     if (pairingState() === "ready" && pairingExpires() > Date.now()) return
     if (pairingState() === "ready") pairingKey = ""
@@ -1652,7 +1649,7 @@ export default function Sidebar(props: {
           p 10 / gap 10、无描边。个人信息与订阅 / 用量走 MenuBody 的 header 槽位，
           操作条目本身复用画廊菜单行（图标 / 危险色 / hover 底同源），不再手搓。 */}
       <KitPopover
-        open={accountMenu.open}
+        open={accountMenuOpen}
         anchor={accountMenuAnchor}
         width={bottomPopoverWidth}
         placement="top"
@@ -1730,7 +1727,7 @@ export default function Sidebar(props: {
       </KitPopover>
 
       <KitPopover
-        open={pairing.open}
+        open={pairingOpen}
         anchor={pairingAnchor}
         width={bottomPopoverWidth}
         placement="top"
@@ -1801,7 +1798,7 @@ export default function Sidebar(props: {
               <View style={{ alignItems: "center" }}>
                 <QrArrivalCanvas
                   value={pairingUrl}
-                  open={() => pairing.open() && pairingState() === "ready"}
+                  open={() => pairingOpen() && pairingState() === "ready"}
                   variant="dust"
                   cell={4}
                 />
@@ -1824,7 +1821,7 @@ export default function Sidebar(props: {
 
       {/* 加号菜单：招募助理 / 创建群组（与 bot 菜单同一套 KitPopover + MenuBody）。 */}
       <KitPopover
-        open={newMenu.open}
+        open={newMenuOpen}
         anchor={newMenuAnchor}
         width={180}
         placement="bottom"

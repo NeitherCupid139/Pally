@@ -249,44 +249,40 @@ export const CATEGORY_NAV: NavGroup[] = [
 
 	// =========================================================================
 	// =========================================================================
-	// 信息卡片（瘦身版：A2UI 动态原语 + 专属拟物/专业卡 + 引导账号卡）
+	// 信息卡片（瘦身版：6 大纯白融合原语 + 独立拟物王牌卡 + 引导账号卡）
 	// =========================================================================
 	{
-		title: "A2UI 动态原语",
+		title: "UI4A 纯白原语",
 		section: "cards",
 		icon: "sparkle",
 		items: [
-			{ id: "a2ui-playground", label: "A2UIStudio", mono: true },
-			{ id: "fx-card", label: "SwapCard", mono: true },
-			{ id: "bmi-card", label: "GaugeCard", mono: true },
-			{ id: "macros-card", label: "RingCard", mono: true },
+			{ id: "ui4a-studio", label: "UI4AStudio", mono: true },
+			{ id: "vault-card", label: "VaultCard", mono: true },
+			{ id: "metric-card", label: "MetricCard", mono: true },
 			{ id: "caffeine-card", label: "WaveCard", mono: true },
+			{ id: "fx-card", label: "SwapCard", mono: true },
 			{ id: "trip-card", label: "ScheduleCard", mono: true },
-			{ id: "pregnancy-card", label: "SpotlightCard", mono: true },
+			{ id: "record-card", label: "RecordCard", mono: true },
 		],
 	},
 	{
-		title: "专属拟物与专业卡",
+		title: "专属拟物卡",
 		section: "cards",
 		icon: "heart",
 		items: [
-			{ id: "heart-rate-card", label: "HeartRateCard", mono: true },
-			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
-			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "weather-card", label: "WeatherCard", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
 			{ id: "stock-card", label: "StockCard", mono: true },
+			{ id: "heart-rate-card", label: "HeartRateCard", mono: true },
+			{ id: "calendar-day-card", label: "CalendarDayCard", mono: true },
+			{ id: "event-card", label: "EventCard", mono: true },
 			{ id: "boarding-pass", label: "BoardingPass", mono: true },
 			{ id: "japanese-receipt", label: "ViennaReceipt", mono: true },
-			{ id: "now-playing-card", label: "NowPlayingCard", mono: true },
-			{ id: "radio-widget", label: "RadioWidget", mono: true },
 			{ id: "countdown-card", label: "DateCard", mono: true },
 			{ id: "kit-focus", label: "TimerCard", mono: true },
 			{ id: "snippet-card", label: "SnippetCard", mono: true },
-			{ id: "gitdiff-card", label: "GitDiffCard", mono: true },
-			{ id: "qr-card", label: "QrCard", mono: true },
-			{ id: "password-card", label: "PasswordCard", mono: true },
-			{ id: "palette-card", label: "PaletteCard", mono: true },
+			{ id: "now-playing-card", label: "NowPlayingCard", mono: true },
+			{ id: "radio-widget", label: "RadioWidget", mono: true },
 		],
 	},
 	{

@@ -15,10 +15,9 @@ import { mergedCardFence, type Bot, type Message } from "../data"
 import { t } from "../i18n"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { approvalIntent } from "./trace-rows"
-import { answerAsk, approvalDecision, bridgeReady, decideApproval, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
-import { A2UISurfacesForMessage } from "../a2ui/renderer"
+import { answerAsk, approvalDecision, bridgeReady, decideApproval, liveApprovals, liveAsks, liveTasks, openExternal, type LiveAsk, type LiveApproval } from "../bridge"
+import { UI4ASurface, extractUI4ABlocks, type UI4AActionContract } from "../ui4a"
 import { KitPopover, T, TShadow } from "../../../components/src/kit/kit"
-import { createPopup } from "../../../uisdk/src"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import { Markdown } from "../../../components/src/kit/kit-markdown"
 import {
@@ -2162,8 +2161,11 @@ function MoreMenuButton(props: {
   actions: () => MessageMenuAction[]
   onOpenChange?: (open: boolean) => void
 }) {
-  /** 菜单开合走 uisdk 的 popup 行为。 */
-  const popup = createPopup({ onOpenChange: (next) => props.onOpenChange?.(next) })
+  const open = signal(false)
+  const setOpen = (next: boolean) => {
+    open.set(next)
+    props.onOpenChange?.(next)
+  }
   const anchor = signal<ViewRef | null>(null)
   const entries = (): MenuEntry[] =>
     props.actions().flatMap((a) => [
@@ -2175,16 +2177,16 @@ function MoreMenuButton(props: {
       <ActionFanButton
         label={() => t("msg.more")}
         icon="ellipsis"
-        onPress={popup.toggle}
+        onPress={() => setOpen(!open())}
       />
       <KitPopover
-        open={popup.open}
+        open={open}
         anchor={() => anchor()}
         width={176}
         placement="bottom"
         align="end"
         offset={6}
-        onClose={() => popup.setOpen(false)}
+        onClose={() => setOpen(false)}
       >
         <MenuBody
           width={176}
@@ -2192,7 +2194,7 @@ function MoreMenuButton(props: {
           picked={() => ""}
           onPick={(label) => {
             const act = props.actions().find((a) => a.label === label)
-            popup.setOpen(false)
+            setOpen(false)
             act?.onSelect()
           }}
         />
@@ -2376,15 +2378,54 @@ function BotView(props: {
                 transitionTimingFunction: TCssEase.smoothOut,
               }}
             >
-              <Markdown
-                markdown={props.m().text}
-                selectable
-                links="open"
-                fontSize={15 * fontScale()}
-                lineHeight={22 * fontScale()}
-                color={T.foreground}
-                style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
-              />
+              {() => {
+                const raw = props.m().text
+                const segs = extractUI4ABlocks(raw)
+                const hasUI4A = segs.some((s) => s.kind === "ui4a")
+                if (!hasUI4A) {
+                  return (
+                    <Markdown
+                      markdown={raw}
+                      selectable
+                      links="open"
+                      fontSize={15 * fontScale()}
+                      lineHeight={22 * fontScale()}
+                      color={T.foreground}
+                      style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
+                    />
+                  )
+                }
+                const handleUI4AAction = (contract: UI4AActionContract) => {
+                  if (contract.execution !== "agent") return
+                  const summary = contract.userMessage || `[UI4A:${contract.name}] ${JSON.stringify(contract.state)}`
+                  if (props.a.retry) props.a.retry(props.bot().id, summary)
+                  else props.a.compose?.(summary)
+                }
+                return (
+                  <View style={{ width: "100%", minWidth: 0, gap: 10 }}>
+                    {segs.map((seg) =>
+                      seg.kind === "text" ? (
+                        <Markdown
+                          markdown={seg.content}
+                          selectable
+                          links="open"
+                          fontSize={15 * fontScale()}
+                          lineHeight={22 * fontScale()}
+                          color={T.foreground}
+                          style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
+                        />
+                      ) : (
+                        <UI4ASurface
+                          surfaceId={`${props.m().id}:${seg.blockIndex}`}
+                          code={seg.code}
+                          streaming={!seg.closed}
+                          onAction={handleUI4AAction}
+                        />
+                      ),
+                    )}
+                  </View>
+                )
+              }}
             </View>
             <MessageSticker
               sticker={() => props.m().sticker}
@@ -2398,13 +2439,6 @@ function BotView(props: {
       </View>
       <MsgTime at={() => props.m().sentAt} opacity={reveal.opacity} align={layout().metaAlign} />
     </View>
-    <A2UISurfacesForMessage
-      botId={() => props.bot().id}
-      sourceMessageId={() => props.m().id}
-      taskId={() => props.m().taskId}
-      onRendererEvent={sendA2UIRendererEvent}
-      onOpenExternal={openExternal}
-    />
     </View>
   )
 }

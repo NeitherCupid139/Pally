@@ -272,6 +272,45 @@ function buildSoftStar(outerR: number, innerR: number, roundRatio = 0.28): Path2
 	return p;
 }
 
+function buildSoftCloud(
+	xL: number,
+	yL: number,
+	rL: number,
+	xT: number,
+	yT: number,
+	rT: number,
+	xR: number,
+	yR: number,
+	rR: number,
+): Path2D {
+	const outerAngles = (
+		ax: number,
+		ay: number,
+		ar: number,
+		bx: number,
+		by: number,
+		br: number,
+	): [number, number] => {
+		const dx = bx - ax;
+		const dy = by - ay;
+		const d = Math.hypot(dx, dy);
+		const base = Math.atan2(dy, dx);
+		const alphaA = Math.acos(Math.max(-1, Math.min(1, (ar * ar + d * d - br * br) / (2 * ar * d))));
+		const alphaB = Math.acos(Math.max(-1, Math.min(1, (br * br + d * d - ar * ar) / (2 * br * d))));
+		return [base - alphaA, Math.atan2(-dy, -dx) + alphaB];
+	};
+
+	const [angLToT, angTFromL] = outerAngles(xL, yL, rL, xT, yT, rT);
+	const [angTToR, angRFromT] = outerAngles(xT, yT, rT, xR, yR, rR);
+
+	const p = new Path2D();
+	p.arc(xL, yL, rL, Math.PI / 2, angLToT, false);
+	p.arc(xT, yT, rT, angTFromL, angTToR, false);
+	p.arc(xR, yR, rR, angRFromT, Math.PI / 2, false);
+	p.closePath();
+	return p;
+}
+
 interface SoftIconPaths {
 	// assistant
 	botHead: Path2D;
@@ -421,9 +460,10 @@ interface SoftIconPaths {
 	rocketFinLeft: Path2D;
 	rocketFinRight: Path2D;
 	// weather
-	wxSunRay: Path2D;
-	wxCloudBase: Path2D;
-	wxRainCloudBase: Path2D;
+	wxSunRayMain: Path2D;
+	wxSunRaySub: Path2D;
+	wxCloud: Path2D;
+	wxRainCloud: Path2D;
 	wxRainDrop: Path2D;
 }
 
@@ -878,14 +918,15 @@ function getPaths(): SoftIconPaths {
 	rocketFinRight.closePath();
 
 	// 48–51. weather：晴 / 多云 / 雨 / 雷阵雨软糖风天气图标
-	const wxSunRay = buildCapsule(-4.1, -31.5, 8.2, 12.2);
-	const wxCloudBase = buildCapsule(-26, 2, 52, 21.5);
-	const wxRainCloudBase = buildCapsule(-24.5, -4, 49, 19.5);
+	const wxSunRayMain = buildCapsule(-4.1, -30.5, 8.2, 9.4);
+	const wxSunRaySub = buildCapsule(-3.7, -29.1, 7.4, 8.0);
+	const wxCloud = buildSoftCloud(-15.5, 10, 12, -2, 0.5, 15.2, 14, 10, 12);
+	const wxRainCloud = buildSoftCloud(-15.5, 0, 11.5, -1.5, -8.5, 14.5, 14, 0, 11.5);
 	const wxRainDrop = new Path2D();
-	wxRainDrop.moveTo(0, -8.2);
-	wxRainDrop.bezierCurveTo(4.2, -2.6, 5.6, 1.0, 5.6, 3.6);
-	wxRainDrop.arc(0, 3.6, 5.6, 0, Math.PI);
-	wxRainDrop.bezierCurveTo(-5.6, 1.0, -4.2, -2.6, 0, -8.2);
+	wxRainDrop.moveTo(0, -7.2);
+	wxRainDrop.bezierCurveTo(3.8, -2.2, 5.0, 1.0, 5.0, 3.2);
+	wxRainDrop.arc(0, 3.2, 5.0, 0, Math.PI);
+	wxRainDrop.bezierCurveTo(-5.0, 1.0, -3.8, -2.2, 0, -7.2);
 	wxRainDrop.closePath();
 
 	cached = {
@@ -989,9 +1030,10 @@ function getPaths(): SoftIconPaths {
 		rocketBody,
 		rocketFinLeft,
 		rocketFinRight,
-		wxSunRay,
-		wxCloudBase,
-		wxRainCloudBase,
+		wxSunRayMain,
+		wxSunRaySub,
+		wxCloud,
+		wxRainCloud,
 		wxRainDrop,
 	};
 	return cached;
@@ -2268,138 +2310,126 @@ export function drawSoftIcon(
 			break;
 		}
 		case "weather-sun": {
-			// 晴天太阳：饱满双色暖金日轮 + 8 道圆润胶囊光芒 + 柔白高光弧
+			// 晴天太阳：暖金胖圆润双色日轮 + 8 瓣错落圆胶囊光芒 + 纯白高光弧
 			cx.save();
 			cx.translate(38, 38);
 			cx.rotate(0.06);
 			for (let k = 0; k < 8; k++) {
 				cx.save();
 				cx.rotate((k * Math.PI) / 4);
-				cx.fillStyle = k % 2 === 0 ? "#FFE066" : "#FFB423";
-				cx.fill(paths.wxSunRay);
+				const main = k % 2 === 0;
+				cx.fillStyle = main ? "#FFB423" : "#F59E0B";
+				cx.fill(main ? paths.wxSunRayMain : paths.wxSunRaySub);
 				cx.restore();
 			}
 			cx.fillStyle = "#FFB423";
 			cx.beginPath();
-			cx.arc(0, 0, 17.5, 0, Math.PI * 2);
+			cx.arc(0, 0, 17.4, 0, Math.PI * 2);
 			cx.fill();
 			cx.save();
 			cx.beginPath();
-			cx.arc(0, 0, 17.5, 0, Math.PI * 2);
+			cx.arc(0, 0, 17.4, 0, Math.PI * 2);
 			cx.clip();
 			cx.fillStyle = "#F59E0B";
-			cx.fillRect(0, -20, 20, 40);
+			cx.fillRect(0, -19, 21, 38);
 			cx.restore();
-			cx.strokeStyle = "#FFF4C2";
-			cx.lineWidth = 4.2;
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 4.8;
 			cx.lineCap = "round";
 			cx.beginPath();
-			cx.arc(0, 0, 11.2, Math.PI * 1.08, Math.PI * 1.48);
+			cx.arc(0, 0, 10.8, Math.PI * 1.08, Math.PI * 1.46);
 			cx.stroke();
 			cx.restore();
 			break;
 		}
 		case "weather-cloud": {
-			// 多云云朵：后方冰蓝次云泡 + 前方饱满纯白蓬松云朵 + 底部柔和体积阴影
+			// 多云云朵：右上探出暖金双色太阳 + 前景天蓝双色胖云朵 + 纯白高光弧
 			cx.save();
 			cx.translate(38, 40);
-			cx.rotate(-0.03);
-			cx.fillStyle = "#BDD9F7";
+			cx.rotate(-0.04);
+			cx.fillStyle = "#FFB423";
 			cx.beginPath();
-			cx.arc(13, -8.5, 13.5, 0, Math.PI * 2);
-			cx.arc(20.5, 2.5, 10.5, 0, Math.PI * 2);
+			cx.arc(13.5, -13.5, 13.5, 0, Math.PI * 2);
 			cx.fill();
-			// 主云朵剪影
-			cx.fillStyle = "#FFFFFF";
-			cx.fill(paths.wxCloudBase);
-			cx.beginPath();
-			cx.arc(-13.5, 4, 13.5, 0, Math.PI * 2);
-			cx.arc(0.5, -5.5, 16.5, 0, Math.PI * 2);
-			cx.arc(14, 5.5, 12.2, 0, Math.PI * 2);
-			cx.fill();
-			// 底部体积微阴影，增强立体层次
 			cx.save();
-			cx.clip(paths.wxCloudBase);
-			cx.fillStyle = "#DCEBFA";
-			cx.fillRect(-28, 15.5, 56, 10);
+			cx.beginPath();
+			cx.arc(13.5, -13.5, 13.5, 0, Math.PI * 2);
+			cx.clip();
+			cx.fillStyle = "#F59E0B";
+			cx.fillRect(13.5, -28, 16, 30);
 			cx.restore();
+			cx.fillStyle = "#38BDF8";
+			cx.fill(paths.wxCloud);
+			cx.save();
+			cx.clip(paths.wxCloud);
+			cx.fillStyle = "#0EA5E9";
+			cx.fillRect(0, -20, 30, 46);
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 4.4;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(-2, 0.5, 9.6, Math.PI * 1.1, Math.PI * 1.48);
+			cx.stroke();
 			cx.restore();
 			break;
 		}
 		case "weather-rain": {
-			// 雨天云雨：蓬松双色柔云 + 三颗饱满高光水滴
+			// 雨天云雨：钴蓝双色胖雨云 + 纯白高光弧 + 三颗错落天蓝软糖雨滴
 			cx.save();
 			cx.translate(38, 33);
-			cx.rotate(-0.02);
-			// 后方冰蓝云泡
-			cx.fillStyle = "#9AC5F0";
-			cx.beginPath();
-			cx.arc(12.5, -12, 12.2, 0, Math.PI * 2);
-			cx.arc(19, -2.5, 9.5, 0, Math.PI * 2);
-			cx.fill();
-			// 主云朵
-			cx.fillStyle = "#EEF6FF";
-			cx.fill(paths.wxRainCloudBase);
-			cx.beginPath();
-			cx.arc(-13, -2, 12.5, 0, Math.PI * 2);
-			cx.arc(0.5, -10.5, 15.2, 0, Math.PI * 2);
-			cx.arc(13.5, -0.5, 11.2, 0, Math.PI * 2);
-			cx.fill();
+			cx.rotate(-0.04);
+			cx.fillStyle = "#3B82F6";
+			cx.fill(paths.wxRainCloud);
 			cx.save();
-			cx.clip(paths.wxRainCloudBase);
-			cx.fillStyle = "#C8E0F8";
-			cx.fillRect(-26, 8.5, 52, 9);
+			cx.clip(paths.wxRainCloud);
+			cx.fillStyle = "#2563EB";
+			cx.fillRect(0, -28, 30, 44);
 			cx.restore();
-			// 三颗饱满水滴
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 4.2;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(-1.5, -8.5, 9.2, Math.PI * 1.1, Math.PI * 1.48);
+			cx.stroke();
 			const drops: Array<[number, number, string]> = [
-				[-14, 24.5, "#38BDF8"],
-				[0, 28.5, "#0EA5E9"],
-				[14, 24.5, "#38BDF8"],
+				[-13, 22, "#38BDF8"],
+				[0, 26, "#38BDF8"],
+				[13, 22, "#0EA5E9"],
 			];
 			for (const [dx, dy, color] of drops) {
 				cx.save();
 				cx.translate(dx, dy);
-				cx.rotate(0.14);
+				cx.rotate(0.18);
 				cx.fillStyle = color;
 				cx.fill(paths.wxRainDrop);
-				cx.fillStyle = "#E0F2FE";
-				cx.beginPath();
-				cx.arc(-1.8, 2.2, 1.5, 0, Math.PI * 2);
-				cx.fill();
 				cx.restore();
 			}
 			cx.restore();
 			break;
 		}
 		case "weather-storm": {
-			// 雷阵雨：深灰蓝蓬松雷云 + 粗胖双色暖金闪电
+			// 雷阵雨：钢蓝双色胖雷云 + 纯白高光弧 + 粗胖暖金双色闪电
 			cx.save();
-			cx.translate(38, 32);
-			cx.rotate(-0.02);
-			// 后方深板岩云泡
-			cx.fillStyle = "#475569";
-			cx.beginPath();
-			cx.arc(13, -12, 12.2, 0, Math.PI * 2);
-			cx.arc(19.5, -2.5, 9.5, 0, Math.PI * 2);
-			cx.fill();
-			// 主雷云
-			cx.fillStyle = "#94A3B8";
-			cx.fill(paths.wxRainCloudBase);
-			cx.beginPath();
-			cx.arc(-13, -2, 12.5, 0, Math.PI * 2);
-			cx.arc(0.5, -10.5, 15.2, 0, Math.PI * 2);
-			cx.arc(13.5, -0.5, 11.2, 0, Math.PI * 2);
-			cx.fill();
+			cx.translate(38, 33);
+			cx.rotate(-0.04);
+			cx.fillStyle = "#8496AD";
+			cx.fill(paths.wxRainCloud);
 			cx.save();
-			cx.clip(paths.wxRainCloudBase);
-			cx.fillStyle = "#64748B";
-			cx.fillRect(-26, 7.5, 52, 10);
+			cx.clip(paths.wxRainCloud);
+			cx.fillStyle = "#64768E";
+			cx.fillRect(0, -28, 30, 44);
 			cx.restore();
-			// 粗胖暖金闪电
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 4.2;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(-1.5, -8.5, 9.2, Math.PI * 1.1, Math.PI * 1.48);
+			cx.stroke();
 			cx.save();
-			cx.translate(0.5, 21.5);
-			cx.scale(0.58, 0.58);
-			cx.fillStyle = "#FFD84D";
+			cx.translate(0.5, 19.5);
+			cx.scale(0.6, 0.6);
+			cx.fillStyle = "#FFB423";
 			cx.fill(paths.boltShape);
 			cx.save();
 			cx.clip(paths.boltShape);

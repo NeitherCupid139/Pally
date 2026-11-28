@@ -8,8 +8,7 @@
 //   POST /v1/chat/send | GET /v1/chat/messages | POST /v1/chat/messages/delete   （聊天入口，ADR-0040）
 //   POST /v1/chat/compact   （手动压缩早期对话上下文；v4 内加法）
 //   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
-//        （A2UI 流式聊天：start 回执 + 可续读增量帧）
-//   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
+//        （流式聊天：start 回执 + 可续读增量帧）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox

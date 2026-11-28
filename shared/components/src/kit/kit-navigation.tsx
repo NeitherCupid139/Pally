@@ -415,11 +415,25 @@ function Tabs(props: {
 				fg: T.foreground,
 			};
 	const isControlled = props.active !== undefined;
-	const internalActive = signal(0);
+	const initialIdx = (() => {
+		const raw = typeof props.active === "function" ? props.active() : typeof props.active === "number" ? props.active : 0;
+		return raw >= 0 && raw < props.tabs.length ? raw : 0;
+	})();
+	const internalActive = signal(initialIdx);
 	const getActive = () => {
 		if (typeof props.active === "function") return props.active();
 		if (typeof props.active === "number") return props.active;
 		return internalActive();
+	};
+	const setActiveTab = (index: number) => {
+		if (index < 0 || index >= props.tabs.length || index === getActive()) return;
+		if (!isControlled) internalActive.set(index);
+		props.onChange?.(index);
+	};
+	const moveTab = (delta: number) => {
+		const n = props.tabs.length;
+		if (n === 0) return;
+		setActiveTab(((getActive() + delta) % n + n) % n);
 	};
 
 	let initial = getActive();
@@ -478,10 +492,7 @@ function Tabs(props: {
 
 	const select = (index: number) => {
 		if (index === current) return;
-		if (!isControlled) {
-			internalActive.set(index);
-		}
-		props.onChange?.(index);
+		setActiveTab(index);
 	};
 
 	const indicator = (
@@ -632,6 +643,13 @@ function Tabs(props: {
 				<View
 					role="tablist"
 					accessibilityLabel={props.label}
+					focusable
+					onKeyDown={(e) => {
+						if (e.key === "ArrowRight" || e.key === "Right") moveTab(1);
+						else if (e.key === "ArrowLeft" || e.key === "Left") moveTab(-1);
+						else if (e.key === "Home" && props.tabs.length > 0) setActiveTab(0);
+						else if (e.key === "End" && props.tabs.length > 0) setActiveTab(props.tabs.length - 1);
+					}}
 					style={{ flexDirection: "row", padding: isSm ? 2 : space.x1 }}
 				>
 					{props.tabs.map(tab)}
@@ -705,8 +723,68 @@ export function MenuBody(props: {
 	/** 卡顶只读槽位（账户信息、用量汇总等）：渲染在条目之上、同一张卡里。 */
 	header?: JSX.Element;
 }) {
+	/** 菜单项的键盘漫游与首字母前缀查找。 */
+	const enabledItems = () => props.items.filter((item) => !item.separator && !item.disabled);
+	const activeLabel = signal<string | null>(null);
+	const moveMenuFocus = (delta: number) => {
+		const list = enabledItems();
+		if (list.length === 0) return;
+		const pos = list.findIndex((item) => item.label === activeLabel());
+		const next = pos < 0 ? (delta > 0 ? 0 : list.length - 1) : ((pos + delta) % list.length + list.length) % list.length;
+		activeLabel.set(list[next]!.label);
+	};
+	let typeBuffer = "";
+	let lastTypeAt = 0;
+	const typeMenuPrefix = (key: string) => {
+		if (Array.from(key).length !== 1) return;
+		const now = Date.now();
+		if (now - lastTypeAt > 500) typeBuffer = "";
+		lastTypeAt = now;
+		const list = enabledItems();
+		const q = `${typeBuffer}${key}`.trim().toLowerCase();
+		if (!q) return;
+		const hit = list.find((item) => item.label.trim().toLowerCase().startsWith(q));
+		if (hit) {
+			typeBuffer = q;
+			activeLabel.set(hit.label);
+			return;
+		}
+		const single = key.trim().toLowerCase();
+		typeBuffer = single;
+		const retry = list.find((item) => item.label.trim().toLowerCase().startsWith(single));
+		if (retry) activeLabel.set(retry.label);
+	};
+
 	return (
 		<View
+			role="menu"
+			focusable
+			onKeyDown={(e) => {
+				if (e.key === "ArrowDown" || e.key === "Down") {
+					moveMenuFocus(1);
+					return;
+				}
+				if (e.key === "ArrowUp" || e.key === "Up") {
+					moveMenuFocus(-1);
+					return;
+				}
+				if (e.key === "Home") {
+					const first = enabledItems()[0];
+					if (first) activeLabel.set(first.label);
+					return;
+				}
+				if (e.key === "End") {
+					const list = enabledItems();
+					if (list.length > 0) activeLabel.set(list[list.length - 1]!.label);
+					return;
+				}
+				if (e.key === "Enter" || e.key === " ") {
+					const active = enabledItems().find((item) => item.label === activeLabel());
+					if (active) props.onPick(active.label);
+					return;
+				}
+				typeMenuPrefix(e.key);
+			}}
 			style={{
 				width: typeof props.width === "function" ? props.width() : (props.width ?? 224),
 				borderRadius: 20,
@@ -724,9 +802,13 @@ export function MenuBody(props: {
 					<If when={!item.separator}>
 						<Button
 							onPress={() => {
-								if (!item.disabled) props.onPick(item.label);
+								if (!item.disabled) {
+									activeLabel.set(item.label);
+									props.onPick(item.label);
+								}
 							}}
 							accessibilityLabel={item.label}
+							role="menuitem"
 							style={{
 								flexDirection: "row",
 								alignItems: "center",
@@ -735,6 +817,7 @@ export function MenuBody(props: {
 								paddingHorizontal: space.x2,
 								paddingVertical: space.x1_5,
 								borderRadius: 16,
+								backgroundColor: !item.disabled && activeLabel() === item.label ? T.defaultBg : "transparent",
 								opacity: item.disabled ? 0.4 : 1,
 								...MOTION_FEEDBACK,
 							}}
@@ -884,6 +967,7 @@ function Disclosure(props: { title: string; body: string; open: () => boolean; o
 					props.onToggle();
 				}}
 				accessibilityLabel={props.title}
+				selected={props.open()}
 				style={{ flexDirection: "row", alignItems: "center", paddingVertical: space.x3, gap: space.x3 }}
 				hoverStyle={{}}
 			>

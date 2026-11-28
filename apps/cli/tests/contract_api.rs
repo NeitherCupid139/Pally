@@ -1118,7 +1118,7 @@ async fn collaboration_stale_preview_is_a_non_retryable_409() {
     assert_eq!(response["schema_version"], 4);
 }
 
-/// A2UI 聊天流 SSE 契约：帧事件名固定为 `chat.stream.frame`，`id:` 必须是
+/// 流式聊天 SSE 契约：帧事件名固定为 `chat.stream.frame`，`id:` 必须是
 /// `{streamId}:{seq}` 且与帧自己的 `streamId` / `seq` 一致 —— 消费方（桌面桥）
 /// 靠它把帧绑定到 start receipt（apps/desktop/src/bridge.rs 的上下文校验）。
 #[tokio::test(flavor = "multi_thread")]

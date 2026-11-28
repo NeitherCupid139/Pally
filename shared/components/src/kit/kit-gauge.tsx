@@ -9,16 +9,20 @@ import {
 	Text,
 	View,
 	colorScheme,
+	signal,
 	type CanvasRenderingContext2D,
 	type JSX,
 } from "nsh";
+import { Button } from "nsh/base";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,
 	isMediumWidget,
 	widgetAlpha,
+	widgetPalette,
 	widgetSurfaceStyle,
 	type WidgetSizeInput,
+	type WidgetSurface,
 } from "./kit-widget";
 
 export interface GaugeSegment {
@@ -65,6 +69,10 @@ export interface GaugeCardProps {
 	aside?: () => JSX.Element;
 	/** 底部口径说明（medium 左栏底部）。 */
 	note?: string;
+	/** 卡面材质（light / dark / paper / tinted）。 */
+	surface?: WidgetSurface;
+	/** 仪表盘视觉变体：arc（200° 弧尺）/ dial（带精密刻度的深色/机械仪表）/ linear（线性分段游标尺）。 */
+	variant?: "arc" | "dial" | "linear";
 	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
 	width?: number;
@@ -81,10 +89,42 @@ function drawGaugeArc(
 	activeIndex: number,
 	position: number,
 	surfaceBg: string,
+	variant: "arc" | "dial" | "linear" = "arc",
+	tickColor = "rgba(128,128,128,0.28)",
 ) {
 	cx.clearRect(0, 0, w, h);
 	const totalWeight = segments.reduce((s, seg) => s + seg.weight, 0);
 	if (!(totalWeight > 0)) return;
+
+	if (variant === "linear") {
+		const barH = 10;
+		const padX = 10;
+		const barW = Math.max(20, w - padX * 2);
+		const barY = h - 22;
+		const gap = 4;
+		const usableW = Math.max(20, barW - gap * Math.max(0, segments.length - 1));
+		let curX = padX;
+		segments.forEach((seg, idx) => {
+			const sw = (seg.weight / totalWeight) * usableW;
+			cx.fillStyle = idx === activeIndex ? seg.color : widgetAlpha(seg.color, 0.25);
+			cx.beginPath();
+			cx.roundRect(curX, barY, sw, barH, barH / 2);
+			cx.fill();
+			curX += sw + gap;
+		});
+		const clamped = Math.min(1, Math.max(0, position));
+		const kx = padX + clamped * barW;
+		const activeColor = segments[activeIndex]?.color ?? "#18181B";
+		cx.beginPath();
+		cx.arc(kx, barY + barH / 2, 8.5, 0, Math.PI * 2);
+		cx.fillStyle = surfaceBg;
+		cx.fill();
+		cx.beginPath();
+		cx.arc(kx, barY + barH / 2, 5.5, 0, Math.PI * 2);
+		cx.fillStyle = activeColor;
+		cx.fill();
+		return;
+	}
 
 	const lineW = w > 224 ? 11 : 9.5;
 	const centerX = w / 2;
@@ -95,6 +135,24 @@ function drawGaugeArc(
 	const startA = Math.PI - 0.18;
 	const endA = Math.PI * 2 + 0.18;
 	const sweep = endA - startA;
+
+	// dial 变体：外圈 21 道精密刻度线
+	if (variant === "dial") {
+		const tickCount = 20;
+		const innerR = radius - lineW * 0.95;
+		const outerR = radius - lineW * 0.55;
+		cx.lineWidth = 1.2;
+		cx.strokeStyle = tickColor;
+		for (let i = 0; i <= tickCount; i++) {
+			const a = startA + (i / tickCount) * sweep;
+			const lenBoost = i % 5 === 0 ? 3 : 0;
+			cx.beginPath();
+			cx.moveTo(centerX + Math.cos(a) * (innerR - lenBoost), centerY + Math.sin(a) * (innerR - lenBoost));
+			cx.lineTo(centerX + Math.cos(a) * outerR, centerY + Math.sin(a) * outerR);
+			cx.stroke();
+		}
+	}
+
 	const gap = 0.06;
 	const usable = Math.max(0.2, sweep - gap * Math.max(0, segments.length - 1));
 
@@ -133,16 +191,30 @@ function drawGaugeArc(
 
 export function GaugeCard(props: GaugeCardProps) {
 	const medium = isMediumWidget(props.size);
-	const activeSeg = props.segments[props.activeIndex] ?? props.segments[0];
-	const accentHex = activeSeg?.color ?? T.accent;
-	const tintAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.12);
+	/** 分级图例支持单选与方向键漫游：默认高亮 activeIndex，用户可点选其他档位对比区间。 */
+	const selectedIdx = signal<number | null>(props.segments[props.activeIndex] ? props.activeIndex : null);
+	const focusedIndex = () => {
+		const idx = selectedIdx();
+		return idx !== null && props.segments[idx] ? idx : props.activeIndex;
+	};
+	const moveSeg = (delta: number) => {
+		const n = props.segments.length;
+		if (n === 0) return;
+		const cur = focusedIndex();
+		selectedIdx.set(((cur + delta) % n + n) % n);
+	};
+	const activeSeg = () => props.segments[focusedIndex()] ?? props.segments[0];
+	const accentHex = () => activeSeg()?.color ?? T.accent;
+	const effectiveSurface: WidgetSurface = props.surface ?? (props.variant === "dial" ? "dark" : "light");
+	const palette = () => widgetPalette(effectiveSurface, accentHex());
+	const tintAlpha = () => (palette().isDark ? 0.22 : 0.12);
 
 	const dialW = medium ? 228 : 220;
 	const dialH = medium ? 132 : 124;
 
 	const topBar = (
 		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: palette().fg, flex: 1, minWidth: 0, numberOfLines: 1 }}>
 				{props.title}
 			</Text>
 			<View
@@ -150,12 +222,12 @@ export function GaugeCard(props: GaugeCardProps) {
 					paddingHorizontal: 8,
 					paddingVertical: 3,
 					borderRadius: 999,
-					backgroundColor: widgetAlpha(accentHex, tintAlpha()),
+					backgroundColor: widgetAlpha(accentHex(), tintAlpha()),
 					flexShrink: 0,
 				}}
 			>
-				<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: accentHex }}>
-					{props.badgeText ?? activeSeg?.label ?? ""}
+				<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: accentHex() }}>
+					{props.badgeText ?? activeSeg()?.label ?? ""}
 				</Text>
 			</View>
 		</View>
@@ -171,9 +243,11 @@ export function GaugeCard(props: GaugeCardProps) {
 						dialW,
 						dialH,
 						props.segments,
-						props.activeIndex,
+						focusedIndex(),
 						props.position,
-						T.surface,
+						palette().bg,
+						props.variant ?? "arc",
+						palette().gridLine,
 					)
 				}
 			/>
@@ -183,7 +257,7 @@ export function GaugeCard(props: GaugeCardProps) {
 					position: "absolute",
 					left: 0,
 					right: 0,
-					top: medium ? 42 : 38,
+					top: props.variant === "linear" ? 20 : medium ? 42 : 38,
 					alignItems: "center",
 					gap: 2,
 					pointerEvents: "none",
@@ -193,23 +267,24 @@ export function GaugeCard(props: GaugeCardProps) {
 					<Text
 						style={{
 							...WIDGET_NUM,
+							...(palette().mono ? { fontFamily: "monospace" } : {}),
 							fontSize: medium ? 40 : 36,
 							lineHeight: medium ? 44 : 40,
 							fontWeight: "600",
 							letterSpacing: -1.6,
-							color: T.foreground,
+							color: palette().fg,
 						}}
 					>
 						{props.valueText}
 					</Text>
 					<If when={!!props.unit}>
-						<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "500", color: T.muted }}>
+						<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "500", color: palette().muted }}>
 							{props.unit}
 						</Text>
 					</If>
 				</View>
 				<If when={!!props.subtitle}>
-					<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
+					<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 15, color: palette().muted, numberOfLines: 1 }}>
 						{props.subtitle}
 					</Text>
 				</If>
@@ -225,10 +300,10 @@ export function GaugeCard(props: GaugeCardProps) {
 						marginTop: -12,
 					}}
 				>
-					<Text style={{ ...WIDGET_NUM, fontSize: 10, lineHeight: 13, color: T.muted }}>
+					<Text style={{ ...WIDGET_NUM, fontSize: 10, lineHeight: 13, color: palette().muted }}>
 						{props.minLabel ?? ""}
 					</Text>
-					<Text style={{ ...WIDGET_NUM, fontSize: 10, lineHeight: 13, color: T.muted }}>
+					<Text style={{ ...WIDGET_NUM, fontSize: 10, lineHeight: 13, color: palette().muted }}>
 						{props.maxLabel ?? ""}
 					</Text>
 				</View>
@@ -240,7 +315,7 @@ export function GaugeCard(props: GaugeCardProps) {
 		<View style={{ flexDirection: "row", gap: 8 }}>
 			{props.metrics.slice(0, 3).map((m) => (
 				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
+					<Text style={{ fontSize: 11, lineHeight: 14, color: palette().muted, numberOfLines: 1 }}>
 						{m.label}
 					</Text>
 					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 2 }}>
@@ -250,14 +325,14 @@ export function GaugeCard(props: GaugeCardProps) {
 								fontSize: 14,
 								lineHeight: 19,
 								fontWeight: "600",
-								color: m.accent ?? T.foreground,
+								color: m.accent ?? palette().fg,
 								numberOfLines: 1,
 							}}
 						>
 							{m.value}
 						</Text>
 						<If when={!!m.unit}>
-							<Text style={{ fontSize: 10.5, lineHeight: 16, color: T.muted }}>
+							<Text style={{ fontSize: 10.5, lineHeight: 16, color: palette().muted }}>
 								{m.unit}
 							</Text>
 						</If>
@@ -269,34 +344,47 @@ export function GaugeCard(props: GaugeCardProps) {
 
 	const defaultLegend = (
 		<View style={{ gap: 6 }}>
-			<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "600", color: T.muted }}>
+			<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "600", color: palette().muted }}>
 				分级参考
 			</Text>
-			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+			<View
+				focusable
+				onKeyDown={(e) => {
+					if (e.key === "ArrowRight" || e.key === "Right") moveSeg(1);
+					else if (e.key === "ArrowLeft" || e.key === "Left") moveSeg(-1);
+					else if (e.key === "Home" && props.segments.length > 0) selectedIdx.set(0);
+					else if (e.key === "End" && props.segments.length > 0) selectedIdx.set(props.segments.length - 1);
+				}}
+				style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+			>
 				{props.segments.map((seg, idx) => {
-					const isHit = idx === props.activeIndex;
+					const isHit = () => focusedIndex() === idx;
 					return (
-						<View
+						<Button
+							role="option"
+							accessibilityLabel={`${seg.label}${seg.range ? ` ${seg.range}` : ""}`}
+							selected={isHit()}
+							onPress={() => selectedIdx.set(idx)}
 							style={{
 								paddingHorizontal: 10,
 								paddingVertical: 6,
 								borderRadius: 10,
-								backgroundColor: isHit ? widgetAlpha(seg.color, tintAlpha()) : T.hoverTint,
+								backgroundColor: isHit() ? widgetAlpha(seg.color, tintAlpha()) : palette().hoverTint,
 								flexDirection: "row",
 								alignItems: "center",
 								gap: 6,
 							}}
 						>
 							<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: seg.color }} />
-							<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: isHit ? "600" : "500", color: isHit ? seg.color : T.foreground }}>
+							<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: isHit() ? "600" : "500", color: isHit() ? seg.color : palette().fg }}>
 								{seg.label}
 							</Text>
 							<If when={!!seg.range}>
-								<Text style={{ ...WIDGET_NUM, fontSize: 10.5, lineHeight: 14, color: T.muted }}>
+								<Text style={{ ...WIDGET_NUM, fontSize: 10.5, lineHeight: 14, color: palette().muted }}>
 									{seg.range}
 								</Text>
 							</If>
-						</View>
+						</Button>
 					);
 				})}
 			</View>
@@ -309,7 +397,7 @@ export function GaugeCard(props: GaugeCardProps) {
 			role="group"
 			accessibilityLabel={props.accessibilityLabel ?? `${props.title} ${props.valueText}${props.unit ?? ""}`}
 			style={{
-				...widgetSurfaceStyle(props.size, props.width),
+				...widgetSurfaceStyle(props.size, props.width, effectiveSurface, accentHex()),
 				padding: medium ? 20 : 16,
 				flexDirection: medium ? "row" : "column",
 				gap: medium ? 20 : 0,
@@ -330,13 +418,13 @@ export function GaugeCard(props: GaugeCardProps) {
 					{topBar}
 					{dialBlock}
 					<If when={!!props.note} else={<View style={{ height: 4 }} />}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, textAlign: "center", numberOfLines: 1 }}>
+						<Text style={{ fontSize: 11, lineHeight: 15, color: palette().muted, textAlign: "center", numberOfLines: 1 }}>
 							{props.note}
 						</Text>
 					</If>
 				</View>
 
-				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+				<View style={{ width: 1, backgroundColor: palette().separator }} />
 
 				{/* Medium 右栏：自定义内容或分级图例 + 底部三列指标 */}
 				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>

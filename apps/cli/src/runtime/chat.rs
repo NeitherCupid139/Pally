@@ -27,10 +27,8 @@ use crate::session::Sessions;
 use crate::store::{ChatMessage, Store};
 use crate::util::now_ms;
 
+use super::chat_stream;
 use super::Runtime;
-
-#[path = "../a2ui/mod.rs"]
-pub mod a2ui;
 
 /// 回复里的占位符：运行时展开为最新一条未转达的后台汇报原文（卡片围栏不经
 /// 模型重写）。展开目标由 [`Store::chat_event_undelivered`] 确定。
@@ -103,17 +101,6 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 只在情绪合适时偶尔贴（赞同 👍、开心 🎉、完成 ✅、思考 🤔、亮点 ✨ 之类），\
 一次一颗，不要每条都贴，也不要拿它代替正经回复。";
 
-const A2UI_STREAM_RULES: &str = concat!(
-    "\n\n## A2UI v1.0 renderer stream\n\n",
-    "本轮输出 UI 时，只能用独立的 ```a2ui 围栏发送官方 A2UI v1.0 JSON agent-to-renderer envelope，",
-    "每个 envelope 顶层只有一个官方消息，必须先 createSurface，再按 surface 状态更新或 deleteSurface。",
-    "组件与函数只能来自已配置的官方 Basic Catalog 或 Pally Card Catalog（catalogId: \"https://pally.ai/a2ui/v1_0/catalogs/cards/catalog.json\"）；",
-    "数据可视化与结构化结果优先使用 Pally Card Catalog 的 6 大动态原语：SwapCard（双向换算）、GaugeCard（弧形仪表盘）、RingCard（环形占比/进度）、WaveCard（趋势波形）、ScheduleCard（分组排期）、SpotlightCard（氛围里程碑），",
-    "表单与交互优先使用 Basic Catalog 原语；不要输出 HTML、JavaScript、任意可执行代码或伪造 renderer event。",
-    "renderer 的 action/function 事件是用户输入，不是外部操作批准；任何外部副作用仍必须经现有 CLI 工具策略与 approval。",
-    "没有合法 A2UI 状态变更时，正常用简短文字回复。"
-);
-
 /// 后台 → 前台的通知（`run_task` / `continue_task` 的 set_result 挂点与
 /// `dispatch_chat` 的终态包装发出；`chat_send` 的泵消费）。
 #[derive(Debug, Clone)]
@@ -137,7 +124,7 @@ pub enum ChatTrigger {
         task_id: Option<String>,
         text: String,
         seq: i64,
-        a2ui_stream: Option<a2ui::ChatStreamContext>,
+        stream: Option<chat_stream::ChatStreamContext>,
     },
     /// 后台汇报 / 终态（event 行已落库；`event_seq` 用于把该行从历史里排除）。
     Report {
@@ -510,7 +497,7 @@ pub struct ChatSendOutcome {
     /// 本条消息派发到的后台任务（双写：每次发送都派发）。
     pub task: Task,
     pub continued: bool,
-    pub stream_receipt: Option<a2ui::ChatStreamStartReceipt>,
+    pub stream_receipt: Option<chat_stream::ChatStreamStartReceipt>,
     /// 本轮 user 行在对话 feed 里的 seq（内部字段，不进 API 视图）：IM 自动
     /// 回复与编辑重发锚点等后台调用方据此增量读 assistant 行。
     pub user_seq: i64,
@@ -541,7 +528,7 @@ pub async fn chat_send(
     chat_send_inner(rt, bot_id, prompt, intent, offline, None, true).await
 }
 
-/// A2UI stream variant: returns its persisted receipt immediately; clients read
+/// Streaming variant: returns its persisted receipt immediately; clients read
 /// actual LoopEvent::Delta frames from the resumable stream endpoint. The HTTP
 /// handler sends the receipt to the host; the NSH command itself returns void and
 /// the host reports chat.stream.started / chat.stream.start_failed events.
@@ -553,7 +540,7 @@ pub async fn chat_send_stream(
     offline: bool,
     request_id: &str,
     stream_id: &str,
-) -> Result<a2ui::ChatStreamStartReceipt> {
+) -> Result<chat_stream::ChatStreamStartReceipt> {
     chat_send_inner(
         rt,
         bot_id,
@@ -565,7 +552,7 @@ pub async fn chat_send_stream(
     )
     .await?
     .stream_receipt
-    .ok_or_else(|| Error::store("A2UI stream start did not create a receipt"))
+    .ok_or_else(|| Error::store("chat stream start did not create a receipt"))
 }
 
 async fn chat_send_inner(
@@ -631,13 +618,13 @@ async fn chat_send_inner(
         dispatch_chat(rt, prompt, bot_id, intent, offline, Some(Arc::clone(&tx))).await?;
     spawn_tick_watcher(rt, &bot, &task);
 
-    // A2UI 流：帧由前台回合写（`chat_turn` 的处理器）；owner 绑派发到的真任务。
+    // 聊天流：帧由前台回合写（`chat_turn` 的处理器）；owner 绑派发到的真任务。
     let stream = if let Some((request_id, stream_id)) = stream_ids {
         let record = rt
             .store
-            .a2ui_start_stream(user_seq, &task.id, stream_id, now_ms())?;
+            .chat_start_stream(user_seq, &task.id, stream_id, now_ms())?;
         let source_message_id = record.source_message_id();
-        let receipt = a2ui::ChatStreamStartReceipt {
+        let receipt = chat_stream::ChatStreamStartReceipt {
             request_id: request_id.to_string(),
             task_id: record.task_id,
             bot_id: record.bot_id,
@@ -671,7 +658,7 @@ async fn chat_send_inner(
         task_id: Some(task.id.clone()),
         text: prompt.to_string(),
         seq: user_seq,
-        a2ui_stream: stream.as_ref().map(|(_, context)| context.clone()),
+        stream: stream.as_ref().map(|(_, context)| context.clone()),
     };
     let rt3 = Arc::clone(rt);
     let bot3 = bot.clone();
@@ -697,61 +684,6 @@ async fn chat_send_inner(
         // 本轮 user 行 seq（内部用：IM 自动回复据此增量等 assistant 行）。
         user_seq,
     })
-}
-
-/// Start a follow-up Chat Agent turn directly on the already validated task.
-/// Renderer input is user content only; any external operation still goes through
-/// the existing task tools, policy checks, and approval path.
-pub async fn a2ui_followup_stream(
-    rt: &Arc<Runtime>,
-    owner: &crate::store::a2ui::A2uiStreamRecord,
-    prompt: &str,
-    request_id: &str,
-    stream_id: &str,
-) -> Result<a2ui::ChatStreamStartReceipt> {
-    if owner.task_id.is_empty()
-        || owner.session_id != owner.task_id
-        || owner.bot_id.is_empty()
-        || prompt.trim().is_empty()
-        || request_id.trim().is_empty()
-        || stream_id.trim().is_empty()
-    {
-        return Err(Error::store("A2UI follow-up stream owner/input 无效"));
-    }
-    let user_seq = rt.store.insert_chat_message(
-        &owner.bot_id,
-        "user",
-        prompt,
-        Some(&owner.task_id),
-        now_ms(),
-    )?;
-    let record = rt
-        .store
-        .a2ui_start_stream(user_seq, &owner.task_id, stream_id, now_ms())?;
-    let source_message_id = record.source_message_id();
-    let receipt = a2ui::ChatStreamStartReceipt {
-        request_id: request_id.to_string(),
-        task_id: record.task_id,
-        bot_id: record.bot_id,
-        session_id: record.session_id,
-        source_message_id,
-        stream_id: record.stream_id,
-        after_seq: 0,
-        user_message_seq: Some(user_seq),
-    };
-    let context = stream_context_checked(&rt.store, &receipt)?;
-    let request = ChatTrigger::User {
-        task_id: Some(owner.task_id.clone()),
-        text: prompt.to_string(),
-        seq: user_seq,
-        a2ui_stream: Some(context),
-    };
-    let rt2 = Arc::clone(rt);
-    let bot = owner.bot_id.clone();
-    tokio::spawn(async move {
-        let _ = chat_turn(&rt2, &bot, request).await;
-    });
-    Ok(receipt)
 }
 
 /// 聊天派发（`task.chat` 与 `chat.send` 共用）：归类 → 续跑 / 新建并开跑。
@@ -1016,14 +948,14 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
 /// 流式记录必须写终态：记录已建、处理器还没收尾时的任何早退（被更新的用户
 /// 消息取消、上下文校验失败、回合并行 panic）都要补一帧 `error`。否则消费端
 /// （SSE unfold 只认记录 `status != 'open'`）会一直每 250ms 查库，永不结束。
-struct A2uiStreamGuard {
+struct ChatStreamGuard {
     store: Store,
-    context: a2ui::ChatStreamContext,
+    context: chat_stream::ChatStreamContext,
     armed: bool,
 }
 
-impl A2uiStreamGuard {
-    fn new(store: Store, context: a2ui::ChatStreamContext) -> Self {
+impl ChatStreamGuard {
+    fn new(store: Store, context: chat_stream::ChatStreamContext) -> Self {
         Self {
             store,
             context,
@@ -1037,16 +969,16 @@ impl A2uiStreamGuard {
     }
 }
 
-impl Drop for A2uiStreamGuard {
+impl Drop for ChatStreamGuard {
     fn drop(&mut self) {
         if !self.armed {
             return;
         }
-        let error = a2ui::A2uiProtocolError::retryable(
+        let error = chat_stream::ChatStreamError::retryable(
             "CHAT_TURN_CANCELLED",
-            "A2UI Chat Agent turn ended before the stream completed",
+            "Chat Agent turn ended before the stream completed",
         );
-        match a2ui::stream::A2uiStreamWriter::new(self.store.clone(), self.context.clone()) {
+        match chat_stream::ChatStreamWriter::new(self.store.clone(), self.context.clone()) {
             Ok(writer) => {
                 let _ = writer.error(error);
             }
@@ -1054,7 +986,7 @@ impl Drop for A2uiStreamGuard {
             Err(_) => {
                 let _ = self
                     .store
-                    .a2ui_abort_stream(&self.context.stream_id, now_ms());
+                    .chat_abort_stream(&self.context.stream_id, now_ms());
             }
         }
     }
@@ -1064,20 +996,20 @@ impl Drop for A2uiStreamGuard {
 /// 不会有人替它收尾。
 fn stream_context_checked(
     store: &Store,
-    receipt: &a2ui::ChatStreamStartReceipt,
-) -> Result<a2ui::ChatStreamContext> {
-    let checked: Result<a2ui::ChatStreamContext> = (|| {
+    receipt: &chat_stream::ChatStreamStartReceipt,
+) -> Result<chat_stream::ChatStreamContext> {
+    let checked: Result<chat_stream::ChatStreamContext> = (|| {
         receipt
             .validate_identity()
             .map_err(|error| Error::store(error.message))?;
-        let context = a2ui::ChatStreamContext::from(receipt);
+        let context = chat_stream::ChatStreamContext::from(receipt);
         context
             .validate_identity()
             .map_err(|error| Error::store(error.message))?;
         Ok(context)
     })();
     if checked.is_err() {
-        let _ = store.a2ui_abort_stream(&receipt.stream_id, now_ms());
+        let _ = store.chat_abort_stream(&receipt.stream_id, now_ms());
     }
     checked
 }
@@ -1094,12 +1026,12 @@ async fn chat_turn_inner(
     // 流式上下文要先取：紧接着的「已被更新的用户消息取消」也是这条流的终态
     // 来源之一，不能等取消判断之后才拿（那样记录会永远停在 open）。
     let stream_context = match &trigger {
-        ChatTrigger::User { a2ui_stream, .. } => a2ui_stream.clone(),
+        ChatTrigger::User { stream, .. } => stream.clone(),
         _ => None,
     };
     let mut stream_guard = stream_context
         .as_ref()
-        .map(|context| A2uiStreamGuard::new(rt.store.clone(), context.clone()));
+        .map(|context| ChatStreamGuard::new(rt.store.clone(), context.clone()));
     if signal.is_cancelled() {
         return Ok(());
     }
@@ -1171,7 +1103,7 @@ async fn chat_turn_inner(
         _ => None,
     };
     let history = build_history(rt, bot, history_filter)?;
-    let mut system = build_system(
+    let system = build_system(
         rt,
         bot,
         &focus_task,
@@ -1179,9 +1111,6 @@ async fn chat_turn_inner(
         &waiting_tasks,
         &message,
     );
-    if stream_context.is_some() {
-        system.push_str(A2UI_STREAM_RULES);
-    }
 
     // 模型：[chat].model_profile → 助理钉扎 profile → 全局默认；离线走 faux。
     // 显式 profile 解析失败（档案被删 / Key 缺失）回落全局默认——前台对话
@@ -1246,12 +1175,12 @@ async fn chat_turn_inner(
         ChatTrigger::Report { body, .. } => Some(body.clone()),
         _ => None,
     };
-    let a2ui_processor = if let Some(context) = stream_context.as_ref() {
-        match a2ui::stream::A2uiStreamProcessor::new(rt.store.clone(), context.clone()) {
+    let stream_processor = if let Some(context) = stream_context.as_ref() {
+        match chat_stream::ChatStreamProcessor::new(rt.store.clone(), context.clone()) {
             Ok(processor) => Some(Arc::new(std::sync::Mutex::new(processor))),
             Err(error) => {
                 if let Ok(writer) =
-                    a2ui::stream::A2uiStreamWriter::new(rt.store.clone(), context.clone())
+                    chat_stream::ChatStreamWriter::new(rt.store.clone(), context.clone())
                 {
                     let _ = writer.error(error.clone());
                 }
@@ -1262,7 +1191,7 @@ async fn chat_turn_inner(
         None
     };
     let final_messages = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let processor_observer = a2ui_processor.clone();
+    let processor_observer = stream_processor.clone();
     let messages_observer = Arc::clone(&final_messages);
     let tool_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tool_started_observer = Arc::clone(&tool_started);
@@ -1373,7 +1302,7 @@ async fn chat_turn_inner(
         session_path: None,
     };
     let out = crate::engine::run_continue(config).await;
-    if let Some(processor) = a2ui_processor.as_ref() {
+    if let Some(processor) = stream_processor.as_ref() {
         if let Ok(mut processor) = processor.lock() {
             if out.is_ok() {
                 let final_message = final_messages
@@ -1415,14 +1344,13 @@ async fn chat_turn_inner(
                     }
                     complete_text.push_str(&tail);
                 }
-                if let Err(error) = processor.complete_with(&complete_text, |text| text.to_string())
-                {
+                if let Err(error) = processor.complete(&complete_text) {
                     let _ = processor.fail(error);
                 }
             } else {
-                let _ = processor.fail(a2ui::A2uiProtocolError::retryable(
+                let _ = processor.fail(chat_stream::ChatStreamError::retryable(
                     "CHAT_TURN_FAILED",
-                    "A2UI Chat Agent turn failed before the stream completed",
+                    "Chat Agent turn failed before the stream completed",
                 ));
             }
         }
@@ -1431,7 +1359,7 @@ async fn chat_turn_inner(
     if let Some(guard) = stream_guard.as_mut() {
         let terminal = rt
             .store
-            .a2ui_stream_record(&guard.context.stream_id)
+            .chat_stream_record(&guard.context.stream_id)
             .map(|record| record.terminal())
             .unwrap_or(false);
         if terminal {
@@ -1604,7 +1532,7 @@ const CARD_FENCE_LANGS: &[&str] = &[
 ];
 
 /// 从一段文本里抽出所有卡片围栏（含 ```lang … ``` 整块）。只认上面的白名单，
-/// ` ```a2ui ` 等不在此列——避免把协议围栏当交付卡片补进对话。
+/// 避免把普通代码或非卡片围栏当交付卡片补进对话。
 fn extract_card_fences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -2221,11 +2149,11 @@ mod stream_guard_tests {
         Store::open(dir.join("pally.db")).expect("store")
     }
 
-    fn receipt_for(store: &Store, user_seq: i64) -> a2ui::ChatStreamStartReceipt {
+    fn receipt_for(store: &Store, user_seq: i64) -> chat_stream::ChatStreamStartReceipt {
         let record = store
-            .a2ui_start_stream(user_seq, "chat:default", "stream-guard-1", now_ms())
+            .chat_start_stream(user_seq, "chat:default", "stream-guard-1", now_ms())
             .expect("stream record");
-        a2ui::ChatStreamStartReceipt {
+        chat_stream::ChatStreamStartReceipt {
             request_id: "req-guard".into(),
             task_id: record.task_id.clone(),
             bot_id: record.bot_id.clone(),
@@ -2248,16 +2176,16 @@ mod stream_guard_tests {
         let receipt = receipt_for(&store, user_seq);
         let context = stream_context_checked(&store, &receipt).expect("context");
         assert!(!store
-            .a2ui_stream_record("stream-guard-1")
+            .chat_stream_record("stream-guard-1")
             .unwrap()
             .terminal());
-        drop(A2uiStreamGuard::new(store.clone(), context));
+        drop(ChatStreamGuard::new(store.clone(), context));
         assert!(store
-            .a2ui_stream_record("stream-guard-1")
+            .chat_stream_record("stream-guard-1")
             .unwrap()
             .terminal());
         let batch = store
-            .a2ui_stream_after("stream-guard-1", 0, 10)
+            .chat_stream_after("stream-guard-1", 0, 10)
             .expect("frames");
         assert_eq!(batch.frames.len(), 1, "应有一帧 error 收尾");
         assert!(batch.frames[0].frame_json.contains("CHAT_TURN_CANCELLED"));
@@ -2274,7 +2202,7 @@ mod stream_guard_tests {
         receipt.session_id = "not-the-task".into();
         assert!(stream_context_checked(&store, &receipt).is_err());
         assert!(store
-            .a2ui_stream_record("stream-guard-1")
+            .chat_stream_record("stream-guard-1")
             .unwrap()
             .terminal());
     }

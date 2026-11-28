@@ -7,7 +7,6 @@
 // - 键盘上下箭头选择、回车确认执行、esc 退出。
 
 import { Scroll, Text, View, computed, effect, keymap, signal, windowSize, type JSX } from "nsh"
-import { createRovingFocus } from "../../../uisdk/src"
 import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
@@ -109,7 +108,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
     } else {
       q.set("")
       pointer.set(-1)
-      roving.first()
+      focusFirst()
       props.onOpen()
     }
   })
@@ -121,13 +120,13 @@ export default function CommandPalette(props: CommandPaletteProps) {
   keymap.bind("up", () => {
     if (!props.open()) return
     pointer.set(-1)
-    roving.move(-1)
+    moveFocus(-1)
   })
 
   keymap.bind("down", () => {
     if (!props.open()) return
     pointer.set(-1)
-    roving.move(1)
+    moveFocus(1)
   })
 
   keymap.bind("enter", () => {
@@ -323,19 +322,33 @@ export default function CommandPalette(props: CommandPaletteProps) {
     })
   })
 
-  /**
-   * 列表导航交给 uisdk 的 roving focus（对齐 ui-sdk.dev 的 `createRovingFocus`）：
-   * 方向键 / Home / End 在过滤后的条目间移动，禁用项自动跳过。
-   * `filtered` 是 eager computed，必须先于本行为创建。
-   */
-  const roving = createRovingFocus({
-    items: () => filtered().map((item) => ({ id: item.id, disabled: item.disabled })),
-    orientation: "vertical",
-    loop: false,
-  })
+  /** 列表键盘导航：方向键在过滤后的可用条目间移动（不循环，跳过禁用项）。 */
+  const activeId = signal<string | null>(null)
+  const activeIndex = computed(() => filtered().findIndex((item) => item.id === activeId()))
+  const focusFirst = () => {
+    const first = filtered().find((item) => !item.disabled)
+    if (first) activeId.set(first.id)
+  }
+  const moveFocus = (delta: number) => {
+    const list = filtered()
+    const enabled: number[] = []
+    list.forEach((item, idx) => {
+      if (!item.disabled) enabled.push(idx)
+    })
+    if (enabled.length === 0) return
+    const pos = enabled.indexOf(activeIndex())
+    const nextPos =
+      pos < 0
+        ? delta > 0
+          ? 0
+          : enabled.length - 1
+        : Math.max(0, Math.min(enabled.length - 1, pos + delta))
+    const target = list[enabled[nextPos]!]
+    if (target) activeId.set(target.id)
+  }
   const selected = () => {
     const max = Math.max(0, filtered().length - 1)
-    const raw = pointer() >= 0 ? pointer() : roving.activeIndex()
+    const raw = pointer() >= 0 ? pointer() : activeIndex()
     return Math.min(Math.max(0, raw), max)
   }
 
@@ -377,7 +390,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
           onChange={({ value }: { value: string }) => {
             q.set(value)
             pointer.set(-1)
-            roving.first()
+            focusFirst()
           }}
           autoFocus
           placeholder={t("palette.placeholder")}

@@ -15,7 +15,6 @@ import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/moti
 import { CloseButton } from "../../../../components/src/kit/kit-buttons"
 import { Modal } from "../../../../components/src/kit/kit-overlays"
 import { Icons } from "../../../../components/src/Icons"
-import { createReorder } from "../../../../uisdk/src"
 import type { AppId } from "../../data"
 import { useIsDesktop } from "../../lib"
 import { getItem, setItem } from "../../store"
@@ -163,15 +162,18 @@ export default function Home(props: {
     }
   }
 
-  /** 小部件排序走 uisdk 的 reorder 行为（拖拽会话 / 键盘移动都收敛成一次回调）。 */
-  const reorder = createReorder({
-    items: () => layout().map((slot) => slot.id),
-    orientation: "horizontal",
-    onReorder: (order) => {
-      const byId = new Map<string, Slot>(layout().map((slot) => [slot.id, slot]))
-      layout.set(order.map((id) => byId.get(id)).filter((slot): slot is Slot => !!slot))
-    },
-  })
+  const moveWidget = (id: WidgetId, delta: number) => {
+    if (delta === 0) return
+    const list = [...layout()]
+    const from = list.findIndex((slot) => slot.id === id)
+    if (from < 0) return
+    const to = Math.max(0, Math.min(list.length - 1, from + delta))
+    if (to === from) return
+    const [item] = list.splice(from, 1)
+    if (!item) return
+    list.splice(to, 0, item)
+    layout.set(list)
+  }
   // accessor：布局变化（增删组件）后可加清单要实时跟随（C-28）。
   const hidden = () =>
     (Object.keys(WIDGETS) as WidgetId[]).filter((id) => !layout().some((s) => s.id === id))
@@ -322,7 +324,7 @@ export default function Home(props: {
                       l.map((x) => (x.id === slot().id ? { ...x, size } : x)),
                     )
                   }
-                  onMove={(d) => reorder.moveBy(slot().id, d)}
+                  onMove={(d) => moveWidget(slot().id, d)}
                 >
                   {render(slot().id)}
                 </Frame>

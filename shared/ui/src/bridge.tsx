@@ -12,10 +12,12 @@
 // 命令是 no-op，不影响渲染。
 
 import { announce, computed, nativeComponent, signal, untracked } from "nsh"
-import { A2UIProtocolError, isRecord, validateRendererEvent, type RendererToAgentEnvelope } from "./a2ui/protocol"
-import { a2uiStore, reportA2UIProtocolError } from "./a2ui/store"
 import type { Bot } from "./data"
 import type { ImProviderId, ImStatus } from "./im-providers"
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
 
 /** 任务最近一步活动（CLI `task/list` 对活动态任务回填；终态任务没有）。
  *  只含结构化事实，文案由 `Chat.tsx` 的 `workingStatusLabel` 映射。 */
@@ -1093,25 +1095,6 @@ export const chatSendReceipt = signal<{ botId: string; userSeq: number } | null>
  *  「正在回复」气泡并给出可重试的失败提示。 */
 export const chatSendError = signal<{ botId: string; prompt: string; error: string; nonce: number } | null>(null)
 let chatSendErrorNonce = 0
-export function sendA2UIRendererEvent(args: {
-  botId: string
-  taskId: string
-  sessionId: string
-  sourceMessageId: string
-  streamId: string
-  eventId: string
-  event: RendererToAgentEnvelope
-  a2uiRendererDataModel?: { version: "1.0"; surfaces: Record<string, unknown> }
-}) {
-  if (!args.taskId || args.taskId !== args.sessionId) throw new A2UIProtocolError("taskId and sessionId must be the same server-resolved task ID", "/sessionId")
-  for (const key of ["botId", "sourceMessageId", "streamId", "eventId"]) if (!args[key as keyof typeof args]) throw new A2UIProtocolError(`Missing renderer event identity ${key}`)
-  const event = validateRendererEvent(args.event)
-  if (args.a2uiRendererDataModel !== undefined) {
-    const metadata = args.a2uiRendererDataModel
-    if (!isRecord(metadata) || metadata.version !== "1.0" || !isRecord(metadata.surfaces)) throw new A2UIProtocolError("Invalid a2uiRendererDataModel transport metadata")
-  }
-  bridgeCommand("a2ui.renderer.event", { ...args, event })
-}
 
 export const taskTerminal = signal<{ taskId: string; state: string; nonce: number } | null>(null)
 /** 广播队列落后时 CLI 发的重同步信号：桥据此把在跑的回合全扫一遍。 */
@@ -1663,7 +1646,6 @@ export function PallyBridgeView() {
           ok: r.ok === true,
           error: r.ok === true ? null : r.error || "清除会话失败",
         })
-        if (r.ok === true && typeof r.id === "string" && r.id.length > 0) void a2uiStore.clearTask(r.id)
       } catch {
         /* 坏帧丢弃 */
       }
@@ -1996,7 +1978,6 @@ export function bridgeCommand(
     | "billingCheckout"
     | "teachStart"
     | "teachStop"
-    | "a2ui.renderer.event"
     | CollaborationMethod,
   args?: unknown,
 ) {

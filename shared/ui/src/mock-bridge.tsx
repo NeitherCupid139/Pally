@@ -1356,7 +1356,6 @@ export function activateUiMockBridge(options: { getBots: () => Bot[] }): void {
         announce("UI 预览模式：请点击左下角「连接手机」查看模拟配对二维码")
         return true
       case "browserPip":
-      case "a2ui.renderer.event":
       case "createTask":
       case "steerTask":
         return true

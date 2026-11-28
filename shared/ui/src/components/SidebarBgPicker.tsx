@@ -4,18 +4,14 @@
 // 让人一眼看出「这层渐变是给侧栏的」；选中的那张右上角挂一枚蓝色对勾
 // 徽标（白描边 + 阴影，压在缩略图边界上）。
 //
-// 交互走 uisdk 的行为层（对齐 ui-sdk.dev）：
-// - `createSelection` 管单选与选中态（`onSelectionChange` 即回写偏好）；
-// - `createRovingFocus` 管方向键（上下左右都可用，跳过禁用项），容器可聚焦；
-// - 视觉仍是本文件自己的样式，行为层不参与。
+// 支持点选与方向键切换，视觉样式由本文件自行提供。
 //
 // 约定（COMPAT C-44）：
 // - 渐变档与纯色档走**同一张缩略图**：纯色档没有 `gradient`，只用 `color`。
 // - 选中态用 `<If>` 双实例（style 派生值会冻结，C-28），不用条件表达式。
 // - 徽标的对勾用画廊 lucide 图标（`Icons`），不手绘路径。
 
-import { Text, View, effect } from "nsh"
-import { createRovingFocus, createSelection } from "../../../uisdk/src"
+import { Text, View, effect, signal } from "nsh"
 import { SIDEBAR_BG_ORDER, SIDEBAR_BGS, sidebarBg, type SidebarBgId } from "../theme"
 import { Icons } from "../../../components/src/Icons"
 import { t } from "../i18n"
@@ -150,34 +146,36 @@ export default function SidebarBgPicker(props: {
 }) {
   /** 存量偏好可能被手改成未知档位：归一到纯色档，别让「一个都没选中」。 */
   const current = () => sidebarBg(props.value()).id
-  const items = () => SIDEBAR_BG_ORDER.map((id) => ({ id }))
+  const focusedId = signal<SidebarBgId>(current())
 
-  const selection = createSelection({
-    items,
-    mode: "single",
-    defaultSelected: [current()],
-    onSelectionChange: (ids) => {
-      const next = ids[0]
-      if (next) props.onChange(next as SidebarBgId)
-    },
-  })
-  const roving = createRovingFocus({
-    items,
-    orientation: "both",
-    loop: true,
-    defaultActiveId: current(),
-  })
+  // 偏好被别处改写时同步焦点。
+  effect(() => focusedId.set(current()))
 
-  // 偏好被别处改写：同步选中态，不重复回调 `onChange`。
-  effect(() => selection.setSelected([current()]))
+  const pick = (next: SidebarBgId) => {
+    focusedId.set(next)
+    props.onChange(next)
+  }
+
+  const moveFocus = (delta: number) => {
+    const n = SIDEBAR_BG_ORDER.length
+    const pos = SIDEBAR_BG_ORDER.indexOf(focusedId())
+    const next = pos < 0 ? (delta > 0 ? 0 : n - 1) : ((pos + delta) % n + n) % n
+    pick(SIDEBAR_BG_ORDER[next]!)
+  }
 
   const onKeyDown = (event: {
     key: string
     modifiers?: { shift?: boolean; alt?: boolean }
   }) => {
-    if (!roving.handleKey(event.key, event.modifiers)) return
-    const active = roving.activeId()
-    if (active) selection.select(active)
+    if (event.key === "ArrowRight" || event.key === "Right" || event.key === "ArrowDown" || event.key === "Down") {
+      moveFocus(1)
+    } else if (event.key === "ArrowLeft" || event.key === "Left" || event.key === "ArrowUp" || event.key === "Up") {
+      moveFocus(-1)
+    } else if (event.key === "Home") {
+      pick(SIDEBAR_BG_ORDER[0]!)
+    } else if (event.key === "End") {
+      pick(SIDEBAR_BG_ORDER[SIDEBAR_BG_ORDER.length - 1]!)
+    }
   }
 
   return (
@@ -191,12 +189,9 @@ export default function SidebarBgPicker(props: {
         {(id) => (
           <BgThumb
             id={id()}
-            selected={selection.isSelected(id())}
-            focused={roving.activeId() === id()}
-            onPress={(next) => {
-              roving.setActive(next)
-              selection.select(next)
-            }}
+            selected={current() === id()}
+            focused={focusedId() === id()}
+            onPress={pick}
           />
         )}
       </Each>
