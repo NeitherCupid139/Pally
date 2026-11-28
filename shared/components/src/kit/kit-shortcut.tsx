@@ -4,10 +4,14 @@
 // 按键与说明是生成型内容（模型知识 / 用户原话，同代码片段先例），组件只排版，
 // 不执行、不校验按键是否真实存在。
 
-import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
-import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { Scroll, Text, View } from "nsh";
+import { T, TShadow } from "./kit";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export interface ShortcutCardProps {
 	/** 主题（「VS Code 常用」「macOS 终端」）。 */
@@ -22,89 +26,121 @@ export interface ShortcutCardProps {
 	testID?: string;
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const KEYCAP: TextStyle = {
-	fontSize: 12,
-	lineHeight: 17,
-	fontWeight: "600",
-	fontFamily: "monospace",
-	color: T.foreground,
-};
+function KeyRow(props: { keys: string; desc: string }) {
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				justifyContent: "space-between",
+				gap: 10,
+				paddingVertical: 7,
+				paddingHorizontal: 10,
+				borderRadius: 10,
+				backgroundColor: T.hoverTint,
+			}}
+		>
+			<Text style={{ fontSize: 12.5, lineHeight: 17, color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.desc}
+			</Text>
+			<View
+				style={{
+					paddingHorizontal: 8,
+					paddingVertical: 3,
+					borderRadius: 7,
+					backgroundColor: T.surface,
+					boxShadow: TShadow.surface,
+					flexShrink: 0,
+					alignItems: "center",
+				}}
+			>
+				<Text
+					style={{
+						fontSize: 11.5,
+						lineHeight: 15,
+						fontWeight: "600",
+						fontFamily: "monospace",
+						color: T.foreground,
+						numberOfLines: 1,
+					}}
+				>
+					{props.keys}
+				</Text>
+			</View>
+		</View>
+	);
+}
 
 export function ShortcutCard(props: ShortcutCardProps) {
+	const medium = isMediumWidget(props.size);
+	const pairs: [{ keys: string; desc: string }, { keys: string; desc: string } | undefined][] = [];
+	for (let i = 0; i < props.items.length; i += 2) {
+		pairs.push([props.items[i]!, props.items[i + 1]]);
+	}
+
 	return (
 		<View
 			testID={props.testID ?? "shortcut-card"}
 			role="group"
 			accessibilityLabel={`快捷键 ${props.title ?? "速查"}，${props.items.length} 组`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: "column",
+				gap: 10,
 			}}
 		>
-			{/* 头：标题 + 组数角标 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="keyboard" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "快捷键"}
-					</Text>
-				</View>
-				<View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: T.accentSoft, flexShrink: 0 }}>
-					<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", fontVariant: ["tabular-nums"], color: T.accentSoftFg }}>
+			{/* 顶栏 */}
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+				<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+					{props.title ?? "快捷键"}
+				</Text>
+				<View
+					style={{
+						paddingHorizontal: 8,
+						paddingVertical: 3,
+						borderRadius: 999,
+						backgroundColor: T.hoverTint,
+						flexShrink: 0,
+					}}
+				>
+					<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: T.muted }}>
 						{`${props.items.length} 组`}
 					</Text>
 				</View>
 			</View>
 
-			{/* 每组一行：键帽 + 说明 */}
-			<Scroll scrollbar={false} style={{ maxHeight: 252 }} contentStyle={{ paddingHorizontal: 16, paddingTop: 10, gap: 6 }}>
-				{props.items.map((item) => (
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-						<View
-							style={{
-								paddingHorizontal: 9,
-								paddingVertical: 4,
-								borderRadius: 8,
-								backgroundColor: T.surfaceSecondary,
-								boxShadow: "0 1px 0 rgba(0,0,0,0.10)",
-								borderWidth: 1,
-								borderColor: T.separatorTertiary,
-								flexShrink: 0,
-								alignItems: "center",
-							}}
-						>
-							<Text style={{ ...KEYCAP, numberOfLines: 1 }}>{item.keys}</Text>
+			{/* Small 单列滚动 / Medium 双列网格滚动 */}
+			<If
+				when={medium}
+				else={
+					<Scroll scrollbar={false} style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 6 }}>
+						{props.items.map((item) => (
+							<KeyRow keys={item.keys} desc={item.desc} />
+						))}
+					</Scroll>
+				}
+			>
+				<Scroll scrollbar={false} style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 8 }}>
+					{pairs.map(([left, right]) => (
+						<View style={{ flexDirection: "row", gap: 8 }}>
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<KeyRow keys={left.keys} desc={left.desc} />
+							</View>
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<If when={!!right}>
+									<KeyRow keys={right!.keys} desc={right!.desc} />
+								</If>
+							</View>
 						</View>
-						<Text style={{ fontSize: 13, lineHeight: 18, color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{item.desc}
-						</Text>
-					</View>
-				))}
-			</Scroll>
+					))}
+				</Scroll>
+			</If>
 
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="keyboard" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
+			<If when={!!props.note}>
+				<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
+					{props.note}
+				</Text>
 			</If>
 		</View>
 	);

@@ -91,6 +91,21 @@ export function selectPage(id: string): void {
 	selected.set(id);
 }
 
+/** 当前选中的页面 id（供 App 持久化浏览位置）。 */
+export function currentPage(): string {
+	return selected();
+}
+
+/** 当前页面预览端档（供 App 持久化浏览位置）。 */
+export function currentPageViewport(): PageViewport {
+	return viewport();
+}
+
+/** 校验页面 id 是否仍存在于清单中（供恢复持久化状态时防失效）。 */
+export function hasPage(id: string): boolean {
+	return PAGES.some((p) => p.id === id);
+}
+
 // ---------------------------------------------------------------------------
 // 画廊自备的页面状态（真组件 + 画廊信号；主应用里这些状态由 App 层持有）
 // ---------------------------------------------------------------------------

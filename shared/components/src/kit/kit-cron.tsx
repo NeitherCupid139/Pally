@@ -1,15 +1,10 @@
-// CronCard —— Cron 表达式卡：5 字段解析 + 未来触发时刻由界面推算。
+// CronCard —— Cron 表达式卡：由 ScheduleCard 分组日程原型派生（触发排期 + 五字段拆解切换）。
 //
 // 数据由调用方给（任务结果里的 ```cron 围栏，见 `shared/ui/src/card-directive.ts`）：
-// 表达式与说明是生成型内容（同代码片段先例）；**下次触发时间不进围栏**——
-// 由本组件按本机时区确定性推算（快进法：月 / 日 / 时 / 分逐级跳），模型不写。
-// 解析失败整卡拒绝（解析层用同一个 parseCronExpr 校验，同倒数日的日历日先例）。
-// 语义按 Vixie cron：域为 分 时 日 月 周；dom 与 dow 都被限定时取并集；dow 的 7 视作 0。
+// 表达式与说明进围栏；**下次触发时间不进围栏**——由本组件按 Vixie cron 语义推算。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
-import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { ScheduleCard } from "./kit-schedule";
+import type { WidgetSizeInput } from "./kit-widget";
 
 export interface CronFields {
 	min: Set<number>;
@@ -17,20 +12,18 @@ export interface CronFields {
 	dom: Set<number>;
 	mon: Set<number>;
 	dow: Set<number>;
-	/** dom / dow 是否被限定（`*` 与 `?` 视作不限定）。 */
 	domRestricted: boolean;
 	dowRestricted: boolean;
 }
 
 const FIELD_RANGES: [number, number][] = [
-	[0, 59], // 分
-	[0, 23], // 时
-	[1, 31], // 日
-	[1, 12], // 月
-	[0, 7], // 周（7 视作 0）
+	[0, 59],
+	[0, 23],
+	[1, 31],
+	[1, 12],
+	[0, 7],
 ];
 
-/** 单域解析：星号 / 问号 / 单值 / 区间 / 区间加步进 / 整域加步进，逗号分隔多段。 */
 function parseField(raw: string, min: number, max: number, isDow: boolean): Set<number> | null {
 	const out = new Set<number>();
 	for (const part of raw.split(",")) {
@@ -94,7 +87,6 @@ export function parseCronExpr(expr: string): CronFields | null {
 	};
 }
 
-/** 某时刻的「日」域是否命中（Vixie 语义：dom 与 dow 都限定时取并集）。 */
 function dayMatches(f: CronFields, t: Date): boolean {
 	const domOk = f.dom.has(t.getDate());
 	const dowOk = f.dow.has(t.getDay());
@@ -107,9 +99,6 @@ function dayMatches(f: CronFields, t: Date): boolean {
 				: true;
 }
 
-/** 未来 count 次触发时刻（含 from 之后；本机时区、分钟精度）。
- *  快进法：月不命中跳下月 1 日、日不命中跳次日、时不命中跳整点、
- *  分不命中跳下一分钟。horizonYears 内找不到就提前收尾（如 2 月 30 日）。 */
 export function cronNextRuns(f: CronFields, from: Date, count: number, horizonYears = 8): Date[] {
 	const out: Date[] = [];
 	const end = from.getTime() + horizonYears * 366 * 86_400_000;
@@ -139,7 +128,6 @@ export function cronNextRuns(f: CronFields, from: Date, count: number, horizonYe
 
 const pad2 = (n: number) => `${n < 10 ? "0" : ""}${n}`;
 
-/** 触发时刻的紧凑形态（「11-18 09:30」）。 */
 export function cronRunLabel(t: Date): string {
 	return `${pad2(t.getMonth() + 1)}-${pad2(t.getDate())} ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
 }
@@ -147,107 +135,58 @@ export function cronRunLabel(t: Date): string {
 const WEEKDAY = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 export interface CronCardProps {
-	/** 5 字段表达式（解析层保证合法）。 */
 	expr: string;
-	/** 一句话人话描述（「工作日早上 9 点半」）。 */
 	desc?: string;
-	/** 脚注备注。 */
 	note?: string;
-	/** 卡片尺寸：small（300×300）/ medium（600×300）。 */
 	size?: WidgetSizeInput;
 	width?: number;
 	testID?: string;
 }
 
 export function CronCard(props: CronCardProps) {
-	// 解析层已保证 expr 合法；这里再走一次同一解析拿到域集合（防御式）。
 	const fields = parseCronExpr(props.expr);
-	// 渲染那一瞬的快照基准。
-	const now = new Date();
-	const runs = fields ? cronNextRuns(fields, now, 5) : [];
+	const runs = fields ? cronNextRuns(fields, new Date(), 5) : [];
+	const parts = props.expr.trim().split(/\s+/);
+	const fieldDefs = [
+		["分钟", "0–59", parts[0] ?? "*"],
+		["小时", "0–23", parts[1] ?? "*"],
+		["日期", "1–31", parts[2] ?? "*"],
+		["月份", "1–12", parts[3] ?? "*"],
+		["星期", "0–6", parts[4] ?? "*"],
+	];
+
 	return (
-		<View
+		<ScheduleCard
 			testID={props.testID ?? "cron-card"}
-			role="group"
+			size={props.size}
+			width={props.width}
+			title={props.desc ?? "Cron 调度"}
+			subtitle={props.expr}
+			note={props.note ?? `表达式 ${props.expr} · 本机时区推算`}
 			accessibilityLabel={`Cron ${props.expr}${props.desc ? `，${props.desc}` : ""}`}
-			style={{
-				...widgetFrameStyle(props.size, props.width),
-				maxWidth: "100%",
-				borderRadius: 24,
-				overflow: "hidden",
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
-		>
-			{/* 头：表达式 + 说明 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="timer" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text
-						accessibilityLabel="Cron 表达式"
-						style={{ fontSize: 14.5, lineHeight: 20, fontWeight: "700", fontVariant: ["tabular-nums"], color: T.foreground, numberOfLines: 1 }}
-					>
-						{props.expr}
-					</Text>
-					<If when={!!props.desc}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>{props.desc}</Text>
-					</If>
-				</View>
-			</View>
-
-			{/* 域拆解：分 时 日 月 周 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 10, gap: 4 }}>
-				{[
-					["分", props.expr.trim().split(/\s+/)[0] ?? ""],
-					["时", props.expr.trim().split(/\s+/)[1] ?? ""],
-					["日", props.expr.trim().split(/\s+/)[2] ?? ""],
-					["月", props.expr.trim().split(/\s+/)[3] ?? ""],
-					["周", props.expr.trim().split(/\s+/)[4] ?? ""],
-				].map(([label, raw]) => (
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<View style={{ width: 26, height: 18, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: T.surfaceSecondary }}>
-							<Text style={{ fontSize: 10, lineHeight: 13, color: T.muted }}>{label}</Text>
-						</View>
-						<Text style={{ fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"], color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{raw}
-						</Text>
-					</View>
-				))}
-			</View>
-
-			{/* 下次触发：界面推算，最多 5 次 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 10, gap: 6 }}>
-				<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", color: T.accentSoftFg }}>
-					{`接下来${runs.length > 0 ? ` ${runs.length}` : ""} 次（本机时区）`}
-				</Text>
-				<If when={runs.length === 0}>
-					<Text style={{ fontSize: 12, lineHeight: 17, color: T.muted }}>未来 8 年内没有触发时刻（检查「日 × 月」组合，比如 2 月 30 日）。</Text>
-				</If>
-				{runs.map((t, i) => (
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<Text style={{ fontSize: 12, lineHeight: 17, color: T.muted, width: 34 }}>{`${i + 1}.`}</Text>
-						<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", fontVariant: ["tabular-nums"], color: T.foreground, flex: 1, minWidth: 0 }}>
-							{`${cronRunLabel(t)} ${WEEKDAY[t.getDay()]!}`}
-						</Text>
-					</View>
-				))}
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="timer" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
-			</If>
-		</View>
+			groups={[
+				{
+					tab: "触发时刻",
+					meta: `${props.expr} · 最近 ${runs.length} 次`,
+					items: runs.map((t, i) => ({
+						title: cronRunLabel(t),
+						subtitle: i === 0 ? "下一次触发" : `第 ${i + 1} 次触发`,
+						trailing: WEEKDAY[t.getDay()]!,
+						color: i === 0 ? "#6366F1" : "#0EA5E9",
+					})),
+				},
+				{
+					tab: "五域拆解",
+					meta: props.expr,
+					items: fieldDefs.map(([name, range, raw]) => ({
+						title: name!,
+						subtitle: `范围 ${range}`,
+						trailing: raw!,
+						color: raw !== "*" && raw !== "?" ? "#6366F1" : "#71717A",
+						done: raw === "*" || raw === "?",
+					})),
+				},
+			]}
+		/>
 	);
 }

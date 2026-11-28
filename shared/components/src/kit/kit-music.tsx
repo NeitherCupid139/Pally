@@ -4,10 +4,16 @@
 // 只读 `music_now_playing` 工具结果或用户原话，组件只渲染快照——不做后台轮询、
 // 不控制播放（与工具的契约一致，见 `apps/cli/src/tools/music.rs`）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, colorScheme } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export interface MusicCardProps {
 	/** 曲目名。 */
@@ -28,56 +34,7 @@ export interface MusicCardProps {
 	testID?: string;
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const ICON_TILE: ViewStyle = {
-	width: 34,
-	height: 34,
-	borderRadius: 11,
-	alignItems: "center",
-	justifyContent: "center",
-};
-
-const NAME: TextStyle = {
-	fontSize: 15.5,
-	lineHeight: 21,
-	fontWeight: "600",
-	numberOfLines: 2,
-};
-
-const ARTIST: TextStyle = {
-	fontSize: 13,
-	lineHeight: 18,
-	numberOfLines: 1,
-};
-
-const TIME: TextStyle = {
-	fontSize: 11,
-	lineHeight: 15,
-	fontVariant: ["tabular-nums"],
-	numberOfLines: 1,
-};
-
-const STATE_CHIP: ViewStyle = {
-	paddingHorizontal: 9,
-	paddingVertical: 4,
-	borderRadius: 999,
-	backgroundColor: T.surfaceSecondary,
-	flexShrink: 0,
-};
-
-const BAR: ViewStyle = {
-	flex: 1,
-	height: 4,
-	borderRadius: 999,
-	backgroundColor: T.surfaceTertiary,
-	overflow: "hidden",
-};
+const ROSE = "#E11D48";
 
 /** 秒数 → `m:ss`；非有限值按 0。 */
 function clock(totalSec: number): string {
@@ -85,13 +42,122 @@ function clock(totalSec: number): string {
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** 极简唱片封面视觉块（浅灰槽内同心唱片纹 + 播放态点缀）。 */
+function CoverDisc(props: { size: number; paused: boolean; accent: string }) {
+	const disc = Math.round(props.size * 0.72);
+	const core = Math.round(props.size * 0.24);
+	return (
+		<View
+			style={{
+				width: props.size,
+				height: props.size,
+				borderRadius: props.size > 120 ? 20 : 16,
+				backgroundColor: T.hoverTint,
+				alignItems: "center",
+				justifyContent: "center",
+				flexShrink: 0,
+			}}
+		>
+			<View
+				style={{
+					width: disc,
+					height: disc,
+					borderRadius: disc / 2,
+					backgroundColor: colorScheme() === "dark" ? "#262626" : "#18181B",
+					alignItems: "center",
+					justifyContent: "center",
+					boxShadow: "0 6px 18px rgba(0,0,0,0.14)",
+				}}
+			>
+				<View
+					style={{
+						width: Math.round(disc * 0.76),
+						height: Math.round(disc * 0.76),
+						borderRadius: Math.round(disc * 0.38),
+						borderWidth: 1,
+						borderColor: "rgba(255,255,255,0.08)",
+						alignItems: "center",
+						justifyContent: "center",
+					}}
+				>
+					<View
+						style={{
+							width: core,
+							height: core,
+							borderRadius: core / 2,
+							backgroundColor: props.paused ? T.muted : props.accent,
+							alignItems: "center",
+							justifyContent: "center",
+						}}
+					>
+						<Icons
+							name={props.paused ? "pause" : "play"}
+							size={props.size > 120 ? 15 : 11}
+							color="#FFFFFF"
+						/>
+					</View>
+				</View>
+			</View>
+		</View>
+	);
+}
+
 export function MusicCard(props: MusicCardProps) {
+	const medium = isMediumWidget(props.size);
 	const paused = props.state === "paused";
 	const duration = props.durationSec ?? 0;
 	const position = props.positionSec ?? 0;
-	// 进度只在两端都有效时画：位置越界按解析层拒绝，这里再兜一次底。
 	const ratio =
-		duration > 0 && position >= 0 && position <= duration ? Math.min(1, Math.max(0, position / duration)) : 0;
+		duration > 0 && position >= 0 && position <= duration
+			? Math.min(1, Math.max(0, position / duration))
+			: 0;
+	const accent = paused ? T.muted : ROSE;
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.1);
+
+	const statusPill = (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 5,
+				paddingHorizontal: 9,
+				paddingVertical: 3,
+				borderRadius: 999,
+				backgroundColor: paused ? T.hoverTint : widgetAlpha(ROSE, tintAlpha()),
+				flexShrink: 0,
+			}}
+		>
+			<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: accent }} />
+			<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: paused ? T.muted : ROSE }}>
+				{paused ? "已暂停" : "正在播放"}
+			</Text>
+		</View>
+	);
+
+	const progressBlock = (
+		<If when={duration > 0}>
+			<View style={{ gap: 6 }}>
+				<View style={{ height: 6, borderRadius: 999, backgroundColor: T.hoverTint, overflow: "hidden" }}>
+					<View
+						style={{
+							width: `${Math.round(ratio * 100)}%`,
+							height: 6,
+							borderRadius: 999,
+							backgroundColor: paused ? T.muted : ROSE,
+						}}
+					/>
+				</View>
+				<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+					<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 15, color: T.muted }}>
+						{clock(position)}
+					</Text>
+					<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 15, color: T.muted }}>
+						{`-${clock(Math.max(0, duration - position))}`}
+					</Text>
+				</View>
+			</View>
+		</If>
+	);
 
 	return (
 		<View
@@ -99,42 +165,73 @@ export function MusicCard(props: MusicCardProps) {
 			role="group"
 			accessibilityLabel={`正在播放 ${props.name} · ${props.artist}${paused ? "（已暂停）" : ""}`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12 }}>
-				<View style={{ ...ICON_TILE, backgroundColor: T.accentSoft }}>
-					<Icons name={paused ? "pause" : "play"} size={17} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ ...NAME, color: T.foreground }}>{props.name}</Text>
-					<Text style={{ ...ARTIST, color: T.muted }}>
-						{props.artist}
-						<If when={!!props.album}>{` · ${props.album}`}</If>
-					</Text>
-				</View>
-				<If when={paused}>
-					<View style={STATE_CHIP}>
-						<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", color: T.muted }}>已暂停</Text>
-					</View>
-				</If>
-			</View>
-
-			<If when={duration > 0}>
-				<View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 6 }}>
-					<View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-						<View style={BAR}>
-							<View style={{ width: `${Math.round(ratio * 100)}%`, height: 4, borderRadius: 999, backgroundColor: T.accent }} />
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{/* Small 顶栏 */}
+						<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+							{statusPill}
+							<If when={!!props.album}>
+								<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, textAlign: "right", numberOfLines: 1 }}>
+									{props.album}
+								</Text>
+							</If>
 						</View>
+
+						{/* Small 中央：唱片视觉 + 曲目与歌手 */}
+						<View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+							<CoverDisc size={84} paused={paused} accent={ROSE} />
+							<View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+								<Text style={{ fontSize: 19, lineHeight: 24, fontWeight: "600", color: T.foreground, numberOfLines: 2 }}>
+									{props.name}
+								</Text>
+								<Text style={{ fontSize: 13, lineHeight: 18, color: T.muted, numberOfLines: 1 }}>
+									{props.artist}
+								</Text>
+							</View>
+						</View>
+
+						{/* Small 底部进度条 */}
+						{progressBlock}
 					</View>
-					<View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-						<Text style={{ ...TIME, color: T.muted }}>{clock(position)}</Text>
-						<Text style={{ ...TIME, color: T.muted }}>-{clock(Math.max(0, duration - position))}</Text>
+				}
+			>
+				{/* Medium 左栏：大号黑胶视觉封面 */}
+				<View style={{ width: 204, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+					<CoverDisc size={184} paused={paused} accent={ROSE} />
+				</View>
+
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：状态 + 曲目信息 + 进度 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+					<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+						{statusPill}
+						<If when={duration > 0}>
+							<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 15, color: T.muted }}>
+								{`总长 ${clock(duration)}`}
+							</Text>
+						</If>
 					</View>
+
+					<View style={{ gap: 6 }}>
+						<Text style={{ fontSize: 26, lineHeight: 32, fontWeight: "600", letterSpacing: -0.6, color: T.foreground, numberOfLines: 2 }}>
+							{props.name}
+						</Text>
+						<Text style={{ fontSize: 14, lineHeight: 20, color: T.muted, numberOfLines: 1 }}>
+							{props.artist}
+							<If when={!!props.album}>{` · ${props.album}`}</If>
+						</Text>
+					</View>
+
+					{progressBlock}
 				</View>
 			</If>
 		</View>

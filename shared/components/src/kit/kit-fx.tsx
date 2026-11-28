@@ -1,24 +1,11 @@
-// FxCard —— 汇率换算卡：上下双白卡 + 中央悬浮切换圆钮 + 货币徽章胶囊。
+// FxCard —— 汇率换算卡：由 SwapCard 双向换算原型派生。
 //
 // 数据由调用方给（任务结果里的 ```fx 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 模型只写请求形状（货币对 + 金额），汇率数值由 CLI 取 ECB 参考汇率补全
-// （`apps/cli/src/fx.rs`）。组件默认按给定方向展示，点击中间圆钮可本地翻转
-// 兑换方向（附带顺滑旋转反馈）。
+// （`apps/cli/src/fx.rs`）。点击中央圆钮可本地翻转兑换方向。
 
-import {
-	Text,
-	View,
-	createAnimatedValue,
-	effect,
-	reduceMotion,
-	signal,
-	type TextStyle,
-} from "nsh";
-import { Button } from "nsh/base";
-import { Icons } from "../Icons";
-import { T } from "./kit";
-import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "./motion";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { SwapCard, swapBadgeColor, type SwapBadge } from "./kit-swap";
+import type { WidgetSizeInput } from "./kit-widget";
 
 export type FxVariant = 1 | 2 | 3;
 
@@ -51,20 +38,13 @@ export interface FxCardProps {
 	testID?: string;
 }
 
-const CARD_SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.03), 0 2px 10px -2px rgba(0,0,0,0.04)";
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
-
-interface CurrencyBadgeStyle {
+interface CurrencyBadgePreset {
 	bg: string;
 	fg: string;
 	symbol: string;
 }
 
-const CURRENCY_BADGES: Record<string, CurrencyBadgeStyle> = {
+const CURRENCY_BADGES: Record<string, CurrencyBadgePreset> = {
 	BTC: { bg: "#F7931A", fg: "#FFFFFF", symbol: "₿" },
 	ETH: { bg: "#627EEA", fg: "#FFFFFF", symbol: "Ξ" },
 	HYPE: { bg: "#0D2B26", fg: "#97FCE4", symbol: "∞" },
@@ -86,22 +66,16 @@ const CURRENCY_BADGES: Record<string, CurrencyBadgeStyle> = {
 	TWD: { bg: "#0D9488", fg: "#FFFFFF", symbol: "$" },
 };
 
-const FALLBACK_COLORS = [
-	"#2563EB",
-	"#16A34A",
-	"#EA580C",
-	"#7C3AED",
-	"#0891B2",
-	"#E11D48",
-];
-
-function badgeFor(code: string): CurrencyBadgeStyle {
+function badgeFor(code: string): SwapBadge {
 	const upper = code.trim().toUpperCase();
-	if (CURRENCY_BADGES[upper]) return CURRENCY_BADGES[upper];
-	let hash = 0;
-	for (let i = 0; i < upper.length; i++) hash = (hash * 31 + upper.charCodeAt(i)) | 0;
-	const bg = FALLBACK_COLORS[Math.abs(hash) % FALLBACK_COLORS.length]!;
-	return { bg, fg: "#FFFFFF", symbol: upper.slice(0, 1) || "$" };
+	const preset = CURRENCY_BADGES[upper];
+	if (preset) return { code: upper, ...preset };
+	return {
+		code: upper,
+		bg: swapBadgeColor(upper),
+		fg: "#FFFFFF",
+		symbol: upper.slice(0, 1) || "$",
+	};
 }
 
 /** 金额格式化：整数去尾零，小数保留合适精度并加千分位。 */
@@ -131,242 +105,31 @@ function formatRate(n: number): string {
 	return n >= 100 ? n.toFixed(2) : n.toFixed(4);
 }
 
-/** 货币 / 资产胶囊（圆标 + 代码）。 */
-function CurrencyPill(props: { code: () => string }) {
-	const badge = () => badgeFor(props.code());
-	return (
-		<View
-			style={{
-				flexDirection: "row",
-				alignItems: "center",
-				gap: 7,
-				height: 34,
-				paddingLeft: 5,
-				paddingRight: 12,
-				borderRadius: 999,
-				backgroundColor: T.defaultBg,
-				flexShrink: 0,
-			}}
-		>
-			<View
-				style={{
-					width: 24,
-					height: 24,
-					borderRadius: 12,
-					backgroundColor: badge().bg,
-					alignItems: "center",
-					justifyContent: "center",
-				}}
-			>
-				<Text
-					style={{
-						fontSize: 13,
-						lineHeight: 15,
-						fontWeight: "700",
-						color: badge().fg,
-					}}
-				>
-					{badge().symbol}
-				</Text>
-			</View>
-			<Text
-				style={{
-					fontSize: 14,
-					lineHeight: 18,
-					fontWeight: "600",
-					letterSpacing: 0.2,
-					color: T.foreground,
-				}}
-			>
-				{props.code().toUpperCase()}
-			</Text>
-		</View>
-	);
-}
-
-/** 单侧兑换面卡（上卡 / 下卡共用同一套版式）。 */
-function SwapPane(props: {
-	label: string;
-	value: () => string;
-	subtitle: () => string;
-	code: () => string;
-	medium: boolean;
-}) {
-	return (
-		<View
-			style={{
-				flex: 1,
-				borderRadius: props.medium ? 26 : 24,
-				backgroundColor: T.surface,
-				boxShadow: CARD_SHADOW,
-				paddingHorizontal: props.medium ? 24 : 20,
-				paddingVertical: props.medium ? 18 : 16,
-				justifyContent: "space-between",
-			}}
-		>
-			<Text
-				style={{
-					fontSize: props.medium ? 14 : 13,
-					lineHeight: 18,
-					fontWeight: "500",
-					color: T.muted,
-				}}
-			>
-				{props.label}
-			</Text>
-
-			<View
-				style={{
-					flexDirection: "row",
-					alignItems: "flex-end",
-					justifyContent: "space-between",
-					gap: 12,
-				}}
-			>
-				<View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-					<Text
-						style={{
-							...NUM,
-							fontSize: props.medium ? 36 : 30,
-							lineHeight: props.medium ? 40 : 34,
-							fontWeight: "600",
-							letterSpacing: -1.1,
-							color: T.foreground,
-							numberOfLines: 1,
-						}}
-						adjustsFontSizeToFit
-					>
-						{props.value()}
-					</Text>
-					<Text
-						style={{
-							...NUM,
-							fontSize: props.medium ? 13.5 : 12.5,
-							lineHeight: 17,
-							color: T.muted,
-							numberOfLines: 1,
-						}}
-					>
-						{props.subtitle()}
-					</Text>
-				</View>
-
-				<CurrencyPill code={props.code} />
-			</View>
-		</View>
-	);
-}
-
 export function FxCard(props: FxCardProps) {
-	const medium = isMediumWidget(props.size);
-	const frame = widgetFrameStyle(props.size, props.width);
-	const swapped = signal(false);
-	const spin = createAnimatedValue(0);
-
-	effect(() => {
-		const target = swapped() ? 1 : 0;
-		if (reduceMotion()) {
-			spin.set(target);
-			return;
-		}
-		void spin.timing(target, { duration: TDuration.fast, easing: TEase.smoothOut });
-	});
-
-	const arrowRotate = spin.interpolate({
-		inputRange: [0, 1],
-		outputRange: ["180deg", "0deg"],
-	});
-
-	const topCode = () => (swapped() ? props.to : props.from);
-	const bottomCode = () => (swapped() ? props.from : props.to);
-	const topAmount = () => (swapped() ? props.converted : props.amount);
-	const bottomAmount = () => (swapped() ? props.amount : props.converted);
-	const activeRate = () =>
-		swapped() ? (props.rate > 0 ? 1 / props.rate : 0) : props.rate;
-
-	const topSubtitle = () => {
-		if (!swapped() && props.fromSubtitle) return props.fromSubtitle;
-		if (swapped() && props.toSubtitle) return props.toSubtitle;
-		return `1 ${topCode().toUpperCase()} = ${formatRate(activeRate())} ${bottomCode().toUpperCase()}`;
-	};
-
-	const bottomSubtitle = () => {
-		if (!swapped() && props.toSubtitle) return props.toSubtitle;
-		if (swapped() && props.fromSubtitle) return props.fromSubtitle;
-		if (props.date) return `参考汇率 · ${props.date}`;
-		const inv = activeRate() > 0 ? 1 / activeRate() : 0;
-		return `1 ${bottomCode().toUpperCase()} = ${formatRate(inv)} ${topCode().toUpperCase()}`;
-	};
-
-	const accessibility = () =>
-		`汇率 ${topCode()} 兑 ${bottomCode()}，${formatAmount(topAmount())} 兑换 ${formatAmount(bottomAmount())}`;
+	const fromCode = props.from.trim().toUpperCase();
+	const toCode = props.to.trim().toUpperCase();
+	const invRate = props.rate > 0 ? 1 / props.rate : 0;
 
 	return (
-		<View
+		<SwapCard
 			testID={props.testID ?? "fx-card"}
-			role="group"
-			accessibilityLabel={accessibility()}
-			style={{
-				...frame,
-				position: "relative",
-				flexDirection: "column",
-				gap: 6,
-				overflow: "visible",
-			}}
-		>
-			<SwapPane
-				label={props.payLabel ?? "支付"}
-				value={() => formatAmount(topAmount())}
-				subtitle={topSubtitle}
-				code={topCode}
-				medium={medium}
-			/>
-
-			<SwapPane
-				label={props.receiveLabel ?? "获得"}
-				value={() => formatAmount(bottomAmount())}
-				subtitle={bottomSubtitle}
-				code={bottomCode}
-				medium={medium}
-			/>
-
-			{/* 中央悬浮切换圆钮：压在两张白卡的 6pt 缝隙正中，点击翻转方向 */}
-			<View
-				style={{
-					position: "absolute",
-					left: 0,
-					right: 0,
-					top: 0,
-					bottom: 0,
-					alignItems: "center",
-					justifyContent: "center",
-					pointerEvents: "box-none",
-				}}
-			>
-				<Button
-					onPress={() => swapped.update((v) => !v)}
-					accessibilityLabel="翻转兑换方向"
-					style={{
-						width: 42,
-						height: 42,
-						borderRadius: 21,
-						backgroundColor: T.defaultBg,
-						borderWidth: 3,
-						borderColor: T.background,
-						alignItems: "center",
-						justifyContent: "center",
-						cursor: "pointer",
-						...MOTION_FEEDBACK,
-					}}
-					hoverStyle={{ backgroundColor: T.defaultHover }}
-					activeStyle={{ transform: [{ scale: 0.93 }] }}
-					focusStyle={{ boxShadow: FOCUS_RING }}
-				>
-					<View style={{ transform: [{ rotate: arrowRotate }] }}>
-						<Icons name="arrow-up" size={18} weight={2.2} color={T.foreground} />
-					</View>
-				</Button>
-			</View>
-		</View>
+			size={props.size}
+			width={props.width}
+			accessibilityLabel={`汇率 ${fromCode} 兑 ${toCode}，${formatAmount(props.amount)} 兑换 ${formatAmount(props.converted)}`}
+			from={() => ({
+				label: props.payLabel ?? "支付",
+				value: formatAmount(props.amount),
+				subtitle: props.fromSubtitle ?? `1 ${fromCode} = ${formatRate(props.rate)} ${toCode}`,
+				badge: badgeFor(fromCode),
+			})}
+			to={() => ({
+				label: props.receiveLabel ?? "获得",
+				value: formatAmount(props.converted),
+				subtitle:
+					props.toSubtitle ??
+					(props.date ? `参考汇率 · ${props.date}` : `1 ${toCode} = ${formatRate(invRate)} ${fromCode}`),
+				badge: badgeFor(toCode),
+			})}
+		/>
 	);
 }

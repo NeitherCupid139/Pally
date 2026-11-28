@@ -29,7 +29,6 @@ import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard } from "../../../components/src/kit/kit-stock"
-import { EventCard } from "../../../components/src/kit/kit-event"
 import { CalendarDayCard } from "../../../components/src/kit/kit-calendar-day"
 import { BoardingPass } from "../../../components/src/kit/kit-boarding"
 import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
@@ -37,31 +36,24 @@ import { MailCard } from "../../../components/src/kit/kit-mail"
 import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { ParcelCard } from "../../../components/src/kit/kit-parcel"
-import { CartCard } from "../../../components/src/kit/kit-cart"
 import { TodoCard } from "../../../components/src/kit/kit-todo"
-import { CountdownCard } from "../../../components/src/kit/kit-countdown"
 import { TranslateCard } from "../../../components/src/kit/kit-translate"
 import { RecipeCard } from "../../../components/src/kit/kit-recipe"
 import { MusicCard } from "../../../components/src/kit/kit-music"
 import { FxCard } from "../../../components/src/kit/kit-fx"
 import { WordCard } from "../../../components/src/kit/kit-word"
 import { CompareCard } from "../../../components/src/kit/kit-compare"
-import { TripCard } from "../../../components/src/kit/kit-trip"
 import { PaletteCard } from "../../../components/src/kit/kit-palette"
 import { TimelineCard } from "../../../components/src/kit/kit-timeline"
 import { HabitCard } from "../../../components/src/kit/kit-habit"
-import { SnippetCard } from "../../../components/src/kit/kit-snippet"
 import { SplitCard } from "../../../components/src/kit/kit-split"
 import { ChartCard } from "../../../components/src/kit/kit-chart"
-import { ExpenseCard } from "../../../components/src/kit/kit-expense"
 import { GoalCard } from "../../../components/src/kit/kit-goal"
 import { ConvertCard } from "../../../components/src/kit/kit-convert"
 import { LinksCard } from "../../../components/src/kit/kit-links"
 import { LoanCard } from "../../../components/src/kit/kit-loan"
 import { BmiCard } from "../../../components/src/kit/kit-bmi"
 import { ShortcutCard } from "../../../components/src/kit/kit-shortcut"
-import { GitDiffCard } from "../../../components/src/kit/kit-gitdiff"
-import { DecisionCard } from "../../../components/src/kit/kit-decision"
 import { WorldClockCard } from "../../../components/src/kit/kit-worldclock"
 import { PasswordCard } from "../../../components/src/kit/kit-password"
 import { CronCard } from "../../../components/src/kit/kit-cron"
@@ -71,7 +63,6 @@ import { BudgetCard } from "../../../components/src/kit/kit-budget"
 import { PickCard } from "../../../components/src/kit/kit-pick"
 import { QuizCard } from "../../../components/src/kit/kit-quiz"
 import { WorkoutCard } from "../../../components/src/kit/kit-workout"
-import { ScorecardCard } from "../../../components/src/kit/kit-scorecard"
 import { QrCard } from "../../../components/src/kit/kit-qrcode"
 import { SavingsCard } from "../../../components/src/kit/kit-savings"
 import { RegexCard } from "../../../components/src/kit/kit-regex"
@@ -87,45 +78,18 @@ import { UnitPriceCard } from "../../../components/src/kit/kit-unitprice"
 import { BurnCard } from "../../../components/src/kit/kit-burn"
 import { PaceCard } from "../../../components/src/kit/kit-pace"
 import { DateDiffCard } from "../../../components/src/kit/kit-datediff"
-import { FuelCard } from "../../../components/src/kit/kit-fuel"
-import { PercentCard } from "../../../components/src/kit/kit-percent"
 import { RadixCard } from "../../../components/src/kit/kit-radix"
-import { CaffeineCard } from "../../../components/src/kit/kit-caffeine"
 import { AgeCard } from "../../../components/src/kit/kit-age"
 import { SalaryCard } from "../../../components/src/kit/kit-salary"
 import { WaterCard } from "../../../components/src/kit/kit-water"
-import { DownloadCard } from "../../../components/src/kit/kit-download"
 import { GradeCard } from "../../../components/src/kit/kit-grade"
-import { RatioCard } from "../../../components/src/kit/kit-ratio"
 import { CalcCard } from "../../../components/src/kit/kit-calc"
 import { DiscountCard } from "../../../components/src/kit/kit-discount"
-import { PlaybackCard } from "../../../components/src/kit/kit-playback"
-import { EtaCard } from "../../../components/src/kit/kit-eta"
-import { DistanceCard } from "../../../components/src/kit/kit-distance"
 import { NumCnCard } from "../../../components/src/kit/kit-numcn"
-import { InstallmentCard } from "../../../components/src/kit/kit-installment"
 import { PregnancyCard } from "../../../components/src/kit/kit-pregnancy"
 import { IdCardCard } from "../../../components/src/kit/kit-idcard"
-import { WeekNumCard } from "../../../components/src/kit/kit-weeknum"
-import { TipCard } from "../../../components/src/kit/kit-tip"
-import { VatCard } from "../../../components/src/kit/kit-vat"
-import { TargetCard } from "../../../components/src/kit/kit-target"
-import { StepsCard } from "../../../components/src/kit/kit-steps"
-import { InflateCard } from "../../../components/src/kit/kit-inflate"
-import { HourlyCard } from "../../../components/src/kit/kit-hourly"
-import { OvertimeCard } from "../../../components/src/kit/kit-overtime"
-import { PaintCard } from "../../../components/src/kit/kit-paint"
-import { DeficitCard } from "../../../components/src/kit/kit-deficit"
-import { PowerCard } from "../../../components/src/kit/kit-power"
-import { ParkingCard } from "../../../components/src/kit/kit-parking"
-import { TileCard } from "../../../components/src/kit/kit-tile"
-import { BodyFatCard } from "../../../components/src/kit/kit-bodyfat"
 import { SubscriptionCard } from "../../../components/src/kit/kit-subscription"
-import { ContrastCard } from "../../../components/src/kit/kit-contrast"
-import { OneRepMaxCard } from "../../../components/src/kit/kit-onerepmax"
-import { MacrosCard } from "../../../components/src/kit/kit-macros"
 import { SubnetCard } from "../../../components/src/kit/kit-subnet"
-import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { DocCard } from "../../../components/src/kit/kit-doc"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons, type IconsName } from "../../../components/src/Icons"
@@ -890,19 +854,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           />
         </View>
       )
-    case "event":
-      return (
-        <View style={shell}>
-          <EventCard size={cardSize}
-            day={c.data.day}
-            date={c.data.date}
-            title={c.data.title}
-            time={c.data.time}
-            place={c.data.place}
-            attendees={c.data.attendees ?? []}
-          />
-        </View>
-      )
     case "calendar":
       return (
         <View style={shell}>
@@ -947,43 +898,10 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           />
         </View>
       )
-    case "cart":
-      return (
-        <View style={shell}>
-          <CartCard size={cardSize}
-            merchant={c.data.merchant}
-            currency={c.data.currency}
-            items={c.data.items}
-            subtotal={c.data.subtotal}
-            shipping={c.data.shipping}
-            discount={c.data.discount}
-            total={c.data.total}
-          />
-        </View>
-      )
     case "todo":
       return (
         <View style={shell}>
           <TodoCard size={cardSize} title={c.data.title} items={c.data.items} footer={c.data.footer} />
-        </View>
-      )
-    case "date": {
-      // 合并卡：倒数日 / 日期间隔 / 周数都是「日期 → 读数」。
-      const d = c.data
-      const card =
-        d.variant === "countdown" ? (
-          <CountdownCard size={cardSize} title={d.data.title} date={d.data.date} time={d.data.time} tag={d.data.tag} />
-        ) : d.variant === "datediff" ? (
-          <DateDiffCard size={cardSize} title={d.data.title} from={d.data.from} to={d.data.to} note={d.data.note} />
-        ) : (
-          <WeekNumCard size={cardSize} date={d.data.date} note={d.data.note} />
-        )
-      return <View style={shell}>{card}</View>
-    }
-    case "countdown":
-      return (
-        <View style={shell}>
-          <CountdownCard size={cardSize} title={c.data.title} date={c.data.date} time={c.data.time} tag={c.data.tag} />
         </View>
       )
     case "translate":
@@ -1057,17 +975,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           />
         </View>
       )
-    case "trip":
-      return (
-        <View style={shell}>
-          <TripCard size={cardSize}
-            title={c.data.title}
-            meta={c.data.meta}
-            days={c.data.days}
-            tips={c.data.tips}
-          />
-        </View>
-      )
     case "palette":
       return (
         <View style={shell}>
@@ -1086,37 +993,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <HabitCard size={cardSize} name={c.data.name} days={c.data.days} note={c.data.note} />
         </View>
       )
-    case "snippet":
-      return (
-        <View style={shell}>
-          <SnippetCard size={cardSize} title={c.data.title} lang={c.data.lang} code={c.data.code} note={c.data.note} />
-        </View>
-      )
-    case "bill": {
-      // 合并卡：分账与小费分摊都是「账单 + 人数 → 每人多少」。
-      const d = c.data
-      return (
-        <View style={shell}>
-          {d.variant === "split" ? (
-            <SplitCard size={cardSize}
-              title={d.data.title}
-              currency={d.data.currency}
-              people={d.data.people}
-              expenses={d.data.expenses}
-            />
-          ) : (
-            <TipCard size={cardSize}
-              title={d.data.title}
-              bill={d.data.bill}
-              tipRate={d.data.tipRate}
-              people={d.data.people}
-              currency={d.data.currency}
-              note={d.data.note}
-            />
-          )}
-        </View>
-      )
-    }
     case "split":
       return (
         <View style={shell}>
@@ -1132,12 +1008,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
       return (
         <View style={shell}>
           <ChartCard size={cardSize} title={c.data.title} unit={c.data.unit} items={c.data.items} note={c.data.note} />
-        </View>
-      )
-    case "expense":
-      return (
-        <View style={shell}>
-          <ExpenseCard size={cardSize} title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
         </View>
       )
     case "goal":
@@ -1171,45 +1041,12 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
         )
       return <View style={shell}>{card}</View>
     }
-    case "convert":
-      return (
-        <View style={shell}>
-          <ConvertCard size={cardSize} value={c.data.value} unit={c.data.unit} items={c.data.items} note={c.data.note} />
-        </View>
-      )
     case "links":
       return (
         <View style={shell}>
           <LinksCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} onOpen={openExternal} />
         </View>
       )
-    case "debt": {
-      // 合并卡：房贷与分期都是「本金 + 期限 + 利率/费率 → 每期多少」。
-      const d = c.data
-      return (
-        <View style={shell}>
-          {d.variant === "loan" ? (
-            <LoanCard size={cardSize}
-              title={d.data.title}
-              principal={d.data.principal}
-              rate={d.data.rate}
-              years={d.data.years}
-              method={d.data.method}
-              note={d.data.note}
-            />
-          ) : (
-            <InstallmentCard size={cardSize}
-              title={d.data.title}
-              principal={d.data.principal}
-              months={d.data.months}
-              feeRate={d.data.feeRate}
-              currency={d.data.currency}
-              note={d.data.note}
-            />
-          )}
-        </View>
-      )
-    }
     case "loan":
       return (
         <View style={shell}>
@@ -1233,45 +1070,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
       return (
         <View style={shell}>
           <ShortcutCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} />
-        </View>
-      )
-    case "gitdiff":
-      return (
-        <View style={shell}>
-          <GitDiffCard size={cardSize} title={c.data.title} lang={c.data.lang} lines={c.data.lines} note={c.data.note} />
-        </View>
-      )
-    case "rank": {
-      // 合并卡：对比 / 决策 / 评分同一个意思的三档读数（旧围栏名走同一张卡）。
-      const d = c.data
-      return (
-        <View style={shell}>
-          {d.variant === "compare" ? (
-            <CompareCard size={cardSize} title={d.data.title} options={d.data.options} verdict={d.data.verdict} />
-          ) : d.variant === "decision" ? (
-            <DecisionCard size={cardSize}
-              title={d.data.title}
-              options={d.data.options}
-              chosen={d.data.chosen}
-              reason={d.data.reason}
-              note={d.data.note}
-            />
-          ) : (
-            <ScorecardCard size={cardSize} title={d.data.title} items={d.data.items} verdict={d.data.verdict} note={d.data.note} />
-          )}
-        </View>
-      )
-    }
-    case "decision":
-      return (
-        <View style={shell}>
-          <DecisionCard size={cardSize}
-            title={c.data.title}
-            options={c.data.options}
-            chosen={c.data.chosen}
-            reason={c.data.reason}
-            note={c.data.note}
-          />
         </View>
       )
     case "worldclock":
@@ -1327,12 +1125,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
       return (
         <View style={shell}>
           <WorkoutCard size={cardSize} title={c.data.title} meta={c.data.meta} items={c.data.items} note={c.data.note} />
-        </View>
-      )
-    case "scorecard":
-      return (
-        <View style={shell}>
-          <ScorecardCard size={cardSize} title={c.data.title} items={c.data.items} verdict={c.data.verdict} note={c.data.note} />
         </View>
       )
     case "qrcode":
@@ -1391,22 +1183,10 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <ElementCard size={cardSize} z={c.data.z} note={c.data.note} />
         </View>
       )
-    case "epoch":
-      return (
-        <View style={shell}>
-          <EpochCard size={cardSize} ts={c.data.ts} unit={c.data.unit} label={c.data.label} note={c.data.note} />
-        </View>
-      )
     case "aqi":
       return (
         <View style={shell}>
           <AqiCard size={cardSize} place={c.data.place} aqi={c.data.aqi} pm25={c.data.pm25} pm10={c.data.pm10} o3={c.data.o3} no2={c.data.no2} so2={c.data.so2} co={c.data.co} note={c.data.note} />
-        </View>
-      )
-    case "base64":
-      return (
-        <View style={shell}>
-          <Base64Card size={cardSize} title={c.data.title} text={c.data.text} mode={c.data.mode} note={c.data.note} />
         </View>
       )
     case "unitprice":
@@ -1433,71 +1213,12 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <DateDiffCard size={cardSize} title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
         </View>
       )
-    case "fuel":
-      return (
-        <View style={shell}>
-          <FuelCard size={cardSize} title={c.data.title} distanceKm={c.data.distanceKm} consumption={c.data.consumption} price={c.data.price} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "percent":
-      return (
-        <View style={shell}>
-          <PercentCard size={cardSize} title={c.data.title} part={c.data.part} whole={c.data.whole} note={c.data.note} />
-        </View>
-      )
-    case "radix":
-      return (
-        <View style={shell}>
-          <RadixCard size={cardSize} value={c.data.value} base={c.data.base} note={c.data.note} />
-        </View>
-      )
-    case "caffeine":
-      return (
-        <View style={shell}>
-          <CaffeineCard size={cardSize} title={c.data.title} items={c.data.items} bedtime={c.data.bedtime} note={c.data.note} />
-        </View>
-      )
     case "age":
       return (
         <View style={shell}>
           <AgeCard size={cardSize} date={c.data.date} title={c.data.title} note={c.data.note} />
         </View>
       )
-    case "pay": {
-      // 合并卡：税后工资 / 时薪 / 加班费共用「月薪 + 21.75 天」口径。
-      const d = c.data
-      const card =
-        d.variant === "salary" ? (
-          <SalaryCard size={cardSize}
-            title={d.data.title}
-            gross={d.data.gross}
-            social={d.data.social}
-            special={d.data.special}
-            currency={d.data.currency}
-            note={d.data.note}
-          />
-        ) : d.variant === "hourly" ? (
-          <HourlyCard size={cardSize}
-            title={d.data.title}
-            monthly={d.data.monthly}
-            hoursPerDay={d.data.hoursPerDay}
-            daysPerMonth={d.data.daysPerMonth}
-            currency={d.data.currency}
-            note={d.data.note}
-          />
-        ) : (
-          <OvertimeCard size={cardSize}
-            title={d.data.title}
-            monthly={d.data.monthly}
-            hourly={d.data.hourly}
-            hours={d.data.hours}
-            kind={d.data.kind}
-            currency={d.data.currency}
-            note={d.data.note}
-          />
-        )
-      return <View style={shell}>{card}</View>
-    }
     case "salary":
       return (
         <View style={shell}>
@@ -1510,22 +1231,10 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <WaterCard size={cardSize} title={c.data.title} weightKg={c.data.weightKg} cups={c.data.cups} note={c.data.note} />
         </View>
       )
-    case "download":
-      return (
-        <View style={shell}>
-          <DownloadCard cardSize={cardSize} title={c.data.title} size={c.data.size} sizeUnit={c.data.sizeUnit} speed={c.data.speed} speedUnit={c.data.speedUnit} note={c.data.note} />
-        </View>
-      )
     case "grade":
       return (
         <View style={shell}>
           <GradeCard size={cardSize} title={c.data.title} items={c.data.items} note={c.data.note} />
-        </View>
-      )
-    case "ratio":
-      return (
-        <View style={shell}>
-          <RatioCard size={cardSize} title={c.data.title} baseName={c.data.baseName} baseAmount={c.data.baseAmount} items={c.data.items} unit={c.data.unit} note={c.data.note} />
         </View>
       )
     case "calc":
@@ -1540,36 +1249,6 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <DiscountCard size={cardSize} title={c.data.title} original={c.data.original} discount={c.data.discount} tiers={c.data.tiers} currency={c.data.currency} note={c.data.note} />
         </View>
       )
-    case "playback":
-      return (
-        <View style={shell}>
-          <PlaybackCard size={cardSize} title={c.data.title} durationSec={c.data.durationSec} speed={c.data.speed} note={c.data.note} />
-        </View>
-      )
-    case "eta":
-      return (
-        <View style={shell}>
-          <EtaCard size={cardSize} title={c.data.title} depart={c.data.depart} legs={c.data.legs} note={c.data.note} />
-        </View>
-      )
-    case "distance":
-      return (
-        <View style={shell}>
-          <DistanceCard size={cardSize} title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
-        </View>
-      )
-    case "numcn":
-      return (
-        <View style={shell}>
-          <NumCnCard size={cardSize} value={c.data.value} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "installment":
-      return (
-        <View style={shell}>
-          <InstallmentCard size={cardSize} title={c.data.title} principal={c.data.principal} months={c.data.months} feeRate={c.data.feeRate} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
     case "pregnancy":
       return (
         <View style={shell}>
@@ -1582,152 +1261,16 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }>; size?
           <IdCardCard size={cardSize} id={c.data.id} title={c.data.title} note={c.data.note} />
         </View>
       )
-    case "weeknum":
-      return (
-        <View style={shell}>
-          <WeekNumCard size={cardSize} date={c.data.date} note={c.data.note} />
-        </View>
-      )
-    case "tip":
-      return (
-        <View style={shell}>
-          <TipCard size={cardSize} title={c.data.title} bill={c.data.bill} tipRate={c.data.tipRate} people={c.data.people} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "vat":
-      return (
-        <View style={shell}>
-          <VatCard size={cardSize} title={c.data.title} amount={c.data.amount} rate={c.data.rate} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "target":
-      return (
-        <View style={shell}>
-          <TargetCard size={cardSize} title={c.data.title} target={c.data.target} items={c.data.items} remainingWeight={c.data.remainingWeight} remainingName={c.data.remainingName} max={c.data.max} note={c.data.note} />
-        </View>
-      )
-    case "steps":
-      return (
-        <View style={shell}>
-          <StepsCard size={cardSize} title={c.data.title} steps={c.data.steps} heightCm={c.data.heightCm} weightKg={c.data.weightKg} note={c.data.note} />
-        </View>
-      )
-    case "inflate":
-      return (
-        <View style={shell}>
-          <InflateCard size={cardSize} title={c.data.title} amount={c.data.amount} rate={c.data.rate} years={c.data.years} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "hourly":
-      return (
-        <View style={shell}>
-          <HourlyCard size={cardSize} title={c.data.title} monthly={c.data.monthly} hoursPerDay={c.data.hoursPerDay} daysPerMonth={c.data.daysPerMonth} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "overtime":
-      return (
-        <View style={shell}>
-          <OvertimeCard size={cardSize} title={c.data.title} monthly={c.data.monthly} hourly={c.data.hourly} hours={c.data.hours} kind={c.data.kind} currency={c.data.currency} note={c.data.note} />
-        </View>
-      )
-    case "material": {
-      // 合并卡：涂料与瓷砖都是「面积 → 用量 + 向上取整到整桶/整箱」。
-      const d = c.data
-      const card =
-        d.variant === "paint" ? (
-          <PaintCard size={cardSize}
-            title={d.data.title}
-            lengthM={d.data.lengthM}
-            widthM={d.data.widthM}
-            heightM={d.data.heightM}
-            openingsM2={d.data.openingsM2}
-            coveragePerL={d.data.coveragePerL}
-            coats={d.data.coats}
-            note={d.data.note}
-          />
-        ) : (
-          <TileCard size={cardSize}
-            title={d.data.title}
-            areaM2={d.data.areaM2}
-            tileLengthCm={d.data.tileLengthCm}
-            tileWidthCm={d.data.tileWidthCm}
-            wastePct={d.data.wastePct}
-            perBox={d.data.perBox}
-            note={d.data.note}
-          />
-        )
-      return <View style={shell}>{card}</View>
-    }
-    case "paint":
-      return (
-        <View style={shell}>
-          <PaintCard size={cardSize} title={c.data.title} lengthM={c.data.lengthM} widthM={c.data.widthM} heightM={c.data.heightM} openingsM2={c.data.openingsM2} coveragePerL={c.data.coveragePerL} coats={c.data.coats} note={c.data.note} />
-        </View>
-      )
-    case "deficit":
-      return (
-        <View style={shell}>
-          <DeficitCard size={cardSize} title={c.data.title} nowKg={c.data.nowKg} goalKg={c.data.goalKg} loseKg={c.data.loseKg} dailyDeficit={c.data.dailyDeficit} note={c.data.note} />
-        </View>
-      )
-    case "power":
-      return (
-        <View style={shell}>
-          <PowerCard size={cardSize} title={c.data.title} watts={c.data.watts} hoursPerDay={c.data.hoursPerDay} pricePerKwh={c.data.pricePerKwh} count={c.data.count} note={c.data.note} />
-        </View>
-      )
-    case "parking":
-      return (
-        <View style={shell}>
-          <ParkingCard size={cardSize} title={c.data.title} enter={c.data.enter} exit={c.data.exit} ratePerHour={c.data.ratePerHour} freeMinutes={c.data.freeMinutes} cap={c.data.cap} note={c.data.note} />
-        </View>
-      )
-    case "tile":
-      return (
-        <View style={shell}>
-          <TileCard size={cardSize} title={c.data.title} areaM2={c.data.areaM2} tileLengthCm={c.data.tileLengthCm} tileWidthCm={c.data.tileWidthCm} wastePct={c.data.wastePct} perBox={c.data.perBox} note={c.data.note} />
-        </View>
-      )
-    case "bodyfat":
-      return (
-        <View style={shell}>
-          <BodyFatCard size={cardSize} title={c.data.title} sex={c.data.sex} heightCm={c.data.heightCm} waistCm={c.data.waistCm} neckCm={c.data.neckCm} hipCm={c.data.hipCm} weightKg={c.data.weightKg} note={c.data.note} />
-        </View>
-      )
     case "subscription":
       return (
         <View style={shell}>
           <SubscriptionCard size={cardSize} title={c.data.title} items={c.data.items} currency={c.data.currency} note={c.data.note} />
         </View>
       )
-    case "contrast":
-      return (
-        <View style={shell}>
-          <ContrastCard size={cardSize} title={c.data.title} fg={c.data.fg} bg={c.data.bg} note={c.data.note} />
-        </View>
-      )
-    case "onerepmax":
-      return (
-        <View style={shell}>
-          <OneRepMaxCard size={cardSize} title={c.data.title} weightKg={c.data.weightKg} reps={c.data.reps} note={c.data.note} />
-        </View>
-      )
-    case "macros":
-      return (
-        <View style={shell}>
-          <MacrosCard size={cardSize} title={c.data.title} kcal={c.data.kcal} weightKg={c.data.weightKg} goal={c.data.goal} note={c.data.note} />
-        </View>
-      )
     case "subnet":
       return (
         <View style={shell}>
           <SubnetCard size={cardSize} title={c.data.title} ip={c.data.ip} prefix={c.data.prefix} note={c.data.note} />
-        </View>
-      )
-    case "roi":
-      return (
-        <View style={shell}>
-          <RoiCard size={cardSize} title={c.data.title} invest={c.data.invest} monthlyProfit={c.data.monthlyProfit} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "doc":
@@ -1781,7 +1324,6 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   weather: ["明天需要带伞吗？", "周末天气怎么样？", "穿什么合适？"],
   map: ["第一条路线要多久？", "附近有什么吃的？"],
   stock: ["再看看周线", "同行业还有哪些？"],
-  event: ["提前 30 分钟提醒我", "那天还有什么安排？"],
   calendar: ["帮我找两个会的空档", "下周有几天没会？"],
   boarding: ["目的地天气怎么样？", "起飞前 3 小时提醒我"],
   receipt: ["按类目记一笔支出", "这个月花了多少？"],
@@ -1789,31 +1331,24 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   heart: ["和上周比怎么样？", "静息心率正常吗？"],
   focus: ["再来一个 25 分钟", "今天专注了多久？"],
   parcel: ["到了提醒我", "现在到哪了？"],
-  cart: ["帮我记一笔支出", "合计怎么算的？"],
   todo: ["加一条「买菜」", "哪些快到期了？"],
-  countdown: ["提前 3 天提醒我", "那天天气怎么样？"],
   translate: ["换一种更口语的说法", "再翻译成日语"],
   recipe: ["有没有更快的做法？", "买这些食材大概多少钱？"],
   music: ["这是什么专辑？", "现在还在放吗？"],
   fx: ["换成 EUR 呢？", "最近走势怎么样？"],
   word: ["用这个词造三个句子", "有没有近义词辨析？"],
   compare: ["再加一个备选对比", "如果预算减半呢？"],
-  trip: ["第二天下雨怎么调整？", "帮我算算大概花销"],
   palette: ["换成亮色版本", "给主色配一个对比色"],
   timeline: ["第二项提前两天", "加一个验收节点"],
   habit: ["这周哪几天没打卡？", "帮我算算这个月的完成率"],
-  snippet: ["加个 TypeScript 类型签名", "换成递归写法"],
   split: ["再加一笔 88 的奶茶", "改成三人均摊"],
   chart: ["按数值从大到小排序", "再加一项对比"],
-  expense: ["这个月总共花了多少？", "按类目汇总一下"],
   goal: ["按这个进度什么时候能完成？", "把目标调到下个月底"],
   convert: ["再换算成英制单位", "反向换算一下"],
   links: ["再找几个类似的资源", "把第一条存成待办"],
   loan: ["提前还 10 万能省多少利息？", "等额本金和等额本息差多少？"],
   bmi: ["我的健康体重区间是多少？", "帮我定一个减重计划"],
   shortcut: ["再来一组终端里常用的", "有没有更冷门但好用的？"],
-  gitdiff: ["这样改有什么风险？", "给出重构后的完整代码"],
-  decision: ["为什么选这个？", "换个角度再帮我决定一次"],
   worldclock: ["排会时有没有大家都在的时间？", "现在旧金山几点？"],
   password: ["换成 32 位", "只要数字，去易混字符"],
   cron: ["最近三次什么时候触发？", "换成每周一早上 8 点"],
@@ -1823,7 +1358,6 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   pick: ["再抽一次", "换成抽两个人"],
   quiz: ["再来三道题", "第 2 题再讲讲"],
   workout: ["换成 15 分钟的版本", "没有器械怎么练？"],
-  scorecard: ["为什么这项给 3 分？", "按 10 分制重新打"],
   qrcode: ["再加一个链接的二维码", "把这个码用在邀请函里"],
   savings: ["每月多存 500 会怎样？", "改成 20 年再算一次"],
   regex: ["帮我解释这个正则", "加一条匹配邮箱的示例"],
@@ -1839,45 +1373,18 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   burn: ["慢跑 40 分钟呢？", "一周练三次能消耗多少？"],
   pace: ["换成半马的成绩预测", "这个配速能跑进 10 公里吗？"],
   datediff: ["到那天是星期几？", "换个结束日期再算"],
-  fuel: ["加满一箱能跑多远？", "换成高速油耗再算"],
-  percent: ["超出的部分怎么省回来？", "再帮我算一个占比"],
   radix: ["换成八进制看看", "这个数的位宽是多少？"],
-  caffeine: ["下午还能再喝一杯吗？", "换成 24 点睡再算"],
   age: ["属什么的来着？", "下个生日是星期几？"],
   salary: ["多缴一千公积金到手变多少？", "年终奖另算还是并进月薪？"],
   water: ["我还差多少达标？", "换成运动后再算一次"],
-  download: ["换成 200M 宽带要多久？", "换成 4K 片源再算"],
   grade: ["绩点怎么换算？", "重修一门 85 换掉 70 会怎样？"],
-  ratio: ["米加到 500g 各要多少？", "消毒液按 1:100 配呢？"],
   calc: ["把 (128-38)÷3 再算一遍", "支持乘方和括号吗？"],
   discount: ["再叠一张 9 折会怎样？", "满减换成每满 200 减 30 呢？"],
-  playback: ["1.5 倍速能省多久？", "换成一门 3 小时的课呢？"],
-  eta: ["中间多留 20 分钟吃饭呢？", "换个 9 点出发的时刻呢？"],
-  distance: ["从上海到广州呢？", "公路里程怎么估？"],
   numcn: ["1234567.89 的大写是什么？", "发票上的 ¥0.5 怎么写？"],
-  installment: ["换成 24 期每期 0.55% 呢？", "为什么实际年化比名义高？"],
   pregnancy: ["现在该做哪些产检？", "预产期前后出生都正常吗？"],
   idcard: ["校验位是怎么算的？", "330102 开头是哪里？"],
-  weeknum: ["明年元旦是第几周？", "2027-01-01 呢？"],
-  tip: ["按 18% 小费再算呢？", "多来一个人怎么分？"],
-  vat: ["反过来按不含税价算呢？", "税率换成 6% 呢？"],
-  target: ["只剩期末一周怎么办？", "目标降到 85 呢？"],
-  steps: ["一万步是多少？", "换成跑 5 公里的消耗呢？"],
-  inflate: ["按 5% 通胀再算呢？", "十年前的 100 块值多少？"],
-  hourly: ["时薪 50 是什么水平？", "加班费怎么算？"],
-  overtime: ["法定节假日加班呢？", "按我的时薪直接算呢？"],
-  paint: ["门窗要扣 6 平方米", "刷三遍要多少？"],
-  deficit: ["每天缺口 800 再算呢？", "两个月减 5 公斤要多少缺口？"],
-  power: ["开一晚上要多少电？", "电价涨到 1 块呢？"],
-  parking: ["停一整天多少钱？", "免费时长改成 30 分钟呢？"],
-  tile: ["换成 80×80 的砖呢？", "损耗按 10% 再算"],
-  bodyfat: ["减到 15% 要减多少斤？", "换成女性公式呢？"],
   subscription: ["哪些可以取消？", "年付比月付省多少？"],
-  contrast: ["换深一点的灰还能过 AA 吗？", "大字要多少对比度？"],
-  onerepmax: ["按 90% 练四组怎么排？", "次数换成 8 次呢？"],
-  macros: ["蛋白再高一点怎么分？", "训练日要加多少碳水？"],
   subnet: ["切成四个等长子网呢？", "可用 IP 够 50 台吗？"],
-  roi: ["算上每年 5% 增长呢？", "月净赚翻倍多久回本？"],
   doc: ["总结这篇文档的重点", "帮我找同空间下的相关文档"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }

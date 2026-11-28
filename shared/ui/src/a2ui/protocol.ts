@@ -1,10 +1,18 @@
 export const A2UI_VERSION = "1.0" as const
 export const A2UI_BASIC_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+export const A2UI_PALLY_CATALOG_ID = "https://pally.ai/a2ui/v1_0/catalogs/cards/catalog.json"
+export const A2UI_ALLOWLISTED_CATALOG_IDS = [A2UI_BASIC_CATALOG_ID, A2UI_PALLY_CATALOG_ID] as const
 
 export const BASIC_COMPONENTS = [
   "Text", "Image", "Icon", "Video", "AudioPlayer", "Row", "Column", "List", "Card", "Tabs", "Modal", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput",
 ] as const
+export const PALLY_CARD_COMPONENTS = [
+  "SwapCard", "GaugeCard", "RingCard", "WaveCard", "ScheduleCard", "SpotlightCard",
+] as const
+export const ALL_CATALOG_COMPONENTS = [...BASIC_COMPONENTS, ...PALLY_CARD_COMPONENTS] as const
 export type BasicComponentName = typeof BASIC_COMPONENTS[number]
+export type PallyCardComponentName = typeof PALLY_CARD_COMPONENTS[number]
+export type CatalogComponentName = typeof ALL_CATALOG_COMPONENTS[number]
 export const BASIC_FUNCTIONS = [
   "required", "regex", "length", "numeric", "email", "formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize", "openUrl", "and", "or", "not",
 ] as const
@@ -77,10 +85,16 @@ function enumValue(value: unknown, values: readonly string[], path: string): str
 }
 function enumOptional(value: unknown, values: readonly string[], path: string): void { if (value !== undefined) enumValue(value, values, path) }
 
-const COMPONENT_PROPERTIES: Record<BasicComponentName, string[]> = {
+const COMPONENT_PROPERTIES: Record<CatalogComponentName, string[]> = {
   Text: ["text", "variant", "weight"], Image: ["url", "description", "fit", "variant", "weight"], Icon: ["name", "weight"], Video: ["url", "posterUrl", "weight"], AudioPlayer: ["url", "description", "weight"],
   Row: ["children", "align", "justify", "weight"], Column: ["children", "align", "justify", "weight"], List: ["children", "align", "direction", "weight"], Card: ["child", "weight"], Tabs: ["tabs", "weight"], Modal: ["trigger", "content", "weight"], Divider: ["axis", "weight"],
   Button: ["child", "action", "variant", "weight"], TextField: ["label", "value", "variant", "placeholder", "@checks", "weight"], CheckBox: ["label", "value", "weight"], ChoicePicker: ["options", "value", "label", "variant", "filterable", "weight"], Slider: ["value", "min", "max", "steps", "label", "weight"], DateTimeInput: ["value", "enableTime", "enableDate", "min", "max", "label", "weight"],
+  SwapCard: ["from", "to", "swappable", "size", "width", "weight"],
+  GaugeCard: ["title", "valueText", "unit", "subtitle", "position", "segments", "activeSegment", "metrics", "note", "size", "width", "weight"],
+  RingCard: ["title", "badgeText", "badgeColor", "centerValue", "centerLabel", "slices", "total", "note", "size", "width", "weight"],
+  WaveCard: ["title", "badgeText", "tabs", "valueText", "unit", "subtitle", "points", "color", "refLine", "highlightIndex", "metrics", "note", "size", "width", "weight"],
+  ScheduleCard: ["title", "subtitle", "groups", "defaultIndex", "note", "size", "width", "weight"],
+  SpotlightCard: ["title", "subtitle", "accent", "plateTop", "plateMain", "badgeText", "stats", "progress", "note", "size", "width", "weight"],
 }
 const FUNCTION_ARGS: Record<BasicFunctionName, string[]> = {
   required: ["value"], regex: ["value", "pattern"], length: ["value", "min", "max"], numeric: ["value", "min", "max"], email: ["value"], formatString: ["value"], formatNumber: ["value", "decimals", "grouping"], formatCurrency: ["value", "currency", "decimals", "grouping"], formatDate: ["value", "format"], pluralize: ["value", "zero", "one", "two", "few", "many", "other"], openUrl: ["url"], and: ["values"], or: ["values"], not: ["value"],
@@ -193,19 +207,27 @@ function validateComponent(raw: unknown, path: string): A2UIRecord {
   if (!isRecord(raw)) fail("Component must be an object", path)
   requireRequired(raw, ["id", "component"], path); requireString(raw.id, `${path}/id`)
   const name = raw.component
-  if (typeof name !== "string" || !(BASIC_COMPONENTS as readonly string[]).includes(name)) fail(`Unknown Basic Catalog component '${String(name)}'`, `${path}/component`)
-  const componentName = name as BasicComponentName
+  if (typeof name !== "string" || !(ALL_CATALOG_COMPONENTS as readonly string[]).includes(name)) fail(`Unknown catalog component '${String(name)}'`, `${path}/component`)
+  const componentName = name as CatalogComponentName
   const common = ["id", "component", "@catalogId", "@accessibility", "@metadata"]
   exactKeys(raw, [...common, ...COMPONENT_PROPERTIES[componentName]], path)
-  if (raw["@catalogId"] !== undefined && raw["@catalogId"] !== A2UI_BASIC_CATALOG_ID) fail("Catalog is not allowlisted", `${path}/@catalogId`)
+  if (raw["@catalogId"] !== undefined && !(A2UI_ALLOWLISTED_CATALOG_IDS as readonly string[]).includes(String(raw["@catalogId"]))) fail("Catalog is not allowlisted", `${path}/@catalogId`)
   if (raw["@accessibility"] !== undefined) validateAccessibility(raw["@accessibility"], `${path}/@accessibility`)
   if (raw["@metadata"] !== undefined) validateMetadata(raw["@metadata"], `${path}/@metadata`)
   if (raw.weight !== undefined && (typeof raw.weight !== "number" || !Number.isFinite(raw.weight) || raw.weight < 0)) fail("weight must be a finite non-negative number", `${path}/weight`)
-  const required: Record<BasicComponentName, string[]> = {
+  const required: Record<CatalogComponentName, string[]> = {
     Text: ["text"], Image: ["url"], Icon: ["name"], Video: ["url"], AudioPlayer: ["url"], Row: ["children"], Column: ["children"], List: ["children"], Card: ["child"], Tabs: ["tabs"], Modal: ["trigger", "content"], Divider: [], Button: ["child", "action"], TextField: ["label", "value"], CheckBox: ["label", "value"], ChoicePicker: ["options", "value"], Slider: ["value", "max"], DateTimeInput: ["value"],
+    SwapCard: ["from", "to"],
+    GaugeCard: ["title", "valueText", "position", "segments", "activeSegment"],
+    RingCard: ["title", "centerValue", "slices"],
+    WaveCard: ["title", "valueText", "points", "color", "metrics"],
+    ScheduleCard: ["title", "groups"],
+    SpotlightCard: ["title", "accent", "plateTop", "plateMain", "stats"],
   }
   requireRequired(raw, required[componentName], path)
-  for (const key of ["text", "url", "posterUrl", "description", "label", "value", "placeholder", "min", "max", "steps"]) if (key in raw) validateDynamicValue(raw[key], `${path}/${key}`)
+  for (const key of ["text", "url", "posterUrl", "description", "label", "value", "placeholder", "min", "max", "steps", "title", "valueText", "unit", "subtitle", "position", "activeSegment", "badgeText", "badgeColor", "centerValue", "centerLabel", "total", "note", "color", "refLine", "highlightIndex", "defaultIndex", "accent", "plateTop", "plateMain", "from", "to", "segments", "metrics", "slices", "points", "groups", "stats", "progress", "width"]) if (key in raw) validateDynamicValue(raw[key], `${path}/${key}`)
+  if ("size" in raw) enumOptional(raw.size, ["small", "medium", "s", "m"], `${path}/size`)
+  if ("swappable" in raw && typeof raw.swappable !== "boolean") fail("swappable must be boolean", `${path}/swappable`)
   for (const key of ["enableTime", "enableDate", "filterable"]) if (key in raw && typeof raw[key] !== "boolean") fail(`${key} must be boolean`, `${path}/${key}`)
   for (const key of ["child", "trigger", "content"]) if (key in raw) requireString(raw[key], `${path}/${key}`)
   if (raw.component === "Button") validateAction(raw.action, `${path}/action`)
@@ -272,7 +294,7 @@ export function validateA2UIEnvelope(raw: unknown): A2UIEnvelope {
   switch (key) {
     case "createSurface":
       exactKeys(body, ["surfaceId", "catalogId", "sendDataModel", "components", "dataModel", "metadata"], "/createSurface"); requireRequired(body, ["surfaceId"], "/createSurface"); requireString(body.surfaceId, "/createSurface/surfaceId")
-      if (body.catalogId !== undefined && body.catalogId !== A2UI_BASIC_CATALOG_ID) fail("Catalog is not allowlisted", "/createSurface/catalogId")
+      if (body.catalogId !== undefined && !(A2UI_ALLOWLISTED_CATALOG_IDS as readonly string[]).includes(String(body.catalogId))) fail("Catalog is not allowlisted", "/createSurface/catalogId")
       if (body.sendDataModel !== undefined && typeof body.sendDataModel !== "boolean") fail("sendDataModel must be boolean", "/createSurface/sendDataModel")
       if (body.components !== undefined) validateComponents(body.components, "/createSurface/components")
       if (body.dataModel !== undefined && !isRecord(body.dataModel)) fail("dataModel must be an object", "/createSurface/dataModel")

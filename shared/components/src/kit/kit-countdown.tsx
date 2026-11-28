@@ -1,20 +1,16 @@
-// CountdownCard —— 倒数日卡：目标日 + 剩余天数。
+// CountdownCard —— 倒数日卡（DateCard）：目标日 + 剩余天数。
 //
 // 数据由调用方给（任务结果里的 ```countdown 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 日期来自用户原话（生日 / 考试 / 出发…），剩余天数由本组件按本地时区在渲染时
 // **确定性**计算（今天归零、过去显示「已过去」），不引入任何编造值。
 //
-// 三档设计（画廊并排比对，`variant` 1 = 默认）：
-//   1 深色巨字：固定深色海报卡，一个读数撑满版面，其余只留细线与 mono 日期；
-//   2 撕页日历：白色纸面 + 红色日期牌，读数落在右侧，纸感同小票 / 登机牌；
-//   3 柔和读数：浅色留白，目标日所在的一周做成横向刻度，读数居中偏左。
-//
-// 规格（`size`，画廊按 2×2 / 4×2 预览）：小档收紧字号与内边距；中档整宽
-// （实测 ≥ 560）三种设计都改横排——读数在右 / 周刻度在右，卡片不高而宽。
+// 视觉规格（精密时计风格，双尺寸统一单一设计）：
+// - 深曜石卡面（#111318）+ 右下暖珊瑚晨光晕 + 细微内高光描边；
+// - Small（300×300）：顶栏状态胶囊与日期 + 事件标题 + 巨字读数 + 底部 24 格精密刻度条 + 脚注；
+// - Medium（600×300）：左栏事件标题 / 完整日期 / 目标周日历条 + 右栏 48 刻度发光环形表盘与巨字读数。
 
-import { Text, View, signal } from "nsh";
+import { Canvas, Text, View, type CanvasRenderingContext2D } from "nsh";
 import { Icons } from "../Icons";
-import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type CountdownVariant = 1 | 2 | 3;
@@ -28,7 +24,7 @@ export interface CountdownCardProps {
 	time?: string;
 	/** 角标（生日 / 截止 / 出发…）。 */
 	tag?: string;
-	/** 设计档：1 深色巨字（默认）/ 2 撕页日历 / 3 柔和读数。 */
+	/** 保留兼容字段（现已收口为单一设计）。 */
 	variant?: CountdownVariant;
 	/** 卡片规格：small（300×300）/ medium（600×300），兼容 s / m。 */
 	size?: WidgetSizeInput;
@@ -36,25 +32,58 @@ export interface CountdownCardProps {
 	testID?: string;
 }
 
-const SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
-const DARK_SHADOW =
-	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
-const INK = "#18181b";
-const INK_FG = "#fafafa";
-const INK_MUTED = "rgba(250,250,250,0.55)";
-const INK_FAINT = "rgba(250,250,250,0.32)";
-const INK_LINE = "rgba(250,250,250,0.10)";
-const CARD_SHADOW = SHADOW;
+const CARD_BG = "#111318";
+const CARD_SHADOW =
+	"0 12px 36px -10px rgba(0,0,0,0.42), 0 2px 8px rgba(0,0,0,0.24), inset 0 0 0 1px rgba(255,255,255,0.08)";
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 const WEEK_LETTERS = ["日", "一", "二", "三", "四", "五", "六"];
 
+interface ToneSpec {
+	primary: string;
+	secondary: string;
+	glowRgba: string;
+	pillBg: string;
+	pillFg: string;
+	caption: string;
+}
+
+function toneFor(left: number | null): ToneSpec {
+	if (left === 0) {
+		return {
+			primary: "#34D399",
+			secondary: "#6EE7B7",
+			glowRgba: "rgba(52, 211, 153, 0.24)",
+			pillBg: "rgba(52, 211, 153, 0.16)",
+			pillFg: "#6EE7B7",
+			caption: "TODAY",
+		};
+	}
+	if (left !== null && left < 0) {
+		return {
+			primary: "#94A3B8",
+			secondary: "#CBD5E1",
+			glowRgba: "rgba(148, 163, 184, 0.16)",
+			pillBg: "rgba(148, 163, 184, 0.14)",
+			pillFg: "#CBD5E1",
+			caption: "DAYS AGO",
+		};
+	}
+	return {
+		primary: "#FF6B4A",
+		secondary: "#FFB347",
+		glowRgba: "rgba(255, 107, 74, 0.24)",
+		pillBg: "rgba(255, 107, 74, 0.16)",
+		pillFg: "#FF9B7D",
+		caption: "DAYS LEFT",
+	};
+}
+
 /** 解析 `YYYY-MM-DD` 为本地日历日；非法（2 月 30 日等）返回 null。 */
 function parseLocalDate(date: string): Date | null {
 	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
-	if (!m) return null
+	if (!m) return null;
 	const y = Number(m[1]);
 	const mo = Number(m[2]);
 	const d = Number(m[3]);
@@ -65,12 +94,12 @@ function parseLocalDate(date: string): Date | null {
 /** 今天 0 点到目标 0 点的整天数（负 = 已过去）。 */
 export function daysUntil(date: string, now: Date = new Date()): number | null {
 	const target = parseLocalDate(date);
-	if (!target) return null
+	if (!target) return null;
 	const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 	return Math.round((target.getTime() - today.getTime()) / 86_400_000);
 }
 
-/** 目标日往前数 7 天（含目标日），用于「最后一周」刻度。 */
+/** 目标日往前数 7 天（含目标日），用于 Medium 档左栏周历条。 */
 function weekEndingAt(target: Date): Date[] {
 	const days: Date[] = [];
 	for (let i = 6; i >= 0; i--) {
@@ -79,462 +108,461 @@ function weekEndingAt(target: Date): Date[] {
 	return days;
 }
 
-/** 读数文案：`label` 是读数前的短词，`line` 是读数下的整句（含目标日）。 */
-function readingOf(
-	left: number | null,
-	monthDay: string,
-): { num: string | number; unit: string; label: string; line: string } {
-	if (left === null) return { num: "—", unit: "", label: "日期无效", line: "日期无效" };
-	if (left === 0) return { num: "今天", unit: "", label: "就是今天", line: `就是今天 · ${monthDay}` };
-	if (left < 0) return { num: Math.abs(left), unit: "天", label: "已经过去", line: `已过去 · ${monthDay}` };
-	return { num: left, unit: "天", label: "还有", line: `距离 ${monthDay}` };
+/** 根据剩余天数换算表盘/刻度进度（0.08..1）：越临近目标日越接近满格，今天 = 1。 */
+function countdownFill(left: number | null): number {
+	if (left === null) return 0.12;
+	if (left <= 0) return 1;
+	// 30 天内按剩余逼近比例填充，超过 30 天按对数衰减保底，视觉层次自然
+	if (left <= 30) return Math.max(0.16, 1 - left / 36);
+	return Math.max(0.12, 0.22 - Math.min(0.1, (left - 30) / 3650));
+}
+
+/** 绘制卡面底层氛围光晕与微弱点阵质感。 */
+function drawBackdrop(cx: CanvasRenderingContext2D, w: number, h: number, glowRgba: string, medium: boolean) {
+	cx.clearRect(0, 0, w, h);
+
+	// 1. 主氛围柔光（Small 落在右下，Medium 落在右栏表盘背后）
+	const gx = medium ? w * 0.78 : w * 0.86;
+	const gy = medium ? h * 0.52 : h * 0.88;
+	const gr = medium ? Math.max(w, h) * 0.48 : Math.max(w, h) * 0.72;
+	const glow = cx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+	glow.addColorStop(0, glowRgba);
+	glow.addColorStop(0.55, "rgba(255, 179, 71, 0.05)");
+	glow.addColorStop(1, "rgba(17, 19, 24, 0)");
+	cx.fillStyle = glow;
+	cx.fillRect(0, 0, w, h);
+
+	// 2. 顶部极轻的冷白微光，增加表壳立体感
+	const topGlow = cx.createLinearGradient(0, 0, 0, h * 0.35);
+	topGlow.addColorStop(0, "rgba(255, 255, 255, 0.045)");
+	topGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
+	cx.fillStyle = topGlow;
+	cx.fillRect(0, 0, w, h * 0.35);
+}
+
+/** Small 档底部 24 格精密横向刻度条。 */
+function HorizonTicks(props: { fill: number; tone: ToneSpec }) {
+	const count = 24;
+	const lit = Math.max(1, Math.round(props.fill * count));
+	return (
+		<Canvas
+			accessibilityElementsHidden
+			style={{ width: "100%", height: 14 }}
+			draw={(cx, box) => {
+				const w = box.width;
+				const h = box.height;
+				if (w <= 0 || h <= 0) return;
+				cx.clearRect(0, 0, w, h);
+				const barW = 3;
+				const gap = (w - barW * count) / (count - 1);
+				const grad = cx.createLinearGradient(0, 0, w, 0);
+				grad.addColorStop(0, props.tone.primary);
+				grad.addColorStop(1, props.tone.secondary);
+				for (let i = 0; i < count; i++) {
+					const x = i * (barW + gap);
+					const active = i < lit;
+					const isTip = i === lit - 1;
+					const barH = isTip ? h : active ? h * 0.72 : h * 0.48;
+					const y = (h - barH) / 2;
+					cx.fillStyle = active ? grad : "rgba(255,255,255,0.12)";
+					cx.beginPath();
+					cx.roundRect(x, y, barW, barH, 1.5);
+					cx.fill();
+				}
+			}}
+		/>
+	);
+}
+
+/** Medium 档右侧 48 刻度发光环形表盘。 */
+function OrbitalDial(props: {
+	fill: number;
+	tone: ToneSpec;
+	num: string | number;
+	unit: string;
+	caption: string;
+}) {
+	const size = 212;
+	const ticks = 48;
+	const lit = Math.max(2, Math.round(props.fill * ticks));
+	const isWord = typeof props.num === "string" && props.num.length >= 2 && props.num !== "—";
+
+	return (
+		<View style={{ width: size, height: size, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+			<Canvas
+				accessibilityElementsHidden
+				style={{ position: "absolute", left: 0, top: 0, width: size, height: size }}
+				draw={(cx) => {
+					cx.clearRect(0, 0, size, size);
+					const mid = size / 2;
+					const outerR = mid - 8;
+					const innerR = outerR - 11;
+
+					// 外圈底环微弱轨道
+					cx.strokeStyle = "rgba(255,255,255,0.05)";
+					cx.lineWidth = 1;
+					cx.beginPath();
+					cx.arc(mid, mid, innerR - 6, 0, Math.PI * 2);
+					cx.stroke();
+
+					// 48 根放射精密刻度（12 点钟起顺时针点亮）
+					for (let i = 0; i < ticks; i++) {
+						const angle = -Math.PI / 2 + (i / ticks) * Math.PI * 2;
+						const active = i < lit;
+						const isTip = i === lit - 1;
+						const r0 = isTip ? innerR - 3 : active ? innerR : innerR + 2;
+						const r1 = isTip ? outerR + 2 : outerR;
+
+						const x0 = mid + Math.cos(angle) * r0;
+						const y0 = mid + Math.sin(angle) * r0;
+						const x1 = mid + Math.cos(angle) * r1;
+						const y1 = mid + Math.sin(angle) * r1;
+
+						cx.lineCap = "round";
+						cx.lineWidth = isTip ? 3 : active ? 2.2 : 1.5;
+						if (active) {
+							const ratio = lit > 1 ? i / (lit - 1) : 1;
+							cx.strokeStyle = ratio > 0.65 ? props.tone.secondary : props.tone.primary;
+						} else {
+							cx.strokeStyle = "rgba(255,255,255,0.13)";
+						}
+						cx.beginPath();
+						cx.moveTo(x0, y0);
+						cx.lineTo(x1, y1);
+						cx.stroke();
+					}
+				}}
+			/>
+			{/* 表盘中心读数 */}
+			<View style={{ alignItems: "center", justifyContent: "center", gap: 2 }}>
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 3 }}>
+					<Text
+						style={{
+							fontSize: isWord ? 38 : 64,
+							lineHeight: isWord ? 44 : 68,
+							fontWeight: "700",
+							fontVariant: ["tabular-nums"],
+							letterSpacing: isWord ? -1 : -3,
+							color: "#FFFFFF",
+						}}
+					>
+						{props.num}
+					</Text>
+					<If when={props.unit !== ""}>
+						<Text
+							style={{
+								fontSize: 14,
+								lineHeight: 18,
+								fontWeight: "600",
+								color: props.tone.pillFg,
+							}}
+						>
+							{props.unit}
+						</Text>
+					</If>
+				</View>
+				<Text
+					style={{
+						fontFamily: MONO,
+						fontSize: 10,
+						lineHeight: 13,
+						fontWeight: "600",
+						letterSpacing: 1.4,
+						color: "rgba(255,255,255,0.45)",
+					}}
+				>
+					{props.caption}
+				</Text>
+			</View>
+		</View>
+	);
 }
 
 export function CountdownCard(props: CountdownCardProps) {
 	const left = daysUntil(props.date);
 	const target = parseLocalDate(props.date);
-	const variant = props.variant ?? 1;
 	const medium = isMediumWidget(props.size);
-	const compact = () => !medium;
-	const wide = () => medium;
-	const frame = () => widgetFrameStyle(props.size, props.width);
-	const pad = () => (compact() ? 18 : 24);
-	const radius = () => (compact() ? 20 : 24);
+	const tone = toneFor(left);
+	const fill = countdownFill(left);
+
 	const weekday = target ? WEEKDAYS[target.getDay()] : "";
-	const monthDay = target ? `${target.getMonth() + 1} 月 ${target.getDate()} 日` : props.date;
-	const reading = readingOf(left, monthDay);
+	const shortDate = target
+		? `${String(target.getMonth() + 1).padStart(2, "0")}.${String(target.getDate()).padStart(2, "0")}`
+		: props.date;
+	const fullDate = target
+		? `${target.getFullYear()} 年 ${target.getMonth() + 1} 月 ${target.getDate()} 日`
+		: props.date;
 	const dotted = props.date.replace(/-/g, ".");
-	const accessibility = `倒数日 ${props.title}，${props.date}${left === null ? "" : left === 0 ? "，就是今天" : left < 0 ? `，已过去 ${Math.abs(left)} 天` : `，还有 ${left} 天`}`;
 
-	if (variant === 2) {
-		const day = target ? `${target.getDate()}`.padStart(2, "0") : "--";
-		// signal 读取要留在 JSX 表达式里：包成访问器，onLayout 实测宽度后档位才会跟上
-		const plateW = () => (compact() ? 64 : wide() ? 96 : 84);
-		const plateH = () => (compact() ? 82 : wide() ? 116 : 100);
-		return (
-			<View
-				testID={props.testID ?? "countdown-card"}
-				role="group"
-				accessibilityLabel={accessibility}
-				style={{
-					...frame(),
-					justifyContent: "space-between",
-					padding: pad(),
-					borderRadius: radius(),
-					backgroundColor: T.surface,
-					boxShadow: CARD_SHADOW,
-				}}
-			>
-				<View
-					style={{
-						flexDirection: "row",
-						alignItems: "center",
-						gap: compact() ? 14 : wide() ? 24 : 18,
-					}}
-				>
-					{/* 红色日期牌：月 / 日 / 星期，同 EventCard 的日期牌语汇 */}
-					<View
-						style={{
-							width: plateW(),
-							height: plateH(),
-							borderRadius: compact() ? 16 : 20,
-							backgroundColor: "#EC4A4A",
-							alignItems: "center",
-							justifyContent: "center",
-							gap: 1,
-						}}
-					>
-						<Text
-							style={{
-								fontSize: compact() ? 10 : 11,
-								lineHeight: compact() ? 13.5 : 15,
-								fontWeight: "600",
-								color: "rgba(255,255,255,0.8)",
-							}}
-						>
-							{target ? `${target.getMonth() + 1} 月` : "日期"}
-						</Text>
-						<Text
-							style={{
-								fontSize: compact() ? 26 : wide() ? 44 : 36,
-								lineHeight: compact() ? 30 : wide() ? 48 : 40,
-								fontWeight: "700",
-								fontVariant: ["tabular-nums"],
-								letterSpacing: -1,
-								color: "#ffffff",
-							}}
-						>
-							{day}
-						</Text>
-						<Text
-							style={{
-								fontSize: compact() ? 9.5 : wide() ? 11.5 : 10.5,
-								lineHeight: compact() ? 12.5 : wide() ? 15 : 14,
-								fontWeight: "600",
-								color: "rgba(255,255,255,0.8)",
-							}}
-						>
-							{weekday || "—"}
-						</Text>
-					</View>
+	const num: string | number =
+		left === null ? "—" : left === 0 ? "今天" : Math.abs(left);
+	const unit = left === null || left === 0 ? "" : "天";
+	const statusLine =
+		left === null
+			? "日期无效"
+			: left === 0
+				? "就是今天"
+				: left < 0
+					? "已过去"
+					: "距离目标日";
+	const isWord = typeof num === "string" && num.length >= 2 && num !== "—";
 
-					<View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-						<Text
-							style={{
-								fontSize: compact() ? 14 : wide() ? 18 : 16,
-								lineHeight: compact() ? 19 : wide() ? 24 : 22,
-								fontWeight: "600",
-								color: T.foreground,
-								numberOfLines: 1,
-							}}
-						>
-							{props.title}
-						</Text>
-						{/* left=0 时 num 已是「今天」，label「就是今天」会与其上下重复 */}
-						<If when={left !== 0}>
-							<Text style={{ fontSize: compact() ? 10.5 : 11, lineHeight: compact() ? 15 : 16, color: T.muted }}>
-								{reading.label}
-							</Text>
-						</If>
-						<View style={{ flexDirection: "row", alignItems: "baseline", gap: 5 }}>
-							<Text
-								style={{
-									fontSize: compact() ? 26 : wide() ? 44 : 34,
-									lineHeight: compact() ? 32 : wide() ? 50 : 40,
-									fontWeight: "700",
-									fontVariant: ["tabular-nums"],
-									letterSpacing: -1,
-									color: T.foreground,
-								}}
-							>
-								{reading.num}
-							</Text>
-							<Text
-								style={{
-									fontSize: compact() ? 11.5 : 12.5,
-									lineHeight: compact() ? 17 : 18,
-									color: T.muted,
-								}}
-							>
-								{reading.unit}
-							</Text>
-						</View>
-						<Text
-							style={{
-								fontFamily: MONO,
-								fontSize: compact() ? 9.5 : 10.5,
-								lineHeight: compact() ? 14 : 15,
-								color: T.muted,
-								numberOfLines: 1,
-							}}
-						>
-							{dotted}
-						</Text>
-					</View>
-				</View>
+	const accessibility = `倒数日 ${props.title}，${props.date}${
+		left === null
+			? ""
+			: left === 0
+				? "，就是今天"
+				: left < 0
+					? `，已过去 ${Math.abs(left)} 天`
+					: `，还有 ${left} 天`
+	}`;
 
-				<View
-					style={{
-						height: 1,
-						marginTop: compact() ? 14 : 18,
-						marginBottom: compact() ? 10 : 12,
-						backgroundColor: T.surfaceSeparator,
-					}}
-				/>
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-					<If when={!!props.tag}>
-						<Text
-							style={{
-								fontSize: compact() ? 10 : 11,
-								lineHeight: compact() ? 14 : 15,
-								fontWeight: "600",
-								color: T.muted,
-							}}
-						>
-							{props.tag}
-						</Text>
-					</If>
-					<View style={{ flex: 1 }} />
-					<If when={!!props.time}>
-						<Text
-							style={{
-								fontSize: compact() ? 10 : 11,
-								lineHeight: compact() ? 14 : 15,
-								color: T.muted,
-								numberOfLines: 1,
-							}}
-						>
-							{props.time}
-						</Text>
-					</If>
-				</View>
-			</View>
-		);
-	}
-
-	if (variant === 3) {
-		const week = target ? weekEndingAt(target) : [];
-		// 同上：访问器形式，避免在函数体里读 signal 导致档位不跟手
-		const cell = () => (compact() ? 22 : wide() ? 28 : 26);
-		const header = (
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-				<Text
-					style={{
-						fontSize: 9.5,
-						lineHeight: 13,
-						fontWeight: "600",
-						letterSpacing: 1.6,
-						color: T.muted,
-					}}
-				>
-					COUNTDOWN
-				</Text>
-				<View style={{ flex: 1 }} />
-				<If when={!!props.tag}>
-					<Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: "600", color: T.accentSoftFg }}>{props.tag}</Text>
-				</If>
-			</View>
-		);
-		const title = (
-			<Text
-				style={{
-					fontSize: compact() ? 14.5 : wide() ? 18 : 15.5,
-					lineHeight: compact() ? 20 : wide() ? 24 : 21,
-					fontWeight: "600",
-					color: T.foreground,
-					paddingTop: compact() ? 8 : 10,
-					numberOfLines: 1,
-				}}
-			>
-				{props.title}
-			</Text>
-		);
-		const readingBlock = (
-			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 7, paddingTop: 2 }}>
-				<Text
-					style={{
-						fontSize: compact() ? 44 : wide() ? 72 : 62,
-						lineHeight: compact() ? 50 : wide() ? 78 : 68,
-						fontWeight: "600",
-						fontVariant: ["tabular-nums"],
-						letterSpacing: -2.5,
-						color: T.foreground,
-					}}
-				>
-					{reading.num}
-				</Text>
-				<Text style={{ fontSize: compact() ? 12 : 13, lineHeight: compact() ? 17 : 18, color: T.muted }}>{reading.unit}</Text>
-			</View>
-		);
-		const line = (
-			<Text style={{ fontSize: compact() ? 10.5 : 11.5, lineHeight: compact() ? 14.5 : 16, color: T.muted }}>
-				{reading.line}
-			</Text>
-		);
-		// 目标日所在的一周：真实日历，目标日落在最后一格
-		const weekStrip = (
-			<View
-				style={{
-					flexDirection: "row",
-					gap: 4,
-					...(wide()
-						? { flex: 1, minWidth: 0, alignItems: "flex-end" }
-						: { marginTop: compact() ? 14 : 18 }),
-				}}
-			>
-				{week.map((day) => {
-					const isTarget = target !== null && day.getTime() === target.getTime();
-					return (
-						<View style={{ flex: 1, alignItems: "center", gap: compact() ? 4 : 5 }}>
-							<Text style={{ fontSize: compact() ? 8.5 : 9, lineHeight: compact() ? 11 : 12, color: T.muted }}>
-								{WEEK_LETTERS[day.getDay()]}
-							</Text>
-							<View
-								style={{
-									width: cell(),
-									height: cell(),
-									borderRadius: compact() ? 8 : 9,
-									alignItems: "center",
-									justifyContent: "center",
-									backgroundColor: isTarget ? T.accent : "transparent",
-								}}
-							>
-								<Text
-									style={{
-										fontSize: compact() ? 10.5 : 11.5,
-										lineHeight: compact() ? 14 : 15,
-										fontWeight: isTarget ? "700" : "500",
-										fontVariant: ["tabular-nums"],
-										color: isTarget ? T.accentFg : T.foreground,
-									}}
-								>
-									{day.getDate()}
-								</Text>
-							</View>
-						</View>
-					);
-				})}
-			</View>
-		);
-		return (
-			<View
-				testID={props.testID ?? "countdown-card"}
-				role="group"
-				accessibilityLabel={accessibility}
-				style={{
-					...frame(),
-					justifyContent: "space-between",
-					padding: pad(),
-					borderRadius: radius(),
-					backgroundColor: T.surface,
-					boxShadow: CARD_SHADOW,
-				}}
-			>
-				<If
-					when={wide()}
-					else={
-						<View>
-							{header}
-							{title}
-							{readingBlock}
-							{line}
-							{weekStrip}
-						</View>
-					}
-				>
-					<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 28 }}>
-						<View style={{ flex: 1, minWidth: 0 }}>
-							{header}
-							{title}
-							{readingBlock}
-							{line}
-						</View>
-						<View style={{ width: "42%", minWidth: 0 }}>{weekStrip}</View>
-					</View>
-				</If>
-
-				<View
-					style={{
-						height: 1,
-						marginTop: compact() ? 14 : 18,
-						marginBottom: compact() ? 10 : 12,
-						backgroundColor: T.surfaceSeparator,
-					}}
-				/>
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-					<Icons name="calendar-days" size={11} color={T.muted} />
-					<Text style={{ fontFamily: MONO, fontSize: compact() ? 9.5 : 10.5, lineHeight: compact() ? 14 : 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-						{props.time ? `${dotted} · ${props.time}` : dotted}
-					</Text>
-				</View>
-			</View>
-		);
-	}
-
-	// 1 · 深色巨字：读数即版面
-	const header = (
-		<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-			<If when={!!props.tag} else={<Text style={{ fontSize: 9.5, lineHeight: 13, fontWeight: "600", letterSpacing: 1.6, color: INK_MUTED }}>COUNTDOWN</Text>}>
-				<Text style={{ fontSize: 9.5, lineHeight: 13, fontWeight: "600", letterSpacing: 1.6, color: INK_MUTED }}>
-					{props.tag}
-				</Text>
-			</If>
-			<View style={{ flex: 1 }} />
-			<Text style={{ fontSize: 10.5, lineHeight: 14, color: INK_FAINT }}>{weekday}</Text>
-		</View>
-	);
-	const title = (
-		<Text
-			style={{
-				fontSize: compact() ? 15 : wide() ? 20 : 17,
-				lineHeight: compact() ? 21 : wide() ? 26 : 23,
-				fontWeight: "600",
-				color: INK_FG,
-				paddingTop: compact() ? 10 : 14,
-				numberOfLines: 1,
-			}}
-		>
-			{props.title}
-		</Text>
-	);
-	const numberBlock = (
-		<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingTop: 4 }}>
-			<Text
-				style={{
-					fontSize: compact() ? 52 : wide() ? 104 : 92,
-					lineHeight: compact() ? 58 : wide() ? 110 : 98,
-					fontWeight: "600",
-					fontVariant: ["tabular-nums"],
-					letterSpacing: -4,
-					color: INK_FG,
-				}}
-			>
-				{reading.num}
-			</Text>
-			<If when={reading.unit !== ""}>
-				<Text style={{ fontSize: compact() ? 12 : 14, lineHeight: compact() ? 18 : 20, fontWeight: "500", color: INK_MUTED }}>{reading.unit}</Text>
-			</If>
-		</View>
-	);
-	const line = (
-		<Text style={{ fontSize: compact() ? 11 : 12, lineHeight: compact() ? 15.5 : 17, color: INK_MUTED }}>{reading.line}</Text>
-	);
-	const footer = (
-		<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-			<Text style={{ fontFamily: MONO, fontSize: compact() ? 10 : 10.5, lineHeight: compact() ? 14 : 15, color: INK_MUTED, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-				{dotted}
-			</Text>
-			<If when={!!props.time}>
-				<Text style={{ fontSize: compact() ? 10 : 10.5, lineHeight: compact() ? 14 : 15, color: INK_FAINT, numberOfLines: 1 }}>{props.time}</Text>
-			</If>
-		</View>
-	);
-	const hairline = (
+	const tagPill = (
 		<View
 			style={{
-				height: 1,
-				marginTop: compact() ? 14 : 20,
-				marginBottom: compact() ? 10 : 12,
-				backgroundColor: INK_LINE,
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 6,
+				paddingHorizontal: 10,
+				paddingVertical: 4,
+				borderRadius: 999,
+				backgroundColor: tone.pillBg,
+				flexShrink: 0,
 			}}
-		/>
+		>
+			<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone.primary }} />
+			<Text
+				style={{
+					fontSize: 11,
+					lineHeight: 14,
+					fontWeight: "600",
+					letterSpacing: props.tag ? 0.2 : 1.1,
+					color: tone.pillFg,
+				}}
+			>
+				{props.tag ?? "COUNTDOWN"}
+			</Text>
+		</View>
 	);
+
+	const week = target ? weekEndingAt(target) : [];
+
 	return (
 		<View
 			testID={props.testID ?? "countdown-card"}
 			role="group"
 			accessibilityLabel={accessibility}
 			style={{
-				...frame(),
-				justifyContent: "space-between",
-				padding: pad(),
-				borderRadius: radius(),
-				backgroundColor: INK,
-				boxShadow: DARK_SHADOW,
+				...widgetFrameStyle(props.size, props.width),
+				position: "relative",
+				borderRadius: 26,
+				backgroundColor: CARD_BG,
+				boxShadow: CARD_SHADOW,
+				overflow: "hidden",
 			}}
 		>
+			{/* 氛围暖光背景层 */}
+			<Canvas
+				accessibilityElementsHidden
+				style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, pointerEvents: "none" }}
+				draw={(cx, box) => {
+					if (box.width <= 0 || box.height <= 0) return;
+					drawBackdrop(cx, box.width, box.height, tone.glowRgba, medium);
+				}}
+			/>
+
 			<If
-				when={wide()}
+				when={medium}
 				else={
-					<View>
-						{header}
-						{title}
-						{numberBlock}
-						{line}
-						{hairline}
-						{footer}
+					/* Small · 300 × 300 */
+					<View style={{ flex: 1, padding: 20, justifyContent: "space-between" }}>
+						{/* 顶栏：发光标签胶囊 + 精简日期 */}
+						<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+							{tagPill}
+							<Text
+								style={{
+									fontFamily: MONO,
+									fontSize: 11,
+									lineHeight: 15,
+									fontWeight: "500",
+									color: "rgba(255,255,255,0.48)",
+								}}
+							>
+								{weekday ? `${shortDate} ${weekday}` : shortDate}
+							</Text>
+						</View>
+
+						{/* 中央：事件标题 + 巨字读数 */}
+						<View style={{ gap: 2 }}>
+							<Text
+								style={{
+									fontSize: 17,
+									lineHeight: 22,
+									fontWeight: "600",
+									color: "rgba(255,255,255,0.92)",
+									numberOfLines: 1,
+								}}
+							>
+								{props.title}
+							</Text>
+							<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, marginTop: 4 }}>
+								<Text
+									style={{
+										fontSize: isWord ? 48 : 72,
+										lineHeight: isWord ? 54 : 76,
+										fontWeight: "700",
+										fontVariant: ["tabular-nums"],
+										letterSpacing: isWord ? -1.5 : -3.5,
+										color: "#FFFFFF",
+									}}
+								>
+									{num}
+								</Text>
+								<If when={unit !== ""}>
+									<Text
+										style={{
+											fontSize: 16,
+											lineHeight: 22,
+											fontWeight: "600",
+											color: tone.pillFg,
+										}}
+									>
+										{unit}
+									</Text>
+								</If>
+							</View>
+						</View>
+
+						{/* 底部：24 格精密刻度条 + 日期时间脚注 */}
+						<View style={{ gap: 10 }}>
+							<HorizonTicks fill={fill} tone={tone} />
+							<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+									<Icons name="calendar-days" size={11.5} color="rgba(255,255,255,0.42)" />
+									<Text style={{ fontFamily: MONO, fontSize: 11, lineHeight: 15, color: "rgba(255,255,255,0.52)" }}>
+										{dotted}
+									</Text>
+								</View>
+								<If when={!!props.time}>
+									<Text
+										style={{
+											fontSize: 11,
+											lineHeight: 15,
+											color: "rgba(255,255,255,0.45)",
+											numberOfLines: 1,
+										}}
+									>
+										{props.time}
+									</Text>
+								</If>
+							</View>
+						</View>
 					</View>
 				}
 			>
-				<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 32 }}>
-					<View style={{ flex: 1, minWidth: 0 }}>
-						{header}
-						{title}
-						{line}
-						{hairline}
-						{footer}
+				{/* Medium · 600 × 300 */}
+				<View style={{ flex: 1, flexDirection: "row", alignItems: "center", padding: 24, gap: 24 }}>
+					{/* 左栏：标签、事件大标题、完整日期时间 + 底部目标周历条 */}
+					<View style={{ flex: 1, minWidth: 0, height: "100%", justifyContent: "space-between" }}>
+						<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+							{tagPill}
+							<Text style={{ fontSize: 12, lineHeight: 16, color: "rgba(255,255,255,0.45)" }}>
+								{statusLine}
+							</Text>
+						</View>
+
+						<View style={{ gap: 6 }}>
+							<Text
+								style={{
+									fontSize: 26,
+									lineHeight: 32,
+									fontWeight: "700",
+									letterSpacing: -0.4,
+									color: "#FFFFFF",
+									numberOfLines: 2,
+								}}
+							>
+								{props.title}
+							</Text>
+							<View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+								<Icons name="calendar-days" size={13} color="rgba(255,255,255,0.48)" />
+								<Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(255,255,255,0.62)" }}>
+									{weekday ? `${fullDate} · ${weekday}` : fullDate}
+								</Text>
+								<If when={!!props.time}>
+									<Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(255,255,255,0.42)" }}>
+										{`· ${props.time}`}
+									</Text>
+								</If>
+							</View>
+						</View>
+
+						{/* 目标日所在周的 7 日精简日历条 */}
+						<If when={week.length > 0}>
+							<View
+								style={{
+									flexDirection: "row",
+									alignItems: "center",
+									justifyContent: "space-between",
+									paddingHorizontal: 10,
+									paddingVertical: 8,
+									borderRadius: 16,
+									backgroundColor: "rgba(255,255,255,0.04)",
+									borderWidth: 1,
+									borderColor: "rgba(255,255,255,0.06)",
+								}}
+							>
+								{week.map((day) => {
+									const isTarget = target !== null && day.getTime() === target.getTime();
+									return (
+										<View style={{ alignItems: "center", gap: 4, width: 32 }}>
+											<Text
+												style={{
+													fontSize: 9.5,
+													lineHeight: 12,
+													fontWeight: "500",
+													color: isTarget ? tone.pillFg : "rgba(255,255,255,0.38)",
+												}}
+											>
+												{WEEK_LETTERS[day.getDay()]}
+											</Text>
+											<View
+												style={{
+													width: 26,
+													height: 26,
+													borderRadius: 9,
+													alignItems: "center",
+													justifyContent: "center",
+													backgroundColor: isTarget ? tone.primary : "transparent",
+												}}
+											>
+												<Text
+													style={{
+														fontSize: 12,
+														lineHeight: 15,
+														fontWeight: isTarget ? "700" : "500",
+														fontVariant: ["tabular-nums"],
+														color: isTarget ? "#FFFFFF" : "rgba(255,255,255,0.72)",
+													}}
+												>
+													{day.getDate()}
+												</Text>
+											</View>
+										</View>
+									);
+								})}
+							</View>
+						</If>
 					</View>
-					{numberBlock}
+
+					{/* 右栏：48 刻度发光环形表盘 */}
+					<OrbitalDial
+						fill={fill}
+						tone={tone}
+						num={num}
+						unit={unit}
+						caption={tone.caption}
+					/>
 				</View>
 			</If>
 		</View>

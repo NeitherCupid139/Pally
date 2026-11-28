@@ -762,20 +762,11 @@ export function FocusCountdownCard(props: FocusCountdownProps) {
 	);
 }
 
-/** 画廊示例：专注卡与倒计时卡同页，两张卡自带舞台底色。 */
+/** 画廊示例：仅保留倒计时卡（自带粉紫渐变舞台底色）。 */
 export function FocusTimeDemo() {
 	return (
-		<View style={{ gap: space.x6, alignItems: "flex-start" }}>
-			<DemoBlock title="专注计时">
-				<View style={{ alignSelf: "flex-start" }}>
-					<FocusTimeCard />
-				</View>
-			</DemoBlock>
-			<DemoBlock title="倒计时">
-				<View style={{ alignSelf: "flex-start" }}>
-					<FocusCountdownCard />
-				</View>
-			</DemoBlock>
+		<View style={{ alignItems: "flex-start" }}>
+			<FocusCountdownCard />
 		</View>
 	);
 }

@@ -242,7 +242,6 @@ const LANGS = [
   "weather",
   "map",
   "stock",
-  "event",
   "calendar",
   "boarding",
   "receipt",
@@ -250,31 +249,24 @@ const LANGS = [
   "heart",
   "focus",
   "parcel",
-  "cart",
   "todo",
-  "countdown",
   "translate",
   "recipe",
   "music",
   "fx",
   "word",
   "compare",
-  "trip",
   "palette",
   "timeline",
   "habit",
-  "snippet",
   "split",
   "chart",
-  "expense",
   "goal",
   "convert",
   "links",
   "loan",
   "bmi",
   "shortcut",
-  "gitdiff",
-  "decision",
   "worldclock",
   "password",
   "cron",
@@ -284,7 +276,6 @@ const LANGS = [
   "pick",
   "quiz",
   "workout",
-  "scorecard",
   "qrcode",
   "savings",
   "regex",
@@ -300,47 +291,19 @@ const LANGS = [
   "burn",
   "pace",
   "datediff",
-  "fuel",
-  "percent",
   "radix",
-  "caffeine",
   "age",
   "salary",
   "water",
-  "download",
   "grade",
-  "ratio",
   "calc",
   "discount",
-  "playback",
-  "eta",
-  "distance",
   "numcn",
-  "installment",
   "pregnancy",
   "idcard",
-  "weeknum",
-  "tip",
-  "vat",
-  "target",
-  "steps",
-  "inflate",
-  "hourly",
-  "overtime",
-  "paint",
-  "deficit",
-  "power",
-  "parking",
-  "tile",
-  "bodyfat",
   "subscription",
-  "contrast",
-  "onerepmax",
-  "macros",
   "subnet",
-  "roi",
   "doc",
-  "notion",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -2961,10 +2924,6 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
       const data = parseStock(value)
       return data ? { type: "stock", data } : null
     }
-    case "event": {
-      const data = parseEvent(value)
-      return data ? { type: "event", data } : null
-    }
     case "calendar": {
       const data = parseCalendar(value)
       return data ? { type: "calendar", data } : null
@@ -2993,17 +2952,9 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
       const data = parseParcel(value)
       return data ? { type: "parcel", data } : null
     }
-    case "cart": {
-      const data = parseCart(value)
-      return data ? { type: "cart", data } : null
-    }
     case "todo": {
       const data = parseTodo(value)
       return data ? { type: "todo", data } : null
-    }
-    case "countdown": {
-      const data = parseCountdown(value)
-      return data ? { type: "date", data: { variant: "countdown", data } } : null
     }
     case "translate": {
       const data = parseTranslate(value)
@@ -3027,11 +2978,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "compare": {
       const data = parseCompare(value)
-      return data ? { type: "rank", data: { variant: "compare", data } } : null
-    }
-    case "trip": {
-      const data = parseTrip(value)
-      return data ? { type: "trip", data } : null
+      return data ? { type: "compare", data } : null
     }
     case "palette": {
       const data = parsePalette(value)
@@ -3045,21 +2992,13 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
       const data = parseHabit(value)
       return data ? { type: "habit", data } : null
     }
-    case "snippet": {
-      const data = parseSnippet(value)
-      return data ? { type: "snippet", data } : null
-    }
     case "split": {
       const data = parseSplit(value)
-      return data ? { type: "bill", data: { variant: "split", data } } : null
+      return data ? { type: "split", data } : null
     }
     case "chart": {
       const data = parseChart(value)
       return data ? { type: "chart", data } : null
-    }
-    case "expense": {
-      const data = parseExpense(value)
-      return data ? { type: "expense", data } : null
     }
     case "goal": {
       const data = parseGoal(value)
@@ -3075,7 +3014,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "loan": {
       const data = parseLoan(value)
-      return data ? { type: "debt", data: { variant: "loan", data } } : null
+      return data ? { type: "loan", data } : null
     }
     case "bmi": {
       const data = parseBmi(value)
@@ -3084,14 +3023,6 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "shortcut": {
       const data = parseShortcut(value)
       return data ? { type: "shortcut", data } : null
-    }
-    case "gitdiff": {
-      const data = parseGitDiff(value)
-      return data ? { type: "gitdiff", data } : null
-    }
-    case "decision": {
-      const data = parseDecision(value)
-      return data ? { type: "rank", data: { variant: "decision", data } } : null
     }
     case "worldclock": {
       const data = parseWorldClock(value)
@@ -3128,10 +3059,6 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "workout": {
       const data = parseWorkout(value)
       return data ? { type: "workout", data } : null
-    }
-    case "scorecard": {
-      const data = parseScorecard(value)
-      return data ? { type: "rank", data: { variant: "scorecard", data } } : null
     }
     case "qrcode": {
       const data = parseQrcode(value)
@@ -3191,23 +3118,11 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "datediff": {
       const data = parseDatediff(value)
-      return data ? { type: "date", data: { variant: "datediff", data } } : null
-    }
-    case "fuel": {
-      const data = parseFuel(value)
-      return data ? { type: "fuel", data } : null
-    }
-    case "percent": {
-      const data = parsePercent(value)
-      return data ? { type: "percent", data } : null
+      return data ? { type: "datediff", data } : null
     }
     case "radix": {
       const data = parseRadix(value)
       return data ? { type: "rep", data: { variant: "radix", data } } : null
-    }
-    case "caffeine": {
-      const data = parseCaffeine(value)
-      return data ? { type: "caffeine", data } : null
     }
     case "age": {
       const data = parseAge(value)
@@ -3215,23 +3130,15 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "salary": {
       const data = parseSalary(value)
-      return data ? { type: "pay", data: { variant: "salary", data } } : null
+      return data ? { type: "salary", data } : null
     }
     case "water": {
       const data = parseWater(value)
       return data ? { type: "water", data } : null
     }
-    case "download": {
-      const data = parseDownload(value)
-      return data ? { type: "download", data } : null
-    }
     case "grade": {
       const data = parseGrade(value)
       return data ? { type: "grade", data } : null
-    }
-    case "ratio": {
-      const data = parseRatio(value)
-      return data ? { type: "ratio", data } : null
     }
     case "calc": {
       const data = parseCalc(value)
@@ -3241,25 +3148,9 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
       const data = parseDiscount(value)
       return data ? { type: "discount", data } : null
     }
-    case "playback": {
-      const data = parsePlayback(value)
-      return data ? { type: "playback", data } : null
-    }
-    case "eta": {
-      const data = parseEta(value)
-      return data ? { type: "eta", data } : null
-    }
-    case "distance": {
-      const data = parseDistance(value)
-      return data ? { type: "distance", data } : null
-    }
     case "numcn": {
       const data = parseNumcn(value)
       return data ? { type: "rep", data: { variant: "numcn", data } } : null
-    }
-    case "installment": {
-      const data = parseInstallment(value)
-      return data ? { type: "debt", data: { variant: "installment", data } } : null
     }
     case "pregnancy": {
       const data = parsePregnancy(value)
@@ -3269,92 +3160,16 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
       const data = parseIdcard(value)
       return data ? { type: "idcard", data } : null
     }
-    case "weeknum": {
-      const data = parseWeeknum(value)
-      return data ? { type: "date", data: { variant: "weeknum", data } } : null
-    }
-    case "tip": {
-      const data = parseTip(value)
-      return data ? { type: "bill", data: { variant: "tip", data } } : null
-    }
-    case "vat": {
-      const data = parseVat(value)
-      return data ? { type: "vat", data } : null
-    }
-    case "target": {
-      const data = parseTarget(value)
-      return data ? { type: "target", data } : null
-    }
-    case "steps": {
-      const data = parseSteps(value)
-      return data ? { type: "steps", data } : null
-    }
-    case "inflate": {
-      const data = parseInflate(value)
-      return data ? { type: "inflate", data } : null
-    }
-    case "hourly": {
-      const data = parseHourly(value)
-      return data ? { type: "pay", data: { variant: "hourly", data } } : null
-    }
-    case "overtime": {
-      const data = parseOvertime(value)
-      return data ? { type: "pay", data: { variant: "overtime", data } } : null
-    }
-    case "paint": {
-      const data = parsePaint(value)
-      return data ? { type: "material", data: { variant: "paint", data } } : null
-    }
-    case "deficit": {
-      const data = parseDeficit(value)
-      return data ? { type: "deficit", data } : null
-    }
-    case "power": {
-      const data = parsePower(value)
-      return data ? { type: "power", data } : null
-    }
-    case "parking": {
-      const data = parseParking(value)
-      return data ? { type: "parking", data } : null
-    }
-    case "tile": {
-      const data = parseTile(value)
-      return data ? { type: "material", data: { variant: "tile", data } } : null
-    }
-    case "bodyfat": {
-      const data = parseBodyfat(value)
-      return data ? { type: "bodyfat", data } : null
-    }
     case "subscription": {
       const data = parseSubscription(value)
       return data ? { type: "subscription", data } : null
-    }
-    case "contrast": {
-      const data = parseContrast(value)
-      return data ? { type: "contrast", data } : null
-    }
-    case "onerepmax": {
-      const data = parseOneRepMax(value)
-      return data ? { type: "onerepmax", data } : null
-    }
-    case "macros": {
-      const data = parseMacros(value)
-      return data ? { type: "macros", data } : null
     }
     case "subnet": {
       const data = parseSubnet(value)
       return data ? { type: "subnet", data } : null
     }
-    case "roi": {
-      const data = parseRoi(value)
-      return data ? { type: "roi", data } : null
-    }
     case "doc": {
       const data = parseDoc(value)
-      return data ? { type: "doc", data } : null
-    }
-    case "notion": {
-      const data = parseDoc(value, "notion")
       return data ? { type: "doc", data } : null
     }
     default:

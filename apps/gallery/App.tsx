@@ -7,19 +7,33 @@
 //   页面 —— shared/ui 真组件的活预览（左栏页面清单 + 中间真页面 + 右栏移动端/桌面端切换与页面名）
 //   架构 —— Mermaid 流程图总览 + 子系统详情（覆盖 Agent 运行时各环节）
 
-import { effect, keymap, mount, signal, View } from "nsh";
+import { colorScheme, effect, keymap, mount, setColorScheme, signal, View } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { color } from "../../shared/components/src/kit/tokens";
-import { CATEGORY_NAV, navGroupOf, type Preview } from "./src/nav";
+import { CATEGORY_NAV, navGroupOf, navSectionOf, type Preview } from "./src/nav";
 import { TitleBar, TITLEBAR_HEIGHT, type GalleryTab } from "./src/TitleBar";
 import { LayersPanel } from "./src/LayersPanel";
-import { ArchitectureView, resetArchitectureSelection, selectArchNode } from "./src/Architecture";
-import { PagesView, selectPage } from "./src/screens";
+import {
+	ArchitectureView,
+	currentArchNode,
+	hasArchNode,
+	resetArchitectureSelection,
+	selectArchNode,
+} from "./src/Architecture";
+import {
+	currentPage,
+	currentPageViewport,
+	hasPage,
+	PagesView,
+	selectPage,
+	setPageViewport,
+} from "./src/screens";
 import { CanvasStage } from "./src/Canvas";
 import { Inspector } from "./src/Inspector";
 import { SearchPanel } from "./src/SearchPanel";
 import { setDeviceSize } from "./src/card-size";
 import { ComponentsCapabilityView } from "../../shared/components/src/native";
+import { loadGalleryState, saveGalleryState, type GallerySessionState } from "./src/state-store";
 
 export { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./src/canvas-constants";
 
@@ -66,6 +80,93 @@ function App() {
 		tab.set(next);
 		if (next === "architecture") resetArchitectureSelection();
 	};
+
+	// ---- 退出记忆：启动时异步恢复上次浏览位置，变动时自动落盘 ----
+	const readSnapshot = (): GallerySessionState => ({
+		v: 1,
+		tab: tab(),
+		compId: activeCompId(),
+		cardId: activeCardId(),
+		pageId: currentPage(),
+		pageViewport: currentPageViewport(),
+		archId: currentArchNode(),
+		preview: preview(),
+		canvasBg: canvasBg(),
+		scheme: colorScheme() === "dark" ? "dark" : "light",
+	});
+
+	let firstRun = true;
+	let hydrated = false;
+	let restoring = false;
+	let dirty = false;
+	let initialJson = "";
+	let lastSavedJson = "";
+
+	effect(() => {
+		const snap = readSnapshot();
+		const json = JSON.stringify(snap);
+		if (firstRun) {
+			firstRun = false;
+			initialJson = json;
+			return;
+		}
+		if (restoring) return;
+		if (!hydrated) {
+			if (json !== initialJson) {
+				dirty = true;
+				lastSavedJson = json;
+				void saveGalleryState(snap);
+			}
+			return;
+		}
+		if (json !== lastSavedJson) {
+			lastSavedJson = json;
+			void saveGalleryState(snap);
+		}
+	});
+
+	void loadGalleryState().then((saved) => {
+		if (!saved || dirty) {
+			hydrated = true;
+			if (!dirty) lastSavedJson = initialJson;
+			return;
+		}
+		restoring = true;
+		if (saved.compId && navSectionOf(saved.compId) === "components") {
+			const group = navGroupOf(saved.compId);
+			if (group) compGroupTitle.set(group);
+			activeCompId.set(saved.compId);
+		}
+		if (saved.cardId && navSectionOf(saved.cardId) === "cards") {
+			const group = navGroupOf(saved.cardId);
+			if (group) cardGroupTitle.set(group);
+			activeCardId.set(saved.cardId);
+		}
+		if (saved.pageId && hasPage(saved.pageId)) {
+			selectPage(saved.pageId);
+		}
+		if (saved.pageViewport) {
+			setPageViewport(saved.pageViewport);
+		}
+		if (saved.archId !== undefined && (saved.archId === "" || hasArchNode(saved.archId))) {
+			selectArchNode(saved.archId);
+		}
+		if (saved.preview) {
+			setPreview(saved.preview);
+		}
+		if (saved.canvasBg !== undefined) {
+			canvasBg.set(saved.canvasBg);
+		}
+		if (saved.scheme) {
+			setColorScheme(saved.scheme);
+		}
+		if (saved.tab) {
+			tab.set(saved.tab);
+		}
+		restoring = false;
+		hydrated = true;
+		lastSavedJson = JSON.stringify(readSnapshot());
+	});
 
 	// 隐藏系统标题栏：窗控钮由引擎画进自绘栏（能力未授予时静默保持现状）。
 	effect(() => {

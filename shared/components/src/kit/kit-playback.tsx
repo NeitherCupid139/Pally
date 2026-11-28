@@ -1,27 +1,12 @@
-// PlaybackCard —— 倍速播放卡：视频 / 播客开倍速后要多久、能省多久。
+// PlaybackCard —— 倍速播放卡：原时长 ⇄ 倍速耗时，由 SwapCard 双向换算原型派生。
 //
 // 数据由调用方给（任务结果里的 ```playback 围栏，见 `shared/ui/src/card-directive.ts`）：
-// 总时长与倍速来自用户原话；**倍速后的耗时与省下多少不进围栏**——本组件在渲染
-// 时算，模型不写「1 小时 40 分」。
-//
-// 口径：倍速只收白名单档（1 / 1.25 / 1.5 / 1.75 / 2 / 2.5 / 3，同主流播放器）；
-// 倍速后耗时 = 原时长 ÷ 速率，省下 = 原时长 − 倍速后。
+// 总时长与倍速来自用户原话；**倍速后的耗时与省下多少不进围栏**——本组件在渲染时算，
+// 点击下卡倍速胶囊可在 1×–3× 之间动态切换。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
-import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
-
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+import { signal } from "nsh";
+import { SwapCard } from "./kit-swap";
+import type { WidgetSizeInput } from "./kit-widget";
 
 /** 播放器通行倍速档（白名单，同 download 的单位白名单口径）。 */
 export const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const;
@@ -68,7 +53,10 @@ export function playbackReport(originalSec: number, speed: number): PlaybackRepo
 	};
 }
 
-/** 「X 小时 Y 分」档位文案（1.5 → 「1.5 倍速」）。 */
+function speedLabel(speed: number): string {
+	return `${String(speed).replace(/\.0$/, "")}×`;
+}
+
 function speedText(speed: number): string {
 	return `${String(speed).replace(/\.0$/, "")} 倍速`;
 }
@@ -87,97 +75,39 @@ export function PlaybackCard(props: {
 	width?: number;
 	testID?: string;
 }) {
-	const r = playbackReport(props.durationSec, props.speed);
-	const hours = props.durationSec / 3600;
+	const initIdx = Math.max(0, PLAYBACK_SPEEDS.indexOf(props.speed as (typeof PLAYBACK_SPEEDS)[number]));
+	const speedIdx = signal(initIdx);
+	const currentSpeed = () => PLAYBACK_SPEEDS[speedIdx() % PLAYBACK_SPEEDS.length] ?? props.speed;
+	const nextSpeed = () => speedIdx.update((i) => (i + 1) % PLAYBACK_SPEEDS.length);
+	const report = () => playbackReport(props.durationSec, currentSpeed());
+
 	return (
-		<View
+		<SwapCard
 			testID={props.testID ?? "playback-card"}
-			role="group"
-			accessibilityLabel={`原时长 ${playbackDurationText(props.durationSec)}，${speedText(props.speed)}后 ${r?.speededText ?? "—"}，省 ${r?.savedText ?? "—"}`}
-			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+			size={props.size}
+			width={props.width}
+			accessibilityLabel={`原时长 ${playbackDurationText(props.durationSec)}，${speedText(currentSpeed())}后 ${report()?.speededText ?? "—"}，省 ${report()?.savedText ?? "—"}`}
+			from={() => ({
+				label: props.title ? `${props.title} · 原时长` : "原时长",
+				value: playbackDurationText(props.durationSec),
+				subtitle: "正常速度播放",
+				badge: { code: "1×", symbol: "▶", bg: "#71717A" },
+			})}
+			to={() => {
+				const r = report();
+				const sp = currentSpeed();
+				const pct = r && r.originalSec > 0 ? Math.round((r.savedSec / r.originalSec) * 100) : 0;
+				return {
+					label: `${speedText(sp)}（点胶囊切倍速）`,
+					value: r?.speededText ?? "—",
+					subtitle:
+						props.note ??
+						(sp === 1 ? "与原时长相同" : `省下 ${r?.savedText ?? "—"} · 提速 ${pct}%`),
+					badge: { code: speedLabel(sp), symbol: "»", bg: "#0485F7" },
+					onBadgePress: nextSpeed,
+					badgeCount: PLAYBACK_SPEEDS.length,
+				};
 			}}
-		>
-			{/* 头：标题 + 原时长与倍速 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="fast-forward" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "倍速播放"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`原时长 ${playbackDurationText(props.durationSec)} · ${speedText(props.speed)}`}
-					</Text>
-				</View>
-			</View>
-
-			{/* 主行：倍速后耗时大数字 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>{speedText(props.speed)}后要多久</Text>
-					<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-						{r?.speededText ?? "—"}
-					</Text>
-				</View>
-			</View>
-
-			{/* 明细：省多久 + 全部档位对照 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: T.surfaceSecondary, flexDirection: "row", alignItems: "center", gap: 8 }}>
-					<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0 }}>
-						{"省下"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, flexShrink: 0 }}>
-						{r?.savedText ?? "—"}
-					</Text>
-				</View>
-				<View style={{ borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: T.surfaceSecondary, gap: 3 }}>
-					{PLAYBACK_SPEEDS.filter((s) => s !== props.speed).map((s) => (
-						<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-							<Text style={{ ...NUM, fontSize: 12, lineHeight: 16, color: T.muted, width: 44 }}>
-								{`${String(s).replace(/\.0$/, "")}×`}
-							</Text>
-							<Text style={{ ...NUM, fontSize: 12, lineHeight: 16, color: T.muted }}>
-								{playbackDurationText(props.durationSec / s)}
-							</Text>
-						</View>
-					))}
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<Text style={{ ...NUM, fontSize: 12, lineHeight: 16, fontWeight: "600", color: T.accent, width: 44 }}>
-							{`${String(props.speed).replace(/\.0$/, "")}×`}
-						</Text>
-						<Text style={{ ...NUM, fontSize: 12, lineHeight: 16, fontWeight: "600", color: T.accent }}>
-							{r?.speededText ?? "—"}
-						</Text>
-					</View>
-				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="fast-forward" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
-			</If>
-		</View>
+		/>
 	);
 }

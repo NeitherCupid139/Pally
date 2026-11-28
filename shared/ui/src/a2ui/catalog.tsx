@@ -1,6 +1,19 @@
 import { AudioPlayer, Image, Text, Video, View, effect, signal, type JSX } from "nsh"
-import { Button, Checkbox, Dialog, Input, Select, Slider } from "nsh/base"
-import type { A2UIRecord, BasicComponentName, BasicFunctionName, RendererToAgentEnvelope } from "./protocol"
+import { Button, Dialog, Input as NshInput } from "nsh/base"
+import { Icons, type IconsName } from "../../../components/src/Icons"
+import { BUTTON_SIZES, BUTTON_VARIANTS, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
+import { Checkbox as KitCheckbox, FieldErrorText, FieldLabel, Input as KitInput, Select as KitSelect, selectFlat } from "../../../components/src/kit/kit-forms"
+import { Slider as KitSlider } from "../../../components/src/kit/kit-controls"
+import { Tabs as KitTabs } from "../../../components/src/kit/kit-navigation"
+import { WIDGET_CARD_SHADOW, WIDGET_NUM, type WidgetSizeInput } from "../../../components/src/kit/kit-widget"
+import { SwapCard, type SwapSide } from "../../../components/src/kit/kit-swap"
+import { GaugeCard, type GaugeMetric, type GaugeSegment } from "../../../components/src/kit/kit-gauge"
+import { RingCard, type RingSlice } from "../../../components/src/kit/kit-ring"
+import { WaveCard, type WaveMetric } from "../../../components/src/kit/kit-wave"
+import { ScheduleCard, type ScheduleGroup } from "../../../components/src/kit/kit-schedule"
+import { SpotlightCard, type SpotlightStat } from "../../../components/src/kit/kit-spotlight"
+import type { A2UIRecord, BasicFunctionName, CatalogComponentName, RendererToAgentEnvelope } from "./protocol"
 import { A2UIProtocolError, BASIC_FUNCTIONS, isRecord, validateDynamicValue, validateRendererEvent } from "./protocol"
 import { readDataPath, writeDataPath } from "./store"
 
@@ -25,6 +38,8 @@ export interface CatalogRuntime {
   setDialog: (id: string, value: boolean) => void
   scopePath?: string
   listIndex?: number
+  /** 内部渲染上下文：处于 primary Button 内部时，子 Text 自动取白色前景。 */
+  inPrimaryButton?: boolean
 }
 
 export function catalogAccessibilityOptions(component: A2UIRecord, runtime: CatalogRuntime): { hidden: boolean; live?: "polite" | "assertive" } {
@@ -270,27 +285,34 @@ export function setBoundValue(component: A2UIRecord, runtime: CatalogRuntime, va
   else runtime.setLocalValue(String(component.id), value)
 }
 
-export function renderBasicComponent(component: A2UIRecord, runtime: CatalogRuntime, renderChild: (id: string, scopePath?: string, listIndex?: number) => JSX.Element): JSX.Element {
-  const name = component.component as BasicComponentName
+export function renderBasicComponent(
+  component: A2UIRecord,
+  runtime: CatalogRuntime,
+  renderChild: (id: string, scopePath?: string, listIndex?: number, inPrimaryButton?: boolean) => JSX.Element,
+): JSX.Element {
+  const name = component.component as CatalogComponentName
   const accessibilityLabel = catalogAccessibilityLabel(component, runtime)
-  const sharedStyle = { minWidth: 0, maxWidth: "100%", flexShrink: 1 }
   switch (name) {
     case "Text": {
-      const variant = component.variant === "caption" ? "caption" : "body"
-      const size = variant === "caption" ? 13 : 15
-      return <Text accessibilityLabel={accessibilityLabel} style={{ fontSize: size, lineHeight: size * 1.45, color: "rgba(0,0,0,0.88)", maxWidth: "100%" }}>{stringValue(resolveCatalogValue(component.text, runtime))}</Text>
+      const caption = component.variant === "caption"
+      const size = caption ? 12.5 : 14.5
+      const fg = runtime.inPrimaryButton ? T.accentFg : caption ? T.muted : T.foreground
+      return <Text accessibilityLabel={accessibilityLabel} style={{ fontSize: size, lineHeight: size * 1.45, fontWeight: runtime.inPrimaryButton ? "600" : caption ? "500" : "400", color: fg, maxWidth: "100%", ...WIDGET_NUM }}>{stringValue(resolveCatalogValue(component.text, runtime))}</Text>
     }
     case "Icon": {
       const nameValue = isRecord(component.name) ? stringValue(resolveCatalogValue(component.name, runtime)) : stringValue(component.name)
-      const glyph = iconGlyph(nameValue)
-      return <Text accessibilityLabel={accessibilityLabel} style={{ width: 24, height: 24, fontSize: 18, textAlign: "center", color: "#4B5563" }}>{glyph}</Text>
+      const mapped = mapA2UIIcon(nameValue)
+      const fg = runtime.inPrimaryButton ? T.accentFg : T.foreground
+      return <View accessibilityLabel={accessibilityLabel} style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>
+        {mapped ? <Icons name={mapped} size={17} color={fg} /> : <Text style={{ fontSize: 15, color: fg }}>{iconGlyph(nameValue)}</Text>}
+      </View>
     }
     case "Image": {
       const src = stringValue(resolveCatalogValue(component.url, runtime))
       const failed = signal(false)
       return <View accessibilityLabel={stringValue(resolveCatalogValue(component.description, runtime)) || accessibilityLabel} style={{ width: "100%", minWidth: 0, maxWidth: 480, alignItems: "center", gap: 6 }}>
-        <Image src={src} style={{ width: "100%", height: imageHeight(component.variant), borderRadius: 10, backgroundColor: "#F1F2F3", objectFit: component.fit === "scaleDown" ? "scale-down" : component.fit === "none" ? "none" : component.fit === "fill" ? "fill" : component.fit === "contain" ? "contain" : "cover" }} onError={() => failed.set(true)} />
-        <If when={failed()}><Text style={{ color: "#A33", fontSize: 12 }}>图片加载失败</Text></If>
+        <Image src={src} style={{ width: "100%", height: imageHeight(component.variant), borderRadius: 16, backgroundColor: T.surfaceSecondary, objectFit: component.fit === "scaleDown" ? "scale-down" : component.fit === "none" ? "none" : component.fit === "fill" ? "fill" : component.fit === "contain" ? "contain" : "cover" }} onError={() => failed.set(true)} />
+        <If when={failed()}><Text style={{ color: T.danger, fontSize: 12 }}>图片加载失败</Text></If>
       </View>
     }
     case "Video": {
@@ -298,9 +320,9 @@ export function renderBasicComponent(component: A2UIRecord, runtime: CatalogRunt
       const poster = component.posterUrl === undefined ? "" : stringValue(resolveCatalogValue(component.posterUrl, runtime))
       const failed = signal("")
       return <View accessibilityLabel={accessibilityLabel} style={{ width: "100%", minWidth: 0, maxWidth: 560, gap: 6 }}>
-        {poster ? <Image accessibilityLabel="视频预览图" src={poster} style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 10, objectFit: "cover" }} /> : null}
-        <Video src={src} controls style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 10, overflow: "hidden", backgroundColor: "#111" }} onError={(e) => failed.set(e.message || "视频加载失败")} />
-        <If when={!!failed()}><Text style={{ color: "#A33", fontSize: 12 }}>{failed()}</Text></If>
+        {poster ? <Image accessibilityLabel="视频预览图" src={poster} style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 16, objectFit: "cover" }} /> : null}
+        <Video src={src} controls style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 16, overflow: "hidden", backgroundColor: "#111" }} onError={(e) => failed.set(e.message || "视频加载失败")} />
+        <If when={!!failed()}><Text style={{ color: T.danger, fontSize: 12 }}>{failed()}</Text></If>
       </View>
     }
     case "AudioPlayer":
@@ -318,76 +340,247 @@ export function renderBasicComponent(component: A2UIRecord, runtime: CatalogRunt
       </View>
     }
     case "Card":
-      return <View style={{ width: "100%", padding: 14, borderRadius: 14, backgroundColor: "#F6F7F8", borderWidth: 1, borderColor: "rgba(0,0,0,0.08)", gap: 10, minWidth: 0, maxWidth: "100%" }}>{renderChild(String(component.child), runtime.scopePath, runtime.listIndex)}</View>
+      return <View style={{ width: "100%", padding: 18, borderRadius: 24, backgroundColor: T.surface, boxShadow: WIDGET_CARD_SHADOW, gap: 12, minWidth: 0, maxWidth: "100%" }}>{renderChild(String(component.child), runtime.scopePath, runtime.listIndex)}</View>
     case "Divider":
-      return <View accessible={false} style={{ width: component.axis === "vertical" ? 1 : "100%", height: component.axis === "vertical" ? "100%" : 1, minHeight: component.axis === "vertical" ? 18 : undefined, backgroundColor: "rgba(0,0,0,0.12)" }} />
+      return <View accessible={false} style={{ width: component.axis === "vertical" ? 1 : "100%", height: component.axis === "vertical" ? "100%" : 1, minHeight: component.axis === "vertical" ? 18 : undefined, backgroundColor: T.surfaceSeparator }} />
     case "Button": {
-      const child = renderChild(String(component.child), runtime.scopePath, runtime.listIndex)
-      return <Button accessibilityLabel={accessibilityLabel} onPress={() => dispatchAction(component, runtime)} style={{ alignSelf: "flex-start", minHeight: 40, minWidth: 44, paddingHorizontal: 14, paddingVertical: 9, justifyContent: "center", borderRadius: 10, backgroundColor: component.variant === "primary" ? "#315CE8" : component.variant === "borderless" ? "transparent" : "#E9EBEF" }}>
-        <View style={{ maxWidth: "100%" }}>{child}</View>
+      const variantIdx = component.variant === "primary" ? 0 : component.variant === "borderless" ? 4 : 1
+      const v = BUTTON_VARIANTS[variantIdx]!
+      const dims = BUTTON_SIZES.md
+      const child = renderChild(String(component.child), runtime.scopePath, runtime.listIndex, variantIdx === 0)
+      return <Button
+        accessibilityLabel={accessibilityLabel}
+        onPress={() => dispatchAction(component, runtime)}
+        style={{
+          alignSelf: "flex-start",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          height: dims.height,
+          minWidth: 44,
+          paddingHorizontal: variantIdx === 4 ? 10 : dims.px,
+          borderRadius: v.radius ?? 999,
+          backgroundColor: v.bg,
+          ...MOTION_FEEDBACK,
+        }}
+        hoverStyle={{ backgroundColor: v.hover }}
+        activeStyle={{ backgroundColor: v.pressed, transform: [{ scale: dims.scale }] }}
+        focusStyle={{ boxShadow: FOCUS_RING }}
+      >
+        <View style={{ maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 6 }}>{child}</View>
       </Button>
     }
     case "TextField": {
-      const value = stringValue(boundValue(component, runtime))
-      const error = validateComponentChecks(component, runtime, value)
-      const variant = component.variant === "longText"
+      const value = () => stringValue(boundValue(component, runtime))
+      const error = () => validateComponentChecks(component, runtime, value())
+      const longText = component.variant === "longText"
+      const obscured = component.variant === "obscured"
       const label = stringValue(resolveCatalogValue(component.label, runtime))
-      return <View style={{ width: "100%", gap: 5, minWidth: 0 }}>
-        <Text style={{ fontSize: 13, color: "#555", fontWeight: "500" }}>{label}</Text>
-        <Input accessibilityLabel={accessibilityLabel} value={value} placeholder={stringValue(resolveCatalogValue(component.placeholder, runtime))} multiline={variant} masked={component.variant === "obscured"} keyboardType={component.variant === "number" ? "numeric" : "default"} style={{ width: "100%", minHeight: variant ? 92 : 42, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 9, borderWidth: 1, borderColor: error ? "#B42318" : "rgba(0,0,0,0.16)", backgroundColor: "#fff", color: "#15171A" }} onChange={(e) => setBoundValue(component, runtime, e.value)} />
-        <If when={!!error}><Text android={{ accessibilityLiveRegion: "polite" }} style={{ color: "#B42318", fontSize: 12 }}>{error}</Text></If>
+      const placeholder = stringValue(resolveCatalogValue(component.placeholder, runtime))
+      return <View style={{ width: "100%", gap: 6, minWidth: 0 }}>
+        <FieldLabel invalid={!!error()}>{label}</FieldLabel>
+        {obscured ? (
+          <NshInput accessibilityLabel={accessibilityLabel} value={value()} placeholder={placeholder} masked style={{ width: "100%", height: 36, paddingHorizontal: 12, borderRadius: 12, backgroundColor: T.surface, boxShadow: TShadow.field, color: T.foreground, fontSize: 14 }} onChange={(e) => setBoundValue(component, runtime, e.value)} />
+        ) : (
+          <KitInput value={value} onChange={(next) => setBoundValue(component, runtime, next)} placeholder={placeholder} multiline={longText} invalid={!!error()} />
+        )}
+        <If when={!!error()}><FieldErrorText>{error()}</FieldErrorText></If>
       </View>
     }
     case "CheckBox": {
-      const checked = boundValue(component, runtime) === true
-      return <Checkbox accessibilityLabel={accessibilityLabel} checked={checked} onChange={(e) => setBoundValue(component, runtime, e.checked)} style={{ minHeight: 38, flexDirection: "row", alignItems: "center", gap: 8 }} indicatorStyle={{ width: 20, height: 20, borderWidth: 1, borderColor: "rgba(0,0,0,0.3)", borderRadius: 4, backgroundColor: checked ? "#315CE8" : "#fff" }} indicator={<If when={checked}><Text style={{ color: "#fff", fontSize: 13, lineHeight: 18 }}>✓</Text></If>}>
-        <Text style={{ fontSize: 14, color: "#202124" }}>{stringValue(resolveCatalogValue(component.label, runtime))}</Text>
-      </Checkbox>
+      const checked = () => boundValue(component, runtime) === true
+      const label = stringValue(resolveCatalogValue(component.label, runtime))
+      return <KitCheckbox selected={checked} onToggle={() => setBoundValue(component, runtime, !checked())}>{label}</KitCheckbox>
     }
     case "ChoicePicker": {
-      const options = Array.isArray(component.options) ? component.options.filter(isRecord).map((option) => ({ value: String(option.value), title: stringValue(resolveCatalogValue(option.label, runtime)) })) : []
-      const current = boundValue(component, runtime)
-      const values = Array.isArray(current) ? current.map(String) : typeof current === "string" ? [current] : []
+      const options = Array.isArray(component.options) ? component.options.filter(isRecord).map((option) => ({ id: String(option.value), label: stringValue(resolveCatalogValue(option.label, runtime)) })) : []
+      const values = () => {
+        const current = boundValue(component, runtime)
+        return Array.isArray(current) ? current.map(String) : typeof current === "string" && current ? [current] : []
+      }
       const multi = component.variant === "multipleSelection"
+      const label = component.label ? stringValue(resolveCatalogValue(component.label, runtime)) : ""
       return <View style={{ width: "100%", gap: 8, minWidth: 0 }}>
-        <If when={!!component.label}><Text style={{ fontSize: 13, color: "#555", fontWeight: "500" }}>{stringValue(resolveCatalogValue(component.label, runtime))}</Text></If>
-        {multi ? options.map((option) => <Checkbox accessibilityLabel={option.title} checked={values.includes(option.value)} onChange={(event) => setBoundValue(component, runtime, event.checked ? [...values, option.value] : values.filter((v) => v !== option.value))} style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 8 }} indicatorStyle={{ width: 18, height: 18, borderWidth: 1, borderColor: "rgba(0,0,0,0.3)", borderRadius: 4, backgroundColor: values.includes(option.value) ? "#315CE8" : "#fff" }}><Text style={{ fontSize: 14 }}>{option.title}</Text></Checkbox>) : <Select accessibilityLabel={accessibilityLabel} items={options} value={values[0] ?? null} searchable={component.filterable === true} onChange={(event) => setBoundValue(component, runtime, event.value ?? "")} placeholder="请选择" style={{ width: "100%", minHeight: 42, borderRadius: 9, backgroundColor: "#fff", borderWidth: 1, borderColor: "rgba(0,0,0,0.16)" }} />}
+        <If when={!!label}><FieldLabel>{label}</FieldLabel></If>
+        {multi ? (
+          <View style={{ width: "100%", gap: 6, padding: 12, borderRadius: 14, backgroundColor: T.surfaceSecondary }}>
+            {options.map((option) => (
+              <KitCheckbox
+                selected={() => values().includes(option.id)}
+                onToggle={() => {
+                  const cur = values()
+                  setBoundValue(component, runtime, cur.includes(option.id) ? cur.filter((v) => v !== option.id) : [...cur, option.id])
+                }}
+              >
+                {option.label}
+              </KitCheckbox>
+            ))}
+          </View>
+        ) : (
+          <KitSelect
+            sections={selectFlat(options)}
+            selected={() => new Set(values())}
+            onToggle={(id) => setBoundValue(component, runtime, id)}
+            placeholder="请选择"
+            stretch
+          />
+        )}
       </View>
     }
     case "Slider": {
       const min = Number(resolveCatalogValue(component.min ?? 0, runtime))
       const max = Number(resolveCatalogValue(component.max, runtime))
-      const current = Number(boundValue(component, runtime) ?? min)
       const steps = Number(component.steps ?? 0)
       const step = steps > 0 ? (max - min) / steps : 1
-      return <View style={{ width: "100%", gap: 8, minWidth: 0 }}>
-        <Text style={{ fontSize: 13, color: "#555" }}>{stringValue(resolveCatalogValue(component.label, runtime)) || accessibilityLabel}: {Number.isFinite(current) ? current : min}</Text>
-        <Slider accessibilityLabel={accessibilityLabel} min={min} max={max} step={step} value={Number.isFinite(current) ? current : min} onChange={(e) => setBoundValue(component, runtime, e.value as number)} trackStyle={{ height: 24, justifyContent: "center" }} indicatorStyle={{ height: 5, borderRadius: 4, backgroundColor: "#E5E7EB" }} rangeStyle={{ backgroundColor: "#315CE8" }} thumbStyle={{ width: 18, height: 18, borderRadius: 9, backgroundColor: "#315CE8" }} />
-      </View>
+      const label = stringValue(resolveCatalogValue(component.label, runtime)) || accessibilityLabel
+      const current = () => {
+        const n = Number(boundValue(component, runtime) ?? min)
+        return Number.isFinite(n) ? n : min
+      }
+      return <KitSlider
+        label={label}
+        minValue={min}
+        maxValue={max}
+        step={step}
+        value={current}
+        onChange={(next) => setBoundValue(component, runtime, Array.isArray(next) ? next[0] : next)}
+        extent={320}
+      />
     }
     case "DateTimeInput": {
       const label = stringValue(resolveCatalogValue(component.label, runtime)) || accessibilityLabel
-      const date = stringValue(boundValue(component, runtime))
+      const date = () => stringValue(boundValue(component, runtime))
       const type = component.enableTime === true && component.enableDate === true ? "datetime-local" : component.enableTime === true ? "time" : "date"
-      return <View style={{ width: "100%", gap: 5, minWidth: 0 }}>
-        <Text style={{ fontSize: 13, color: "#555" }}>{label}</Text>
-        <Input accessibilityLabel={label} value={date} onChange={(e) => setBoundValue(component, runtime, e.value)} style={{ width: "100%", minHeight: 42, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 9, borderWidth: 1, borderColor: "rgba(0,0,0,0.16)", backgroundColor: "#fff" }} placeholder={type === "time" ? "HH:MM" : type === "date" ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:MM"} />
+      const placeholder = type === "time" ? "HH:MM" : type === "date" ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:MM"
+      return <View style={{ width: "100%", gap: 6, minWidth: 0 }}>
+        <FieldLabel>{label}</FieldLabel>
+        <KitInput value={date} onChange={(next) => setBoundValue(component, runtime, next)} placeholder={placeholder} />
       </View>
     }
     case "Tabs": {
       const tabs = Array.isArray(component.tabs) ? component.tabs.filter(isRecord) : []
-      const index = Math.min(Math.max(runtime.tabs()[String(component.id)] ?? 0, 0), Math.max(tabs.length - 1, 0))
-      return <View role="tablist" style={{ width: "100%", gap: 10, minWidth: 0 }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {tabs.map((tab, i) => <Button role="tab" selected={i === index} accessibilityLabel={stringValue(resolveCatalogValue(tab.title, runtime))} onPress={() => runtime.setTab(String(component.id), i)} style={{ minHeight: 38, minWidth: 48, paddingHorizontal: 12, justifyContent: "center", borderRadius: 9, backgroundColor: i === index ? "#E7EDFF" : "#F4F5F6" }}><Text style={{ fontSize: 13, color: i === index ? "#2245B7" : "#444" }}>{stringValue(resolveCatalogValue(tab.title, runtime))}</Text></Button>)}
-        </View>
-        {tabs[index] ? renderChild(String(tabs[index]!.child), runtime.scopePath, runtime.listIndex) : null}
+      const tabTitles = tabs.map((tab) => stringValue(resolveCatalogValue(tab.title, runtime)))
+      const index = () => Math.min(Math.max(runtime.tabs()[String(component.id)] ?? 0, 0), Math.max(tabs.length - 1, 0))
+      return <View style={{ width: "100%", gap: 12, minWidth: 0 }}>
+        <KitTabs
+          tabs={tabTitles}
+          active={index}
+          onChange={(i) => runtime.setTab(String(component.id), i)}
+          size="sm"
+          label={accessibilityLabel}
+        />
+        {() => {
+          const active = tabs[index()]
+          return active ? renderChild(String(active.child), runtime.scopePath, runtime.listIndex) : null
+        }}
       </View>
     }
     case "Modal":
       return <ModalControl id={String(component.id)} runtime={runtime} label={accessibilityLabel} trigger={renderChild(String(component.trigger), runtime.scopePath, runtime.listIndex)} content={renderChild(String(component.content), runtime.scopePath, runtime.listIndex)} />
+    case "SwapCard": {
+      const from = resolveCatalogValue(component.from, runtime) as SwapSide
+      const to = resolveCatalogValue(component.to, runtime) as SwapSide
+      return <SwapCard
+        from={() => from}
+        to={() => to}
+        swappable={component.swappable !== false}
+        size={component.size as WidgetSizeInput | undefined}
+        width={typeof component.width === "number" ? component.width : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    }
+    case "GaugeCard": {
+      const segments = (resolveCatalogValue(component.segments, runtime) as GaugeSegment[]) ?? []
+      const metrics = component.metrics !== undefined ? (resolveCatalogValue(component.metrics, runtime) as GaugeMetric[]) : undefined
+      return <GaugeCard
+        title={stringValue(resolveCatalogValue(component.title, runtime))}
+        valueText={stringValue(resolveCatalogValue(component.valueText, runtime))}
+        unit={component.unit !== undefined ? stringValue(resolveCatalogValue(component.unit, runtime)) : undefined}
+        subtitle={component.subtitle !== undefined ? stringValue(resolveCatalogValue(component.subtitle, runtime)) : undefined}
+        position={Number(resolveCatalogValue(component.position, runtime) ?? 0)}
+        segments={segments}
+        activeSegment={Number(resolveCatalogValue(component.activeSegment, runtime) ?? 0)}
+        metrics={metrics}
+        note={component.note !== undefined ? stringValue(resolveCatalogValue(component.note, runtime)) : undefined}
+        size={component.size as WidgetSizeInput | undefined}
+        width={typeof component.width === "number" ? component.width : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    }
+    case "RingCard": {
+      const slices = (resolveCatalogValue(component.slices, runtime) as RingSlice[]) ?? []
+      return <RingCard
+        title={stringValue(resolveCatalogValue(component.title, runtime))}
+        badgeText={component.badgeText !== undefined ? stringValue(resolveCatalogValue(component.badgeText, runtime)) : undefined}
+        badgeColor={component.badgeColor !== undefined ? stringValue(resolveCatalogValue(component.badgeColor, runtime)) : undefined}
+        centerValue={stringValue(resolveCatalogValue(component.centerValue, runtime))}
+        centerLabel={component.centerLabel !== undefined ? stringValue(resolveCatalogValue(component.centerLabel, runtime)) : undefined}
+        slices={slices}
+        total={component.total !== undefined ? Number(resolveCatalogValue(component.total, runtime)) : undefined}
+        note={component.note !== undefined ? stringValue(resolveCatalogValue(component.note, runtime)) : undefined}
+        size={component.size as WidgetSizeInput | undefined}
+        width={typeof component.width === "number" ? component.width : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    }
+    case "WaveCard": {
+      const points = (resolveCatalogValue(component.points, runtime) as number[]) ?? [0, 1]
+      const metrics = (resolveCatalogValue(component.metrics, runtime) as WaveMetric[]) ?? []
+      const tabs = Array.isArray(component.tabs) ? component.tabs.map((t: unknown) => stringValue(resolveCatalogValue(t, runtime))) : undefined
+      const tabKey = String(component.id)
+      return <WaveCard
+        title={stringValue(resolveCatalogValue(component.title, runtime))}
+        badgeText={component.badgeText !== undefined ? stringValue(resolveCatalogValue(component.badgeText, runtime)) : undefined}
+        tabs={tabs}
+        activeTab={tabs ? () => runtime.tabs()[tabKey] ?? 0 : undefined}
+        onTabChange={tabs ? (i) => runtime.setTab(tabKey, i) : undefined}
+        valueText={stringValue(resolveCatalogValue(component.valueText, runtime))}
+        unit={component.unit !== undefined ? stringValue(resolveCatalogValue(component.unit, runtime)) : undefined}
+        subtitle={component.subtitle !== undefined ? stringValue(resolveCatalogValue(component.subtitle, runtime)) : undefined}
+        points={points}
+        color={stringValue(resolveCatalogValue(component.color, runtime)) || T.accent}
+        refLine={component.refLine !== undefined ? Number(resolveCatalogValue(component.refLine, runtime)) : undefined}
+        highlightIndex={component.highlightIndex !== undefined ? Number(resolveCatalogValue(component.highlightIndex, runtime)) : undefined}
+        metrics={metrics}
+        note={component.note !== undefined ? stringValue(resolveCatalogValue(component.note, runtime)) : undefined}
+        size={component.size as WidgetSizeInput | undefined}
+        width={typeof component.width === "number" ? component.width : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    }
+    case "ScheduleCard": {
+      const groups = (resolveCatalogValue(component.groups, runtime) as ScheduleGroup[]) ?? []
+      return <ScheduleCard
+        title={stringValue(resolveCatalogValue(component.title, runtime))}
+        subtitle={component.subtitle !== undefined ? stringValue(resolveCatalogValue(component.subtitle, runtime)) : undefined}
+        groups={groups}
+        defaultIndex={component.defaultIndex !== undefined ? Number(resolveCatalogValue(component.defaultIndex, runtime)) : undefined}
+        note={component.note !== undefined ? stringValue(resolveCatalogValue(component.note, runtime)) : undefined}
+        size={component.size as WidgetSizeInput | undefined}
+        width={typeof component.width === "number" ? component.width : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    }
+    case "SpotlightCard": {
+      const stats = (resolveCatalogValue(component.stats, runtime) as SpotlightStat[]) ?? []
+      const progress = component.progress !== undefined ? (resolveCatalogValue(component.progress, runtime) as { ratio: number; label: string; value: string }) : undefined
+      return <SpotlightCard
+        title={stringValue(resolveCatalogValue(component.title, runtime))}
+        subtitle={component.subtitle !== undefined ? stringValue(resolveCatalogValue(component.subtitle, runtime)) : undefined}
+        accent={stringValue(resolveCatalogValue(component.accent, runtime)) || T.accent}
+        plateTop={stringValue(resolveCatalogValue(component.plateTop, runtime))}
+        plateMain={stringValue(resolveCatalogValue(component.plateMain, runtime))}
+        badgeText={component.badgeText !== undefined ? stringValue(resolveCatalogValue(component.badgeText, runtime)) : undefined}
+        stats={stats}
+        progress={progress}
+        note={component.note !== undefined ? stringValue(resolveCatalogValue(component.note, runtime)) : undefined}
+        size={component.size as WidgetSizeInput | undefined}
+        width={typeof component.width === "number" ? component.width : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    }
     default:
-      throw new A2UIProtocolError(`未知 Basic Catalog 组件“${String(name)}”`)
+      throw new A2UIProtocolError(`未知 Catalog 组件“${String(name)}”`)
   }
 }
 
@@ -414,19 +607,27 @@ function AudioControl(props: { src: string; label: string }) {
       else { await player.play(); status.set("playing") }
     } catch (e) { status.set("error"); error.set(e instanceof Error ? e.message : "音频加载失败") }
   }
-  return <View accessibilityLabel={props.label} style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 10, backgroundColor: "#F2F4F7" }}>
-    <Button accessibilityLabel={status() === "playing" ? "暂停音频" : "播放音频"} onPress={() => void toggle()} style={{ minWidth: 44, minHeight: 40, paddingHorizontal: 12, justifyContent: "center", alignItems: "center", borderRadius: 9, backgroundColor: "#E4E9F2" }}><Text>{status() === "playing" ? "暂停" : "播放"}</Text></Button>
-    <View style={{ flex: 1, minWidth: 0 }}><Text style={{ fontSize: 13, color: "#343A40", flexShrink: 1 }}>{props.label || "音频"}</Text><If when={!!error()}><Text android={{ accessibilityLiveRegion: "polite" }} style={{ color: "#A33", fontSize: 12 }}>{error()}</Text></If></View>
+  return <View accessibilityLabel={props.label} style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 16, backgroundColor: T.surfaceSecondary }}>
+    <StyledButton label={() => status() === "playing" ? "暂停音频" : "播放音频"} icon={() => status() === "playing" ? "pause" : "play"} iconOnly variant={0} size="md" onPress={() => void toggle()} />
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      <Text style={{ fontSize: 13.5, fontWeight: "600", color: T.foreground, flexShrink: 1 }}>{props.label || "音频"}</Text>
+      <Text style={{ fontSize: 11.5, color: T.muted }}>{status() === "playing" ? "正在播放" : status() === "paused" ? "已暂停" : "点击播放"}</Text>
+      <If when={!!error()}><Text android={{ accessibilityLiveRegion: "polite" }} style={{ color: T.danger, fontSize: 12 }}>{error()}</Text></If>
+    </View>
   </View>
 }
 
 function ModalControl(props: { id: string; runtime: CatalogRuntime; label: string; trigger: JSX.Element; content: JSX.Element }) {
   const open = () => props.runtime.dialogs()[props.id] === true
+  const sec = BUTTON_VARIANTS[1]!
+  const dims = BUTTON_SIZES.md
   return <View style={{ width: "100%" }}>
-    <Button accessibilityLabel={props.label} onPress={() => props.runtime.setDialog(props.id, true)} style={{ minHeight: 40, minWidth: 48, alignSelf: "flex-start", paddingHorizontal: 12, justifyContent: "center", borderRadius: 9, backgroundColor: "#E9EBEF" }}>{props.trigger}</Button>
-    <Dialog open={open()} accessibilityLabel={props.label} animation={A2UI_MODAL_ANIMATION} onOpenChange={(event) => props.runtime.setDialog(props.id, event.open)} style={{ width: "100%", maxWidth: 520, maxHeight: 680, padding: 18, borderRadius: 16, backgroundColor: "#fff", gap: 12 }}>
+    <Button accessibilityLabel={props.label} onPress={() => props.runtime.setDialog(props.id, true)} style={{ height: dims.height, minWidth: 48, alignSelf: "flex-start", paddingHorizontal: dims.px, justifyContent: "center", alignItems: "center", borderRadius: 999, backgroundColor: sec.bg, ...MOTION_FEEDBACK }} hoverStyle={{ backgroundColor: sec.hover }} activeStyle={{ backgroundColor: sec.pressed, transform: [{ scale: dims.scale }] }}>{props.trigger}</Button>
+    <Dialog open={open()} accessibilityLabel={props.label} animation={A2UI_MODAL_ANIMATION} onOpenChange={(event) => props.runtime.setDialog(props.id, event.open)} style={{ width: "100%", maxWidth: 520, maxHeight: 680, padding: 20, borderRadius: 24, backgroundColor: T.surface, boxShadow: WIDGET_CARD_SHADOW, gap: 14 }}>
       {props.content}
-      <Button accessibilityLabel="关闭对话框" onPress={() => props.runtime.setDialog(props.id, false)} style={{ minHeight: 38, minWidth: 48, alignSelf: "flex-end", paddingHorizontal: 12, justifyContent: "center", borderRadius: 9, backgroundColor: "#E9EBEF" }}><Text>关闭</Text></Button>
+      <View style={{ alignSelf: "flex-end" }}>
+        <StyledButton label="关闭" variant={1} size="sm" onPress={() => props.runtime.setDialog(props.id, false)} />
+      </View>
     </Dialog>
   </View>
 }
@@ -484,6 +685,55 @@ function imageHeight(variant: unknown): number {
     case "header": return 180
     default: return 180
   }
+}
+function mapA2UIIcon(name: string): IconsName | undefined {
+  const map: Record<string, IconsName> = {
+    accountCircle: "circle-user",
+    add: "plus",
+    arrowBack: "arrow-left",
+    arrowForward: "arrow-right",
+    calendarToday: "calendar",
+    check: "check",
+    close: "x",
+    delete: "trash",
+    download: "download",
+    edit: "pencil",
+    event: "calendar-days",
+    error: "circle-x",
+    fastForward: "fast-forward",
+    favorite: "heart",
+    folder: "folder",
+    help: "circle-question-mark",
+    home: "house",
+    info: "info",
+    locationOn: "map-pin",
+    lock: "lock",
+    lockOpen: "lock-open",
+    mail: "mail",
+    menu: "menu",
+    moreVert: "ellipsis-vertical",
+    moreHoriz: "ellipsis",
+    notifications: "bell",
+    notificationsOff: "bell-off",
+    pause: "pause",
+    payment: "circle-dollar-sign",
+    person: "circle-user",
+    play: "play",
+    search: "search",
+    send: "send",
+    settings: "settings",
+    skipNext: "skip-forward",
+    star: "star",
+    stop: "square",
+    visibility: "eye",
+    visibilityOff: "eye-off",
+    volumeDown: "volume-2",
+    volumeMute: "volume-x",
+    volumeOff: "volume-x",
+    volumeUp: "volume-2",
+    warning: "triangle-alert",
+  }
+  return map[name]
 }
 function iconGlyph(name: string): string {
   const map: Record<string, string> = {

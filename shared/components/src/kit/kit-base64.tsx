@@ -1,17 +1,11 @@
-// Base64Card —— 编码转换卡：文本 ⇄ Base64。
+// Base64Card —— 编码转换卡：文本 ⇄ Base64，由 SwapCard 双向换算原型派生。
 //
 // 数据由调用方给（任务结果里的 ```base64 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 原文与方向（encode / decode）来自用户原话；**编码结果不进围栏**——本组件在渲染
-// 时用内置编码器算出，模型不写「编码后是 xxx」。
-//
-// 解码失败（非法 Base64 字符 / 长度不是 4 的倍数 / 解出不是合法 UTF-8）**不抛错**
-// 也不显示半截结果：解析层用同一个 `decodeBase64` 先校验，失败整卡拒绝（同 Cron /
-// 正则卡的先例——宁缺毋滥）。
+// 时用内置编码器算出，点击中央圆钮可双向对照。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
-import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { SwapCard } from "./kit-swap";
+import type { WidgetSizeInput } from "./kit-widget";
 
 export interface Base64CardProps {
 	/** 标题（「这段内容的 Base64」）。 */
@@ -81,7 +75,6 @@ function utf8Decode(bytes: number[]): string | null {
 			if ((cont & 0xc0) !== 0x80) return null;
 			cp = (cp << 6) | (cont & 0x3f);
 		}
-		// 过长编码 / 代理区 / 超范围一律拒绝。
 		if (size === 2 && cp < 0x80) return null;
 		if (size === 3 && cp < 0x800) return null;
 		if (size === 4 && cp < 0x10000) return null;
@@ -108,10 +101,7 @@ export function encodeBase64(text: string): string {
 	return out;
 }
 
-/**
- * Base64 → 文本。非法输入返回 null（解析层据此整卡拒绝）。
- * 允许空白与 `=` 补位；解码结果必须是合法 UTF-8。
- */
+/** Base64 → 文本。非法输入返回 null（解析层据此整卡拒绝）。 */
 export function decodeBase64(text: string): string | null {
 	const clean = text.replace(/[\s]/g, "");
 	if (clean.length === 0) return "";
@@ -127,7 +117,7 @@ export function decodeBase64(text: string): string | null {
 				values.push(0);
 				continue;
 			}
-			if (padding > 0) return null; // `=` 之后还有有效字符
+			if (padding > 0) return null;
 			const idx = B64.indexOf(ch);
 			if (idx < 0) return null;
 			values.push(idx);
@@ -149,78 +139,36 @@ export interface Base64Result {
 	bytes: number;
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
-
 export function Base64Card(props: Base64CardProps) {
 	const decode = props.mode === "decode";
 	const value = decode ? (decodeBase64(props.text) ?? "") : encodeBase64(props.text);
-	const bytes = utf8Bytes(value).length;
+	const inBytes = utf8Bytes(props.text).length;
+	const outBytes = utf8Bytes(value).length;
+
 	return (
-		<View
+		<SwapCard
 			testID={props.testID ?? "base64-card"}
-			role="group"
+			size={props.size}
+			width={props.width}
 			accessibilityLabel={`Base64 ${decode ? "解码" : "编码"}，结果由界面本机算出`}
-			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
-		>
-			{/* 头：标题 + 方向 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="binary" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "Base64"}
-					</Text>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{decode ? "解码为原文" : "原文编码为 Base64"}
-					</Text>
-				</View>
-				<View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: T.accentSoft, flexShrink: 0 }}>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, fontWeight: "600", color: T.accentSoftFg }}>
-						{`${bytes} 字节`}
-					</Text>
-				</View>
-			</View>
-
-			{/* 结果区 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View style={{ borderRadius: 14, padding: 12, backgroundColor: T.surfaceSecondary }}>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, marginBottom: 6 }}>
-						{decode ? "解出的原文" : "Base64 结果"}
-					</Text>
-					<Text style={{ fontSize: 12.5, lineHeight: 19, color: T.foreground, numberOfLines: 12 }}>
-						{value}
-					</Text>
-				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="binary" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
-			</If>
-		</View>
+			from={() => ({
+				label: props.title ? `${props.title} · ${decode ? "Base64" : "原文"}` : decode ? "Base64 输入" : "原文",
+				value: props.text || "（空）",
+				subtitle: `${inBytes} 字节 · UTF-8`,
+				mono: true,
+				badge: decode
+					? { code: "B64", symbol: "64", bg: "#6366F1" }
+					: { code: "TXT", symbol: "Aa", bg: "#18181B" },
+			})}
+			to={() => ({
+				label: decode ? "解出原文" : "Base64 结果",
+				value: value || "（空）",
+				subtitle: props.note ?? `${outBytes} 字节 · 本机离线转换`,
+				mono: true,
+				badge: decode
+					? { code: "TXT", symbol: "Aa", bg: "#18181B" }
+					: { code: "B64", symbol: "64", bg: "#6366F1" },
+			})}
+		/>
 	);
 }

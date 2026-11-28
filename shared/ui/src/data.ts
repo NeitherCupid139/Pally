@@ -1521,29 +1521,6 @@ export interface MermaidCardView {
 	code: string
 }
 
-/** 合并卡：同一个意思的多种读数共用一个卡片类型（旧围栏名保留为别名）。
- *  解析层把 `compare` / `decision` / `scorecard` 都落到 `rank`，卡面按 variant 选读数。 */
-export type RankCardView =
-  | { variant: "compare"; data: CompareCardView }
-  | { variant: "decision"; data: DecisionCardView }
-  | { variant: "scorecard"; data: ScorecardCardView }
-
-/** 合并卡：借钱怎么还（`loan` 房贷 / `installment` 分期年化）。 */
-export type DebtCardView =
-  | { variant: "loan"; data: LoanCardView }
-  | { variant: "installment"; data: InstallmentCardView }
-
-/** 合并卡：饭钱怎么分（`split` 分账 / `tip` 小费分摊）。 */
-export type BillCardView =
-  | { variant: "split"; data: SplitCardView }
-  | { variant: "tip"; data: TipCardView }
-
-/** 合并卡：日期类读数（`countdown` / `datediff` / `weeknum`）。 */
-export type DateCardView =
-  | { variant: "countdown"; data: CountdownCardView }
-  | { variant: "datediff"; data: DatediffCardView }
-  | { variant: "weeknum"; data: WeeknumCardView }
-
 /** 合并卡：一个值 → 多种表示（`convert` / `base64` / `radix` / `numcn` / `epoch`）。 */
 export type RepCardView =
   | { variant: "convert"; data: ConvertCardView }
@@ -1552,20 +1529,9 @@ export type RepCardView =
   | { variant: "numcn"; data: NumcnCardView }
   | { variant: "epoch"; data: EpochCardView }
 
-/** 合并卡：工资口径（`salary` 税后 / `hourly` 时薪 / `overtime` 加班费）。 */
-export type PayCardView =
-  | { variant: "salary"; data: SalaryCardView }
-  | { variant: "hourly"; data: HourlyCardView }
-  | { variant: "overtime"; data: OvertimeCardView }
-
-/** 合并卡：面积 → 买多少材料（`paint` 涂料 / `tile` 瓷砖）。 */
-export type MaterialCardView =
-  | { variant: "paint"; data: PaintCardView }
-  | { variant: "tile"; data: TileCardView }
-
-/** 合并卡的源围栏名：`type + variant` 还原模型当初写的围栏名（`debt`+`loan` →
- * `loan`）；非合并卡返回 undefined。快捷追问与索引搜索靠它保持旧围栏名可用——
- * 合并后 `card.type` 已是 `debt` 这类统称，按它查就是查不到。 */
+/** 合并卡的源围栏名：`type + variant` 还原模型当初写的围栏名（`rep`+`convert` →
+ * `convert`）；非合并卡返回 undefined。快捷追问与索引搜索靠它保持旧围栏名可用——
+ * 合并后 `card.type` 已是 `rep` 这类统称，按它查就是查不到。 */
 export function mergedCardFence(card: CardView): string | undefined {
   return "variant" in card.data ? card.data.variant : undefined
 }
@@ -1574,7 +1540,6 @@ export function mergedCardFence(card: CardView): string | undefined {
 export type CardView =
   | { type: "map"; data: MapCardView }
   | { type: "stock"; data: StockCardView }
-  | { type: "event"; data: EventCardView }
   | { type: "calendar"; data: CalendarCardView }
   | { type: "boarding"; data: BoardingCardView }
   | { type: "receipt"; data: ReceiptCardView }
@@ -1582,31 +1547,23 @@ export type CardView =
   | { type: "heart"; data: HeartCardView }
   | { type: "focus"; data: FocusCardView }
   | { type: "parcel"; data: ParcelCardView }
-  | { type: "cart"; data: CartCardView }
   | { type: "todo"; data: TodoCardView }
-  | { type: "countdown"; data: CountdownCardView }
   | { type: "translate"; data: TranslateCardView }
   | { type: "recipe"; data: RecipeCardView }
   | { type: "music"; data: MusicCardView }
   | { type: "fx"; data: FxCardView }
   | { type: "word"; data: WordCardView }
   | { type: "compare"; data: CompareCardView }
-  | { type: "trip"; data: TripCardView }
   | { type: "palette"; data: PaletteCardView }
   | { type: "timeline"; data: TimelineCardView }
   | { type: "habit"; data: HabitCardView }
-  | { type: "snippet"; data: SnippetCardView }
   | { type: "split"; data: SplitCardView }
   | { type: "chart"; data: ChartCardView }
-  | { type: "expense"; data: ExpenseCardView }
   | { type: "goal"; data: GoalCardView }
-  | { type: "convert"; data: ConvertCardView }
   | { type: "links"; data: LinksCardView }
   | { type: "loan"; data: LoanCardView }
   | { type: "bmi"; data: BmiCardView }
   | { type: "shortcut"; data: ShortcutCardView }
-  | { type: "gitdiff"; data: GitDiffCardView }
-  | { type: "decision"; data: DecisionCardView }
   | { type: "worldclock"; data: WorldClockCardView }
   | { type: "password"; data: PasswordCardView }
   | { type: "cron"; data: CronCardView }
@@ -1616,7 +1573,6 @@ export type CardView =
   | { type: "pick"; data: PickCardView }
   | { type: "quiz"; data: QuizCardView }
   | { type: "workout"; data: WorkoutCardView }
-  | { type: "scorecard"; data: ScorecardCardView }
   | { type: "qrcode"; data: QrcodeCardView }
   | { type: "savings"; data: SavingsCardView }
   | { type: "regex"; data: RegexCardView }
@@ -1625,59 +1581,22 @@ export type CardView =
   | { type: "sun"; data: SunCardView }
   | { type: "tdee"; data: TdeeCardView }
   | { type: "element"; data: ElementCardView }
-  | { type: "epoch"; data: EpochCardView }
   | { type: "aqi"; data: AqiCardView }
-  | { type: "base64"; data: Base64CardView }
   | { type: "unitprice"; data: UnitpriceCardView }
   | { type: "burn"; data: BurnCardView }
   | { type: "pace"; data: PaceCardView }
   | { type: "datediff"; data: DatediffCardView }
-  | { type: "fuel"; data: FuelCardView }
-  | { type: "percent"; data: PercentCardView }
-  | { type: "radix"; data: RadixCardView }
-  | { type: "caffeine"; data: CaffeineCardView }
   | { type: "age"; data: AgeCardView }
   | { type: "salary"; data: SalaryCardView }
   | { type: "water"; data: WaterCardView }
-  | { type: "download"; data: DownloadCardView }
   | { type: "grade"; data: GradeCardView }
-  | { type: "ratio"; data: RatioCardView }
   | { type: "calc"; data: CalcCardView }
   | { type: "discount"; data: DiscountCardView }
-  | { type: "playback"; data: PlaybackCardView }
-  | { type: "eta"; data: EtaCardView }
-  | { type: "distance"; data: DistanceCardView }
-  | { type: "numcn"; data: NumcnCardView }
-  | { type: "installment"; data: InstallmentCardView }
   | { type: "pregnancy"; data: PregnancyCardView }
   | { type: "idcard"; data: IdcardCardView }
-  | { type: "weeknum"; data: WeeknumCardView }
-  | { type: "tip"; data: TipCardView }
-  | { type: "vat"; data: VatCardView }
-  | { type: "target"; data: TargetCardView }
-  | { type: "steps"; data: StepsCardView }
-  | { type: "inflate"; data: InflateCardView }
-  | { type: "hourly"; data: HourlyCardView }
-  | { type: "overtime"; data: OvertimeCardView }
-  | { type: "paint"; data: PaintCardView }
-  | { type: "deficit"; data: DeficitCardView }
-  | { type: "power"; data: PowerCardView }
-  | { type: "parking"; data: ParkingCardView }
-  | { type: "tile"; data: TileCardView }
-  | { type: "bodyfat"; data: BodyFatCardView }
   | { type: "subscription"; data: SubscriptionCardView }
-  | { type: "contrast"; data: ContrastCardView }
-  | { type: "onerepmax"; data: OneRepMaxCardView }
-  | { type: "macros"; data: MacrosCardView }
   | { type: "subnet"; data: SubnetCardView }
-  | { type: "roi"; data: RoiCardView }
-  | { type: "rank"; data: RankCardView }
-  | { type: "debt"; data: DebtCardView }
-  | { type: "bill"; data: BillCardView }
-  | { type: "date"; data: DateCardView }
   | { type: "rep"; data: RepCardView }
-  | { type: "pay"; data: PayCardView }
-  | { type: "material"; data: MaterialCardView }
   | { type: "doc"; data: DocCardView }
   | { type: "mermaid"; data: MermaidCardView }
 

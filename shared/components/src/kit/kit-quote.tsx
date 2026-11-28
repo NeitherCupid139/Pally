@@ -3,10 +3,14 @@
 // 数据由调用方给（任务结果里的 ```quote 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 纯生成型内容（同翻译先例）——文本就是模型的回答，没有取数、没有派生。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, colorScheme } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export interface QuoteCardProps {
 	/** 引文（1–200 字）。 */
@@ -25,62 +29,125 @@ export interface QuoteCardProps {
 	testID?: string;
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
+const SLATE_ACCENT = "#6366F1";
 
 export function QuoteCard(props: QuoteCardProps) {
+	const medium = isMediumWidget(props.size);
+	const hasAside = !!(props.translated || props.note);
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.16 : 0.08);
+	const accentFg = () => (colorScheme() === "dark" ? "#A5B4FC" : "#4F46E5");
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.source ?? "语录"}
+			</Text>
+			<View
+				style={{
+					width: 24,
+					height: 24,
+					borderRadius: 12,
+					backgroundColor: widgetAlpha(SLATE_ACCENT, tintAlpha()),
+					alignItems: "center",
+					justifyContent: "center",
+					flexShrink: 0,
+				}}
+			>
+				<Text style={{ fontSize: 16, lineHeight: 20, fontWeight: "700", color: accentFg(), marginTop: 4 }}>
+					“
+				</Text>
+			</View>
+		</View>
+	);
+
+	const attribution = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<View style={{ width: 24, height: 2, borderRadius: 1, backgroundColor: SLATE_ACCENT }} />
+			<Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, textAlign: "right", numberOfLines: 1 }}>
+				{props.author ? `—— ${props.author}` : (props.source ?? "")}
+			</Text>
+		</View>
+	);
+
 	return (
 		<View
 			testID={props.testID ?? "quote-card"}
 			role="group"
 			accessibilityLabel={`语录${props.author ? ` ${props.author}` : ""}：${props.text}`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 24 : 18,
+				flexDirection: medium && hasAside ? "row" : "column",
+				gap: medium && hasAside ? 22 : 0,
 			}}
 		>
-			{/* 头：引号标 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 2 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="quote" size={18} color={T.accentSoftFg} />
-				</View>
-				<Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: "600", color: T.accentSoftFg, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-					{props.source ?? "语录"}
-				</Text>
-			</View>
+			<If
+				when={medium && hasAside}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
 
-			{/* 引文：大字 + 落款 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 8, gap: 8 }}>
-				<Text style={{ fontSize: 16, lineHeight: 26, fontWeight: "600", color: T.foreground }}>
-					{`「${props.text}」`}
-				</Text>
-				<If when={!!props.translated}>
-					<Text style={{ fontSize: 12.5, lineHeight: 19, color: T.muted }}>{props.translated}</Text>
-				</If>
-				<If when={!!props.author}>
-					<Text style={{ fontSize: 12, lineHeight: 17, fontWeight: "600", color: T.accentSoftFg, alignSelf: "flex-end" }}>
-						{`—— ${props.author}`}
-					</Text>
-				</If>
-			</View>
+						<View style={{ flex: 1, justifyContent: "center", gap: 8, paddingVertical: 8 }}>
+							<Text
+								style={{
+									fontSize: medium ? 21 : 17,
+									lineHeight: medium ? 32 : 26,
+									fontWeight: "500",
+									color: T.foreground,
+									numberOfLines: medium ? 5 : 5,
+								}}
+							>
+								{`「${props.text}」`}
+							</Text>
+							<If when={!!props.translated}>
+								<Text style={{ fontSize: 12, lineHeight: 18, color: T.muted, numberOfLines: 2 }}>
+									{props.translated}
+								</Text>
+							</If>
+						</View>
 
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="quote" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{props.note}
+						<View style={{ gap: 8 }}>
+							<View style={{ height: 1, backgroundColor: T.surfaceSeparator }} />
+							{attribution}
+						</View>
+					</View>
+				}
+			>
+				{/* Medium 左栏（含译文/备注时）：大字引文 + 落款 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+					{topBar}
+					<View style={{ flex: 1, justifyContent: "center", paddingVertical: 8 }}>
+						<Text style={{ fontSize: 20, lineHeight: 30, fontWeight: "500", color: T.foreground, numberOfLines: 5 }}>
+							{`「${props.text}」`}
 						</Text>
 					</View>
+					{attribution}
+				</View>
+
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：译文 / 背景注记 */}
+				<View style={{ width: 212, flexShrink: 0, justifyContent: "center", gap: 10 }}>
+					<If when={!!props.translated}>
+						<View style={{ borderRadius: 12, padding: 12, backgroundColor: T.hoverTint, gap: 4 }}>
+							<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: T.muted }}>
+								译文 / 释义
+							</Text>
+							<Text style={{ fontSize: 12.5, lineHeight: 19, color: T.foreground, numberOfLines: 5 }}>
+								{props.translated}
+							</Text>
+						</View>
+					</If>
+					<If when={!!props.note}>
+						<View style={{ borderRadius: 12, padding: 12, backgroundColor: T.hoverTint, gap: 4 }}>
+							<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: T.muted }}>
+								出处背景
+							</Text>
+							<Text style={{ fontSize: 12, lineHeight: 18, color: T.muted, numberOfLines: 4 }}>
+								{props.note}
+							</Text>
+						</View>
+					</If>
 				</View>
 			</If>
 		</View>

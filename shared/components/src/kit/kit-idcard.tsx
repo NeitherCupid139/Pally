@@ -9,10 +9,15 @@
 // 省份取前两位（内置 34 省码）；地址码日期段是 8 位出生日期（YYYYMMDD），
 // 顺序码第 17 位奇数男 / 偶数女；15 位旧证不支持（缺校验位也无法推出生年）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, colorScheme } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 /** 省级行政区代码（GB/T 2260 前两位）。 */
 export const IDCARD_PROVINCES: Record<string, string> = {
@@ -70,16 +75,8 @@ export function idCardReport(id: string): IdCardReport | null {
 	return { masked, checkOk, expectedCheck, birth, gender, province };
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+const OK_GREEN = "#16A34A";
+const ERR_RED = "#EC4A4A";
 
 export function IdCardCard(props: {
 	note?: string;
@@ -90,99 +87,167 @@ export function IdCardCard(props: {
 	id: string;
 	title?: string;
 }) {
+	const medium = isMediumWidget(props.size);
 	const r = idCardReport(props.id);
+	const ok = r?.checkOk ?? false;
+	const statusHex = ok ? OK_GREEN : ERR_RED;
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.1);
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.title ?? "身份证解析"}
+			</Text>
+			<If when={!!r}>
+				<View
+					style={{
+						paddingHorizontal: 8,
+						paddingVertical: 3,
+						borderRadius: 999,
+						backgroundColor: widgetAlpha(statusHex, tintAlpha()),
+						flexShrink: 0,
+					}}
+				>
+					<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: statusHex }}>
+						{ok ? "校验通过" : "校验不符"}
+					</Text>
+				</View>
+			</If>
+		</View>
+	);
+
+	const maskedBadge = (
+		<View
+			style={{
+				borderRadius: 12,
+				paddingVertical: medium ? 12 : 10,
+				paddingLeft: 10,
+				paddingRight: 12,
+				backgroundColor: T.hoverTint,
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 10,
+			}}
+		>
+			<View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: statusHex }} />
+			<View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+				<Text style={{ fontSize: 10.5, lineHeight: 14, color: T.muted }}>
+					脱敏号码 · 完整号不出卡
+				</Text>
+				<Text
+					style={{
+						...WIDGET_NUM,
+						fontSize: medium ? 15 : 14,
+						lineHeight: 20,
+						fontWeight: "600",
+						letterSpacing: 0.4,
+						color: T.foreground,
+						numberOfLines: 1,
+					}}
+					adjustsFontSizeToFit
+				>
+					{r?.masked ?? props.id}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const fields: [string, string, boolean][] = [
+		["出生日期", r?.birth ?? "—", false],
+		["性别", r?.gender ?? "—", false],
+		["省份", r?.province ?? "未知码", false],
+		["校验位", r ? (r.checkOk ? "正确" : `应为 ${r.expectedCheck}`) : "—", !ok && !!r],
+	];
+
 	return (
 		<View
 			testID={props.testID ?? "idcard-card"}
 			role="group"
 			accessibilityLabel={`身份证解析，校验位${r?.checkOk ? "正确" : `不对，应为 ${r?.expectedCheck}`}，出生 ${r?.birth ?? "—"}，${r?.gender ?? ""}`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			{/* 头：标题 + 打码号码 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="id-card" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "身份证解析"}
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{maskedBadge}
+
+						{/* 2×2 解析字段网格 */}
+						<View style={{ gap: 6 }}>
+							{[0, 2].map((start) => (
+								<View style={{ flexDirection: "row", gap: 6 }}>
+									{fields.slice(start, start + 2).map(([cap, val, warn]) => (
+										<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: T.hoverTint, gap: 2 }}>
+											<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>{cap}</Text>
+											<Text
+												style={{
+													...WIDGET_NUM,
+													fontSize: 14.5,
+													lineHeight: 19,
+													fontWeight: "600",
+													color: warn ? ERR_RED : T.foreground,
+													numberOfLines: 1,
+												}}
+											>
+												{val}
+											</Text>
+										</View>
+									))}
+								</View>
+							))}
+						</View>
+
+						<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
+							{props.note ?? "GB 11643-1999 MOD 11-2 本地离线校验"}
+						</Text>
+					</View>
+				}
+			>
+				{/* Medium 左栏：标题 + 脱敏号码卡 + 隐私说明 */}
+				<View style={{ width: 236, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					{maskedBadge}
+					<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
+						{props.note ?? "按 GB 11643-1999 校验位与省码表离线解析，完整号码不出卡"}
 					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{r?.masked ?? props.id}
-					</Text>
 				</View>
-				<If when={!!r}>
-					<View
-						style={{
-							paddingHorizontal: 9,
-							paddingVertical: 4,
-							borderRadius: 999,
-							backgroundColor: r?.checkOk ? T.successSoft : T.dangerSoft,
-							flexShrink: 0,
-						}}
-					>
-						<Text
+
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：四项解析明细 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "center", gap: 8 }}>
+					{fields.map(([cap, val, warn]) => (
+						<View
 							style={{
-								fontSize: 11,
-								lineHeight: 15,
-								fontWeight: "600",
-								color: r?.checkOk ? T.successSoftFg : T.dangerSoftFg,
+								flexDirection: "row",
+								alignItems: "center",
+								justifyContent: "space-between",
+								paddingVertical: 10,
+								paddingHorizontal: 14,
+								borderRadius: 12,
+								backgroundColor: warn ? widgetAlpha(ERR_RED, tintAlpha()) : T.hoverTint,
 							}}
 						>
-							{r?.checkOk ? "校验通过" : "校验不符"}
-						</Text>
-					</View>
-				</If>
-			</View>
-
-			{/* 明细：出生 / 性别 / 省份 / 校验位 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>出生日期</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.birth ?? "—"}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>性别</Text>
-						<Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.gender ?? "—"}
-						</Text>
-					</View>
-				</View>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>省份</Text>
-						<Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.province ?? "未知码"}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>校验位</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: r?.checkOk ? T.foreground : T.dangerSoftFg }}>
-							{r ? (r.checkOk ? "正确" : `应为 ${r.expectedCheck}`) : "—"}
-						</Text>
-					</View>
-				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="shield-check" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
-						</Text>
-					</View>
+							<Text style={{ fontSize: 12.5, lineHeight: 17, color: T.muted }}>{cap}</Text>
+							<Text
+								style={{
+									...WIDGET_NUM,
+									fontSize: 15,
+									lineHeight: 20,
+									fontWeight: "600",
+									color: warn ? ERR_RED : T.foreground,
+								}}
+							>
+								{val}
+							</Text>
+						</View>
+					))}
 				</View>
 			</If>
 		</View>

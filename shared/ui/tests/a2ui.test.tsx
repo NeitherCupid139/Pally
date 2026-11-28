@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test"
 import {
   A2UI_BASIC_CATALOG_ID,
+  A2UI_PALLY_CATALOG_ID,
   validateA2UIEnvelope,
   validateChatStreamFrame,
   validateChatStreamReceipt,
@@ -33,8 +34,28 @@ function throws(fn: () => unknown): boolean {
 }
 
 
-test("v1.0 envelope 校验通过 Basic Catalog 并拒绝未知 component/function/catalog", () => {
+test("v1.0 envelope 校验通过 Basic Catalog 与 Pally Card Catalog 并拒绝未知 component/function/catalog", () => {
   expect(validateA2UIEnvelope(createSurface("schema-good"))).toBeTruthy()
+  expect(validateA2UIEnvelope({
+    version: "1.0",
+    createSurface: {
+      surfaceId: "pally-card-good",
+      catalogId: A2UI_PALLY_CATALOG_ID,
+      components: [{
+        id: "root",
+        component: "GaugeCard",
+        title: "性能评分",
+        valueText: { "@path": "/score" },
+        position: 0.9,
+        activeSegment: 1,
+        segments: [
+          { weight: 50, color: "#F59E0B", label: "一般" },
+          { weight: 50, color: "#10B981", label: "优秀" },
+        ],
+      }],
+      dataModel: { score: "92" },
+    },
+  })).toBeTruthy()
   expect(throws(() => validateA2UIEnvelope({ version: "1.0", createSurface: { surfaceId: "bad-component", components: [{ id: "root", component: "ArbitraryHTML", html: "<script>" }] } }))).toBe(true)
   expect(throws(() => validateA2UIEnvelope({ version: "1.0", createSurface: { surfaceId: "bad-function", components: [{ id: "root", component: "Text", text: { "@call": "eval", args: { code: "alert(1)" } } }] } }))).toBe(true)
   expect(throws(() => validateA2UIEnvelope({ version: "1.0", createSurface: { surfaceId: "bad-catalog", catalogId: "https://untrusted.example/catalog.json" } }))).toBe(true)

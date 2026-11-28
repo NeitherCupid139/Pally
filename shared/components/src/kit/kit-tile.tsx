@@ -8,10 +8,15 @@
 // 向上取整；箱数 = 片数 ÷ 每箱片数，向上取整。规格缺省 60×60 cm，
 // 损耗缺省 8%（切砖 / 边角 / 备用的通行值，异形铺法建议 10–15%）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, colorScheme } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export interface TileCardProps {
 	/** 标题（「客厅铺砖」）。 */
@@ -87,100 +92,183 @@ export function tileReport(
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+const CLAY = "#D97706";
 
 export function TileCard(props: TileCardProps) {
+	const medium = isMediumWidget(props.size);
 	const r = tileReport(props.areaM2, props.tileLengthCm, props.tileWidthCm, props.wastePct, props.perBox);
 	const l = props.tileLengthCm ?? 60;
 	const w = props.tileWidthCm ?? 60;
 	const waste = props.wastePct ?? 8;
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.16 : 0.09);
+	const clayFg = () => (colorScheme() === "dark" ? "#FBBF24" : "#B45309");
+	const hasBoxes = r?.boxes !== null && r?.boxes !== undefined;
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.title ?? "瓷砖用量"}
+			</Text>
+			<View
+				style={{
+					paddingHorizontal: 8,
+					paddingVertical: 3,
+					borderRadius: 999,
+					backgroundColor: widgetAlpha(CLAY, tintAlpha()),
+					flexShrink: 0,
+				}}
+			>
+				<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: clayFg() }}>
+					{`${l}×${w} cm`}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const heroBlock = (
+		<View style={{ gap: 2 }}>
+			<Text style={{ fontSize: 11.5, lineHeight: 15, color: T.muted }}>建议采购（含损耗）</Text>
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 5 }}>
+				<Text
+					style={{
+						...WIDGET_NUM,
+						fontSize: medium ? 48 : 44,
+						lineHeight: medium ? 54 : 50,
+						fontWeight: "600",
+						letterSpacing: -1.8,
+						color: T.foreground,
+					}}
+				>
+					{r ? r.pieces : "—"}
+				</Text>
+				<Text style={{ fontSize: 15, lineHeight: 20, color: T.muted }}>片</Text>
+			</View>
+			<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 1 }}>
+				{r ? `折合 ${areaText(r.coverageM2)} m² · 损耗 ${waste}%` : "面积或规格超出范围"}
+			</Text>
+		</View>
+	);
+
 	return (
 		<View
 			testID={props.testID ?? "tile-card"}
 			role="group"
 			accessibilityLabel={`${props.areaM2} 平方米铺 ${l} × ${w} 厘米的砖，损耗 ${waste}%，约需 ${r ? r.pieces : "—"} 片${r?.boxes ? `、${r.boxes} 箱` : ""}`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			{/* 头：标题 + 规格 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="grid-2x2" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "瓷砖用量"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.areaM2} m² · ${l} × ${w} 厘米 · 损耗 ${waste}%`}
-					</Text>
-				</View>
-			</View>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{heroBlock}
 
-			{/* 主行：片数 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>大约需要</Text>
-					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-						<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-							{r ? r.pieces : "—"}
-						</Text>
-						<Text style={{ fontSize: 15, lineHeight: 20, color: T.accentSoftFg }}>片</Text>
-					</View>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>
-						{r ? `折合 ${areaText(r.coverageM2)} m² · 含损耗与凑整 ${areaText(r.wasteM2)} m²` : "面积或规格超出范围"}
-					</Text>
-				</View>
-			</View>
+						{/* 面积 / 箱数双列浅灰槽 */}
+						<View style={{ flexDirection: "row", gap: 8 }}>
+							<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: T.hoverTint, gap: 2 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>铺贴面积</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground }}>
+									{`${areaText(props.areaM2)} m²`}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 10.5, lineHeight: 14, color: T.muted }}>
+									{r ? `+${areaText(r.wasteM2)} m² 损耗` : "—"}
+								</Text>
+							</View>
+							<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: T.hoverTint, gap: 2 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>
+									{hasBoxes ? "需要箱数" : "单片面积"}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground }}>
+									{hasBoxes ? `${r!.boxes} 箱` : `${r ? areaText(r.tileAreaM2) : "—"} m²`}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 10.5, lineHeight: 14, color: T.muted }}>
+									{props.perBox !== undefined ? `每箱 ${props.perBox} 片` : `${l} × ${w} cm`}
+								</Text>
+							</View>
+						</View>
 
-			{/* 明细：箱数 / 单片面积 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>每箱片数</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{props.perBox !== undefined ? `${props.perBox} 片` : "未给"}
+						<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
+							{props.note ?? `含 ${waste}% 切砖与边角损耗，片数向上取整`}
 						</Text>
 					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>需要箱数</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.boxes !== null && r?.boxes !== undefined ? `${r.boxes} 箱` : `单片 ${r ? areaText(r.tileAreaM2) : "—"} m²`}
-						</Text>
-					</View>
+				}
+			>
+				{/* Medium 左栏：标题 + 片数大数字 + 口径 */}
+				<View style={{ width: 232, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					{heroBlock}
+					<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
+						{props.note ?? "常规直铺建议 8% 损耗，异形/斜铺建议 10–15%"}
+					</Text>
 				</View>
-			</View>
 
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="grid-2x2" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
-						</Text>
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：包装/面积摘要 + 三列规格 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+					<View style={{ gap: 8 }}>
+						<View
+							style={{
+								flexDirection: "row",
+								alignItems: "center",
+								gap: 12,
+								paddingVertical: 12,
+								paddingLeft: 10,
+								paddingRight: 14,
+								borderRadius: 12,
+								backgroundColor: widgetAlpha(CLAY, tintAlpha()),
+							}}
+						>
+							<View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: CLAY }} />
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<Text style={{ fontSize: 13.5, lineHeight: 18, fontWeight: "600", color: T.foreground }}>
+									{hasBoxes ? "整箱采购" : "折合总面积"}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 15, color: T.muted }}>
+									{hasBoxes
+										? `每箱 ${props.perBox} 片 · 向上取整`
+										: `净面积 ${areaText(props.areaM2)} m² + 损耗凑整 ${r ? areaText(r.wasteM2) : "—"} m²`}
+								</Text>
+							</View>
+							<Text style={{ ...WIDGET_NUM, fontSize: 18, lineHeight: 22, fontWeight: "600", color: clayFg() }}>
+								{hasBoxes ? `${r!.boxes} 箱` : `${r ? areaText(r.coverageM2) : "—"} m²`}
+							</Text>
+						</View>
+
+						<View style={{ flexDirection: "row", gap: 8 }}>
+							<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: T.hoverTint }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>单片面积</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground, marginTop: 2 }}>
+									{`${r ? areaText(r.tileAreaM2) : "—"} m²`}
+								</Text>
+							</View>
+							<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: T.hoverTint }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>损耗与凑整</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground, marginTop: 2 }}>
+									{r ? `+${areaText(r.wasteM2)} m²` : "—"}
+								</Text>
+							</View>
+						</View>
+					</View>
+
+					<View style={{ flexDirection: "row", gap: 12 }}>
+						{[
+							["铺贴面积", `${areaText(props.areaM2)} m²`],
+							["单砖规格", `${l}×${w} cm`],
+							["损耗率", `${waste}%`],
+						].map(([cap, val]) => (
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>{cap}</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 14, lineHeight: 19, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+									{val}
+								</Text>
+							</View>
+						))}
 					</View>
 				</View>
 			</If>

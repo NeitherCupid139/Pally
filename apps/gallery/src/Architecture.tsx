@@ -831,3 +831,13 @@ export function resetArchitectureSelection(): void {
 export function selectArchNode(id: string): void {
 	archSelected.set(id);
 }
+
+/** 当前选中的架构子系统 id（空串表示总览，供 App 持久化浏览位置）。 */
+export function currentArchNode(): string {
+	return archSelected();
+}
+
+/** 校验子系统 id 是否存在（供恢复持久化状态时防失效）。 */
+export function hasArchNode(id: string): boolean {
+	return ARCH_GROUPS.some((group) => group.nodes.some((entry) => entry.id === id));
+}

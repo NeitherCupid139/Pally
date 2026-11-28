@@ -1,6 +1,6 @@
-use crate::runtime::chat::a2ui::{A2uiProtocolError, BASIC_CATALOG_ID};
+use crate::runtime::chat::a2ui::{A2uiProtocolError, BASIC_CATALOG_ID, PALLY_CARD_CATALOG_ID};
 use jsonschema::{Draft, JSONSchema};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
 
 const COMMON_TYPES_URL: &str = "https://a2ui.org/specification/v1_0/common_types.json";
@@ -13,6 +13,7 @@ pub struct A2uiSchema {
     renderer_to_agent: JSONSchema,
     catalog_definition: JSONSchema,
     basic_catalog: Value,
+    merged_catalog: Value,
 }
 
 static SCHEMA: OnceLock<std::result::Result<A2uiSchema, String>> = OnceLock::new();
@@ -53,15 +54,38 @@ impl A2uiSchema {
             ));
         }
 
+        let mut merged_catalog = basic_catalog.clone();
+        if let Some(components) = merged_catalog
+            .get_mut("components")
+            .and_then(Value::as_object_mut)
+        {
+            for (name, def) in pally_card_components() {
+                components.insert(name, def);
+            }
+        }
+        if let Err(errors) = catalog_definition.validate(&merged_catalog) {
+            let details = errors
+                .take(5)
+                .map(|error| format!("{}: {error}", error.instance_path))
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!(
+                "Pally Card Catalog failed official schema: {details}"
+            ));
+        }
+
         let generic_catalog =
-            catalog_document_with_refs(basic_catalog.clone(), GENERIC_CATALOG_URL)?;
+            catalog_document_with_refs(merged_catalog.clone(), GENERIC_CATALOG_URL)?;
         let basic_catalog_document =
-            catalog_document_with_refs(basic_catalog.clone(), BASIC_CATALOG_ID)?;
+            catalog_document_with_refs(merged_catalog.clone(), BASIC_CATALOG_ID)?;
+        let pally_catalog_document =
+            catalog_document_with_refs(merged_catalog.clone(), PALLY_CARD_CATALOG_ID)?;
         let docs = [
             (COMMON_TYPES_URL, common_types.clone()),
             (BASIC_COMMON_TYPES_URL, common_types),
             (GENERIC_CATALOG_URL, generic_catalog),
             (BASIC_CATALOG_ID, basic_catalog_document),
+            (PALLY_CARD_CATALOG_ID, pally_catalog_document),
         ];
         let agent_to_renderer = compile(&agent_schema, &docs)?;
         let renderer_to_agent = compile(&renderer_schema, &docs)?;
@@ -71,6 +95,7 @@ impl A2uiSchema {
             renderer_to_agent,
             catalog_definition,
             basic_catalog,
+            merged_catalog,
         })
     }
 
@@ -101,7 +126,7 @@ impl A2uiSchema {
     }
 
     pub fn basic_component(&self, name: &str) -> Option<&Value> {
-        self.basic_catalog.get("components")?.get(name)
+        self.merged_catalog.get("components")?.get(name)
     }
 
     fn validate(
@@ -185,4 +210,143 @@ fn catalog_document_with_refs(
 
 fn pointer_escape(value: &str) -> String {
     value.replace('~', "~0").replace('/', "~1")
+}
+
+/// Pally Card Catalog 的 6 大动态数据卡片原型 JSON Schema 定义，
+/// 与 `shared/ui/src/a2ui/protocol.ts` 保持字段白名单与必填项一致。
+fn pally_card_components() -> Map<String, Value> {
+    let widget_size = json!({
+        "type": "string",
+        "enum": ["small", "medium", "s", "m"]
+    });
+    let dyn_str = json!({ "$ref": "common_types.json#/$defs/DynamicString" });
+    let dyn_num = json!({ "$ref": "common_types.json#/$defs/DynamicNumber" });
+    let weight = json!({ "$ref": "#/$defs/Weight" });
+
+    let mut map = Map::new();
+    map.insert(
+        "SwapCard".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "component": { "const": "SwapCard" },
+                "from": { "type": "object" },
+                "to": { "type": "object" },
+                "swappable": { "type": "boolean" },
+                "size": widget_size,
+                "width": dyn_num,
+                "weight": weight
+            },
+            "required": ["component", "from", "to"]
+        }),
+    );
+    map.insert(
+        "GaugeCard".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "component": { "const": "GaugeCard" },
+                "title": dyn_str,
+                "valueText": dyn_str,
+                "unit": dyn_str,
+                "subtitle": dyn_str,
+                "position": dyn_num,
+                "segments": { "type": "array" },
+                "activeSegment": dyn_num,
+                "metrics": { "type": "array" },
+                "note": dyn_str,
+                "size": widget_size,
+                "width": dyn_num,
+                "weight": weight
+            },
+            "required": ["component", "title", "valueText", "position", "segments", "activeSegment"]
+        }),
+    );
+    map.insert(
+        "RingCard".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "component": { "const": "RingCard" },
+                "title": dyn_str,
+                "badgeText": dyn_str,
+                "badgeColor": dyn_str,
+                "centerValue": dyn_str,
+                "centerLabel": dyn_str,
+                "slices": { "type": "array" },
+                "total": dyn_num,
+                "note": dyn_str,
+                "size": widget_size,
+                "width": dyn_num,
+                "weight": weight
+            },
+            "required": ["component", "title", "centerValue", "slices"]
+        }),
+    );
+    map.insert(
+        "WaveCard".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "component": { "const": "WaveCard" },
+                "title": dyn_str,
+                "badgeText": dyn_str,
+                "tabs": { "type": "array" },
+                "valueText": dyn_str,
+                "unit": dyn_str,
+                "subtitle": dyn_str,
+                "points": { "type": "array" },
+                "color": dyn_str,
+                "refLine": dyn_num,
+                "highlightIndex": dyn_num,
+                "metrics": { "type": "array" },
+                "note": dyn_str,
+                "size": widget_size,
+                "width": dyn_num,
+                "weight": weight
+            },
+            "required": ["component", "title", "valueText", "points", "color", "metrics"]
+        }),
+    );
+    map.insert(
+        "ScheduleCard".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "component": { "const": "ScheduleCard" },
+                "title": dyn_str,
+                "subtitle": dyn_str,
+                "groups": { "type": "array" },
+                "defaultIndex": dyn_num,
+                "note": dyn_str,
+                "size": widget_size,
+                "width": dyn_num,
+                "weight": weight
+            },
+            "required": ["component", "title", "groups"]
+        }),
+    );
+    map.insert(
+        "SpotlightCard".into(),
+        json!({
+            "type": "object",
+            "properties": {
+                "component": { "const": "SpotlightCard" },
+                "title": dyn_str,
+                "subtitle": dyn_str,
+                "accent": dyn_str,
+                "plateTop": dyn_str,
+                "plateMain": dyn_str,
+                "badgeText": dyn_str,
+                "stats": { "type": "array" },
+                "progress": { "type": "object" },
+                "note": dyn_str,
+                "size": widget_size,
+                "width": dyn_num,
+                "weight": weight
+            },
+            "required": ["component", "title", "accent", "plateTop", "plateMain", "stats"]
+        }),
+    );
+    map
 }

@@ -175,8 +175,6 @@ function previewUncached(m: Message): string {
           return `地图：${c.data.title ?? `${c.data.markers.length} 个地点`}`
         case "stock":
           return `${c.data.name} · ${c.data.pair}`
-        case "event":
-          return `活动：${c.data.title}`
         case "calendar":
           return `日程：${c.data.days.length} 天安排`
         case "boarding":
@@ -193,20 +191,10 @@ function previewUncached(m: Message): string {
           return `专注 ${c.data.minutes} 分钟`
         case "parcel":
           return `快递：${c.data.carrier} · ${c.data.status}`
-        case "cart":
-          return `购物车：${c.data.merchant ?? `${c.data.items.length} 件商品`}`
         case "todo": {
           const open = c.data.items.reduce((n, x) => n + (x.done ? 0 : 1), 0)
           return `待办：${c.data.title}${open > 0 ? ` · ${open} 项未完成` : " · 全部完成"}`
         }
-        case "date": {
-          const d = c.data
-          if (d.variant === "countdown") return `倒数日：${d.data.title} · ${d.data.date}`
-          if (d.variant === "datediff") return `日期间隔：${d.data.from} → ${d.data.to}`
-          return `周数：${d.data.date}`
-        }
-        case "countdown":
-          return `倒数日：${c.data.title} · ${c.data.date}`
         case "translate":
           return `翻译：→ ${c.data.to}`
         case "recipe":
@@ -217,28 +205,8 @@ function previewUncached(m: Message): string {
           return `汇率：${c.data.amount} ${c.data.from} → ${c.data.to}`
         case "word":
           return `单词：${c.data.word}`
-        case "rank": {
-          const d = c.data
-          if (d.variant === "compare") return `对比：${d.data.title}`
-          if (d.variant === "decision") return d.data.title ? `决策：${d.data.title} · 选了 ${d.data.chosen}` : `决策：选了 ${d.data.chosen}`
-          return `评分：${d.data.title ?? `${d.data.items.length} 项`}`
-        }
-        case "debt": {
-          const d = c.data
-          return d.variant === "loan"
-            ? `房贷：${d.data.principal} 万 · ${d.data.years} 年`
-            : (d.data.title ?? `分期：${d.data.principal} 元 ${d.data.months} 期`)
-        }
-        case "bill": {
-          const d = c.data
-          if (d.variant === "tip") return (d.data.title ?? `AA：${d.data.bill} 元 ${d.data.people} 人`)
-          const total = d.data.expenses.reduce((n, x) => n + x.amount, 0)
-          return `分账：${d.data.title} · 共 ${Math.round(total * 100) / 100}`
-        }
         case "compare":
           return `对比：${c.data.title}`
-        case "trip":
-          return `行程：${c.data.title}`
         case "palette":
           return `配色：${c.data.name}`
         case "timeline":
@@ -247,18 +215,12 @@ function previewUncached(m: Message): string {
           const done = c.data.days.reduce((n, x) => n + (x.done ? 1 : 0), 0)
           return `打卡：${c.data.name} · ${done}/${c.data.days.length} 天`
         }
-        case "snippet":
-          return `代码：${c.data.title}`
         case "split": {
           const total = c.data.expenses.reduce((n, x) => n + x.amount, 0)
           return `分账：${c.data.title} · 共 ${Math.round(total * 100) / 100}`
         }
         case "chart":
           return `统计图：${c.data.title} · ${c.data.items.length} 项`
-        case "expense": {
-          const total = c.data.items.reduce((n, x) => n + Math.round(x.amount * 100), 0) / 100
-          return `记账：${c.data.title} · 合计 ${c.data.currency ?? ""}${Math.round(total * 100) / 100}`
-        }
         case "goal": {
           const percent = c.data.target > 0 ? Math.round((c.data.done / c.data.target) * 100) : 0
           return `目标：${c.data.title} · ${percent}%`
@@ -271,8 +233,6 @@ function previewUncached(m: Message): string {
           if (d.variant === "numcn") return `中文数字：${d.data.value}`
           return `时间戳：${d.data.ts} ${d.data.unit === "ms" ? "ms" : "s"}`
         }
-        case "convert":
-          return `换算：${c.data.value} ${c.data.unit}`
         case "links":
           return `链接：${c.data.title ?? `${c.data.items.length} 条收藏`}`
         case "loan":
@@ -281,10 +241,6 @@ function previewUncached(m: Message): string {
           return `健康指标：${c.data.height} cm / ${c.data.weight} kg`
         case "shortcut":
           return `快捷键：${c.data.title ?? `${c.data.items.length} 组`}`
-        case "gitdiff":
-          return `代码对比：${c.data.title ?? "改动"}`
-        case "decision":
-          return c.data.title ? `决策：${c.data.title} · 选了 ${c.data.chosen}` : `决策：选了 ${c.data.chosen}`
         case "worldclock":
           return `时区：${c.data.title ?? `${c.data.items.length} 个城市`}`
         case "password":
@@ -303,8 +259,6 @@ function previewUncached(m: Message): string {
           return `测验：${c.data.title ?? `${c.data.items.length} 题`}`
         case "workout":
           return `训练：${c.data.title ?? `${c.data.items.length} 个动作`}`
-        case "scorecard":
-          return `评分：${c.data.title ?? `${c.data.items.length} 项`}`
         case "qrcode":
           return `二维码：${c.data.label ?? c.data.text.slice(0, 12)}`
         case "savings":
@@ -321,12 +275,8 @@ function previewUncached(m: Message): string {
           return `代谢：${c.data.sex === "male" ? "男" : "女"} · ${c.data.age} 岁`
         case "element":
           return `元素：${c.data.z} 号`
-        case "epoch":
-          return `时间戳：${c.data.ts} ${c.data.unit === "ms" ? "ms" : "s"}`
         case "aqi":
           return `空气质量：${c.data.place} · AQI ${c.data.aqi}`
-        case "base64":
-          return `Base64：${c.data.mode === "decode" ? "解码" : "编码"}`
         case "unitprice":
           return `比价：${c.data.title ?? `${c.data.items.length} 件商品`}`
         case "burn":
@@ -335,96 +285,26 @@ function previewUncached(m: Message): string {
           return `配速：${c.data.distanceKm} 公里`
         case "datediff":
           return `日期间隔：${c.data.from} → ${c.data.to}`
-        case "fuel":
-          return `油费：${c.data.distanceKm} 公里`
-        case "percent":
-          return `百分比：${c.data.title ?? `${c.data.part} / ${c.data.whole}`}`
-        case "radix":
-          return `进制：${c.data.value}`
-        case "caffeine":
-          return `咖啡因：${c.data.items.length} 杯`
         case "age":
           return `年龄：${c.data.date}`
-        case "pay": {
-          const d = c.data
-          if (d.variant === "salary") return d.data.title ?? "税后工资"
-          if (d.variant === "hourly") return d.data.title ?? `时薪：月薪 ${d.data.monthly} 元`
-          return d.data.title ?? `加班费：${d.data.hours} 小时`
-        }
         case "salary":
           return c.data.title ?? "税后工资"
         case "water":
           return `饮水：${c.data.cups.length} 杯`
-        case "download":
-          return c.data.title ?? `下载：${c.data.size} ${c.data.sizeUnit ?? "MB"}`
         case "grade":
           return c.data.title ?? `成绩：${c.data.items.length} 门课`
-        case "ratio":
-          return c.data.title ?? `配比：${c.data.baseName}`
         case "calc":
           return c.data.title ?? `算式：${c.data.expr}`
         case "discount":
           return c.data.title ?? `折扣：原价 ${c.data.original}`
-        case "playback":
-          return c.data.title ?? `倍速：${c.data.speed} 倍速`
-        case "eta":
-          return c.data.title ?? `到达：${c.data.depart} 出发`
-        case "distance":
-          return c.data.title ?? `距离：${c.data.from.name ?? "起点"} → ${c.data.to.name ?? "终点"}`
-        case "numcn":
-          return `中文数字：${c.data.value}`
-        case "installment":
-          return c.data.title ?? `分期：${c.data.principal} 元 ${c.data.months} 期`
         case "pregnancy":
           return c.data.title ?? `孕周：末次月经 ${c.data.lmp}`
         case "idcard":
           return c.data.title ?? "身份证解析"
-        case "weeknum":
-          return `周数：${c.data.date}`
-        case "tip":
-          return c.data.title ?? `AA：${c.data.bill} 元 ${c.data.people} 人`
-        case "vat":
-          return c.data.title ?? `价税分离：${c.data.amount} 元`
-        case "target":
-          return c.data.title ?? `目标分数：${c.data.target}`
-        case "steps":
-          return c.data.title ?? `步数：${c.data.steps} 步`
-        case "inflate":
-          return c.data.title ?? `购买力：${c.data.amount} 元`
-        case "hourly":
-          return c.data.title ?? `时薪：月薪 ${c.data.monthly} 元`
-        case "overtime":
-          return c.data.title ?? `加班费：${c.data.hours} 小时`
-        case "material": {
-          const d = c.data
-          return d.variant === "paint"
-            ? (d.data.title ?? `涂料：${d.data.lengthM} × ${d.data.widthM} 米`)
-            : (d.data.title ?? `瓷砖：${d.data.areaM2} m²`)
-        }
-        case "paint":
-          return c.data.title ?? `涂料：${c.data.lengthM} × ${c.data.widthM} 米`
-        case "deficit":
-          return c.data.title ?? `热量缺口：现在 ${c.data.nowKg} kg`
-        case "power":
-          return c.data.title ?? `电费：${c.data.watts} 瓦`
-        case "parking":
-          return c.data.title ?? `停车：${c.data.enter} → ${c.data.exit}`
-        case "tile":
-          return c.data.title ?? `瓷砖：${c.data.areaM2} m²`
-        case "bodyfat":
-          return c.data.title ?? `体脂率：${c.data.sex === "male" ? "男" : "女"}`
         case "subscription":
           return c.data.title ?? `订阅：${c.data.items.length} 项`
-        case "contrast":
-          return c.data.title ?? `对比度：${c.data.fg} / ${c.data.bg}`
-        case "onerepmax":
-          return c.data.title ?? `1RM：${c.data.weightKg} kg × ${c.data.reps} 次`
-        case "macros":
-          return c.data.title ?? `宏量：${c.data.kcal} 千卡`
         case "subnet":
           return c.data.title ?? `子网：${c.data.ip}/${c.data.prefix}`
-        case "roi":
-          return c.data.title ?? `回本：投入 ¥${c.data.invest}`
         case "doc":
           return `${c.data.source === "obsidian" ? "Obsidian" : c.data.source === "docs" ? "Docs" : c.data.source === "doc" ? "文档" : "Notion"}：${c.data.title}`
         case "mermaid":

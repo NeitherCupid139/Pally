@@ -8,10 +8,15 @@
 // （Mbps），文件是 byte 口径（MB），换算 ÷8 正是这类估算最容易错的地方——
 // 全部换算收在这里，模型不碰数字。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, colorScheme } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 /** 文件大小单位（十进制）。 */
 export const DOWNLOAD_SIZE_UNITS = ["KB", "MB", "GB", "TB"] as const;
@@ -87,93 +92,159 @@ export function downloadReport(size: number, sizeUnit: DownloadSizeUnit, speed: 
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+const SKY = "#0EA5E9";
 
 export function DownloadCard(props: DownloadCardProps) {
+	const medium = isMediumWidget(props.cardSize);
 	const sizeUnit = props.sizeUnit ?? "MB";
 	const speedUnit = props.speedUnit ?? "Mbps";
 	const r = downloadReport(props.size, sizeUnit, props.speed, speedUnit);
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.16 : 0.09);
+	const skyFg = () => (colorScheme() === "dark" ? "#38BDF8" : "#0284C7");
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.title ?? "下载时长"}
+			</Text>
+			<View
+				style={{
+					paddingHorizontal: 8,
+					paddingVertical: 3,
+					borderRadius: 999,
+					backgroundColor: widgetAlpha(SKY, tintAlpha()),
+					flexShrink: 0,
+				}}
+			>
+				<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: skyFg() }}>
+					{`${props.speed} ${speedUnit}`}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const heroBlock = (
+		<View style={{ gap: 2 }}>
+			<Text style={{ fontSize: 11.5, lineHeight: 15, color: T.muted }}>理论耗时（满速）</Text>
+			<Text
+				style={{
+					...WIDGET_NUM,
+					fontSize: medium ? 36 : 32,
+					lineHeight: medium ? 42 : 38,
+					fontWeight: "600",
+					letterSpacing: -1.2,
+					color: T.foreground,
+					numberOfLines: 1,
+				}}
+				adjustsFontSizeToFit
+			>
+				{r?.durationText ?? "—"}
+			</Text>
+			<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 1 }}>
+				{`${props.size} ${sizeUnit} · 有效速率 ${r ? `${r.mbPerSec} MB/s` : "—"}`}
+			</Text>
+		</View>
+	);
+
 	return (
 		<View
 			testID={props.testID ?? "download-card"}
 			role="group"
 			accessibilityLabel={`${props.size} ${sizeUnit} 的文件按 ${props.speed} ${speedUnit} 理论需要 ${r?.durationText ?? ""}`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.cardSize, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.cardSize, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			{/* 头：标题 + 大小与带宽 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="download" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "下载时长"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.size} ${sizeUnit} · ${props.speed} ${speedUnit}`}
-					</Text>
-				</View>
-			</View>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{heroBlock}
 
-			{/* 主行：理论耗时 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>理论耗时</Text>
-					<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-						{r?.durationText ?? "—"}
-					</Text>
-				</View>
-			</View>
+						{/* 换算明细浅灰槽 */}
+						<View style={{ flexDirection: "row", gap: 8 }}>
+							<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: T.hoverTint, gap: 2 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>文件大小</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+									{r ? `${r.sizeMb} MB` : "—"}
+								</Text>
+							</View>
+							<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: T.hoverTint, gap: 2 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>有效速率</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: skyFg(), numberOfLines: 1 }}>
+									{r ? `${r.mbPerSec} MB/s` : "—"}
+								</Text>
+							</View>
+						</View>
 
-			{/* 换算明细 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>文件大小</Text>
-						<Text style={{ ...NUM, fontSize: 19, lineHeight: 24, fontWeight: "700", color: T.foreground }}>
-							{r ? `${r.sizeMb} MB` : "—"}
+						<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>
+							{props.note ?? "十进制换算 · 带宽 bit ÷ 8 = Byte/s"}
 						</Text>
 					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>有效速率</Text>
-						<Text style={{ ...NUM, fontSize: 19, lineHeight: 24, fontWeight: "700", color: T.foreground }}>
-							{r ? `${r.mbPerSec} MB/s` : "—"}
-						</Text>
-					</View>
+				}
+			>
+				{/* Medium 左栏：标题 + 耗时主读数 + 口径 */}
+				<View style={{ width: 236, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					{heroBlock}
+					<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
+						{props.note ?? "按十进制（1 KB = 1000 B）与运营商带宽口径换算"}
+					</Text>
 				</View>
-			</View>
 
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="download" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：带宽换算 + 实际网络利用率参考 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+					<View style={{ flexDirection: "row", gap: 8 }}>
+						<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: T.hoverTint }}>
+							<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>文件折合</Text>
+							<Text style={{ ...WIDGET_NUM, fontSize: 16, lineHeight: 22, fontWeight: "600", color: T.foreground, marginTop: 2 }}>
+								{r ? `${r.sizeMb} MB` : "—"}
+							</Text>
+						</View>
+						<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: widgetAlpha(SKY, tintAlpha()) }}>
+							<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>理论峰值速率</Text>
+							<Text style={{ ...WIDGET_NUM, fontSize: 16, lineHeight: 22, fontWeight: "600", color: skyFg(), marginTop: 2 }}>
+								{r ? `${r.mbPerSec} MB/s` : "—"}
+							</Text>
+						</View>
+					</View>
+
+					<View style={{ gap: 6 }}>
+						<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "600", color: T.muted }}>
+							不同带宽利用率参考
 						</Text>
+						{[
+							["满速 100%", 1, true],
+							["常见 80%", 0.8, false],
+							["波动 50%", 0.5, false],
+						].map(([label, factor, highlight]) => (
+							<View
+								style={{
+									flexDirection: "row",
+									alignItems: "center",
+									gap: 10,
+									paddingVertical: 7,
+									paddingLeft: 10,
+									paddingRight: 12,
+									borderRadius: 10,
+									backgroundColor: highlight ? widgetAlpha(SKY, tintAlpha()) : T.hoverTint,
+								}}
+							>
+								<View style={{ width: 3, height: 16, borderRadius: 2, backgroundColor: highlight ? SKY : T.separatorTertiary }} />
+								<Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 16, color: T.foreground }}>
+									{label as string}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 12.5, lineHeight: 16, fontWeight: "600", color: highlight ? skyFg() : T.foreground }}>
+									{r ? downloadDurationText(r.seconds / (factor as number)) : "—"}
+								</Text>
+							</View>
+						))}
 					</View>
 				</View>
 			</If>

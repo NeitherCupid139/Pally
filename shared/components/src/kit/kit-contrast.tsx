@@ -1,17 +1,12 @@
-// ContrastCard —— 颜色对比度卡：这对前景 / 背景色过不过 WCAG。
+// ContrastCard —— 颜色对比度卡：由 GaugeCard 精密弧形仪表盘原型派生。
 //
 // 数据由调用方给（任务结果里的 ```contrast 围栏，见 `shared/ui/src/card-directive.ts`）：
-// 两个十六进制颜色来自用户原话；**对比度与各档通过与否不进围栏**——本组件在
-// 渲染时按 WCAG 2.x 相对亮度公式算，模型不写「对比度 12.6」。
-//
-// 口径：sRGB 通道线性化后按 0.2126R + 0.7152G + 0.0722B 求相对亮度，
-// 对比度 = (亮 + 0.05) ÷ (暗 + 0.05)；正文 AA 4.5 / AAA 7，
-// 大字（≥ 18.66px 粗体或 ≥ 24px）AA 3 / AAA 4.5。
+// 前景 / 背景十六进制进围栏，WCAG 2.x 相对亮度与 AA / AAA 判定由本组件推算。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { GaugeCard, type GaugeSegment } from "./kit-gauge";
+import type { WidgetSizeInput } from "./kit-widget";
 
 export interface ContrastCardProps {
 	/** 标题（「正文配色」）。 */
@@ -93,132 +88,68 @@ export function contrastReport(fg: string, bg: string): ContrastReport | null {
 	return { fg: f, bg: b, ratio: round2(raw), aaNormal, aaaNormal, aaLarge, aaaLarge, level };
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
-
-const CHECKS: { key: "aaNormal" | "aaaNormal" | "aaLarge" | "aaaLarge"; label: string; min: string }[] = [
-	{ key: "aaNormal", label: "正文 AA", min: "≥ 4.5" },
-	{ key: "aaaNormal", label: "正文 AAA", min: "≥ 7" },
-	{ key: "aaLarge", label: "大字 AA", min: "≥ 3" },
-	{ key: "aaaLarge", label: "大字 AAA", min: "≥ 4.5" },
+const CONTRAST_SEGMENTS: GaugeSegment[] = [
+	{ weight: 2, color: "#EC4A4A", label: "不达标", range: "< 3" },
+	{ weight: 1.5, color: "#F59E0B", label: "AA Large", range: "3–4.5" },
+	{ weight: 2.5, color: "#22C55E", label: "AA", range: "4.5–7" },
+	{ weight: 4, color: "#16A34A", label: "AAA", range: "≥ 7" },
 ];
 
 export function ContrastCard(props: ContrastCardProps) {
 	const r = contrastReport(props.fg, props.bg);
-	const levelColor = r?.level === "Fail" ? T.dangerSoftFg : T.successSoftFg;
-	const levelBg = r?.level === "Fail" ? T.dangerSoft : T.successSoft;
+	const activeIndex = !r || r.level === "Fail" ? 0 : r.level === "AA Large" ? 1 : r.level === "AA" ? 2 : 3;
+	// 对数压缩映射 1..21 到 0..1，让 3 / 4.5 / 7 落在直观刻度位置
+	const pos = r ? Math.min(1, Math.log(r.ratio) / Math.log(21)) : 0;
+
 	return (
-		<View
+		<GaugeCard
 			testID={props.testID ?? "contrast-card"}
-			role="group"
+			size={props.size}
+			width={props.width}
+			title={props.title ?? "颜色对比度"}
+			valueText={r ? r.ratio.toFixed(2) : "—"}
+			unit=": 1"
+			subtitle={`${r?.fg ?? props.fg} / ${r?.bg ?? props.bg}`}
+			position={pos}
+			segments={CONTRAST_SEGMENTS}
+			activeIndex={activeIndex}
+			badgeText={r ? (r.level === "Fail" ? "不达标" : r.level) : "—"}
+			minLabel="1:1"
+			maxLabel="21:1"
+			note={props.note ?? "WCAG 2.x 相对亮度对比度"}
 			accessibilityLabel={
 				r
 					? `对比度 ${r.ratio} 比 1，${r.level === "Fail" ? "未达到 WCAG 要求" : `达到 ${r.level}`}`
 					: "颜色格式不合法"
 			}
-			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
-		>
-			{/* 头：标题 + 两个色值 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="contrast" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "颜色对比度"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${r?.fg ?? props.fg} 文字 / ${r?.bg ?? props.bg} 背景`}
-					</Text>
-				</View>
-			</View>
-
-			{/* 主行：实色预览 + 对比度 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: r?.bg ?? "#FFFFFF",
-						borderWidth: 1,
-						borderColor: T.surfaceSeparator,
-					}}
-				>
-					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-						<Text style={{ fontSize: 32, lineHeight: 38, fontWeight: "700", color: r?.fg ?? "#000000" }}>Aa</Text>
+			metrics={[
+				{ label: "大字 AA", value: r?.aaLarge ? "通过" : "未过", accent: r?.aaLarge ? "#16A34A" : "#EC4A4A" },
+				{ label: "正文 AA", value: r?.aaNormal ? "通过" : "未过", accent: r?.aaNormal ? "#16A34A" : "#EC4A4A" },
+				{ label: "正文 AAA", value: r?.aaaNormal ? "通过" : "未过", accent: r?.aaaNormal ? "#16A34A" : "#EC4A4A" },
+			]}
+			aside={() => (
+				<View style={{ gap: 10 }}>
+					{/* 实色前景/背景实时样本预览 */}
+					<View
+						style={{
+							borderRadius: 14,
+							paddingHorizontal: 16,
+							paddingVertical: 14,
+							backgroundColor: r?.bg ?? "#FFFFFF",
+							borderWidth: 1,
+							borderColor: T.surfaceSeparator,
+							gap: 4,
+						}}
+					>
+						<Text style={{ fontSize: 28, lineHeight: 34, fontWeight: "700", color: r?.fg ?? "#000000" }}>
+							Aa 配色样本
+						</Text>
 						<Text style={{ fontSize: 12, lineHeight: 17, color: r?.fg ?? "#000000" }}>
-							这段正文用的就是这对颜色
+							这段正文预览的是 {r?.fg ?? props.fg} 在 {r?.bg ?? props.bg} 上的实际可读性。
 						</Text>
 					</View>
 				</View>
-			</View>
-
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
-				<Text style={{ ...NUM, fontSize: 26, lineHeight: 32, fontWeight: "700", color: T.foreground }}>
-					{r ? `${r.ratio.toFixed(2)}` : "—"}
-					<Text style={{ fontSize: 12, lineHeight: 17, fontWeight: "500", color: T.muted }}>{" : 1"}</Text>
-				</Text>
-				<View style={{ flex: 1 }} />
-				<View style={{ borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: levelBg }}>
-					<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", color: levelColor }}>
-						{r ? (r.level === "Fail" ? "不达标" : r.level) : "—"}
-					</Text>
-				</View>
-			</View>
-
-			{/* 四档判定 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 10, gap: 4 }}>
-				<Each of={CHECKS} key={(c) => c.key}>
-					{(c) => (
-						<View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
-							<View
-								style={{
-									width: 16,
-									height: 16,
-									borderRadius: 8,
-									alignItems: "center",
-									justifyContent: "center",
-									backgroundColor: r?.[c().key] ? T.successSoft : T.dangerSoft,
-								}}
-							>
-								<Text style={{ fontSize: 10, lineHeight: 14, fontWeight: "700", color: r?.[c().key] ? T.successSoftFg : T.dangerSoftFg }}>
-									{r?.[c().key] ? "✓" : "✕"}
-								</Text>
-							</View>
-							<Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: T.foreground }}>{c().label}</Text>
-							<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted }}>{c().min}</Text>
-						</View>
-					)}
-				</Each>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="contrast" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 3 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
-			</If>
-		</View>
+			)}
+		/>
 	);
 }

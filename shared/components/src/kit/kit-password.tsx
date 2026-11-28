@@ -5,10 +5,18 @@
 // 本组件在界面侧生成（不出本机，同「密钥不出本机」的铁律）。生成用的是
 // Math.random + 拒绝采样（保证每类至少一位）；换一个 = 重新生成一次。
 
-import { Clipboard, signal, Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Clipboard, Text, View, colorScheme, signal } from "nsh";
+import { Button } from "nsh/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export type PasswordSet = "upper" | "lower" | "digit" | "symbol";
 
@@ -29,13 +37,6 @@ export interface PasswordCardProps {
 	testID?: string;
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
 const SET_LABEL: Record<PasswordSet, string> = {
 	upper: "大写",
 	lower: "小写",
@@ -53,8 +54,7 @@ const POOLS: Record<PasswordSet, string> = {
 /** 易混字符：从各字符池里剔除，避免抄写歧义。 */
 const AMBIGUOUS = "0O1lI";
 
-/** 生成一个密码（纯函数：rand 注入便于测试与确定性验证）。
- *  每个选中集合至少贡献一位，其余位置随机；末尾整串洗牌。 */
+/** 生成一个密码（纯函数：rand 注入便于测试与确定性验证）。 */
 export function passwordGenerate(
 	length: number,
 	sets: PasswordSet[],
@@ -71,7 +71,6 @@ export function passwordGenerate(
 	for (let i = chars.length; i < length; i++) {
 		chars.push(all[Math.floor(rand() * all.length)]!);
 	}
-	// Fisher–Yates：整串洗掉「前几位必含每类」的规律。
 	for (let i = chars.length - 1; i > 0; i--) {
 		const j = Math.floor(rand() * (i + 1));
 		[chars[i], chars[j]] = [chars[j]!, chars[i]!];
@@ -80,140 +79,204 @@ export function passwordGenerate(
 }
 
 const SETS_ALL: PasswordSet[] = ["upper", "lower", "digit", "symbol"];
-
-/** 复制态小钮：按下写剪贴板，成功 / 失败在同一颗上换图标。 */
-function CopyButton(props: { text: () => string; label?: string }) {
-	const state = signal<"idle" | "done" | "failed">("idle");
-	let timer: number | null = null;
-	const copy = () => {
-		void Clipboard.writeText(props.text())
-			.then(() => state.set("done"))
-			.catch(() => state.set("failed"));
-		if (timer !== null) clearTimeout(timer);
-		timer = setTimeout(() => state.set("idle"), 1400);
-	};
-	return (
-		<View
-			role="button"
-			accessibilityLabel={props.label ?? "复制密码"}
-			onPress={copy}
-			style={{
-				width: 30,
-				height: 30,
-				borderRadius: 10,
-				alignItems: "center",
-				justifyContent: "center",
-				backgroundColor: T.accentSoft,
-				flexShrink: 0,
-			}}
-		>
-			<Icons
-				name={state() === "idle" ? "copy" : state() === "done" ? "circle-check" : "circle-x"}
-				size={15}
-				color={state() === "failed" ? "#D14343" : T.accentSoftFg}
-			/>
-		</View>
-	);
-}
+const SAFE_GREEN = "#16A34A";
 
 export function PasswordCard(props: PasswordCardProps) {
+	const medium = isMediumWidget(props.size);
 	const sets = props.sets ?? SETS_ALL;
 	const current = signal(passwordGenerate(props.length, sets, props.exclude));
-	const regenerate = () => current.set(passwordGenerate(props.length, sets, props.exclude));
+	const copyState = signal<"idle" | "done" | "failed">("idle");
+	let resetTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const regenerate = () => {
+		current.set(passwordGenerate(props.length, sets, props.exclude));
+		copyState.set("idle");
+	};
+
+	const copy = () => {
+		void Clipboard.writeText(current())
+			.then(() => copyState.set("done"))
+			.catch(() => copyState.set("failed"));
+		if (resetTimer) clearTimeout(resetTimer);
+		resetTimer = setTimeout(() => copyState.set("idle"), 1500);
+	};
+
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.1);
+	const greenFg = () => (colorScheme() === "dark" ? "#4ADE80" : "#15803D");
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.title ?? "密码"}
+			</Text>
+			<View
+				style={{
+					paddingHorizontal: 8,
+					paddingVertical: 3,
+					borderRadius: 999,
+					backgroundColor: widgetAlpha(SAFE_GREEN, tintAlpha()),
+					flexShrink: 0,
+				}}
+			>
+				<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: greenFg() }}>
+					{`${props.length} 位`}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const passwordVault = (
+		<View
+			style={{
+				borderRadius: medium ? 16 : 14,
+				paddingHorizontal: medium ? 16 : 14,
+				paddingVertical: medium ? 18 : 14,
+				backgroundColor: T.hoverTint,
+				gap: 4,
+			}}
+		>
+			<Text style={{ fontSize: 10.5, lineHeight: 14, color: T.muted }}>本机离线生成 · 不出本机</Text>
+			<Text
+				accessibilityLabel="生成的密码"
+				style={{
+					...WIDGET_NUM,
+					fontFamily: "monospace",
+					fontSize: medium ? 20 : 17,
+					lineHeight: medium ? 28 : 24,
+					fontWeight: "600",
+					letterSpacing: 0.4,
+					color: T.foreground,
+					numberOfLines: 2,
+				}}
+			>
+				{current()}
+			</Text>
+		</View>
+	);
+
+	const ruleChips = (
+		<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+			{sets.map((s) => (
+				<View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: T.hoverTint }}>
+					<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>{SET_LABEL[s]}</Text>
+				</View>
+			))}
+			<If when={props.exclude === "ambiguous"}>
+				<View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: T.hoverTint }}>
+					<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>去易混</Text>
+				</View>
+			</If>
+		</View>
+	);
+
+	const actionRow = (
+		<View style={{ flexDirection: "row", gap: 8 }}>
+			<Button
+				onPress={copy}
+				accessibilityLabel="复制密码"
+				style={{
+					flex: 1,
+					minWidth: 0,
+					height: 36,
+					borderRadius: 999,
+					paddingHorizontal: 14,
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "center",
+					gap: 6,
+					backgroundColor: copyState() === "done" ? SAFE_GREEN : copyState() === "failed" ? T.danger : T.accent,
+					cursor: "pointer",
+					...MOTION_FEEDBACK,
+				}}
+				hoverStyle={{
+					backgroundColor: copyState() === "done" ? SAFE_GREEN : copyState() === "failed" ? T.danger : T.accentHover,
+				}}
+				activeStyle={{ transform: [{ scale: 0.98 }] }}
+				focusStyle={{ boxShadow: FOCUS_RING }}
+			>
+				<Icons
+					name={copyState() === "done" ? "check" : copyState() === "failed" ? "triangle-alert" : "copy"}
+					size={13.5}
+					color="#FFFFFF"
+				/>
+				<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "500", color: "#FFFFFF" }}>
+					{copyState() === "done" ? "已复制" : copyState() === "failed" ? "复制失败" : "复制密码"}
+				</Text>
+			</Button>
+
+			<Button
+				onPress={regenerate}
+				accessibilityLabel="换一个密码"
+				style={{
+					flexShrink: 0,
+					height: 36,
+					borderRadius: 999,
+					paddingHorizontal: 14,
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "center",
+					gap: 5,
+					backgroundColor: T.hoverTint,
+					cursor: "pointer",
+					...MOTION_FEEDBACK,
+				}}
+				hoverStyle={{ backgroundColor: T.defaultBg }}
+				activeStyle={{ transform: [{ scale: 0.98 }] }}
+				focusStyle={{ boxShadow: FOCUS_RING }}
+			>
+				<Icons name="rotate-ccw" size={13} color={T.foreground} />
+				<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "500", color: T.foreground }}>
+					换一个
+				</Text>
+			</Button>
+		</View>
+	);
+
 	return (
 		<View
 			testID={props.testID ?? "password-card"}
 			role="group"
 			accessibilityLabel={`密码 ${props.title ?? ""}，${props.length} 位，在本机生成`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			{/* 头：用途 + 参数角标 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="lock" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "密码"}
-					</Text>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.length} 位 · ${sets.map((set) => SET_LABEL[set]).join("+")}${props.exclude === "ambiguous" ? " · 去易混" : ""}`}
-					</Text>
-				</View>
-				<View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: T.accentSoft, flexShrink: 0 }}>
-					<Icons name="shield-check" size={12} color={T.accentSoftFg} />
-				</View>
-			</View>
-
-			{/* 密码本体：等宽展示 + 卡内复制（复制扇拿不到生成值，密码在卡上复制） */}
-			<View
-				style={{
-					marginHorizontal: 12,
-					marginTop: 10,
-					paddingHorizontal: 12,
-					paddingVertical: 12,
-					borderRadius: 12,
-					backgroundColor: T.surfaceSecondary,
-					flexDirection: "row",
-					alignItems: "center",
-					gap: 8,
-				}}
-			>
-				<Text
-					accessibilityLabel="生成的密码"
-					style={{
-						fontSize: 15,
-						lineHeight: 22,
-						fontWeight: "600",
-						fontVariant: ["tabular-nums"],
-						color: T.foreground,
-						flex: 1,
-						minWidth: 0,
-						numberOfLines: 2,
-					}}
-				>
-					{current()}
-				</Text>
-				<CopyButton text={current} />
-			</View>
-
-			{/* 换一个：在本机重新生成，不碰网络 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
-				<View
-					role="button"
-					accessibilityLabel="换一个密码"
-					onPress={regenerate}
-					style={{
-						flexDirection: "row",
-						alignItems: "center",
-						justifyContent: "center",
-						gap: 6,
-						paddingVertical: 8,
-						borderRadius: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Icons name="rotate-ccw" size={13} color={T.accentSoftFg} />
-					<Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: "600", color: T.accentSoftFg }}>换一个</Text>
-				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="lock" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{props.note}
-						</Text>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{passwordVault}
+						{ruleChips}
+						{actionRow}
 					</View>
+				}
+			>
+				{/* Medium 左栏：标题 + 字符集规则 + 隐私说明 */}
+				<View style={{ width: 220, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					<View style={{ gap: 8 }}>
+						<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "600", color: T.muted }}>
+							包含字符集
+						</Text>
+						{ruleChips}
+					</View>
+					<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
+						{props.note ?? "密码完全在本地生成，不经模型、不上传网络"}
+					</Text>
+				</View>
+
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：密码展示区 + 复制 / 换一个按钮 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+					<View style={{ flex: 1, justifyContent: "center" }}>
+						{passwordVault}
+					</View>
+					{actionRow}
 				</View>
 			</If>
 		</View>

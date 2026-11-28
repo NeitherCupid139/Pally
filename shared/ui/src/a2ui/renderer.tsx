@@ -2,7 +2,8 @@ import { Text, View, effect, signal, type JSX } from "nsh"
 import { Button } from "nsh/base"
 import { uid } from "../lib"
 import type { A2UIRecord, RendererToAgentEnvelope } from "./protocol"
-import { A2UIProtocolError, isRecord, validateRendererEvent } from "./protocol"
+import { A2UIProtocolError, isRecord, validateA2UIEnvelope, validateRendererEvent } from "./protocol"
+import { writeDataPath } from "./store"
 import { makeA2UIRendererTransport } from "./transport"
 import { A2UI_SURFACE_MAX_WIDTH, catalogAccessibilityOptions, renderBasicComponent, type CatalogRuntime } from "./catalog"
 import {
@@ -126,14 +127,14 @@ function A2UISurface(props: {
     setDialog: (id: string, value: boolean) => dialogs.update((next) => ({ ...next, [id]: value })),
   } as unknown as CatalogRuntime)
   const currentComponents = () => surface()?.components ?? {}
-  const renderChild = (id: string, scopePath?: string, listIndex?: number, ancestors: string[] = []): JSX.Element => {
+  const renderChild = (id: string, scopePath?: string, listIndex?: number, ancestors: string[] = [], inPrimaryButton = false): JSX.Element => {
     const activeSurface = surface()
     const component = currentComponents()[id]
     if (!activeSurface || !component) return <Text role="alert" style={{ color: "#9A3029", fontSize: 13 }}>协议错误：找不到子组件“{id}”</Text>
     if (ancestors.includes(id)) return <Text role="alert" style={{ color: "#9A3029", fontSize: 13 }}>协议错误：组件层级出现循环</Text>
-    const nextRuntime: CatalogRuntime = { ...runtime(), scopePath, listIndex } as CatalogRuntime
+    const nextRuntime: CatalogRuntime = { ...runtime(), scopePath, listIndex, inPrimaryButton } as CatalogRuntime
     try {
-      const rendered = renderBasicComponent(component, nextRuntime, (childId, childScope = scopePath, childIndex = listIndex) => renderChild(childId, childScope, childIndex, [...ancestors, id]))
+      const rendered = renderBasicComponent(component, nextRuntime, (childId, childScope = scopePath, childIndex = listIndex, childPrimary = false) => renderChild(childId, childScope, childIndex, [...ancestors, id], childPrimary))
       const accessibility = catalogAccessibilityOptions(component, nextRuntime)
       const weight = typeof component.weight === "number" && component.weight > 0 ? component.weight : undefined
       if (!accessibility.hidden && !accessibility.live && weight === undefined) return rendered
@@ -207,4 +208,95 @@ function getSession(botId: string, taskId: string, sessionId: string) {
 function a2uiSessionsForBot(botId: string) {
   a2uiRevision()
   return a2uiSessions().filter((session) => session.botId === botId)
+}
+
+/** 独立的 A2UI v1.0 预览渲染器（画廊与本地 JSON 调试用，无需聊天流状态）。 */
+export function A2UISurfacePreview(props: {
+  envelope: () => unknown
+  onAction?: (name: string, context: Record<string, unknown>) => void
+}): JSX.Element {
+  const localValues = signal<Record<string, unknown>>({})
+  const tabs = signal<Record<string, number>>({})
+  const dialogs = signal<Record<string, boolean>>({})
+  const model = signal<Record<string, unknown>>({})
+  let lastEnvelopeRef: unknown = undefined
+
+  const parsed = () => {
+    const raw = props.envelope()
+    try {
+      const env = validateA2UIEnvelope(raw)
+      if (!("createSurface" in env)) return { error: "仅支持 createSurface 信封预览" as string | null, surfaceId: "", components: {} as Record<string, A2UIRecord> }
+      if (raw !== lastEnvelopeRef) {
+        lastEnvelopeRef = raw
+        const dm = isRecord(env.createSurface.dataModel) ? JSON.parse(JSON.stringify(env.createSurface.dataModel)) : {}
+        model.set(dm)
+        localValues.set({})
+        tabs.set({})
+        dialogs.set({})
+      }
+      const list = Array.isArray(env.createSurface.components) ? env.createSurface.components : []
+      const map: Record<string, A2UIRecord> = {}
+      for (const item of list) map[String(item.id)] = item
+      return { error: null as string | null, surfaceId: String(env.createSurface.surfaceId), components: map }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "A2UI JSON 校验失败", surfaceId: "", components: {} as Record<string, A2UIRecord> }
+    }
+  }
+
+  const runtime = (surfaceId: string): CatalogRuntime => ({
+    surfaceId,
+    taskId: "preview",
+    sessionId: "preview",
+    sourceMessageId: "preview",
+    streamId: "preview",
+    dataModel: () => model(),
+    onValueChange: (path: string, value: unknown) => {
+      model.update((prev) => writeDataPath(prev, path, value) as Record<string, unknown>)
+    },
+    onAction: (component: A2UIRecord, context: Record<string, unknown>) => {
+      const name = isRecord(component.action) && isRecord(component.action.event) ? String(component.action.event.name ?? "action") : "action"
+      props.onAction?.(name, context)
+    },
+    onOpenExternal: () => {},
+    localValues: () => localValues(),
+    setLocalValue: (id: string, value: unknown) => localValues.update((next) => ({ ...next, [id]: value })),
+    tabs: () => tabs(),
+    setTab: (id: string, value: number) => tabs.update((next) => ({ ...next, [id]: value })),
+    dialogs: () => dialogs(),
+    setDialog: (id: string, value: boolean) => dialogs.update((next) => ({ ...next, [id]: value })),
+  })
+
+  const renderNode = (
+    components: Record<string, A2UIRecord>,
+    surfaceId: string,
+    id: string,
+    scopePath?: string,
+    listIndex?: number,
+    ancestors: string[] = [],
+    inPrimaryButton = false,
+  ): JSX.Element => {
+    const component = components[id]
+    if (!component) return <Text role="alert" style={{ color: "#9A3029", fontSize: 13 }}>找不到组件“{id}”</Text>
+    if (ancestors.includes(id)) return <Text role="alert" style={{ color: "#9A3029", fontSize: 13 }}>组件树存在循环</Text>
+    const rt: CatalogRuntime = { ...runtime(surfaceId), scopePath, listIndex, inPrimaryButton }
+    return renderBasicComponent(component, rt, (childId, childScope = scopePath, childIndex = listIndex, childPrimary = false) =>
+      renderNode(components, surfaceId, childId, childScope, childIndex, [...ancestors, id], childPrimary),
+    )
+  }
+
+  return (
+    <View style={{ width: "100%", maxWidth: A2UI_SURFACE_MAX_WIDTH, minWidth: 0 }}>
+      {() => {
+        const state = parsed()
+        if (state.error) {
+          return (
+            <View role="alert" style={{ padding: 12, borderRadius: 12, backgroundColor: "#FFF5F4", borderWidth: 1, borderColor: "#DCA6A2" }}>
+              <Text style={{ color: "#8F1D18", fontSize: 13 }}>{state.error}</Text>
+            </View>
+          )
+        }
+        return state.components.root ? renderNode(state.components, state.surfaceId, "root") : null
+      }}
+    </View>
+  )
 }

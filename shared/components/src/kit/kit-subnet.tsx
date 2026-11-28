@@ -8,10 +8,15 @@
 // /0–/30 可用主机 = 2^(32−前缀) − 2；/31 按 RFC 3021 点对点链路算 2 个，
 // /32 是单主机。IPv4 只有四段十进制（不认 IPv6 与缩写形式）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, colorScheme } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export interface SubnetCardProps {
 	/** 标题（「办公室网段」）。 */
@@ -92,32 +97,77 @@ export function subnetReport(ip: string, prefix: number): SubnetReport | null {
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
-
 /** 主机数展示：千分位（QuickJS 没有 Intl，手写分组）。 */
 function hostCountText(n: number): string {
 	return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+const NET_BLUE = "#0284C7";
+
 export function SubnetCard(props: SubnetCardProps) {
+	const medium = isMediumWidget(props.size);
 	const r = subnetReport(props.ip, props.prefix);
-	const rows: { label: string; value: string }[] = r
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.16 : 0.09);
+	const blueFg = () => (colorScheme() === "dark" ? "#38BDF8" : "#0369A1");
+
+	const hostSummary = r
+		? `${hostCountText(r.hostCount)} 个可用主机${r.kind === "point" ? " · /31 点对点" : r.kind === "host" ? " · /32 单主机" : ""}`
+		: "IP 或掩码不合法";
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.title ?? "IPv4 子网"}
+			</Text>
+			<View
+				style={{
+					paddingHorizontal: 8,
+					paddingVertical: 3,
+					borderRadius: 999,
+					backgroundColor: widgetAlpha(NET_BLUE, tintAlpha()),
+					flexShrink: 0,
+				}}
+			>
+				<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: blueFg() }}>
+					{`/${props.prefix}`}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const heroBlock = (
+		<View style={{ gap: 2 }}>
+			<Text style={{ fontSize: 11.5, lineHeight: 15, color: T.muted }}>网络地址</Text>
+			<Text
+				style={{
+					...WIDGET_NUM,
+					fontFamily: "monospace",
+					fontSize: medium ? 24 : 22,
+					lineHeight: medium ? 30 : 28,
+					fontWeight: "600",
+					letterSpacing: -0.5,
+					color: T.foreground,
+					numberOfLines: 1,
+				}}
+				adjustsFontSizeToFit
+			>
+				{r?.network ?? "—"}
+			</Text>
+			<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 1 }}>
+				{hostSummary}
+			</Text>
+		</View>
+	);
+
+	const rows: { label: string; value: string; highlight?: boolean }[] = r
 		? [
+				{ label: "可用范围", value: `${r.firstHost} – ${r.lastHost}`, highlight: true },
 				{ label: "子网掩码", value: r.mask },
-				{ label: "反掩码", value: r.wildcard },
-				{ label: "可用范围", value: `${r.firstHost} – ${r.lastHost}` },
 				{ label: "广播地址", value: r.broadcast },
+				{ label: "反掩码", value: r.wildcard },
 			]
 		: [];
+
 	return (
 		<View
 			testID={props.testID ?? "subnet-card"}
@@ -126,67 +176,113 @@ export function SubnetCard(props: SubnetCardProps) {
 				r ? `${r.network} 网段，可用 ${r.firstHost} 到 ${r.lastHost}，共 ${r.hostCount} 个主机` : "IP 或掩码不合法"
 			}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			{/* 头：标题 + 输入 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="network" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "IPv4 子网"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.ip}/${props.prefix} · 按位与 / 或推算`}
-					</Text>
-				</View>
-			</View>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{heroBlock}
 
-			{/* 主行：网络地址 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View style={{ borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: T.accentSoft }}>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>网络地址</Text>
-					<Text style={{ ...NUM, fontSize: 26, lineHeight: 32, fontWeight: "700", color: T.accentSoftFg }}>
-						{r?.network ?? "—"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>
-						{r
-							? `${hostCountText(r.hostCount)} 个可用主机${r.kind === "point" ? " · /31 点对点" : r.kind === "host" ? " · /32 单主机" : ""}`
-							: "IP 或掩码不合法"}
+						{/* 可用范围高亮槽 */}
+						<If when={!!r}>
+							<View
+								style={{
+									borderRadius: 12,
+									paddingVertical: 9,
+									paddingLeft: 10,
+									paddingRight: 12,
+									backgroundColor: widgetAlpha(NET_BLUE, tintAlpha()),
+									flexDirection: "row",
+									alignItems: "center",
+									gap: 10,
+								}}
+							>
+								<View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: NET_BLUE }} />
+								<View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+									<Text style={{ fontSize: 10.5, lineHeight: 14, color: T.muted }}>可用主机范围</Text>
+									<Text
+										style={{ ...WIDGET_NUM, fontFamily: "monospace", fontSize: 12, lineHeight: 16, fontWeight: "600", color: blueFg(), numberOfLines: 1 }}
+										adjustsFontSizeToFit
+									>
+										{r ? `${r.firstHost} – ${r.lastHost}` : "—"}
+									</Text>
+								</View>
+							</View>
+						</If>
+
+						{/* 底部双列掩码/广播 */}
+						<View style={{ flexDirection: "row", gap: 8 }}>
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>子网掩码</Text>
+								<Text style={{ ...WIDGET_NUM, fontFamily: "monospace", fontSize: 12, lineHeight: 17, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+									{r?.mask ?? "—"}
+								</Text>
+							</View>
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>广播地址</Text>
+								<Text style={{ ...WIDGET_NUM, fontFamily: "monospace", fontSize: 12, lineHeight: 17, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+									{r?.broadcast ?? "—"}
+								</Text>
+							</View>
+						</View>
+					</View>
+				}
+			>
+				{/* Medium 左栏：标题 + 网络地址 + 输入说明 */}
+				<View style={{ width: 236, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					{heroBlock}
+					<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
+						{props.note ?? `输入 ${props.ip}/${props.prefix} · 按位与 / 或推算`}
 					</Text>
 				</View>
-			</View>
 
-			{/* 明细 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 2 }}>
-				<Each of={rows} key={(row) => row.label}>
-					{(row) => (
-						<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
-							<Text style={{ width: 60, fontSize: 11, lineHeight: 15, color: T.muted }}>{row().label}</Text>
-							<Text style={{ ...NUM, flex: 1, minWidth: 0, textAlign: "right", fontSize: 12.5, lineHeight: 17, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
-								{row().value}
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
+
+				{/* Medium 右栏：四项网段边界明细 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "center", gap: 8 }}>
+					{rows.map((row) => (
+						<View
+							style={{
+								flexDirection: "row",
+								alignItems: "center",
+								gap: 10,
+								paddingVertical: 10,
+								paddingLeft: 10,
+								paddingRight: 14,
+								borderRadius: 12,
+								backgroundColor: row.highlight ? widgetAlpha(NET_BLUE, tintAlpha()) : T.hoverTint,
+							}}
+						>
+							<View style={{ width: 3, height: 18, borderRadius: 2, backgroundColor: row.highlight ? NET_BLUE : T.separatorTertiary }} />
+							<Text style={{ fontSize: 12, lineHeight: 16, color: T.muted, width: 58, flexShrink: 0 }}>
+								{row.label}
+							</Text>
+							<Text
+								style={{
+									...WIDGET_NUM,
+									fontFamily: "monospace",
+									flex: 1,
+									minWidth: 0,
+									textAlign: "right",
+									fontSize: 12.5,
+									lineHeight: 17,
+									fontWeight: "600",
+									color: row.highlight ? blueFg() : T.foreground,
+									numberOfLines: 1,
+								}}
+								adjustsFontSizeToFit
+							>
+								{row.value}
 							</Text>
 						</View>
-					)}
-				</Each>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="network" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 3 }}>
-							{props.note}
-						</Text>
-					</View>
+					))}
 				</View>
 			</If>
 		</View>

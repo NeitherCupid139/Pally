@@ -1,17 +1,15 @@
-// DeficitCard —— 热量缺口卡：每天少吃 / 多动多少，多久减到目标。
+// DeficitCard —— 热量缺口卡：由 GaugeCard 精密弧形仪表盘原型派生。
 //
 // 数据由调用方给（任务结果里的 ```deficit 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 当前体重 / 目标体重（或想减的斤数）/ 日均缺口来自用户原话；**天数与周数不进
-// 围栏**——本组件在渲染时算，模型不写「大概 10 周」。
-//
-// 口径：1 kg 脂肪 ≈ 7700 kcal 的通行折算；所需天数 = 要减的重量 × 7700 ÷ 日均缺口。
-// 日均缺口用户给了才写（200–2000 kcal，超过 1000 卡脚注提醒掉肌肉风险）；
-// 没给按 500 kcal 估并明示（通行建议：每天缺口 500 → 一周约 1 斤）。
+// 围栏**——本组件在渲染时算，支持在 Medium 档点选不同日均缺口实时联动表盘与周数。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, signal } from "nsh";
+import { Button } from "nsh/base";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";
+import { GaugeCard, type GaugeSegment } from "./kit-gauge";
+import { WIDGET_NUM, type WidgetSizeInput } from "./kit-widget";
 
 /** 1 kg 脂肪的通行热量折算（kcal）。 */
 export const KCAL_PER_KG = 7700;
@@ -44,7 +42,7 @@ export interface DeficitReport {
 	totalKcal: number;
 	/** 所需天数（向上取整）。 */
 	days: number;
-	/** 周数（一天位小数）。 */
+	/** 周数（一位小数）。 */
 	weeks: number;
 	/** 天数展示文本。 */
 	daysText: string;
@@ -57,7 +55,6 @@ export function deficitReport(
 	loseKg: number | undefined,
 	dailyDeficit?: number,
 ): DeficitReport | null {
-	// 体重域 25–300 只管体重；想减的量另走 (0, 100] 的域。
 	for (const w of [nowKg, goalKg]) {
 		if (w !== undefined && (typeof w !== "number" || !(w >= 25) || w > 300)) return null;
 	}
@@ -85,106 +82,85 @@ export function deficitReport(
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
+const DEFICIT_SEGMENTS: GaugeSegment[] = [
+	{ weight: 3, color: "#0EA5E9", label: "温和", range: "200–450" },
+	{ weight: 4, color: "#16A34A", label: "稳健", range: "450–800" },
+	{ weight: 3, color: "#F59E0B", label: "偏快", range: "800–1000" },
+	{ weight: 4, color: "#EC4A4A", label: "激进", range: ">1000" },
+];
 
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+const PRESETS = [300, 500, 750, 1000];
 
 export function DeficitCard(props: DeficitCardProps) {
-	const r = deficitReport(props.nowKg, props.goalKg, props.loseKg, props.dailyDeficit);
-	const custom = props.dailyDeficit !== undefined;
+	const activeDeficit = signal(props.dailyDeficit ?? 500);
+	const report = () => deficitReport(props.nowKg, props.goalKg, props.loseKg, activeDeficit());
+	const r = report();
+	const def = activeDeficit();
+	const activeIndex = def < 450 ? 0 : def <= 800 ? 1 : def <= 1000 ? 2 : 3;
+	const pos = Math.min(1, Math.max(0, (def - 200) / (1400 - 200)));
+	const weeklyKg = r ? Math.round(((r.dailyDeficit * 7) / KCAL_PER_KG) * 100) / 100 : 0;
+
 	return (
-		<View
+		<GaugeCard
 			testID={props.testID ?? "deficit-card"}
-			role="group"
-			accessibilityLabel={`要减 ${r?.loseKg ?? 0} 公斤，按每天 ${r?.dailyDeficit ?? 0} 千卡缺口，约需 ${r?.daysText ?? "—"}`}
-			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
-		>
-			{/* 头：标题 + 参数 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="flame" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "热量缺口"}
+			size={props.size}
+			width={props.width}
+			title={props.title ?? "热量缺口"}
+			valueText={r ? `${r.days >= 14 ? Math.ceil(r.days / 7) : r.days}` : "—"}
+			unit={r ? (r.days >= 14 ? "周" : "天") : ""}
+			subtitle={`日缺口 ${def} kcal · 减 ${r?.loseKg ?? "—"} kg`}
+			position={pos}
+			segments={DEFICIT_SEGMENTS}
+			activeIndex={activeIndex}
+			minLabel="200"
+			maxLabel="1400"
+			note={props.note ?? "按 1 kg 脂肪 ≈ 7700 千卡折算"}
+			accessibilityLabel={`要减 ${r?.loseKg ?? 0} 公斤，按每天 ${def} 千卡缺口，约需 ${r?.daysText ?? "—"}`}
+			metrics={[
+				{ label: "目标减重", value: `${r?.loseKg ?? "—"}`, unit: "kg" },
+				{ label: "每周约减", value: `${weeklyKg}`, unit: "kg" },
+				{ label: "总需热量", value: r ? `${Math.round(r.totalKcal / 1000)}k` : "—", unit: "kcal" },
+			]}
+			aside={() => (
+				<View style={{ gap: 10 }}>
+					<Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: "600", color: T.muted }}>
+						切换日均缺口（千卡/天）
 					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{props.goalKg !== undefined
-							? `${props.nowKg} kg → ${props.goalKg} kg · 每天 ${r?.dailyDeficit ?? "—"} 千卡缺口`
-							: `减 ${props.loseKg} kg · 每天 ${r?.dailyDeficit ?? "—"} 千卡缺口`}
+					<View style={{ flexDirection: "row", gap: 6 }}>
+						{PRESETS.map((val) => {
+							const sel = activeDeficit() === val;
+							return (
+								<Button
+									onPress={() => activeDeficit.set(val)}
+									accessibilityLabel={`每天缺口 ${val} 千卡`}
+									style={{
+										flex: 1,
+										height: 34,
+										borderRadius: 10,
+										alignItems: "center",
+										justifyContent: "center",
+										backgroundColor: sel ? T.accent : T.hoverTint,
+										cursor: "pointer",
+										...MOTION_FEEDBACK,
+									}}
+									hoverStyle={sel ? undefined : { backgroundColor: T.defaultBg }}
+									activeStyle={{ transform: [{ scale: 0.96 }] }}
+									focusStyle={{ boxShadow: FOCUS_RING }}
+								>
+									<Text style={{ ...WIDGET_NUM, fontSize: 12.5, lineHeight: 16, fontWeight: "600", color: sel ? "#FFFFFF" : T.foreground }}>
+										{`${val}`}
+									</Text>
+								</Button>
+							);
+						})}
+					</View>
+					<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted }}>
+						{def > 1000
+							? "缺口超过 1000 千卡易掉肌肉，建议控制在 500–750 千卡。"
+							: `按每天 ${def} 千卡缺口，每周约稳步减重 ${weeklyKg} kg。`}
 					</Text>
 				</View>
-			</View>
-
-			{/* 主行：所需时长 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>
-						{`减 ${r ? r.loseKg : "—"} kg 大约要`}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-						{r?.daysText ?? "—"}
-					</Text>
-				</View>
-			</View>
-
-			{/* 明细：总缺口 / 每周减重 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>总共要亏</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r ? `${r.totalKcal} 千卡` : "—"}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>每周约减</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r ? `${Math.round(((r.dailyDeficit * 7) / KCAL_PER_KG) * 100) / 100} kg` : "—"}
-						</Text>
-					</View>
-				</View>
-				<If when={!!r && r.dailyDeficit > 1000}>
-					<View style={{ borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: T.warningSoft, flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.warningSoftFg, flex: 1, minWidth: 0 }}>
-							缺口超过 1000 千卡，容易掉肌肉、难坚持
-						</Text>
-					</View>
-				</If>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="flame" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
-			</If>
-		</View>
+			)}
+		/>
 	);
 }

@@ -83,9 +83,12 @@ pub fn open(mtm: MainThreadMarker) {
         },
     );
     // SAFETY: GALLERY_NSHC 来自本包构建期同一个 nsh 锁版本编译的受信画廊产物。
-    view.load(nsh_platform_macos::App::Js(unsafe {
-        Bundle::bytecode(GALLERY_NSHC.to_vec())
-    }));
+    view.load(nsh_platform_macos::App::Js(
+        unsafe { Bundle::bytecode(GALLERY_NSHC.to_vec()) }
+            // 与 apps/gallery/nsh.json 的 id 一致，让画廊的 Storage 独立落盘、
+            // 关闭重开后恢复上次浏览位置且不与主应用或未命名 dev 宿主冲突。
+            .with_app_id(Some("dev.pally.gallery")),
+    ));
 
     window.setContentView(Some(&view.view()));
 

@@ -603,11 +603,11 @@ const CART_VIEW = {
   total: 74,
 }
 
-test("parcel / cart 围栏解析：合法卡片按顺序生成，缺字段或数值非法回落正文", () => {
-  const raw = "快递到了。\n```parcel\n" + JSON.stringify(PARCEL_VIEW) + "\n```\n```cart\n" + JSON.stringify(CART_VIEW) + "\n```"
+test("parcel 围栏解析：合法卡片按顺序生成，缺字段或数值非法回落正文", () => {
+  const raw = "快递到了。\n```parcel\n" + JSON.stringify(PARCEL_VIEW) + "\n```"
   const ok = parseCardReply(raw)
   expect(ok.text).toBe("快递到了。")
-  expect(ok.cards.length).toBe(2)
+  expect(ok.cards.length).toBe(1)
   const parcel = ok.cards[0] as {
     kind: string
     card: { type: string; data: { carrier: string; tracking: string; status: string; events: { time: string }[] } }
@@ -618,53 +618,25 @@ test("parcel / cart 围栏解析：合法卡片按顺序生成，缺字段或数
   expect(parcel.card.data.events.length).toBe(2)
   expect(parcel.card.data.events[0]?.time).toBe("11 月 16 日 09:12")
 
-  const cart = ok.cards[1] as {
-    kind: string
-    card: { type: string; data: { merchant: string; items: { name: string; qty: number }[]; total: number } }
-  }
-  expect(cart.card.type).toBe("cart")
-  expect(cart.card.data.merchant).toBe("星巴克")
-  expect(cart.card.data.items.length).toBe(2)
-  expect(cart.card.data.total).toBe(74)
-
-  // 缺运单号 / 空轨迹 / 数量非正 / 缺合计 → 整段回落正文，不出半张卡。
+  // 缺运单号 / 空轨迹 / 状态超长 → 整段回落正文，不出半张卡。
   const missingTracking = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, tracking: "" }) + "\n```"
   expect(parseCardReply(missingTracking)).toEqual({ text: missingTracking, cards: [] })
   const noEvents = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, events: [] }) + "\n```"
   expect(parseCardReply(noEvents)).toEqual({ text: noEvents, cards: [] })
-  const badQty = "```cart\n" + JSON.stringify({ ...CART_VIEW, items: [{ name: "拿铁", qty: 0, price: 32 }] }) + "\n```"
-  expect(parseCardReply(badQty)).toEqual({ text: badQty, cards: [] })
-  const noTotal = "```cart\n" + JSON.stringify({ items: [{ name: "拿铁", qty: 1, price: 32 }] }) + "\n```"
-  expect(parseCardReply(noTotal)).toEqual({ text: noTotal, cards: [] })
+  const longStatus = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, status: "运".repeat(25) }) + "\n```"
+  expect(parseCardReply(longStatus)).toEqual({ text: longStatus, cards: [] })
 
   // 可选字段的空串 / 全空白归为 undefined：不渲染空行，也不整卡判死。
   const sparse = parseCardReply(
     "```parcel\n" +
       JSON.stringify({ ...PARCEL_VIEW, eta: "   ", from: "", to: undefined }) +
-      "\n```\n```cart\n" +
-      JSON.stringify({ ...CART_VIEW, merchant: "", currency: "" }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(2)
+  expect(sparse.cards.length).toBe(1)
   const sparseParcel = sparse.cards[0] as { card: { data: { eta?: string; from?: string; to?: string } } }
   expect(sparseParcel.card.data.eta).toBe(undefined)
   expect(sparseParcel.card.data.from).toBe(undefined)
   expect(sparseParcel.card.data.to).toBe(undefined)
-  const sparseCart = sparse.cards[1] as { card: { data: { merchant?: string; currency?: string } } }
-  expect(sparseCart.card.data.merchant).toBe(undefined)
-  expect(sparseCart.card.data.currency).toBe(undefined)
-
-  // 件数必须正整数；金额超上限 / 为负 / 状态超长 → 整卡回落，不显示失真数字。
-  for (const bad of [
-    { ...CART_VIEW, items: [{ name: "拿铁", qty: 1.5, price: 32 }] },
-    { ...CART_VIEW, items: [{ name: "拿铁", qty: 1, price: -1 }] },
-    { ...CART_VIEW, total: 2_000_000_000 },
-  ]) {
-    const rawCart = "```cart\n" + JSON.stringify(bad) + "\n```"
-    expect(parseCardReply(rawCart)).toEqual({ text: rawCart, cards: [] })
-  }
-  const longStatus = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, status: "运".repeat(25) }) + "\n```"
-  expect(parseCardReply(longStatus)).toEqual({ text: longStatus, cards: [] })
 })
 
 const TODO_VIEW = {
@@ -706,12 +678,10 @@ const MUSIC_VIEW = {
   positionSec: 58,
 }
 
-test("todo / countdown / translate / recipe / music 围栏解析：合法成卡，非法回落正文", () => {
+test("todo / translate / recipe / music 围栏解析：合法成卡，非法回落正文", () => {
   const raw =
     "安排如下。\n```todo\n" +
     JSON.stringify(TODO_VIEW) +
-    "\n```\n```countdown\n" +
-    JSON.stringify(COUNTDOWN_VIEW) +
     "\n```\n```translate\n" +
     JSON.stringify(TRANSLATE_VIEW) +
     "\n```\n```recipe\n" +
@@ -721,7 +691,7 @@ test("todo / countdown / translate / recipe / music 围栏解析：合法成卡�
     "\n```"
   const ok = parseCardReply(raw)
   expect(ok.text).toBe("安排如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(4)
 
   const todo = ok.cards[0] as { card: { type: string; data: { title: string; items: { text: string; done?: boolean }[]; footer?: string } } }
   expect(todo.card.type).toBe("todo")
@@ -730,34 +700,24 @@ test("todo / countdown / translate / recipe / music 围栏解析：合法成卡�
   expect(todo.card.data.items[1]?.done).toBe(true)
   expect(todo.card.data.footer).toBe("2 条来自提醒事项")
 
-  const countdown = ok.cards[1] as { card: { type: string; data: { variant: string; data: { title: string; date: string; time?: string; tag?: string } } } }
-  expect(countdown.card.type).toBe("date")
-  expect(countdown.card.data.variant).toBe("countdown")
-  expect(countdown.card.data.data.date).toBe("2026-12-20")
-  expect(countdown.card.data.data.time).toBe("08:30 开考")
-
-  const translate = ok.cards[2] as { card: { type: string; data: { source: string; translated: string; to: string } } }
+  const translate = ok.cards[1] as { card: { type: string; data: { source: string; translated: string; to: string } } }
   expect(translate.card.type).toBe("translate")
   expect(translate.card.data.to).toBe("中文")
 
-  const recipe = ok.cards[3] as { card: { type: string; data: { name: string; meta?: { time?: string }; ingredients: string[]; steps: string[] } } }
+  const recipe = ok.cards[2] as { card: { type: string; data: { name: string; meta?: { time?: string }; ingredients: string[]; steps: string[] } } }
   expect(recipe.card.type).toBe("recipe")
   expect(recipe.card.data.meta?.time).toBe("15 分钟")
   expect(recipe.card.data.ingredients.length).toBe(2)
   expect(recipe.card.data.steps.length).toBe(3)
 
-  const music = ok.cards[4] as { card: { type: string; data: { name: string; artist: string; state?: string; durationSec?: number; positionSec?: number } } }
+  const music = ok.cards[3] as { card: { type: string; data: { name: string; artist: string; state?: string; durationSec?: number; positionSec?: number } } }
   expect(music.card.type).toBe("music")
   expect(music.card.data.state).toBe("playing")
   expect(music.card.data.durationSec).toBe(214)
 
-  // 非法形态 → 整段回落正文：空待办 / 不存在的日历日 / 缺译文 / 空配料 /
-  // 播放位置越过时长（毫秒当秒）/ 非法 state / 越界时长。
   for (const [lang, bad] of [
     ["todo", { ...TODO_VIEW, items: [] }],
     ["todo", { ...TODO_VIEW, items: [{ text: "   " }] }],
-    ["countdown", { ...COUNTDOWN_VIEW, date: "2026-02-30" }],
-    ["countdown", { ...COUNTDOWN_VIEW, date: "2026/12/20" }],
     ["translate", { ...TRANSLATE_VIEW, to: "" }],
     ["translate", { ...TRANSLATE_VIEW, translated: undefined }],
     ["recipe", { ...RECIPE_VIEW, ingredients: [] }],
@@ -770,13 +730,9 @@ test("todo / countdown / translate / recipe / music 围栏解析：合法成卡�
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：todo 的 footer / countdown 的 time+tag / translate 的 from /
-  // recipe 的 meta 全省 / music 的 album+进度全省，都照常成卡。
   const sparse = parseCardReply(
     "```todo\n" +
       JSON.stringify({ ...TODO_VIEW, footer: "  " }) +
-      "\n```\n```countdown\n" +
-      JSON.stringify({ title: "出发", date: "2027-01-01" }) +
       "\n```\n```translate\n" +
       JSON.stringify({ ...TRANSLATE_VIEW, from: "" }) +
       "\n```\n```recipe\n" +
@@ -785,10 +741,10 @@ test("todo / countdown / translate / recipe / music 围栏解析：合法成卡�
       JSON.stringify({ name: "Plainsong", artist: "The Cure" }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(4)
   const sparseTodo = sparse.cards[0] as { card: { data: { footer?: string } } }
   expect(sparseTodo.card.data.footer).toBe(undefined)
-  const sparseRecipe = sparse.cards[3] as { card: { data: { meta?: unknown } } }
+  const sparseRecipe = sparse.cards[2] as { card: { data: { meta?: unknown } } }
   expect(sparseRecipe.card.data.meta).toBe(undefined)
 })
 
@@ -924,7 +880,7 @@ const PALETTE_VIEW = {
   ],
 }
 
-test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法回落正文", () => {
+test("fx / word / compare / palette 围栏解析：合法成卡，非法回落正文", () => {
   const raw =
     "如下。\n```fx\n" +
     JSON.stringify(FX_VIEW) +
@@ -932,14 +888,12 @@ test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法�
     JSON.stringify(WORD_VIEW) +
     "\n```\n```compare\n" +
     JSON.stringify(COMPARE_VIEW) +
-    "\n```\n```trip\n" +
-    JSON.stringify(TRIP_VIEW) +
     "\n```\n```palette\n" +
     JSON.stringify(PALETTE_VIEW) +
     "\n```"
   const ok = parseCardReply(raw)
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(4)
 
   const fx = ok.cards[0] as { card: { type: string; data: { from: string; to: string; amount: number; converted: number; rate: number; date?: string } } }
   expect(fx.card.type).toBe("fx")
@@ -953,27 +907,17 @@ test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法�
   expect(word.card.data.meanings[0]?.def).toContain("机缘巧合")
   expect(word.card.data.examples?.length).toBe(1)
 
-  const compare = ok.cards[2] as { card: { type: string; data: { variant: string; data: { title: string; options: { name: string; pros: string[]; cons: string[]; score?: number }[]; verdict?: string } } } }
-  expect(compare.card.type).toBe("rank")
-  expect(compare.card.data.variant).toBe("compare")
-  expect(compare.card.data.data.options.length).toBe(2)
-  expect(compare.card.data.data.options[0]?.score).toBe(8.5)
-  expect(compare.card.data.data.options[1]?.cons.length).toBe(2)
+  const compare = ok.cards[2] as { card: { type: string; data: { title: string; options: { name: string; pros: string[]; cons: string[]; score?: number }[]; verdict?: string } } }
+  expect(compare.card.type).toBe("compare")
+  expect(compare.card.data.options.length).toBe(2)
+  expect(compare.card.data.options[0]?.score).toBe(8.5)
+  expect(compare.card.data.options[1]?.cons.length).toBe(2)
 
-  const trip = ok.cards[3] as { card: { type: string; data: { title: string; days: { label: string; items: { name: string; time?: string }[] }[]; tips?: string[] } } }
-  expect(trip.card.type).toBe("trip")
-  expect(trip.card.data.days.length).toBe(2)
-  expect(trip.card.data.days[0]?.items[0]?.name).toBe("浅草寺")
-
-  const palette = ok.cards[4] as { card: { type: string; data: { name: string; colors: { hex: string; name?: string; usage?: string }[] } } }
+  const palette = ok.cards[3] as { card: { type: string; data: { name: string; colors: { hex: string; name?: string; usage?: string }[] } } }
   expect(palette.card.type).toBe("palette")
-  // hex 统一成大写
   expect(palette.card.data.colors[0]?.hex).toBe("#0B1E14")
   expect(palette.card.data.colors.length).toBe(3)
 
-  // 非法形态 → 整段回落正文：同币对 / 中文币名 / 缺换算结果 / 请求形状没被补全 /
-  // 日期格式不对 / 空释义 / 双方都没优缺点 / 只有一个备选 / 分数越界 / 空日程 /
-  // 9 天行程 / 颜色不足 3 个 / 非 6 位 hex。
   for (const [lang, bad] of [
     ["fx", { ...FX_VIEW, to: "USD" }],
     ["fx", { from: "美元", to: "CNY", amount: 1, converted: 7.2, rate: 7.2 }],
@@ -986,9 +930,6 @@ test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法�
     ["compare", { ...COMPARE_VIEW, options: [COMPARE_VIEW.options[0]] }],
     ["compare", { title: "t", options: [{ name: "A", pros: [], cons: [] }, { name: "B", pros: ["x"], cons: [] }] }],
     ["compare", { ...COMPARE_VIEW, options: [...COMPARE_VIEW.options, { name: "C", pros: ["y"], cons: [], score: 11 }] }],
-    ["trip", { ...TRIP_VIEW, days: [] }],
-    ["trip", { ...TRIP_VIEW, days: Array.from({ length: 8 }, (_, i) => ({ label: `D${i + 1}`, items: [{ name: "x" }] })) }],
-    ["trip", { ...TRIP_VIEW, days: [{ label: "D1", items: [] }] }],
     ["palette", { ...PALETTE_VIEW, colors: PALETTE_VIEW.colors.slice(0, 2) }],
     ["palette", { ...PALETTE_VIEW, colors: [{ hex: "#FFF", name: "白" }, { hex: "#112233" }, { hex: "#445566" }] }],
     ["palette", { ...PALETTE_VIEW, colors: [{ hex: "0B1E14" }, { hex: "#112233" }, { hex: "#445566" }] }],
@@ -997,9 +938,6 @@ test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法�
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：fx 的 amount+date 省略按 1 兑 / word 的 phonetic+lang+examples+note
-  // 全省 / compare 的 tagline+score+verdict 全省 / trip 的 meta+tips 全省 /
-  // palette 的 theme+name+usage 全省，都照常成卡。
   const sparse = parseCardReply(
     "```fx\n" +
       JSON.stringify({ from: "EUR", to: "JPY", converted: 162.4, rate: 162.4 }) +
@@ -1007,17 +945,15 @@ test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法�
       JSON.stringify({ word: "resilience", meanings: [{ def: "韧性；快速恢复的能力" }] }) +
       "\n```\n```compare\n" +
       JSON.stringify({ title: "咖啡还是茶", options: [{ name: "咖啡", pros: ["提神"] }, { name: "茶", pros: ["温和"] }] }) +
-      "\n```\n```trip\n" +
-      JSON.stringify({ title: "京都一日", days: [{ label: "D1", items: [{ name: "伏见稻荷" }] }] }) +
       "\n```\n```palette\n" +
       JSON.stringify({ name: "晨光", colors: [{ hex: "#FFFFFF" }, { hex: "#F5E6D3" }, { hex: "#3B3024" }] }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(4)
   const sparseFx = sparse.cards[0] as { card: { data: { amount: number; date?: string } } }
   expect(sparseFx.card.data.amount).toBe(1)
   expect(sparseFx.card.data.date).toBe(undefined)
-  const sparsePalette = sparse.cards[4] as { card: { data: { theme?: string; colors: { name?: string }[] } } }
+  const sparsePalette = sparse.cards[3] as { card: { data: { theme?: string; colors: { name?: string }[] } } }
   expect(sparsePalette.card.data.theme).toBe(undefined)
   expect(sparsePalette.card.data.colors[0]?.name).toBe(undefined)
 })
@@ -1109,20 +1045,18 @@ const LINKS_VIEW = {
   note: "官方教程",
 }
 
-test("timeline / habit / snippet / split 围栏解析：合法成卡，非法回落正文", () => {
+test("timeline / habit / split 围栏解析：合法成卡，非法回落正文", () => {
   const raw =
     "如下。\n```timeline\n" +
     JSON.stringify(TIMELINE_VIEW) +
     "\n```\n```habit\n" +
     JSON.stringify(HABIT_VIEW) +
-    "\n```\n```snippet\n" +
-    JSON.stringify(SNIPPET_VIEW) +
     "\n```\n```split\n" +
     JSON.stringify(SPLIT_VIEW) +
     "\n```"
   const ok = parseCardReply(raw)
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(4)
+  expect(ok.cards.length).toBe(3)
 
   const timeline = ok.cards[0] as { card: { type: string; data: { title: string; items: { date: string; label: string; done?: boolean }[]; note?: string } } }
   expect(timeline.card.type).toBe("timeline")
@@ -1135,20 +1069,11 @@ test("timeline / habit / snippet / split 围栏解析：合法成卡，非法回
   expect(habit.card.data.days.length).toBe(2)
   expect(habit.card.data.days[1]?.done).toBe(false)
 
-  const snippet = ok.cards[2] as { card: { type: string; data: { title: string; lang?: string; code: string } } }
-  expect(snippet.card.type).toBe("snippet")
-  expect(snippet.card.data.code).toContain("debounce")
+  const split = ok.cards[2] as { card: { type: string; data: { title: string; people: string[]; expenses: { payer: string; amount: number }[] } } }
+  expect(split.card.type).toBe("split")
+  expect(split.card.data.people.length).toBe(3)
+  expect(split.card.data.expenses[0]?.payer).toBe("阿明")
 
-  const split = ok.cards[3] as { card: { type: string; data: { variant: string; data: { title: string; people: string[]; expenses: { payer: string; amount: number }[] } } } }
-  expect(split.card.type).toBe("bill")
-  expect(split.card.data.variant).toBe("split")
-  expect(split.card.data.data.people.length).toBe(3)
-  expect(split.card.data.data.expenses[0]?.payer).toBe("阿明")
-
-  // 非法形态 → 整段回落正文：单个节点 / 空标签 / 打卡缺 done / 未来日期 /
-  // 2 月 30 日 / 空代码 / 超长代码 / payer 不在名单 / 负金额 /
-  // 重名参与人 / 单人分账。
-  const longCode = "x".repeat(4001)
   for (const [lang, bad] of [
     ["timeline", { ...TIMELINE_VIEW, items: [TIMELINE_VIEW.items[0]] }],
     ["timeline", { ...TIMELINE_VIEW, items: [{ date: "11-18", label: "   " }, TIMELINE_VIEW.items[1]] }],
@@ -1157,8 +1082,6 @@ test("timeline / habit / snippet / split 围栏解析：合法成卡，非法回
     ["habit", { ...HABIT_VIEW, days: [{ date: "2026-11-15", done: true }, { date: "2099-01-01", done: true }] }],
     ["habit", { ...HABIT_VIEW, days: [{ date: "2026-02-30", done: true }] }],
     ["habit", { ...HABIT_VIEW, days: [] }],
-    ["snippet", { ...SNIPPET_VIEW, code: "   " }],
-    ["snippet", { ...SNIPPET_VIEW, code: longCode }],
     ["split", { ...SPLIT_VIEW, expenses: [{ payer: "路人", amount: 100 }] }],
     ["split", { ...SPLIT_VIEW, expenses: [{ payer: "阿明", amount: -1 }] }],
     ["split", { ...SPLIT_VIEW, people: ["阿明", "阿明"] }],
@@ -1168,29 +1091,23 @@ test("timeline / habit / snippet / split 围栏解析：合法成卡，非法回
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：timeline 无 note / desc / done，snippet 无 lang / note，
-  // split 无 currency / note，照常成卡。
   const sparse = parseCardReply(
     "```timeline\n" +
       JSON.stringify({ title: "搬家", items: [{ date: "周六", label: "打包" }, { date: "周日", label: "入住" }] }) +
-      "\n```\n```snippet\n" +
-      JSON.stringify({ title: "清屏", code: "clear" }) +
       "\n```\n```split\n" +
       JSON.stringify({ title: "打车", people: ["我", "你"], expenses: [{ payer: "我", amount: 40 }] }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(3)
+  expect(sparse.cards.length).toBe(2)
   const sparseTimeline = sparse.cards[0] as { card: { data: { note?: string; items: { desc?: string }[] } } }
   expect(sparseTimeline.card.data.note).toBe(undefined)
   expect(sparseTimeline.card.data.items[0]?.desc).toBe(undefined)
 })
 
-test("chart / expense / goal / convert / links 围栏解析：合法成卡，非法回落正文", () => {
+test("chart / goal / convert / links 围栏解析：合法成卡，非法回落正文", () => {
   const raw =
     "如下。\n```chart\n" +
     JSON.stringify(CHART_VIEW) +
-    "\n```\n```expense\n" +
-    JSON.stringify(EXPENSE_VIEW) +
     "\n```\n```goal\n" +
     JSON.stringify(GOAL_VIEW) +
     "\n```\n```convert\n" +
@@ -1200,48 +1117,36 @@ test("chart / expense / goal / convert / links 围栏解析：合法成卡，非
     "\n```"
   const ok = parseCardReply(raw)
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(4)
 
   const chart = ok.cards[0] as { card: { type: string; data: { title: string; unit?: string; items: { label: string; value: number }[]; note?: string } } }
   expect(chart.card.type).toBe("chart")
   expect(chart.card.data.items.length).toBe(2)
   expect(chart.card.data.items[1]?.value).toBe(100.5)
 
-  const expense = ok.cards[1] as { card: { type: string; data: { title: string; currency?: string; items: { name: string; amount: number; category?: string }[] } } }
-  expect(expense.card.type).toBe("expense")
-  expect(expense.card.data.items[0]?.category).toBe("餐饮")
-  expect(expense.card.data.items[1]?.category).toBe(undefined)
-
-  const goal = ok.cards[2] as { card: { type: string; data: { title: string; target: number; done: number; deadline?: string; milestones?: { label: string; done?: boolean }[] } } }
+  const goal = ok.cards[1] as { card: { type: string; data: { title: string; target: number; done: number; deadline?: string; milestones?: { label: string; done?: boolean }[] } } }
   expect(goal.card.type).toBe("goal")
   expect(goal.card.data.done).toBe(18000)
   expect(goal.card.data.deadline).toBe("2026-12-31")
   expect(goal.card.data.milestones?.[0]?.done).toBe(true)
   expect(goal.card.data.milestones?.[1]?.done).toBe(undefined)
 
-  const convert = ok.cards[3] as { card: { type: string; data: { variant: string; data: { value: number; unit: string; items: { unit: string; value: number }[] } } } }
+  const convert = ok.cards[2] as { card: { type: string; data: { variant: string; data: { value: number; unit: string; items: { unit: string; value: number }[] } } } }
   expect(convert.card.type).toBe("rep")
   expect(convert.card.data.variant).toBe("convert")
   expect(convert.card.data.data.value).toBe(180)
   expect(convert.card.data.data.items[0]?.value).toBe(81.6)
 
-  const links = ok.cards[4] as { card: { type: string; data: { title?: string; items: { name: string; url: string }[] } } }
+  const links = ok.cards[3] as { card: { type: string; data: { title?: string; items: { name: string; url: string }[] } } }
   expect(links.card.type).toBe("links")
   expect(links.card.data.items[0]?.url).toBe("https://doc.rust-lang.org/book/")
 
-  // 非法形态 → 整段回落正文：单项条形 / 全零条形 / 负条形 / 空标签 / 9 项 /
-  // 零或负金额 / 空条目名 / 目标为 0 / 负进度 / 非法截止日 / 空里程碑 /
-  // 缺原单位 / 换算无目标 / 非数值 / 非 http(s) 协议 / 无域名点 / 无协议 /
-  // 空链接名 / 空列表。
   for (const [lang, bad] of [
     ["chart", { ...CHART_VIEW, items: [CHART_VIEW.items[0]] }],
     ["chart", { ...CHART_VIEW, items: [{ label: "甲", value: 0 }, { label: "乙", value: 0 }] }],
     ["chart", { ...CHART_VIEW, items: [{ label: "甲", value: -5 }, { label: "乙", value: 10 }] }],
     ["chart", { ...CHART_VIEW, items: [{ label: "  ", value: 1 }, { label: "乙", value: 10 }] }],
     ["chart", { ...CHART_VIEW, items: Array.from({ length: 9 }, (_, i) => ({ label: `甲${i}`, value: i + 1 })) }],
-    ["expense", { ...EXPENSE_VIEW, items: [{ name: "午饭", amount: 0 }] }],
-    ["expense", { ...EXPENSE_VIEW, items: [{ name: "午饭", amount: -35 }] }],
-    ["expense", { ...EXPENSE_VIEW, items: [{ name: "  ", amount: 12 }] }],
     ["goal", { ...GOAL_VIEW, target: 0 }],
     ["goal", { ...GOAL_VIEW, done: -1 }],
     ["goal", { ...GOAL_VIEW, deadline: "2026/12/31" }],
@@ -1260,13 +1165,9 @@ test("chart / expense / goal / convert / links 围栏解析：合法成卡，非
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：chart 无 unit / note，expense 无 currency / category / note，
-  // goal 无 unit / deadline / milestones / note，convert 无 note，links 无 title / note，照常成卡。
   const sparse = parseCardReply(
     "```chart\n" +
       JSON.stringify({ title: "投票", items: [{ label: "上山", value: 3 }, { label: "下海", value: 5 }] }) +
-      "\n```\n```expense\n" +
-      JSON.stringify({ title: "打车", items: [{ name: "晚高峰", amount: 40 }] }) +
       "\n```\n```goal\n" +
       JSON.stringify({ title: "跑步", target: 100, done: 30 }) +
       "\n```\n```convert\n" +
@@ -1275,27 +1176,22 @@ test("chart / expense / goal / convert / links 围栏解析：合法成卡，非
       JSON.stringify({ items: [{ name: "Rust Book", url: "https://doc.rust-lang.org/book/" }] }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(4)
   const sparseChart = sparse.cards[0] as { card: { data: { unit?: string; note?: string } } }
   expect(sparseChart.card.data.unit).toBe(undefined)
   expect(sparseChart.card.data.note).toBe(undefined)
-  const sparseExpense = sparse.cards[1] as { card: { data: { currency?: string; items: { category?: string }[] } } }
-  expect(sparseExpense.card.data.currency).toBe(undefined)
-  expect(sparseExpense.card.data.items[0]?.category).toBe(undefined)
-  const sparseGoal = sparse.cards[2] as { card: { data: { deadline?: string; milestones?: unknown[] } } }
+  const sparseGoal = sparse.cards[1] as { card: { data: { deadline?: string; milestones?: unknown[] } } }
   expect(sparseGoal.card.data.deadline).toBe(undefined)
   expect(sparseGoal.card.data.milestones).toBe(undefined)
-  const sparseConvert = sparse.cards[3] as { card: { type: string; data: { variant: string; data: { value: number } } } }
+  const sparseConvert = sparse.cards[2] as { card: { type: string; data: { variant: string; data: { value: number } } } }
   expect(sparseConvert.card.type).toBe("rep")
   expect(sparseConvert.card.data.variant).toBe("convert")
   expect(sparseConvert.card.data.data.value).toBe(-40)
-  const sparseLinks = sparse.cards[4] as { card: { data: { title?: string } } }
+  const sparseLinks = sparse.cards[3] as { card: { data: { title?: string } } }
   expect(sparseLinks.card.data.title).toBe(undefined)
 })
 
 test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算", () => {
-  // 三人两笔：合计 396、人均 132；阿明应收 168，小林应付 36，我应付 132；
-  // 转账两笔（小林→阿明 36，我→阿明 132）。
   const settle = splitSettle(["阿明", "小林", "我"], [
     { payer: "阿明", amount: 300 },
     { payer: "小林", amount: 96 },
@@ -1303,14 +1199,11 @@ test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算",
   expect(settle?.total).toBe(396)
   expect(Math.round(settle!.perPerson * 100)).toBe(13200)
   expect(settle!.positions.map((p) => Math.round(p.balance * 100))).toEqual([16800, -3600, -13200])
-  // 欠款人按金额从大到小与收款人贪心配对：先清我（欠最多），再清小林。
   expect(settle!.transfers).toEqual([
     { from: "我", to: "阿明", amount: 132 },
     { from: "小林", to: "阿明", amount: 36 },
   ])
 
-  // 余数不整除：100 三人分 → 甲 33.34 / 乙丙 33.33，Σshare 恰等于合计；
-  // 甲垫了乙丙的份额 → 乙丙各转甲 33.33。
   const odd = splitSettle(["甲", "乙", "丙"], [{ payer: "甲", amount: 100 }])
   expect(Math.round(odd!.total * 100)).toBe(10000)
   expect(Math.round(odd!.positions.reduce((n, p) => n + p.share * 100, 0))).toBe(10000)
@@ -1320,7 +1213,6 @@ test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算",
     { from: "丙", to: "甲", amount: 33.33 },
   ])
 
-  // 打卡连续天数：连续 done 逐日 +1，断档 / 未完成即停；无序输入也按日期算。
   expect(habitStreak([
     { date: "2026-11-13", done: true },
     { date: "2026-11-16", done: true },
@@ -1330,45 +1222,32 @@ test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算",
   expect(habitStreak([{ date: "2026-11-16", done: false }])).toBe(0)
   expect(habitStreak([{ date: "2026-02-30", done: true }])).toBe(null)
 
-  // 复制文本：汇率一行带汇率与日期；待办带勾选框；代码带正文。
   expect(cardToText({ type: "fx", data: { from: "USD", to: "CNY", amount: 100, converted: 723.1, rate: 7.231, date: "2026-11-13" } }))
     .toBe("100 USD = 723.10 CNY（1 USD = 7.2310 CNY，2026-11-13）")
   expect(cardToText({ type: "todo", data: { title: "今天", items: [{ text: "取快递", done: true }, { text: "回邮件", done: false }] } }))
     .toBe("今天\n[x] 取快递\n[ ] 回邮件")
-  expect(cardToText({ type: "snippet", data: { title: "清屏", code: "clear" } }))
-    .toBe("清屏\n\nclear")
-  // 时间线 / 分账也有对应文本形态。
   expect(cardToText({ type: "timeline", data: { title: "上线", items: [{ date: "11-18", label: "冻结", done: true }] } }))
     .toBe("上线\n[x] 11-18 冻结")
   expect(cardToText({ type: "split", data: { title: "聚餐", currency: "¥", people: ["阿明", "我"], expenses: [{ payer: "阿明", amount: 300, note: "晚饭" }] } }))
     .toBe("分账：聚餐\n- 阿明 付 ¥300（晚饭）")
 
-  // 记账合计由界面按分累加（浮点尾巴不进显示）：35 + 12.5 → 47.5。
-  expect(expenseTotal([{ name: "午饭", amount: 35 }, { name: "夜宵", amount: 12.5 }])).toBe(47.5)
-  expect(expenseTotal([{ name: "三笔奶茶", amount: 0.1 }, { name: "b", amount: 0.2 }])).toBe(0.3)
-  // 目标百分比由界面按 done / target 算：18000/50000 → 36%。
   expect(goalPercent(18000, 50000)).toBe(36)
   expect(goalPercent(120, 100)).toBe(120)
   expect(goalPercent(50, 0)).toBe(0)
-  // 复制文本：统计图 / 记账带合计 / 目标带里程碑 / 换算 / 链接。
   expect(cardToText({ type: "chart", data: { title: "专注", unit: "分钟", items: [{ label: "周一", value: 50 }, { label: "周二", value: 100.5 }] } }))
     .toBe("统计图：专注\n- 周一 50 分钟\n- 周二 100.5 分钟")
-  expect(cardToText({ type: "expense", data: { title: "今日", currency: "¥", items: [{ name: "午饭", amount: 35, category: "餐饮" }, { name: "地铁", amount: 12 }] } }))
-    .toBe("记账：今日\n- 午饭  ¥35（餐饮）\n- 地铁  ¥12\n合计 ¥47")
   expect(cardToText({ type: "goal", data: { title: "存款", unit: "元", target: 50000, done: 18000, milestones: [{ label: "首个一万", done: true }] } }))
     .toBe("目标：存款 · 18000/50000 元\n[x] 首个一万")
-  expect(cardToText({ type: "convert", data: { value: 180, unit: "磅", items: [{ unit: "公斤", value: 81.6 }] } }))
+  expect(cardToText({ type: "rep", data: { variant: "convert", data: { value: 180, unit: "磅", items: [{ unit: "公斤", value: 81.6 }] } } }))
     .toBe("换算：180 磅\n= 81.6 公斤")
   expect(cardToText({ type: "links", data: { title: "Rust 入门", items: [{ name: "The Rust Book", url: "https://doc.rust-lang.org/book/" }] } }))
     .toBe("链接：Rust 入门\n- The Rust Book https://doc.rust-lang.org/book/")
 })
 
-test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与确定性派生", () => {
+test("房贷 / 健康指标 / 快捷键 围栏解析与确定性派生", () => {
   const LOAN_VIEW = { title: "首套", principal: 120, rate: 3.6, years: 30, method: "equal_payment" }
   const BMI_VIEW = { height: 170, weight: 65, age: 28 }
   const SHORTCUT_VIEW = { title: "VS Code 常用", items: [{ keys: "⌘⇧P", desc: "命令面板" }, { keys: "⌥⇧F", desc: "格式化文档" }] }
-  const GITDIFF_VIEW = { title: "改异步", lang: "TypeScript", lines: [{ op: "del", text: "fs.readFile(p, cb);" }, { op: "add", text: "const d = await fs.promises.readFile(p);" }, { op: "ctx", text: "" }] }
-  const DECISION_VIEW = { title: "周末去哪", options: [{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }], chosen: "上山", reason: "想看日出" }
 
   const ok = parseCardReply(
     "如下。\n```loan\n" +
@@ -1377,20 +1256,15 @@ test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与�
       JSON.stringify(BMI_VIEW) +
       "\n```\n```shortcut\n" +
       JSON.stringify(SHORTCUT_VIEW) +
-      "\n```\n```gitdiff\n" +
-      JSON.stringify(GITDIFF_VIEW) +
-      "\n```\n```decision\n" +
-      JSON.stringify(DECISION_VIEW) +
       "\n```",
   )
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(3)
 
-  const loan = ok.cards[0] as { card: { type: string; data: { variant: string; data: { principal: number; method?: string } } } }
-  expect(loan.card.type).toBe("debt")
-  expect(loan.card.data.variant).toBe("loan")
-  expect(loan.card.data.data.principal).toBe(120)
-  expect(loan.card.data.data.method).toBe("equal_payment")
+  const loan = ok.cards[0] as { card: { type: string; data: { principal: number; method?: string } } }
+  expect(loan.card.type).toBe("loan")
+  expect(loan.card.data.principal).toBe(120)
+  expect(loan.card.data.method).toBe("equal_payment")
 
   const bmi = ok.cards[1] as { card: { type: string; data: { height: number; age?: number } } }
   expect(bmi.card.type).toBe("bmi")
@@ -1400,19 +1274,6 @@ test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与�
   expect(shortcut.card.type).toBe("shortcut")
   expect(shortcut.card.data.items[1]?.keys).toBe("⌥⇧F")
 
-  const gitdiff = ok.cards[3] as { card: { type: string; data: { lines: { op: string; text: string }[] } } }
-  expect(gitdiff.card.type).toBe("gitdiff")
-  expect(gitdiff.card.data.lines[2]?.op).toBe("ctx")
-  expect(gitdiff.card.data.lines[2]?.text).toBe("")
-
-  const decision = ok.cards[4] as { card: { type: string; data: { variant: string; data: { chosen: string } } } }
-  expect(decision.card.type).toBe("rank")
-  expect(decision.card.data.variant).toBe("decision")
-  expect(decision.card.data.data.chosen).toBe("上山")
-
-  // 非法形态 → 整段回落正文：零或负本金 / 利率越界 / 非整年数 / 未知还款方式 /
-  // 身高体重越界 / 年龄非法 / 空按键 / 空清单 / 未知 op / 空改动 /
-  // 候选重复 / 权重混写 / chosen 不在候选里 / 单候选。
   for (const [lang, bad] of [
     ["loan", { ...LOAN_VIEW, principal: 0 }],
     ["loan", { ...LOAN_VIEW, rate: 0 }],
@@ -1423,20 +1284,11 @@ test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与�
     ["bmi", { ...BMI_VIEW, age: 0 }],
     ["shortcut", { ...SHORTCUT_VIEW, items: [{ keys: "  ", desc: "命令面板" }] }],
     ["shortcut", { ...SHORTCUT_VIEW, items: [] }],
-    ["gitdiff", { ...GITDIFF_VIEW, lines: [{ op: "move", text: "x" }] }],
-    ["gitdiff", { ...GITDIFF_VIEW, lines: [] }],
-    ["decision", { ...DECISION_VIEW, options: [{ label: "上山", weight: 3 }, { label: "上山", weight: 1 }] }],
-    ["decision", { ...DECISION_VIEW, options: [{ label: "上山", weight: 3 }, { label: "下海" }] }],
-    ["decision", { ...DECISION_VIEW, chosen: "下河" }],
-    ["decision", { ...DECISION_VIEW, options: [{ label: "上山" }] }],
   ] as const) {
     const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：loan 无 title / method / note（缺省等额本息），bmi 无 title /
-  // age / note，shortcut 无 title / note，gitdiff 无 title / lang / note（空行合法），
-  // decision 无 title / reason / weight（等权），照常成卡。
   const sparse = parseCardReply(
     "```loan\n" +
       JSON.stringify({ principal: 80, rate: 4.2, years: 25 }) +
@@ -1444,23 +1296,15 @@ test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与�
       JSON.stringify({ height: 175, weight: 70 }) +
       "\n```\n```shortcut\n" +
       JSON.stringify({ items: [{ keys: "⌘C", desc: "复制" }] }) +
-      "\n```\n```gitdiff\n" +
-      JSON.stringify({ lines: [{ op: "add", text: "x" }] }) +
-      "\n```\n```decision\n" +
-      JSON.stringify({ options: [{ label: "甲" }, { label: "乙" }], chosen: "乙" }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
-  const sparseLoan = sparse.cards[0] as { card: { data: { data: { title?: string; method?: string } } } }
-  expect(sparseLoan.card.data.data.title).toBe(undefined)
-  expect(sparseLoan.card.data.data.method).toBe(undefined)
+  expect(sparse.cards.length).toBe(3)
+  const sparseLoan = sparse.cards[0] as { card: { data: { title?: string; method?: string } } }
+  expect(sparseLoan.card.data.title).toBe(undefined)
+  expect(sparseLoan.card.data.method).toBe(undefined)
   const sparseBmi = sparse.cards[1] as { card: { data: { age?: number } } }
   expect(sparseBmi.card.data.age).toBe(undefined)
-  const sparseDecision = sparse.cards[4] as { card: { data: { data: { options: { weight?: number }[] } } } }
-  expect(sparseDecision.card.data.data.options[0]?.weight).toBe(undefined)
 
-  // 派生数值由界面算：月供 / 利息（等额本息 120 万 3.6% 30 年）；等额本金首末月；
-  // BMI 与分级、健康体重区间；决策占比按权重归一（等权时均分）。
   const eqp = loanPayment(120, 3.6, 30, "equal_payment")
   expect(eqp.monthly).toBe(5455.74)
   expect(eqp.interest).toBe(764067.91)
@@ -1475,22 +1319,13 @@ test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与�
   expect(bmiLevel(25)).toBe("超重")
   expect(bmiLevel(29)).toBe("肥胖")
   expect(bmiHealthyRange(170)).toEqual([53.5, 69.4])
-  expect(decisionShares([{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }]).map((s) => s.share))
-    .toEqual([75, 25])
-  expect(decisionShares([{ label: "甲" }, { label: "乙" }, { label: "丙" }]).map((s) => s.share))
-    .toEqual([33.3, 33.3, 33.3])
 
-  // 复制文本：五张新卡各有转写形态。
   expect(cardToText({ type: "loan", data: { title: "首套", principal: 120, rate: 3.6, years: 30, method: "equal_payment" } }))
     .toBe("房贷：本金 120 万 · 年利率 3.6% · 30 年（等额本息）\n月供约 5,455.74 元，利息合计 764,067.91 元")
   expect(cardToText({ type: "bmi", data: { height: 170, weight: 65 } }))
     .toBe("健康指标：BMI 22.5（正常）\n身高 170 cm · 体重 65 kg · 健康体重 53.5–69.4 kg")
   expect(cardToText({ type: "shortcut", data: { title: "VS Code 常用", items: [{ keys: "⌘⇧P", desc: "命令面板" }] } }))
     .toBe("VS Code 常用\n- ⌘⇧P 命令面板")
-  expect(cardToText({ type: "gitdiff", data: { title: "改异步", lines: [{ op: "del", text: "a" }, { op: "ctx", text: "" }, { op: "add", text: "b" }] } }))
-    .toBe("改异步\n- a\n  \n+ b")
-  expect(cardToText({ type: "decision", data: { title: "周末去哪", options: [{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }], chosen: "上山", reason: "想看日出" } }))
-    .toBe("决策：周末去哪\n选了「上山」：想看日出\n候选：上山 75% / 下海 25%")
 })
 
 test("时区 / 密码 / Cron / 语录 / 月历 围栏解析与确定性派生", () => {
@@ -1671,12 +1506,11 @@ test("时区 / 密码 / Cron / 语录 / 月历 围栏解析与确定性派生", 
     .toBe("月历：2027-01\n- 01-08 答辩（deadline）")
 })
 
-test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性派生", () => {
+test("预算 / 抽签 / 测验 / 训练计划 围栏解析与确定性派生", () => {
   const BUDGET_VIEW = { title: "本月预算", currency: "¥", items: [{ category: "餐饮", budget: 3000, spent: 2150 }, { category: "交通", budget: 800, spent: 760 }] }
   const PICK_VIEW = { title: "谁去买咖啡", options: ["阿明", "小林", "老王"] }
   const QUIZ_VIEW = { title: "前端面试自测", items: [{ q: "HTTP 302 表示什么", a: "临时重定向" }] }
   const WORKOUT_VIEW = { title: "居家练背", meta: { duration: "20 分钟", level: "中级" }, items: [{ name: "俯身划船", sets: 4, reps: "8-12", note: "腰背挺直" }, { name: "平板支撑", sets: 3, reps: "45 秒" }] }
-  const SCORECARD_VIEW = { title: "候选人评估", items: [{ label: "沟通表达", score: 4 }, { label: "技术深度", score: 3 }], verdict: "整体过硬" }
 
   const ok = parseCardReply(
     "如下。\n```budget\n" +
@@ -1687,12 +1521,10 @@ test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性�
       JSON.stringify(QUIZ_VIEW) +
       "\n```\n```workout\n" +
       JSON.stringify(WORKOUT_VIEW) +
-      "\n```\n```scorecard\n" +
-      JSON.stringify(SCORECARD_VIEW) +
       "\n```",
   )
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(4)
 
   const budget = ok.cards[0] as { card: { type: string; data: { currency?: string; items: { category: string; budget: number; spent: number }[] } } }
   expect(budget.card.type).toBe("budget")
@@ -1712,17 +1544,6 @@ test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性�
   expect(workout.card.data.meta?.level).toBe("中级")
   expect(workout.card.data.items[0]?.sets).toBe(4)
 
-  const scorecard = ok.cards[4] as { card: { type: string; data: { variant: string; data: { items: { label: string; score: number; max?: number }[]; verdict?: string } } } }
-  expect(scorecard.card.type).toBe("rank")
-  expect(scorecard.card.data.variant).toBe("scorecard")
-  expect(scorecard.card.data.data.items[1]?.score).toBe(3)
-  expect(scorecard.card.data.data.verdict).toBe("整体过硬")
-
-  // 非法形态 → 整段回落正文：预算金额越界 / 空分类 / 空条目 /
-  // 抽签写了 picked / result / winner / 候选不足或重名或空白 /
-  // 测验缺答案 / 空题目 /
-  // 训练 sets 越界或非整数 / reps 空白 / meta 全空 /
-  // 评分 score 越界 / max 混写 / max 为 0 / 空标签。
   for (const [lang, bad] of [
     ["budget", { ...BUDGET_VIEW, items: [{ category: "餐饮", budget: 0, spent: 0 }] }],
     ["budget", { ...BUDGET_VIEW, items: [{ category: "餐饮", budget: 3000, spent: -1 }] }],
@@ -1742,18 +1563,11 @@ test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性�
     ["workout", { ...WORKOUT_VIEW, items: [{ name: "平板支撑", sets: 2.5, reps: "45 秒" }] }],
     ["workout", { ...WORKOUT_VIEW, items: [{ name: "俯卧撑", sets: 3, reps: "   " }] }],
     ["workout", { ...WORKOUT_VIEW, meta: {} }],
-    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "超满分", score: 6 }] }],
-    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "负分", score: -1 }] }],
-    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "带满分", score: 9, max: 10 }, { label: "不带", score: 3 }] }],
-    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "零满分", score: 0, max: 0 }] }],
-    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "   ", score: 3 }] }],
   ] as const) {
     const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：预算无 title / currency，抽签无 title，测验无 title，
-  // 训练无 title / meta，评分无 title / verdict，照常成卡。
   const sparse = parseCardReply(
     "```budget\n" +
       JSON.stringify({ items: [{ category: "餐饮", budget: 3000, spent: 2150 }] }) +
@@ -1763,28 +1577,20 @@ test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性�
       JSON.stringify({ items: [{ q: "1+1", a: "2" }] }) +
       "\n```\n```workout\n" +
       JSON.stringify({ items: [{ name: "深蹲", sets: 3, reps: "12" }] }) +
-      "\n```\n```scorecard\n" +
-      JSON.stringify({ items: [{ label: "沟通", score: 5 }] }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(4)
   const sparseBudget = sparse.cards[0] as { card: { data: { title?: string; currency?: string } } }
   expect(sparseBudget.card.data.title).toBe(undefined)
   expect(sparseBudget.card.data.currency).toBe(undefined)
   const sparseWorkout = sparse.cards[3] as { card: { data: { meta?: unknown } } }
   expect(sparseWorkout.card.data.meta).toBe(undefined)
 
-  // 派生：合计 / 总组数 / 总分与占比按条目确定性推算；抽签随机可注入。
   expect(budgetTotals(budget.card.data.items)).toEqual({ budget: 3800, spent: 2910 })
   expect(workoutTotalSets(workout.card.data.items)).toBe(7)
-  const totals = scorecardTotals(scorecard.card.data.data.items)
-  expect(totals.score).toBe(7)
-  expect(totals.max).toBe(10)
-  expect(totals.percent).toBe(70)
   expect(pickFrom(["阿明", "小林", "老王"], () => 0)).toBe("阿明")
   expect(pickFrom(["阿明", "小林", "老王"], () => 0.99)).toBe("老王")
 
-  // 复制文本：五张新卡各有转写形态（抽签不带会变的结果，参数派生值由界面算）。
   expect(cardToText({ type: "budget", data: BUDGET_VIEW }))
     .toBe("预算：本月预算\n- 餐饮 已花 2,150 / 预算 3,000（剩 850）\n- 交通 已花 760 / 预算 800（剩 40）\n合计已花 2,910 / 3,800")
   expect(cardToText({ type: "pick", data: PICK_VIEW }))
@@ -1793,8 +1599,6 @@ test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性�
     .toBe("测验：前端面试自测\n1. HTTP 302 表示什么\n   答：临时重定向")
   expect(cardToText({ type: "workout", data: WORKOUT_VIEW }))
     .toBe("训练：居家练背（中级 · 20 分钟）\n- 俯身划船 4×8-12\n- 平板支撑 3×45 秒\n共 7 组")
-  expect(cardToText({ type: "scorecard", data: SCORECARD_VIEW }))
-    .toBe("评分：候选人评估\n- 沟通表达 4/5\n- 技术深度 3/5\n合计 7/10（70%）")
 })
 
 test("二维码 / 复利储蓄 / 正则 / 文本统计 / 睡眠 围栏解析与确定性派生", () => {
@@ -2099,7 +1903,7 @@ test("日出日落 / 代谢 / 元素 / 时间戳 / 空气质量 围栏解析与�
     .toBe("代谢：女 · 28 岁 · 165 cm · 50 kg · 轻度活动\nTDEE 1691 千卡/天 · 基础代谢 1230 千卡 · 碳水 211 克 / 蛋白 85 克 / 脂肪 56 克")
   expect(cardToText({ type: "element", data: ELEMENT_VIEW }))
     .toBe("元素：铁（Fe，26 号）· 原子量 55.845 · 过渡金属")
-  const epochText = cardToText({ type: "epoch", data: EPOCH_VIEW })
+  const epochText = cardToText({ type: "rep", data: { variant: "epoch", data: EPOCH_VIEW } })
   expect(epochText).toContain("时间戳：1779000000 秒（")
   expect(epochText).toContain("本地 ")
   expect(epochText).toContain("UTC 2026-05-17 06:40:00 · 2026-05-17T06:40:00.000Z")
@@ -2156,10 +1960,9 @@ test("Base64 / 比价 / 运动消耗 / 配速 / 日期间隔 围栏解析与确�
   expect(pace.card.type).toBe("pace")
   expect(pace.card.data.distanceKm).toBe(5)
 
-  const diff = ok.cards[4] as { card: { type: string; data: { variant: string; data: { from: string; to: string } } } }
-  expect(diff.card.type).toBe("date")
-  expect(diff.card.data.variant).toBe("datediff")
-  expect(diff.card.data.data.to).toBe("2026-12-31")
+  const diff = ok.cards[4] as { card: { type: string; data: { from: string; to: string } } }
+  expect(diff.card.type).toBe("datediff")
+  expect(diff.card.data.to).toBe("2026-12-31")
 
   // 非法形态 → 整段回落正文：
   // Base64 方向不认识 / 解码解不出来（非法字符、长度不对 4 的倍数）/
@@ -2233,8 +2036,7 @@ test("Base64 / 比价 / 运动消耗 / 配速 / 日期间隔 围栏解析与确�
   expect(diffR!.toWeekdayText).toBe("周四")
   expect(dateDiffReport("2026-12-31", "2026-11-17")).toBe(null)
 
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
-  expect(cardToText({ type: "base64", data: B64_VIEW }))
+  expect(cardToText({ type: "rep", data: { variant: "base64", data: B64_VIEW } }))
     .toBe("Base64 编码：\nc2VydmVyPXByb2Q=")
   expect(cardToText({ type: "unitprice", data: PRICE_VIEW }))
     .toBe(
@@ -2248,77 +2050,38 @@ test("Base64 / 比价 / 运动消耗 / 配速 / 日期间隔 围栏解析与确�
     .toBe("日期间隔：2026-11-17 → 2026-12-31\n相隔 44 天 · 工作日 32 天 · 周末 12 天 · 约合 6 周\n结束日是周四")
 })
 
-test("油费 / 百分比 / 进制 / 咖啡因 / 年龄 围栏解析与确定性派生", () => {
-  const FUEL_VIEW = { title: "自驾去杭州", distanceKm: 320, consumption: 7.5, price: 8.1 }
-  const PERCENT_VIEW = { title: "本月支出占比", part: 3200, whole: 8000 }
+test("进制 / 年龄 围栏解析与确定性派生", () => {
   const RADIX_VIEW = { value: 255, base: 10 }
-  const CAFFEINE_VIEW = { items: [{ name: "美式", mg: 150, at: "14:30" }], bedtime: "23:30" }
   const AGE_VIEW = { date: "1995-08-20" }
 
   const ok = parseCardReply(
-    "如下。\n```fuel\n" +
-      JSON.stringify(FUEL_VIEW) +
-      "\n```\n```percent\n" +
-      JSON.stringify(PERCENT_VIEW) +
-      "\n```\n```radix\n" +
+    "如下。\n```radix\n" +
       JSON.stringify(RADIX_VIEW) +
-      "\n```\n```caffeine\n" +
-      JSON.stringify(CAFFEINE_VIEW) +
       "\n```\n```age\n" +
       JSON.stringify(AGE_VIEW) +
       "\n```",
   )
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(2)
 
-  const fuel = ok.cards[0] as { card: { type: string; data: { consumption: number } } }
-  expect(fuel.card.type).toBe("fuel")
-  expect(fuel.card.data.consumption).toBe(7.5)
-
-  const percent = ok.cards[1] as { card: { type: string; data: { whole: number } } }
-  expect(percent.card.type).toBe("percent")
-  expect(percent.card.data.whole).toBe(8000)
-
-  const radix = ok.cards[2] as { card: { type: string; data: { variant: string; data: { base: number } } } }
+  const radix = ok.cards[0] as { card: { type: string; data: { variant: string; data: { base: number } } } }
   expect(radix.card.type).toBe("rep")
   expect(radix.card.data.variant).toBe("radix")
   expect(radix.card.data.data.base).toBe(10)
 
-  const caffeine = ok.cards[3] as { card: { type: string; data: { items: unknown[] } } }
-  expect(caffeine.card.type).toBe("caffeine")
-  expect((caffeine.card.data.items as unknown[]).length).toBe(1)
-
-  const age = ok.cards[4] as { card: { type: string; data: { date: string } } }
+  const age = ok.cards[1] as { card: { type: string; data: { date: string } } }
   expect(age.card.type).toBe("age")
   expect(age.card.data.date).toBe("1995-08-20")
 
-  // 非法形态 → 整段回落正文：
-  // 油费 距离 / 油耗 / 油价越界或非正 /
-  // 百分比 part 为负、whole 非正、越界 /
-  // 进制 非整数、超安全整数、base 出 2–36 /
-  // 咖啡因 空列表、剂量非正或超 600、时刻格式错、就寝格式错、条目超 6 /
-  // 年龄 日期格式错、日期不存在、未来日期、早于 1900。
   const future = new Date()
   future.setDate(future.getDate() + 3)
   const pad = (n: number) => String(n).padStart(2, "0")
   const futureYmd = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`
   for (const [lang, bad] of [
-    ["fuel", { ...FUEL_VIEW, distanceKm: 0 }],
-    ["fuel", { ...FUEL_VIEW, consumption: 0 }],
-    ["fuel", { ...FUEL_VIEW, price: -1 }],
-    ["fuel", { ...FUEL_VIEW, distanceKm: 20000 }],
-    ["percent", { ...PERCENT_VIEW, part: -1 }],
-    ["percent", { ...PERCENT_VIEW, whole: 0 }],
-    ["percent", { ...PERCENT_VIEW, whole: 2_000_000_000 }],
     ["radix", { ...RADIX_VIEW, value: 1.5 }],
     ["radix", { ...RADIX_VIEW, value: "255" }],
     ["radix", { ...RADIX_VIEW, base: 37 }],
     ["radix", { ...RADIX_VIEW, base: 1 }],
-    ["caffeine", { ...CAFFEINE_VIEW, items: [] }],
-    ["caffeine", { ...CAFFEINE_VIEW, items: [{ name: "美式", mg: 0, at: "14:30" }] }],
-    ["caffeine", { ...CAFFEINE_VIEW, items: [{ name: "美式", mg: 900, at: "14:30" }] }],
-    ["caffeine", { ...CAFFEINE_VIEW, items: [{ name: "美式", mg: 150, at: "14点半" }] }],
-    ["caffeine", { ...CAFFEINE_VIEW, bedtime: "24:00" }],
     ["age", { ...AGE_VIEW, date: "1995-13-01" }],
     ["age", { ...AGE_VIEW, date: "1995-02-29" }],
     ["age", { ...AGE_VIEW, date: futureYmd }],
@@ -2328,40 +2091,14 @@ test("油费 / 百分比 / 进制 / 咖啡因 / 年龄 围栏解析与确定性�
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：油费无标题无币种、百分比无标题、进制无 base（缺省 10）、
-  // 咖啡因无标题无就寝（界面按 23:00）、年龄无标题。
   const sparse = parseCardReply(
-    "```fuel\n" +
-      JSON.stringify({ distanceKm: 320, consumption: 7.5, price: 8.1 }) +
-      "\n```\n```percent\n" +
-      JSON.stringify({ part: 3200, whole: 8000 }) +
-      "\n```\n```radix\n" +
+    "```radix\n" +
       JSON.stringify({ value: 255 }) +
-      "\n```\n```caffeine\n" +
-      JSON.stringify({ items: CAFFEINE_VIEW.items }) +
       "\n```\n```age\n" +
       JSON.stringify({ date: "1995-08-20" }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
-
-  // 派生：油量按里程折算；百分比 1 位小数、超出为负；各进制表示互逆；
-  // 咖啡因按 5 小时半衰期衰减、就寝早于摄入按次日回绕；年龄周岁 + 生肖星座。
-  const fr = fuelReport(320, 7.5, 8.1)
-  expect(fr!.litersText).toBe("24")
-  expect(fr!.costText).toBe("194.40")
-  expect(fr!.perKm.toFixed(2)).toBe("0.61")
-  expect(fr!.per100.toFixed(2)).toBe("60.75")
-  expect(fuelReport(0, 7.5, 8.1)).toBe(null)
-
-  const pr = percentReport(3200, 8000)
-  expect(pr!.pctText).toBe("40%")
-  expect(pr!.remaining).toBe(4800)
-  expect(pr!.over).toBe(false)
-  const prOver = percentReport(120, 100)
-  expect(prOver!.pctText).toBe("120%")
-  expect(prOver!.over).toBe(true)
-  expect(percentReport(-1, 100)).toBe(null)
+  expect(sparse.cards.length).toBe(2)
 
   const rr = radixRows(255)
   expect(rr!.map((row) => row.text)).toEqual(["1111 1111", "377", "255", "ff"])
@@ -2373,18 +2110,6 @@ test("油费 / 百分比 / 进制 / 咖啡因 / 年龄 围栏解析与确定性�
   expect(radixBitLength(0)).toBe(1)
   expect(radixRows(1.5)).toBe(null)
 
-  const cr = caffeineReport([{ name: "美式", mg: 150, at: "14:30" }], "23:30")
-  expect(cr!.totalMg).toBe(150)
-  expect(cr!.residualMg).toBe(43)
-  expect(cr!.band).toBe("good")
-  // 就寝早于摄入：07:00 睡按次日口径回绕，8 小时档残留 33 mg；就寝可省（缺省 23:00）。
-  const crWrap = caffeineReport([{ name: "拿铁", mg: 100, at: "23:00" }], "07:00")
-  expect(caffeineReport([{ name: "拿铁", mg: 100, at: "23:00" }], "31:00")).toBe(null)
-  expect(crWrap!.residualMg).toBe(Math.round(100 * 0.5 ** (8 / 5)))
-  expect(caffeineReport([{ name: "美式", mg: 150, at: "14:30" }])!.bedtime).toBe("23:00")
-  expect(caffeineReport([], "23:00")).toBe(null)
-
-  // 年龄：固定「今天」注入，周岁 31 岁 2 个月 28 天；1995 属猪、狮子座。
   const NOW = new Date(2026, 10, 17).getTime()
   const ar = ageReport("1995-08-20", NOW)
   expect(ar!.years).toBe(31)
@@ -2396,79 +2121,48 @@ test("油费 / 百分比 / 进制 / 咖啡因 / 年龄 围栏解析与确定性�
   expect(ar!.isBirthdayToday).toBe(false)
   expect(ar!.nextBirthdayInDays).toBe(276)
   expect(ar!.nextBirthdayWeekdayText).toBe("周五")
-  // 生日当天：岁数直接进位，下一个生日明年在 2027-08-20（周日）。
   const arToday = ageReport("1995-08-20", new Date(2026, 7, 20).getTime())
   expect(arToday!.years).toBe(31)
   expect(arToday!.isBirthdayToday).toBe(true)
-  // 2 月 29 日生日：平年按次年 3 月 1 日。
   const arLeap = ageReport("2000-02-29", new Date(2026, 1, 20).getTime())
   expect(arLeap!.nextBirthdayInDays).toBe(9)
   expect(ageReport("1995-08-20", new Date(1995, 7, 19).getTime())).toBe(null)
 
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
-  expect(cardToText({ type: "fuel", data: FUEL_VIEW }))
-    .toBe("油费：320 公里 · 7.5 L/100km · 8.1 元/L\n约需 24 升 · 油费 194.40 元 · 每公里 0.61 元")
-  expect(cardToText({ type: "percent", data: PERCENT_VIEW }))
-    .toBe("百分比：3200 / 8000 = 40%\n剩余 4800")
-  expect(cardToText({ type: "radix", data: RADIX_VIEW }))
+  expect(cardToText({ type: "rep", data: { variant: "radix", data: RADIX_VIEW } }))
     .toBe("进制：255 · 位宽 8 位\n二进制：1111 1111\n八进制：377\n十进制：255\n十六进制：ff")
-  expect(cardToText({ type: "caffeine", data: CAFFEINE_VIEW }))
-    .toBe("咖啡因：全天 150 mg · 23:30 就寝时约剩 43 mg（不太会影响入睡）\n- 14:30 美式 150 mg")
   expect(cardToText({ type: "age", data: AGE_VIEW }, NOW))
     .toBe("年龄：1995-08-20 · 周岁 31 岁 2 个月\n生肖猪 · 狮子座 · 出生至今 11412 天\n下一个生日还有 276 天（周五）")
 })
 
-test("税后工资 / 饮水 / 下载时长 / 加权成绩 / 配比缩放 围栏解析与确定性派生", () => {
+test("税后工资 / 饮水 / 加权成绩 围栏解析与确定性派生", () => {
   const SALARY_VIEW = { title: "10 月工资", gross: 25000, social: 3000, special: 1500 }
   const WATER_VIEW = { weightKg: 60, cups: [{ name: "水杯", ml: 250, at: "08:10" }, { name: "水杯", ml: 250, at: "10:30" }] }
-  const DOWNLOAD_VIEW = { title: "下这个游戏", size: 50, sizeUnit: "GB" as const, speed: 500, speedUnit: "Mbps" as const }
   const GRADE_VIEW = { title: "这学期", items: [{ name: "高数", score: 92, credit: 5 }, { name: "英语", score: 88, credit: 3 }, { name: "体育", score: 95, credit: 1 }] }
-  const RATIO_VIEW = { title: "焖饭", baseName: "米", baseAmount: 300, items: [{ name: "水", per: 1.2 }], unit: "g" }
 
   const ok = parseCardReply(
     "如下。\n```salary\n" +
       JSON.stringify(SALARY_VIEW) +
       "\n```\n```water\n" +
       JSON.stringify(WATER_VIEW) +
-      "\n```\n```download\n" +
-      JSON.stringify(DOWNLOAD_VIEW) +
       "\n```\n```grade\n" +
       JSON.stringify(GRADE_VIEW) +
-      "\n```\n```ratio\n" +
-      JSON.stringify(RATIO_VIEW) +
       "\n```",
   )
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(3)
 
-  const salary = ok.cards[0] as { card: { type: string; data: { variant: string; data: { gross: number } } } }
-  expect(salary.card.type).toBe("pay")
-  expect(salary.card.data.variant).toBe("salary")
-  expect(salary.card.data.data.gross).toBe(25000)
+  const salary = ok.cards[0] as { card: { type: string; data: { gross: number } } }
+  expect(salary.card.type).toBe("salary")
+  expect(salary.card.data.gross).toBe(25000)
 
   const water = ok.cards[1] as { card: { type: string; data: { cups: unknown[] } } }
   expect(water.card.type).toBe("water")
   expect((water.card.data.cups as unknown[]).length).toBe(2)
 
-  const download = ok.cards[2] as { card: { type: string; data: { sizeUnit: string; speedUnit: string } } }
-  expect(download.card.type).toBe("download")
-  expect(download.card.data.sizeUnit).toBe("GB")
-  expect(download.card.data.speedUnit).toBe("Mbps")
-
-  const grade = ok.cards[3] as { card: { type: string; data: { items: unknown[] } } }
+  const grade = ok.cards[2] as { card: { type: string; data: { items: unknown[] } } }
   expect(grade.card.type).toBe("grade")
   expect((grade.card.data.items as unknown[]).length).toBe(3)
 
-  const ratio = ok.cards[4] as { card: { type: string; data: { baseName: string } } }
-  expect(ratio.card.type).toBe("ratio")
-  expect(ratio.card.data.baseName).toBe("米")
-
-  // 非法形态 → 整段回落正文：
-  // 税后工资 税前非正、五险一金 / 专项附加为负、税前超量级 /
-  // 饮水 体重非正、空列表、单杯 ml 非正或超 3000、时刻格式错 /
-  // 下载 大小或带宽非正、单位不在白名单 /
-  // 加权成绩 分数越界、学分非正或超 50、空列表、课名空白 /
-  // 配比 主料量非正、per 非正或超 1000、空列表、主料名空白。
   for (const [lang, bad] of [
     ["salary", { ...SALARY_VIEW, gross: 0 }],
     ["salary", { ...SALARY_VIEW, social: -1 }],
@@ -2479,44 +2173,27 @@ test("税后工资 / 饮水 / 下载时长 / 加权成绩 / 配比缩放 围栏�
     ["water", { ...WATER_VIEW, cups: [{ name: "水杯", ml: 0 }] }],
     ["water", { ...WATER_VIEW, cups: [{ name: "水杯", ml: 5000 }] }],
     ["water", { ...WATER_VIEW, cups: [{ name: "水杯", ml: 250, at: "9点半" }] }],
-    ["download", { ...DOWNLOAD_VIEW, size: 0 }],
-    ["download", { ...DOWNLOAD_VIEW, speed: 0 }],
-    ["download", { ...DOWNLOAD_VIEW, sizeUnit: "MiB" }],
-    ["download", { ...DOWNLOAD_VIEW, speedUnit: "PPS" }],
     ["grade", { ...GRADE_VIEW, items: [{ name: "高数", score: 101, credit: 5 }] }],
     ["grade", { ...GRADE_VIEW, items: [{ name: "高数", score: 92, credit: 0 }] }],
     ["grade", { ...GRADE_VIEW, items: [{ name: "高数", score: 92, credit: 51 }] }],
     ["grade", { ...GRADE_VIEW, items: [] }],
     ["grade", { ...GRADE_VIEW, items: [{ name: "  ", score: 92, credit: 5 }] }],
-    ["ratio", { ...RATIO_VIEW, baseAmount: 0 }],
-    ["ratio", { ...RATIO_VIEW, items: [{ name: "水", per: 0 }] }],
-    ["ratio", { ...RATIO_VIEW, items: [{ name: "水", per: 2000 }] }],
-    ["ratio", { ...RATIO_VIEW, items: [] }],
-    ["ratio", { ...RATIO_VIEW, baseName: "" }],
   ] as const) {
     const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：税后工资无标题无五险一金无专项附加无币种、饮水无时刻无标题、
-  // 下载无单位（缺省 MB / Mbps）、加权成绩无标题、配比无标题无单位。
   const sparse = parseCardReply(
     "```salary\n" +
       JSON.stringify({ gross: 25000 }) +
       "\n```\n```water\n" +
       JSON.stringify({ weightKg: 60, cups: [{ name: "矿泉水", ml: 550 }] }) +
-      "\n```\n```download\n" +
-      JSON.stringify({ size: 700, speed: 10, speedUnit: "MB/s" }) +
       "\n```\n```grade\n" +
       JSON.stringify({ items: [{ name: "高数", score: 92, credit: 5 }] }) +
-      "\n```\n```ratio\n" +
-      JSON.stringify({ baseName: "米", baseAmount: 300, items: [{ name: "水", per: 1.2 }] }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(3)
 
-  // 纯函数口径：
-  // 个税 = 内置月度税率表（15500 落 20% 档）；起征点内税额为 0。
   const sr = salaryReport(25000, 3000, 1500)
   expect(sr!.taxable).toBe(15500)
   expect(sr!.tax).toBe(1690)
@@ -2528,7 +2205,6 @@ test("税后工资 / 饮水 / 下载时长 / 加权成绩 / 配比缩放 围栏�
   expect(srLow!.taxable).toBe(0)
   expect(srLow!.tax).toBe(0)
   expect(srLow!.net).toBe(4500)
-  // 饮水推荐 = 体重 × 30ml；未达标给剩余，达标给超出。
   const wr = waterReport(60, [{ name: "水杯", ml: 250 }, { name: "水杯", ml: 250 }])
   expect(wr!.recommendMl).toBe(1800)
   expect(wr!.totalMl).toBe(500)
@@ -2538,68 +2214,33 @@ test("税后工资 / 饮水 / 下载时长 / 加权成绩 / 配比缩放 围栏�
   const wrDone = waterReport(60, [{ name: "大瓶", ml: 2000 }])
   expect(wrDone!.done).toBe(true)
   expect(wrDone!.remainingMl).toBe(0)
-  // 下载按十进制口径（GB = 1e9 B；Mbps → MB/s ÷ 8）：50GB @500Mbps = 800s。
-  const dr = downloadReport(50, "GB", 500, "Mbps")
-  expect(dr!.seconds).toBe(800)
-  expect(dr!.durationText).toBe("13 分 20 秒")
-  expect(dr!.mbPerSec).toBe(62.5)
-  expect(downloadReport(700, "MB", 10, "MB/s")!.durationText).toBe("1 分 10 秒")
-  expect(downloadDurationText(0.5)).toBe("1 秒")
-  expect(downloadDurationText(60)).toBe("1 分")
-  expect(downloadDurationText(3600)).toBe("1 小时")
-  expect(downloadDurationText(90000)).toBe("1 天 1 小时")
-  // 加权平均 = Σ(分数 × 学分) ÷ Σ学分。
   const gr = gradeReport(GRADE_VIEW.items)
   expect(gr!.credits).toBe(9)
   expect(gr!.average).toBe(91)
   expect(gr!.bestName).toBe("体育")
   expect(gr!.worstName).toBe("英语")
-  // 配比按主料缩放，总量含主料。
-  const rr = ratioReport("米", 300, [{ name: "水", per: 1.2 }])
-  expect(rr!.amounts).toEqual([360])
-  expect(rr!.total).toBe(660)
-  expect(rr!.ratioText).toBe("米 : 水 = 1 : 1.2")
-  expect(ratioReport("米", 300, [{ name: "水", per: 1.2 }])!.amounts[0]).toBe(360)
 
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
   expect(cardToText({ type: "salary", data: SALARY_VIEW }))
     .toBe("税后工资：税前 25000 元 · 个人所得税 1690 元\n到手 20310 元 · 税率档 20%（应纳税所得额 15500 元）")
   expect(cardToText({ type: "water", data: WATER_VIEW }))
     .toBe("饮水：已喝 500 ml · 推荐 1800 ml（完成 27.8%）\n还差 1300 ml\n- 08:10 水杯 250 ml\n- 10:30 水杯 250 ml")
-  expect(cardToText({ type: "download", data: DOWNLOAD_VIEW }))
-    .toBe("下载：50 GB · 500 Mbps\n理论耗时 13 分 20 秒 · 有效速率 62.5 MB/s")
   expect(cardToText({ type: "grade", data: GRADE_VIEW }))
     .toBe("成绩：3 门课 · 学分 9\n加权平均 91 · 最好 体育 · 最弱 英语\n- 高数 92 分（5 学分）\n- 英语 88 分（3 学分）\n- 体育 95 分（1 学分）")
-  expect(cardToText({ type: "ratio", data: RATIO_VIEW }))
-    .toBe("配比：米 : 水 = 1 : 1.2\n- 水 360 g（每 1 份米配 1.2）\n总量 660 g")
 })
 
-test("算式 / 折扣满减 / 倍速播放 / 到达时刻 / 直线距离 围栏解析与确定性派生", () => {
+test("算式 / 折扣满减 围栏解析与确定性派生", () => {
   const CALC_VIEW = { title: "房费", expr: "388 * 3 - 75", unit: "元" }
   const DISCOUNT_VIEW = { title: "这件外套", original: 499, discount: 0.8, tiers: [{ threshold: 300, off: 40 }] }
-  const PLAYBACK_VIEW = { title: "这门课", durationSec: 7200, speed: 2 }
-  const ETA_VIEW = { title: "回家", depart: "18:05", legs: [{ minutes: 42, label: "高铁" }, { minutes: 25, label: "地铁" }] }
-  const DISTANCE_VIEW = {
-    title: "北京 → 上海",
-    from: { name: "北京", lat: 39.9042, lng: 116.4074 },
-    to: { name: "上海", lat: 31.2304, lng: 121.4737 },
-  }
 
   const ok = parseCardReply(
     "如下。\n```calc\n" +
       JSON.stringify(CALC_VIEW) +
       "\n```\n```discount\n" +
       JSON.stringify(DISCOUNT_VIEW) +
-      "\n```\n```playback\n" +
-      JSON.stringify(PLAYBACK_VIEW) +
-      "\n```\n```eta\n" +
-      JSON.stringify(ETA_VIEW) +
-      "\n```\n```distance\n" +
-      JSON.stringify(DISTANCE_VIEW) +
       "\n```",
   )
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(2)
 
   const calc = ok.cards[0] as { card: { type: string; data: { expr: string; unit?: string } } }
   expect(calc.card.type).toBe("calc")
@@ -2611,26 +2252,6 @@ test("算式 / 折扣满减 / 倍速播放 / 到达时刻 / 直线距离 围栏�
   expect(discount.card.data.original).toBe(499)
   expect(discount.card.data.discount).toBe(0.8)
 
-  const playback = ok.cards[2] as { card: { type: string; data: { durationSec: number; speed: number } } }
-  expect(playback.card.type).toBe("playback")
-  expect(playback.card.data.durationSec).toBe(7200)
-  expect(playback.card.data.speed).toBe(2)
-
-  const eta = ok.cards[3] as { card: { type: string; data: { depart: string; legs: unknown[] } } }
-  expect(eta.card.type).toBe("eta")
-  expect(eta.card.data.depart).toBe("18:05")
-  expect((eta.card.data.legs as unknown[]).length).toBe(2)
-
-  const distance = ok.cards[4] as { card: { type: string; data: { from: { lat: number } } } }
-  expect(distance.card.type).toBe("distance")
-  expect(distance.card.data.from.lat).toBe(39.9042)
-
-  // 非法形态 → 整段回落正文：
-  // 算式 空表达式、超长、非字符串 /
-  // 折扣 原价非正、折扣域外、满减 off ≥ threshold、折扣与满减都没有、满减超 3 档 /
-  // 倍速 时长非正、倍速不在白名单 /
-  // 到达 出发格式错、空 legs、段耗时非正或超一天、总耗时超一周、段数超 4 /
-  // 距离 经纬度越界、非数值、缺 from / to。
   for (const [lang, bad] of [
     ["calc", { ...CALC_VIEW, expr: "" }],
     ["calc", { ...CALC_VIEW, expr: "x".repeat(121) }],
@@ -2642,41 +2263,20 @@ test("算式 / 折扣满减 / 倍速播放 / 到达时刻 / 直线距离 围栏�
     ["discount", { ...DISCOUNT_VIEW, tiers: [{ threshold: 300, off: 300 }] }],
     ["discount", { original: 499 }],
     ["discount", { ...DISCOUNT_VIEW, tiers: [{ threshold: 100, off: 10 }, { threshold: 200, off: 20 }, { threshold: 300, off: 30 }, { threshold: 400, off: 40 }] }],
-    ["playback", { ...PLAYBACK_VIEW, durationSec: 0 }],
-    ["playback", { ...PLAYBACK_VIEW, speed: 4 }],
-    ["playback", { ...PLAYBACK_VIEW, speed: 0 }],
-    ["eta", { ...ETA_VIEW, depart: "25:00" }],
-    ["eta", { ...ETA_VIEW, depart: "8:05" }],
-    ["eta", { ...ETA_VIEW, legs: [] }],
-    ["eta", { ...ETA_VIEW, legs: [{ minutes: 0 }] }],
-    ["eta", { ...ETA_VIEW, legs: [{ minutes: 1500 }] }],
-    ["eta", { ...ETA_VIEW, legs: [{ minutes: 1440 }, { minutes: 1440 }, { minutes: 1440 }, { minutes: 1440 }, { minutes: 1440 }] }],
-    ["distance", { ...DISTANCE_VIEW, from: { name: "北京", lat: 91, lng: 116 } }],
-    ["distance", { ...DISTANCE_VIEW, to: { name: "上海", lat: 31, lng: 181 } }],
-    ["distance", { title: "缺端" }],
   ] as const) {
     const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：算式无标题无单位、折扣无标题无币种（缺省 ¥）、
-  // 倍速无标题、到达无标题无段名、距离无标题无地名。
   const sparse = parseCardReply(
     "```calc\n" +
       JSON.stringify({ expr: "1 + 2" }) +
       "\n```\n```discount\n" +
       JSON.stringify({ original: 100, discount: 0.9 }) +
-      "\n```\n```playback\n" +
-      JSON.stringify({ durationSec: 3600, speed: 1.5 }) +
-      "\n```\n```eta\n" +
-      JSON.stringify({ depart: "09:00", legs: [{ minutes: 30 }] }) +
-      "\n```\n```distance\n" +
-      JSON.stringify({ from: { lat: 0, lng: 0 }, to: { lat: 0, lng: 0 } }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(2)
 
-  // 求值器口径：四则 / 乘方 / 括号 / 百分号（按除以 100）/ 负号 / 除法。
   expect(calcReport("388 * 3 - 75")!.value).toBe(1089)
   expect(calcReport("388 * 3 - 75")!.valueText).toBe("1089")
   expect(calcReport("2 + 3 * 4")!.value).toBe(14)
@@ -2687,7 +2287,6 @@ test("算式 / 折扣满减 / 倍速播放 / 到达时刻 / 直线距离 围栏�
   expect(calcReport("200 * 15%")!.value).toBe(30)
   expect(calcReport("1 / 3")!.valueText).toBe("0.33333333")
   expect(calcReport("10 / 4")!.valueText).toBe("2.5")
-  // 非法算式一律返回 null（求值层兜底，解析层只看长度）。
   expect(calcReport("")).toBe(null)
   expect(calcReport("1 / 0")).toBe(null)
   expect(calcReport("1 +")).toBe(null)
@@ -2696,93 +2295,41 @@ test("算式 / 折扣满减 / 倍速播放 / 到达时刻 / 直线距离 围栏�
   expect(calcReport("2 ** 3")).toBe(null)
   expect(calcReport("1..2")).toBe(null)
 
-  // 折扣：先折扣后满减、每满可叠加；tiersHit 与 tiers 对齐；不支持金额倒挂。
   const dr = discountReport(499, 0.8, [{ threshold: 300, off: 40 }])
   expect(Math.abs(dr!.afterDiscount - 399.2) < 1e-9).toBe(true)
   expect(dr!.tiersHit[0]).toBe(40)
   expect(Math.abs(dr!.pay - 359.2) < 1e-9).toBe(true)
   expect(Math.abs(dr!.saved - 139.8) < 1e-9).toBe(true)
-  // 900 元满 300 减 40 → 3 轮，减 120。
   const drMulti = discountReport(900, undefined, [{ threshold: 300, off: 40 }])
   expect(drMulti!.tiersHit[0]).toBe(120)
   expect(drMulti!.pay).toBe(780)
-  // 未达门槛：命中 0。
   const drMiss = discountReport(100, undefined, [{ threshold: 300, off: 40 }])
   expect(drMiss!.tiersHit[0]).toBe(0)
   expect(drMiss!.pay).toBe(100)
   expect(discountReport(0, 0.8, undefined)).toBe(null)
 
-  // 倍速：耗时 = 原时长 ÷ 倍速；展示文本同下载时长口径。
-  const pr = playbackReport(7200, 2)
-  expect(pr!.speededSec).toBe(3600)
-  expect(pr!.speededText).toBe("1 小时")
-  expect(pr!.savedText).toBe("1 小时")
-  expect(playbackDurationText(90)).toBe("1 分 30 秒")
-  expect(playbackDurationText(86400 + 3600)).toBe("1 天 1 小时")
-  expect(playbackReport(7200, 4)).toBe(null)
-
-  // 到达时刻：分钟累加 + 24 小时回绕 + 跨午夜标记。
-  const er = etaReport("18:05", [{ minutes: 42 }, { minutes: 25 }])
-  expect(er!.totalMin).toBe(67)
-  expect(er!.arriveText).toBe("19:12")
-  expect(er!.crossesMidnight).toBe(false)
-  expect(er!.totalText).toBe("1 小时 7 分")
-  const erLate = etaReport("23:30", [{ minutes: 90 }])
-  expect(erLate!.arriveText).toBe("01:00")
-  expect(erLate!.crossesMidnight).toBe(true)
-  expect(etaClockText(1440)).toBe("00:00")
-  expect(etaClockText(-30)).toBe("23:30")
-  expect(etaDurationText(0)).toBe("0 分")
-  expect(etaReport("25:00", [{ minutes: 10 }])).toBe(null)
-
-  // 距离：haversine 与数值参照核对（北京—上海 ≈ 1067 km；同点 ≈ 0）。
-  const beijing = { lat: 39.9042, lng: 116.4074 }
-  const shanghai = { lat: 31.2304, lng: 121.4737 }
-  expect(Math.round(haversineKm(beijing, shanghai))).toBe(1067)
-  expect(haversineKm(beijing, beijing)).toBe(0)
-  const dist = distanceReport(beijing, shanghai)
-  expect(dist!.distanceText).toBe("1,067.3 公里")
-  expect(dist!.bearingText).toBe("南东")
-  const distSame = distanceReport(beijing, beijing)
-  expect(distSame!.distanceText).toBe("0 米")
-  expect(distSame!.bearingText).toBe("同一点")
-  expect(distanceReport({ lat: 91, lng: 0 }, { lat: 0, lng: 0 })).toBe(null)
-
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
   expect(cardToText({ type: "calc", data: CALC_VIEW }))
     .toBe("算式：388 * 3 - 75 = 1089 元")
   expect(cardToText({ type: "discount", data: DISCOUNT_VIEW }))
     .toBe("折扣：原价 ¥499 · 8 折\n实付 ¥359.20 · 共省 ¥139.80\n- 满 300 减 40 × 1 轮（− ¥40）")
-  expect(cardToText({ type: "playback", data: PLAYBACK_VIEW }))
-    .toBe("倍速：原时长 2 小时 · 2 倍速\n倍速后 1 小时 · 省 1 小时")
-  expect(cardToText({ type: "eta", data: ETA_VIEW }))
-    .toBe("到达：18:05 出发 · 路上 1 小时 7 分\n今天 19:12 到\n- 高铁 42 分\n- 地铁 25 分")
-  expect(cardToText({ type: "distance", data: DISTANCE_VIEW }))
-    .toBe("距离：北京 → 上海\n直线 1,067.3 公里（往南东）")
 })
 
-test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与确定性派生", () => {
+test("中文数字 / 孕周 / 身份证 围栏解析与确定性派生", () => {
   const NUMCN_VIEW = { value: 12300, currency: "¥" }
-  const INSTALLMENT_VIEW = { title: "这台手机分期", principal: 12000, months: 12, feeRate: 0.006 }
   const PREGNANCY_VIEW = { lmp: "2026-05-10", title: "宝宝" }
   const IDCARD_VIEW = { id: "33010219950820123X" }
-  const WEEKNUM_VIEW = { date: "2026-11-17" }
 
   const ok = parseCardReply(
     "如下。\n```numcn\n" +
       JSON.stringify(NUMCN_VIEW) +
-      "\n```\n```installment\n" +
-      JSON.stringify(INSTALLMENT_VIEW) +
       "\n```\n```pregnancy\n" +
       JSON.stringify(PREGNANCY_VIEW) +
       "\n```\n```idcard\n" +
       JSON.stringify(IDCARD_VIEW) +
-      "\n```\n```weeknum\n" +
-      JSON.stringify(WEEKNUM_VIEW) +
       "\n```",
   )
   expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.length).toBe(3)
 
   const numcn = ok.cards[0] as { card: { type: string; data: { variant: string; data: { value: number; currency?: string } } } }
   expect(numcn.card.type).toBe("rep")
@@ -2790,31 +2337,14 @@ test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与�
   expect(numcn.card.data.data.value).toBe(12300)
   expect(numcn.card.data.data.currency).toBe("¥")
 
-  const installment = ok.cards[1] as { card: { type: string; data: { variant: string; data: { principal: number; months: number; feeRate: number } } } }
-  expect(installment.card.type).toBe("debt")
-  expect(installment.card.data.variant).toBe("installment")
-  expect(installment.card.data.data.months).toBe(12)
-  expect(installment.card.data.data.feeRate).toBe(0.006)
-
-  const pregnancy = ok.cards[2] as { card: { type: string; data: { lmp: string } } }
+  const pregnancy = ok.cards[1] as { card: { type: string; data: { lmp: string } } }
   expect(pregnancy.card.type).toBe("pregnancy")
   expect(pregnancy.card.data.lmp).toBe("2026-05-10")
 
-  const idcard = ok.cards[3] as { card: { type: string; data: { id: string } } }
+  const idcard = ok.cards[2] as { card: { type: string; data: { id: string } } }
   expect(idcard.card.type).toBe("idcard")
   expect(idcard.card.data.id).toBe("33010219950820123X")
 
-  const weeknum = ok.cards[4] as { card: { type: string; data: { variant: string; data: { date: string } } } }
-  expect(weeknum.card.type).toBe("date")
-  expect(weeknum.card.data.variant).toBe("weeknum")
-  expect(weeknum.card.data.data.date).toBe("2026-11-17")
-
-  // 非法形态 → 整段回落正文：
-  // 中文数字 非数值、超万亿级、小数超 2 位 /
-  // 分期 本金非正、期数非整数或超 36、费率越界 /
-  // 孕周 日期格式错、日期不存在、未来日期、早于 1900 /
-  // 身份证 长度不对、含非法字符、15 位旧证 /
-  // 周数 日期格式错、日期不存在。
   const future = new Date()
   future.setDate(future.getDate() + 3)
   const pad = (n: number) => String(n).padStart(2, "0")
@@ -2823,12 +2353,6 @@ test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与�
     ["numcn", { value: "12300" }],
     ["numcn", { value: 1e16 }],
     ["numcn", { value: 1.234 }],
-    ["installment", { ...INSTALLMENT_VIEW, principal: 0 }],
-    ["installment", { ...INSTALLMENT_VIEW, months: 0 }],
-    ["installment", { ...INSTALLMENT_VIEW, months: 37 }],
-    ["installment", { ...INSTALLMENT_VIEW, months: 12.5 }],
-    ["installment", { ...INSTALLMENT_VIEW, feeRate: 0 }],
-    ["installment", { ...INSTALLMENT_VIEW, feeRate: 0.1 }],
     ["pregnancy", { ...PREGNANCY_VIEW, lmp: "2026-13-01" }],
     ["pregnancy", { ...PREGNANCY_VIEW, lmp: "2026-02-30" }],
     ["pregnancy", { ...PREGNANCY_VIEW, lmp: futureYmd }],
@@ -2836,33 +2360,22 @@ test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与�
     ["idcard", { id: "3301021995082012" }],
     ["idcard", { id: "33010219950820123A" }],
     ["idcard", { id: "330102950820123" }],
-    ["weeknum", { date: "2026-13-01" }],
-    ["weeknum", { date: "2026-02-30" }],
   ] as const) {
     const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：中文数字无币种无备注、分期无标题无币种、孕周无标题、
-  // 身份证无备注、周数无备注。
   const sparse = parseCardReply(
     "```numcn\n" +
       JSON.stringify({ value: 206 }) +
-      "\n```\n```installment\n" +
-      JSON.stringify({ principal: 10000, months: 3, feeRate: 0.018 }) +
       "\n```\n```pregnancy\n" +
       JSON.stringify({ lmp: "2026-05-10" }) +
       "\n```\n```idcard\n" +
       JSON.stringify({ id: "11010519491231002X" }) +
-      "\n```\n```weeknum\n" +
-      JSON.stringify({ date: "2026-11-17" }) +
       "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
+  expect(sparse.cards.length).toBe(3)
 
-  // 派生：中文数字的「零」规则与万进制；人民币大写元 / 角 / 分与「整」；
-  // IRR 介于名义年化与 2 倍之间（0.6% × 12 = 7.2% 名义 → 13.8% 实际）；
-  // 孕周按 LMP + 280 天；身份证校验位 MOD 11-2；ISO 周数跨年归属。
   expect(numcnText(12300)).toBe("一万二千三百")
   expect(numcnText(206)).toBe("二百零六")
   expect(numcnText(100200000)).toBe("一亿零二十万")
@@ -2877,15 +2390,6 @@ test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与�
   expect(nr!.rmb).toBe("人民币壹万贰仟叁佰元整")
   expect(numcnReport(206)!.rmb).toBe(null)
 
-  const ir = installmentReport(12000, 12, 0.006)
-  expect(ir!.perPeriod).toBe(1072)
-  expect(ir!.totalFee).toBe(864)
-  expect(ir!.nominalPct).toBe(7.2)
-  // IRR 13.8%：显著高于名义 7.2%（等本等费的真实年化口径）。
-  expect(ir!.irrPct).toBe(13.8)
-  expect(installmentReport(12000, 0, 0.006)).toBe(null)
-
-  // 孕周：LMP 2026-05-10，固定「今天」191 天后。
   const now = new Date(2026, 10, 17).getTime()
   const preg = pregnancyReport("2026-05-10", now)
   expect(preg!.days).toBe(191)
@@ -2896,7 +2400,6 @@ test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与�
   expect(preg!.stage).toBe("second")
   expect(pregnancyReport("2026-11-18", now)).toBe(null)
 
-  // 身份证：校验位 / 出生 / 性别 / 省份 / 打码。
   const ic = idCardReport("11010519491231002X")
   expect(ic!.checkOk).toBe(true)
   expect(ic!.birth).toBe("1949-12-31")
@@ -2908,355 +2411,25 @@ test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与�
   expect(icBad!.expectedCheck).toBe("X")
   expect(idCardReport("3301021995082012")).toBe(null)
 
-  // ISO 周数：跨年周归 ISO 年（2025-12-29 属 2026 年第 1 周）。
-  expect(weeknumReport("2026-11-17")!.week).toBe(47)
-  expect(weeknumReport("2026-11-17")!.dayOfYear).toBe(321)
-  expect(weeknumReport("2026-11-17")!.quarter).toBe(4)
-  expect(weeknumReport("2025-12-29")!.week).toBe(1)
-  expect(weeknumReport("2025-12-29")!.isoYear).toBe(2026)
-  expect(weeknumReport("2027-01-01")!.week).toBe(53)
-  expect(weeknumReport("2027-01-01")!.isoYear).toBe(2026)
-  expect(weeknumReport("2024-02-29")!.leap).toBe(true)
-  expect(weeknumReport("2026-02-29")).toBe(null)
-
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
-  expect(cardToText({ type: "numcn", data: NUMCN_VIEW }))
+  expect(cardToText({ type: "rep", data: { variant: "numcn", data: NUMCN_VIEW } }))
     .toBe("中文数字：一万二千三百\n大写：壹万贰仟叁佰\n金额：人民币壹万贰仟叁佰元整")
-  expect(cardToText({ type: "installment", data: INSTALLMENT_VIEW }))
-    .toBe("分期：¥12000 · 12 期 · 每期 0.6%\n每期还 ¥1072 · 总手续费 ¥864\n名义年化 7.2% · 实际年化（IRR）13.8%")
   expect(cardToText({ type: "pregnancy", data: PREGNANCY_VIEW }, now))
     .toBe("孕周：末次月经 2026-05-10\n孕中期（14–27 周） · 27 周 + 2\n预产期 2027-02-14（还有 89 天）")
   expect(cardToText({ type: "idcard", data: IDCARD_VIEW }))
     .toBe("身份证：330102 **** **** 123X\n校验位正确\n出生 1995-08-20 · 男 · 浙江")
-  expect(cardToText({ type: "weeknum", data: WEEKNUM_VIEW }))
-    .toBe("周数：2026-11-17（周二）\n2026 年第 47 周（ISO） · 年内第 321 天 · Q4")
 })
 
-test("小费分摊 / 价税分离 / 目标分数 / 步数换算 / 购买力 围栏解析与确定性派生", () => {
-  const TIP_VIEW = { title: "这顿晚餐", bill: 368, tipRate: 0.15, people: 4, currency: "¥" }
-  const VAT_VIEW = { title: "这张发票", amount: 1130, rate: 0.13 }
-  const TARGET_VIEW = {
-    title: "高数",
-    target: 90,
-    items: [{ name: "期中", score: 88, weight: 30 }],
-    remainingWeight: 70,
-    remainingName: "期末",
-  }
-  const STEPS_VIEW = { title: "今天的步数", steps: 8500 }
-  const INFLATE_VIEW = { title: "婚礼预算", amount: 300000, rate: 0.03, years: 10, currency: "¥" }
-
-  const ok = parseCardReply(
-    "如下。\n```tip\n" +
-      JSON.stringify(TIP_VIEW) +
-      "\n```\n```vat\n" +
-      JSON.stringify(VAT_VIEW) +
-      "\n```\n```target\n" +
-      JSON.stringify(TARGET_VIEW) +
-      "\n```\n```steps\n" +
-      JSON.stringify(STEPS_VIEW) +
-      "\n```\n```inflate\n" +
-      JSON.stringify(INFLATE_VIEW) +
-      "\n```",
-  )
-  expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(5)
-
-  const tip = ok.cards[0] as { card: { type: string; data: { variant: string; data: { bill: number; tipRate?: number; people: number } } } }
-  expect(tip.card.type).toBe("bill")
-  expect(tip.card.data.variant).toBe("tip")
-  expect(tip.card.data.data.bill).toBe(368)
-  expect(tip.card.data.data.tipRate).toBe(0.15)
-  expect(tip.card.data.data.people).toBe(4)
-
-  const vat = ok.cards[1] as { card: { type: string; data: { amount: number; rate: number; mode?: string } } }
-  expect(vat.card.type).toBe("vat")
-  expect(vat.card.data.amount).toBe(1130)
-  expect(vat.card.data.rate).toBe(0.13)
-  expect(vat.card.data.mode).toBe(undefined)
-
-  const target = ok.cards[2] as { card: { type: string; data: { target: number; remainingWeight: number } } }
-  expect(target.card.type).toBe("target")
-  expect(target.card.data.target).toBe(90)
-  expect(target.card.data.remainingWeight).toBe(70)
-
-  const steps = ok.cards[3] as { card: { type: string; data: { steps: number; heightCm?: number } } }
-  expect(steps.card.type).toBe("steps")
-  expect(steps.card.data.steps).toBe(8500)
-  expect(steps.card.data.heightCm).toBe(undefined)
-
-  const inflate = ok.cards[4] as { card: { type: string; data: { amount: number; rate: number; years: number } } }
-  expect(inflate.card.type).toBe("inflate")
-  expect(inflate.card.data.amount).toBe(300000)
-  expect(inflate.card.data.rate).toBe(0.03)
-  expect(inflate.card.data.years).toBe(10)
-
-  // 非法形态 → 整段回落正文：
-  // 小费 账单非正、费率越界、人数非整数或越界 /
-  // 价税 金额非正、税率越界、mode 不在枚举 /
-  // 目标 目标为负或超满分、空 items、分数越界、权重非正、remainingWeight 非正、满分越界 /
-  // 步数 步数非整数或越界、身高 / 体重越界 /
-  // 购买力 金额越界、通胀率越界、年限非整数或越界、mode 不在枚举。
-  for (const [lang, bad] of [
-    ["tip", { ...TIP_VIEW, bill: 0 }],
-    ["tip", { ...TIP_VIEW, tipRate: 1.2 }],
-    ["tip", { ...TIP_VIEW, tipRate: -0.1 }],
-    ["tip", { ...TIP_VIEW, people: 2.5 }],
-    ["tip", { ...TIP_VIEW, people: 31 }],
-    ["vat", { ...VAT_VIEW, amount: 0 }],
-    ["vat", { ...VAT_VIEW, rate: 0.6 }],
-    ["vat", { ...VAT_VIEW, mode: "both" }],
-    ["target", { ...TARGET_VIEW, target: -1 }],
-    ["target", { ...TARGET_VIEW, target: 101 }],
-    ["target", { ...TARGET_VIEW, items: [] }],
-    ["target", { ...TARGET_VIEW, items: [{ name: "期中", score: 105, weight: 30 }] }],
-    ["target", { ...TARGET_VIEW, items: [{ name: "期中", score: 88, weight: 0 }] }],
-    ["target", { ...TARGET_VIEW, remainingWeight: 0 }],
-    ["target", { ...TARGET_VIEW, max: 0 }],
-    ["steps", { ...STEPS_VIEW, steps: 0 }],
-    ["steps", { ...STEPS_VIEW, steps: 100.5 }],
-    ["steps", { ...STEPS_VIEW, heightCm: 40 }],
-    ["steps", { ...STEPS_VIEW, weightKg: 500 }],
-    ["inflate", { ...INFLATE_VIEW, amount: 0 }],
-    ["inflate", { ...INFLATE_VIEW, rate: 0.6 }],
-    ["inflate", { ...INFLATE_VIEW, years: 81 }],
-    ["inflate", { ...INFLATE_VIEW, years: 2.5 }],
-    ["inflate", { ...INFLATE_VIEW, mode: "back" }],
+test("已下线的冗余围栏整段回落正文", () => {
+  for (const [lang, body] of [
+    ["notion", { title: "文档" }],
+    ["percent", { part: 30, whole: 100 }],
+    ["tip", { bill: 368, tipRate: 0.15, people: 4 }],
+    ["scorecard", { items: [{ label: "沟通", score: 4 }] }],
+    ["roi", { invest: 120000, monthlyProfit: 3500 }],
   ] as const) {
-    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
-    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+    const raw = "```" + lang + "\n" + JSON.stringify(body) + "\n```"
+    expect(parseCardReply(raw)).toEqual({ text: raw, cards: [] })
   }
-
-  // 可选字段宽松：小费无小费率无币种、价税显式含税、目标无标题无剩余名无满分、
-  // 步数带身高体重、购买力显式 earlier。
-  const sparse = parseCardReply(
-    "```tip\n" +
-      JSON.stringify({ bill: 200, people: 3 }) +
-      "\n```\n```vat\n" +
-      JSON.stringify({ amount: 100, rate: 0.06, mode: "invent" }) +
-      "\n```\n```target\n" +
-      JSON.stringify({ target: 60, items: [{ name: "作业", score: 80, weight: 20 }], remainingWeight: 80 }) +
-      "\n```\n```steps\n" +
-      JSON.stringify({ steps: 10000, heightCm: 175, weightKg: 65 }) +
-      "\n```\n```inflate\n" +
-      JSON.stringify({ amount: 100, rate: 0.05, years: 20, mode: "earlier" }) +
-      "\n```",
-  )
-  expect(sparse.cards.length).toBe(5)
-
-  // 小费：小费 / 总额 / 每人向上取整到分；凑整零头单独标出。
-  const tr = tipReport(368, 0.15, 4)
-  expect(tr!.tip).toBe(55.2)
-  expect(tr!.total).toBe(423.2)
-  expect(tr!.perPerson).toBe(105.8)
-  expect(tr!.roundUp).toBe(0)
-  const trRound = tipReport(100, undefined, 3)
-  expect(trRound!.total).toBe(100)
-  expect(trRound!.perPerson).toBe(33.34)
-  expect(trRound!.roundUp).toBe(0.02)
-  expect(tipReport(0, 0.15, 4)).toBe(null)
-  expect(tipReport(100, 0.15, 0)).toBe(null)
-
-  // 价税：含税 ÷ (1+税率) 拆税；不含税 × 税率加税；0 税率退化。
-  const vr = vatReport(1130, 0.13)
-  expect(vr!.net).toBe(1000)
-  expect(vr!.tax).toBe(130)
-  expect(vr!.gross).toBe(1130)
-  const vrEx = vatReport(1000, 0.13, "ex")
-  expect(vrEx!.tax).toBe(130)
-  expect(vrEx!.gross).toBe(1130)
-  const vrZero = vatReport(500, 0)
-  expect(vrZero!.tax).toBe(0)
-  expect(vrZero!.net).toBe(500)
-  expect(vatReport(0, 0.13)).toBe(null)
-
-  // 目标分数：加权反推剩余部分所需分；够不到时如实给差值。
-  const gr = targetReport(90, [{ name: "期中", score: 88, weight: 30 }], 70)
-  expect(Math.abs(gr!.earnedWeighted - 26.4) < 1e-1).toBe(true)
-  expect(Math.abs(gr!.needScore - 90.9) < 1e-1).toBe(true)
-  expect(gr!.reachable).toBe(true)
-  const grMiss = targetReport(100, [{ name: "期中", score: 50, weight: 50 }], 50)
-  expect(grMiss!.needScore).toBe(150)
-  expect(grMiss!.reachable).toBe(false)
-  expect(grMiss!.shortBy).toBe(25)
-  expect(targetReport(90, [{ name: "期中", score: 88, weight: 30 }], 0)).toBe(null)
-  expect(targetReport(101, [], 100)).toBe(null)
-
-  // 步数：步幅 = 身高 × 0.414（缺省 170cm）；热量按体重 × 公里 × 1.036。
-  const sr = stepsReport(8500)
-  expect(Math.abs(sr!.strideM - 0.7) < 1e-1).toBe(true)
-  expect(Math.abs(sr!.km - 5.98) < 1e-1).toBe(true)
-  expect(sr!.kcal).toBe(372)
-  expect(sr!.estimated).toBe(true)
-  const srFull = stepsReport(10000, 175, 65)
-  expect(Math.abs(srFull!.strideM - 0.72) < 1e-2).toBe(true)
-  expect(srFull!.estimated).toBe(false)
-  expect(stepsReport(0)).toBe(null)
-  expect(stepsReport(200001)).toBe(null)
-
-  // 购买力：年复利折算；earlier 反向除；r=0 退化原额。
-  const ir = inflateReport(300000, 0.03, 10)
-  expect(Math.abs(ir!.equivalent - 403174.91) < 1e-1).toBe(true)
-  expect(Math.abs(ir!.ratio - 1.34) < 1e-1).toBe(true)
-  const irBack = inflateReport(100, 0.05, 20, "earlier")
-  expect(Math.abs(irBack!.equivalent - 37.69) < 1e-1).toBe(true)
-  const irZero = inflateReport(100, 0, 10)
-  expect(irZero!.equivalent).toBe(100)
-  expect(inflateReport(100, 0.5, 81)).toBe(null)
-
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
-  expect(cardToText({ type: "tip", data: TIP_VIEW }))
-    .toBe("AA：账单 ¥368 · 15% 小费 · 4 人\n每人付 ¥105.80 · 含小费总额 ¥423.20")
-  expect(cardToText({ type: "vat", data: VAT_VIEW }))
-    .toBe("价税分离：含税价 ¥1130 · 税率 13%\n税额 ¥130 · 不含税 ¥1000 · 含税 ¥1130")
-  expect(cardToText({ type: "target", data: TARGET_VIEW }))
-    .toBe("目标分数：高数 · 目标 90 / 100\n期末要考 90.9 · 已得加权 26.4 · 保底 26.4\n已出分：期中 88（占 30）")
-  expect(cardToText({ type: "steps", data: STEPS_VIEW }))
-    .toBe("步数：8500 步 · 步幅约 0.7 米\n约走 6 公里 · 消耗 372 千卡 · 折合爬楼 1994 层")
-  expect(cardToText({ type: "inflate", data: INFLATE_VIEW }))
-    .toBe("购买力：¥300000 · 年通胀 3% · 10 年\n10 年后要花 ¥403174.91（同样东西要多付约 134%）")
-})
-
-test("时薪换算 / 加班费 / 涂料用量 / 热量缺口 围栏解析与确定性派生", () => {
-  const HOURLY_VIEW = { title: "这份 offer", monthly: 20000, currency: "¥" }
-  const OVERTIME_VIEW = { title: "这个月的加班", monthly: 15000, hours: 20, kind: "workday" as const, currency: "¥" }
-  const PAINT_VIEW = { title: "客厅刷墙", lengthM: 5, widthM: 4 }
-  const DEFICIT_VIEW = { title: "减到 70 公斤", nowKg: 78, goalKg: 70 }
-
-  const ok = parseCardReply(
-    "如下。\n```hourly\n" +
-      JSON.stringify(HOURLY_VIEW) +
-      "\n```\n```overtime\n" +
-      JSON.stringify(OVERTIME_VIEW) +
-      "\n```\n```paint\n" +
-      JSON.stringify(PAINT_VIEW) +
-      "\n```\n```deficit\n" +
-      JSON.stringify(DEFICIT_VIEW) +
-      "\n```",
-  )
-  expect(ok.text).toBe("如下。")
-  expect(ok.cards.length).toBe(4)
-  // 时薪 / 加班费并进 pay 卡、涂料并进 material 卡（variant 区分）。
-  const kinds = ok.cards.map((c) => (c as { card: { type: string } }).card.type)
-  expect(kinds).toEqual(["pay", "pay", "material", "deficit"])
-  const variants = ok.cards.map((c) => (c as { card: { data: { variant?: string } } }).card.data.variant)
-  expect(variants).toEqual(["hourly", "overtime", "paint", undefined])
-
-  // 时薪：21.75 计薪天 × 8 小时是缺省口径；20000 / 21.75 / 8 ≈ 114.94。
-  const hr = ok.cards[0] as { card: { type: string; data: { variant: string; data: { monthly: number } } } }
-  expect(hr.card.data.variant).toBe("hourly")
-  expect(hr.card.data.data.monthly).toBe(20000)
-  const hr2 = hourlyReport(20000)
-  expect(hr2!.hoursPerDay).toBe(8)
-  expect(hr2!.daysPerMonth).toBe(21.75)
-  expect(Math.abs(hr2!.hourly - 114.94) < 1e-9).toBe(true)
-  expect(hr2!.hourlyText).toBe("114.94")
-  // 给了工时与计薪天按给算。
-  expect(hourlyReport(20000, 10, 22)!.hourlyText).toBe("90.91")
-  expect(hourlyReport(0)).toBe(null)
-  expect(hourlyReport(20000, 3)).toBe(null)
-  expect(hourlyReport(20000, 9, 32)).toBe(null)
-
-  // 加班费：基数 = 月薪 ÷ 21.75 ÷ 8；倍数 1.5 / 2 / 3，缺省平时。
-  const ot = ok.cards[1] as { card: { type: string; data: { variant: string; data: { monthly: number; hours: number; kind: string } } } }
-  expect(ot.card.data.variant).toBe("overtime")
-  expect(ot.card.data.data.kind).toBe("workday")
-  const otR = overtimeReport({ monthly: 15000, hours: 20, kind: "workday" })
-  expect(otR!.multiplier).toBe(1.5)
-  expect(Math.abs(otR!.base - 86.21) < 1e-9).toBe(true)
-  // pay 从未取整的基数算（2586.21），base 展示值才取整到 86.21——中间取整会把
-  // 误差放大进总额（2586.3）。
-  expect(otR!.payText).toBe("2586.21")
-  expect(overtimeReport({ monthly: 15000, hours: 20, kind: "holiday" })!.multiplier).toBe(3)
-  // 直接给时薪当基数；月薪和时薪都不给拒绝。
-  expect(overtimeReport({ hourly: 100, hours: 2, kind: "restday" })!.pay).toBe(400)
-  expect(overtimeReport({ hours: 2 })).toBe(null)
-  expect(overtimeReport({ monthly: 15000, hours: 0 })).toBe(null)
-
-  // 涂料：墙面 = 2(长+宽)×高 − 门窗；5×4×2.8 墙 50.4，两遍 ÷12 ≈ 8.4 升 → 5L 装 2 桶。
-  const pr = ok.cards[2] as { card: { type: string; data: { variant: string; data: { lengthM: number; widthM: number } } } }
-  expect(pr.card.data.variant).toBe("paint")
-  expect(pr.card.data.data.lengthM).toBe(5)
-  const ptR = paintReport(5, 4)
-  expect(ptR!.wallArea).toBe(50.4)
-  expect(Math.abs(ptR!.liters - 8.4) < 1e-9).toBe(true)
-  expect(ptR!.buckets5L).toBe(2)
-  expect(ptR!.buckets18L).toBe(1)
-  // 门窗扣掉、遍数与涂布面积覆盖缺省。
-  expect(paintReport(5, 4, 2.8, 6, 10, 3)!.liters).toBe(13.32)
-  expect(paintReport(5, 4, 1)).toBe(null)
-  expect(paintReport(5, 4, 2.8, -1)).toBe(null)
-  expect(paintReport(5, 4, 2.8, 0, 1.5)).toBe(null)
-  expect(paintReport(5, 4, 2.8, 0, 12, 5)).toBe(null)
-
-  // 热量缺口：7700 千卡/kg；78→70 要亏 61600，每天 500 缺口 124 天 ≈ 18 周。
-  const df = ok.cards[3] as { card: { type: string; data: { nowKg: number; goalKg: number } } }
-  expect(df.card.data.goalKg).toBe(70)
-  const dfR = deficitReport(78, 70, undefined)
-  expect(dfR!.totalKcal).toBe(61600)
-  expect(dfR!.days).toBe(124)
-  expect(dfR!.daysText).toBe("18 周")
-  // 直接给想减的重量；缺口给了按给算。
-  expect(deficitReport(70, undefined, 5, 200)!.days).toBe(193)
-  expect(deficitReport(78, undefined, undefined)).toBe(null)
-  expect(deficitReport(78, 80, undefined)).toBe(null)
-  expect(deficitReport(78, 70, undefined, 150)).toBe(null)
-
-  // 非法形态 → 整段回落正文：
-  // 时薪 月薪非正、工时 / 计薪天越界 /
-  // 加班 月薪与时薪都不给、小时越界、kind 不在枚举 /
-  // 涂料 尺寸越界、门窗为负、涂布面积越界、遍数非整数或越界 /
-  // 缺口 体重越界、目标不低于当前、两者都不给、缺口越界。
-  for (const [lang, bad] of [
-    ["hourly", { ...HOURLY_VIEW, monthly: 0 }],
-    ["hourly", { ...HOURLY_VIEW, hoursPerDay: 3 }],
-    ["hourly", { ...HOURLY_VIEW, hoursPerDay: 17 }],
-    ["hourly", { ...HOURLY_VIEW, daysPerMonth: 0.5 }],
-    ["hourly", { ...HOURLY_VIEW, daysPerMonth: 32 }],
-    ["overtime", { ...OVERTIME_VIEW, monthly: undefined, hourly: undefined }],
-    ["overtime", { ...OVERTIME_VIEW, hours: 0 }],
-    ["overtime", { ...OVERTIME_VIEW, hours: 1001 }],
-    ["overtime", { ...OVERTIME_VIEW, kind: "double" }],
-    ["paint", { ...PAINT_VIEW, lengthM: 0.2 }],
-    ["paint", { ...PAINT_VIEW, widthM: 101 }],
-    ["paint", { ...PAINT_VIEW, heightM: 12 }],
-    ["paint", { ...PAINT_VIEW, openingsM2: -1 }],
-    ["paint", { ...PAINT_VIEW, coveragePerL: 1 }],
-    ["paint", { ...PAINT_VIEW, coats: 1.5 }],
-    ["deficit", { ...DEFICIT_VIEW, nowKg: 20 }],
-    ["deficit", { ...DEFICIT_VIEW, nowKg: 301 }],
-    ["deficit", { ...DEFICIT_VIEW, goalKg: 80 }],
-    ["deficit", { ...DEFICIT_VIEW, goalKg: undefined, loseKg: undefined }],
-    ["deficit", { ...DEFICIT_VIEW, dailyDeficit: 100 }],
-    ["deficit", { ...DEFICIT_VIEW, dailyDeficit: 2001 }],
-  ] as const) {
-    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
-    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
-  }
-
-  // 可选字段宽松：时薪给工时与计薪天、加班直接给时薪、涂料全参数、缺口用 loseKg。
-  const sparse = parseCardReply(
-    "```hourly\n" +
-      JSON.stringify({ monthly: 8000, hoursPerDay: 7.5, daysPerMonth: 22 }) +
-      "\n```\n```overtime\n" +
-      JSON.stringify({ hourly: 80, hours: 3 }) +
-      "\n```\n```paint\n" +
-      JSON.stringify({ lengthM: 6, widthM: 3.5, heightM: 3, openingsM2: 5, coveragePerL: 10, coats: 3 }) +
-      "\n```\n```deficit\n" +
-      JSON.stringify({ nowKg: 70, loseKg: 4, dailyDeficit: 800 }) +
-      "\n```",
-  )
-  expect(sparse.cards.length).toBe(4)
-  expect((sparse.cards[3] as { card: { data: { loseKg: number } } }).card.data.loseKg).toBe(4)
-
-  // 复制文本：四张新卡各有转写形态（派生值由界面算）。
-  expect(cardToText({ type: "hourly", data: HOURLY_VIEW }))
-    .toBe("时薪：月薪 ¥20000 · 21.75 天 × 8 小时\n时薪约 ¥114.94 · 日薪 ¥919.54 · 加班 1.5 倍 ¥172.4/时")
-  expect(cardToText({ type: "overtime", data: OVERTIME_VIEW }))
-    .toBe("加班费：平时加班 20 小时 · 基数 ¥86.21/时\n按 1.5 倍算应得 ¥2586.21（1.5× ¥2586.21 · 2× ¥3448.28 · 3× ¥5172.41）")
-  expect(cardToText({ type: "paint", data: PAINT_VIEW }))
-    .toBe("涂料：5 × 4 × 2.8 米 · 刷 2 遍\n墙面约 50.4 m² · 约需 8.4 升（5L 装 2 桶 / 18L 装 1 桶）")
-  expect(cardToText({ type: "deficit", data: DEFICIT_VIEW }))
-    .toBe("热量缺口：78 → 70 kg · 每天 500 千卡缺口\n大约要 18 周 · 总共亏 61600 千卡 · 每周约减 0.45 kg")
 })
 
 function moneyTextOf(n: number): string {
@@ -3543,18 +2716,16 @@ test("⌘K 消息检索覆盖卡片与天气：卡片内容可回找，其余消
   expect(messageSearchText({ id: "m6", kind: "approval", approvalId: "a1", taskId: "t1" })).toBe("")
   expect(messageSearchText({ id: "m7", kind: "ask", requestId: "k1", taskId: "t1" })).toBe("")
 
-  // 新卡片同样经确定性转写参与检索：中文数字的大写、分期的 IRR、
-  // 身份证的打码号码与省份都搜得到（数值 / 结论由界面算，不在围栏里）。
   expect(messageSearchText({
     id: "m8",
     kind: "card",
-    card: { type: "numcn", data: { value: 12300, currency: "¥" } },
+    card: { type: "rep", data: { variant: "numcn", data: { value: 12300, currency: "¥" } } },
   })).toContain("壹万贰仟叁佰")
   expect(messageSearchText({
     id: "m9",
     kind: "card",
-    card: { type: "installment", data: { title: "这台手机分期", principal: 12000, months: 12, feeRate: 0.006 } },
-  })).toContain("13.8%")
+    card: { type: "loan", data: { title: "首套", principal: 120, rate: 3.6, years: 30 } },
+  })).toContain("5,455.74")
   expect(messageSearchText({
     id: "m10",
     kind: "card",
@@ -3595,11 +2766,7 @@ test("会话草稿落盘：空草稿不落、坏数据静默丢弃、读回以�
   ])
 })
 
-test("电费 / 停车 / 瓷砖 / 体脂 / 订阅 围栏解析与确定性派生", () => {
-  const POWER_VIEW = { title: "空调开一晚", watts: 1500, hoursPerDay: 8 }
-  const PARKING_VIEW = { title: "商场停车", enter: "10:10", exit: "13:40", ratePerHour: 8, freeMinutes: 30 }
-  const TILE_VIEW = { title: "客厅铺砖", areaM2: 25, perBox: 6 }
-  const BODYFAT_VIEW = { title: "我现在的体脂", sex: "male" as const, heightCm: 178, waistCm: 85, neckCm: 38 }
+test("订阅 围栏解析与确定性派生", () => {
   const SUBSCRIPTION_VIEW = {
     title: "我的订阅",
     items: [
@@ -3608,113 +2775,17 @@ test("电费 / 停车 / 瓷砖 / 体脂 / 订阅 围栏解析与确定性派生"
     ],
   }
 
-  const ok = parseCardReply(
-    "算好了。\n```power\n" + JSON.stringify(POWER_VIEW) +
-      "\n```\n```parking\n" + JSON.stringify(PARKING_VIEW) +
-      "\n```\n```tile\n" + JSON.stringify(TILE_VIEW) +
-      "\n```\n```bodyfat\n" + JSON.stringify(BODYFAT_VIEW) +
-      "\n```\n```subscription\n" + JSON.stringify(SUBSCRIPTION_VIEW) + "\n```",
-  )
+  const ok = parseCardReply("算好了。\n```subscription\n" + JSON.stringify(SUBSCRIPTION_VIEW) + "\n```")
   expect(ok.text).toBe("算好了。")
-  expect(ok.cards.length).toBe(5)
-  // 瓷砖并进 material 卡（variant 区分）。
-  expect(ok.cards.map((c) => (c as { card: { type: string } }).card.type)).toEqual([
-    "power", "parking", "material", "bodyfat", "subscription",
-  ])
-  expect(ok.cards[2] && (ok.cards[2] as { card: { data: { variant?: string } } }).card.data.variant).toBe("tile")
+  expect(ok.cards.length).toBe(1)
+  expect((ok.cards[0] as { card: { type: string } }).card.type).toBe("subscription")
 
-  // 电费：1500W × 1 台 × 8 小时 ÷ 1000 = 12 度/天；月 30 天、年 365 天。
-  const pw = powerReport(1500, 8)
-  expect(pw!.kwhDay).toBe(12)
-  expect(pw!.kwhMonth).toBe(360)
-  expect(pw!.kwhYear).toBe(4380)
-  expect(pw!.costYear).toBe(2628)
-  // 缺省小时 / 电价 / 台数 → estimated；全给就不算估算。
-  expect(powerReport(1500)!.estimated).toBe(true)
-  expect(powerReport(1500, 8, 0.6, 2)!.estimated).toBe(false)
-  expect(powerReport(1500, 8, 0.6, 2)!.kwhDay).toBe(24)
-  expect(powerReport(0)).toBe(null)
-  expect(powerReport(20001)).toBe(null)
-  expect(powerReport(1500, 0)).toBe(null)
-  expect(powerReport(1500, 25)).toBe(null)
-  expect(powerReport(1500, 8, 0.01)).toBe(null)
-  expect(powerReport(1500, 8, 6)).toBe(null)
-  expect(powerReport(1500, 8, 0.6, 1.5)).toBe(null)
-  expect(powerReport(1500, 8, 0.6, 101)).toBe(null)
-
-  // 停车：10:10 → 13:40 = 210 分；扣 30 分免费后 180 分，按半小时 6 个单位 × ¥8/2 = ¥24。
-  const pk = parkingReport("10:10", "13:40", 8, 30)
-  expect(pk!.minutes).toBe(210)
-  expect(pk!.overnight).toBe(false)
-  expect(pk!.billableMinutes).toBe(180)
-  expect(pk!.units).toBe(6)
-  expect(pk!.fee).toBe(24)
-  // 出场早于入场按次日；不足半小时按半小时向上取整。
-  const overnight = parkingReport("22:30", "01:10", 10)!
-  expect(overnight.overnight).toBe(true)
-  expect(overnight.minutes).toBe(160)
-  expect(overnight.units).toBe(6)
-  expect(overnight.fee).toBe(30)
-  // 封顶价生效并如实标出；未超封顶不标。
-  const capped = parkingReport("10:00", "20:00", 10, 0, 50)!
-  expect(capped.fee).toBe(50)
-  expect(capped.capped).toBe(true)
-  expect(parkingReport("10:00", "11:00", 10, 0, 50)!.capped).toBe(false)
-  // 免费时长覆盖整段 → 0 元（units 0）。
-  expect(parkingReport("10:00", "10:20", 10, 30)!.fee).toBe(0)
-  expect(parkingReport("10:00", "10:00", 10)).toBe(null)
-  expect(parkingReport("25:00", "11:00", 10)).toBe(null)
-  expect(parkingReport("10:00", "11:00", 0.1)).toBe(null)
-  expect(parkingReport("10:00", "11:00", 10, 300)).toBe(null)
-  expect(parkingReport("10:00", "11:00", 10, 0, 0)).toBe(null)
-
-  // 瓷砖：25 m² × 1.08 损耗 ÷ 0.36 m²/片 = 75 片；每箱 6 片 → 13 箱。
-  const tl = tileReport(25)
-  expect(tl!.pieces).toBe(75)
-  expect(tl!.coverageM2).toBe(27)
-  expect(tl!.tileAreaM2).toBe(0.36)
-  expect(tl!.boxes).toBe(null)
-  expect(tileReport(25, 60, 60, 8, 6)!.boxes).toBe(13)
-  expect(tileReport(25)!.estimated).toBe(true)
-  expect(tileReport(25, 80, 80, 10, 3)!.estimated).toBe(false)
-  // 大砖少片、小砖多片（规格参与折算）。
-  expect(tileReport(25, 120, 120, 8)!.pieces).toBe(19)
-  expect(tileReport(25, 30, 30, 8)!.pieces).toBe(300)
-  expect(tileReport(0.1)).toBe(null)
-  expect(tileReport(1001)).toBe(null)
-  expect(tileReport(25, 4)).toBe(null)
-  expect(tileReport(25, 60, 201)).toBe(null)
-  expect(tileReport(25, 60, 60, 31)).toBe(null)
-  expect(tileReport(25, 60, 60, 8, 0)).toBe(null)
-
-  // 体脂：海军围度公式（男：腰 − 颈）；178/85/38 ≈ 16.4% → 「健身」档（14–17%）。
-  const bf = bodyFatReport("male", 178, 85, 38)!
-  expect(bf.pct).toBe(16.4)
-  expect(bf.category).toBe("fitness")
-  expect(bf.rangeText).toBe("14–17%")
-  // 给了体重才出脂肪量 / 去脂体重（16.4% × 70 kg ≈ 11.5 kg）。
-  expect(bf.fatMassKg).toBe(null)
-  const bfW = bodyFatReport("male", 178, 85, 38, undefined, 70)!
-  expect(bfW.fatMassKg).toBe(11.5)
-  expect(bfW.leanMassKg).toBe(58.5)
-  // 女性公式要臀围，缺了直接拒绝；腰围大 → 体脂更高。
-  expect(bodyFatReport("female", 165, 72, 32)).toBe(null)
-  const female = bodyFatReport("female", 165, 72, 32, 95)!
-  expect(female.pct > 0).toBe(true)
-  expect(bodyFatReport("male", 178, 85, 85)).toBe(null)
-  expect(bodyFatReport("male", 99, 85, 38)).toBe(null)
-  expect(bodyFatReport("male", 178, 85, 10)).toBe(null)
-  expect(bodyFatReport("male", 178, 85, 38, undefined, 20)).toBe(null)
-
-  // 订阅：月 12 / 年 1 折算；68×12 + 998 = 1814/年，月均 151.17。
   const sb = subscriptionReport(SUBSCRIPTION_VIEW.items)!
   expect(sb.yearlyTotal).toBe(1814)
   expect(sb.monthlyTotal).toBe(151.17)
-  // 按年支出降序，最贵一项单列。
   expect(sb.lines[0]!.name).toBe("云盘")
   expect(sb.lines[0]!.yearly).toBe(998)
   expect(sb.biggest!.name).toBe("云盘")
-  // 周 52 / 季 4 的口径。
   expect(subscriptionReport([{ name: "周卡", amount: 10, cycle: "week" }])!.yearlyTotal).toBe(520)
   expect(subscriptionReport([{ name: "季卡", amount: 100, cycle: "quarter" }])!.yearlyTotal).toBe(400)
   expect(subscriptionReport([])).toBe(null)
@@ -3722,36 +2793,7 @@ test("电费 / 停车 / 瓷砖 / 体脂 / 订阅 围栏解析与确定性派生"
   expect(subscriptionReport([{ name: "x", amount: 0, cycle: "month" }])).toBe(null)
   expect(subscriptionReport([{ name: "x", amount: 10, cycle: "day" as never }])).toBe(null)
 
-  // 非法形态 → 整段回落正文：
-  // 电费 功率越界 / 小时越界 / 电价越界 / 台数非整数或越界 /
-  // 停车 同一时刻、时刻非法、费率越界、免费分钟越界、封顶为 0 /
-  // 瓷砖 面积越界、规格越界、损耗非整数或越界、每箱片数为 0 /
-  // 体脂 性别非法、女性缺臀围、腰颈同高、体重越界 /
-  // 订阅 空清单、名字为空、金额为 0、周期不在枚举。
   for (const [lang, bad] of [
-    ["power", { ...POWER_VIEW, watts: 0 }],
-    ["power", { ...POWER_VIEW, watts: 20001 }],
-    ["power", { ...POWER_VIEW, hoursPerDay: 0 }],
-    ["power", { ...POWER_VIEW, hoursPerDay: 25 }],
-    ["power", { ...POWER_VIEW, pricePerKwh: 0.01 }],
-    ["power", { ...POWER_VIEW, pricePerKwh: 6 }],
-    ["power", { ...POWER_VIEW, count: 1.5 }],
-    ["power", { ...POWER_VIEW, count: 101 }],
-    ["parking", { ...PARKING_VIEW, exit: "10:10" }],
-    ["parking", { ...PARKING_VIEW, enter: "24:00" }],
-    ["parking", { ...PARKING_VIEW, ratePerHour: 0.1 }],
-    ["parking", { ...PARKING_VIEW, freeMinutes: 300 }],
-    ["parking", { ...PARKING_VIEW, cap: 0 }],
-    ["tile", { ...TILE_VIEW, areaM2: 0.1 }],
-    ["tile", { ...TILE_VIEW, areaM2: 1001 }],
-    ["tile", { ...TILE_VIEW, tileLengthCm: 4 }],
-    ["tile", { ...TILE_VIEW, tileWidthCm: 201 }],
-    ["tile", { ...TILE_VIEW, wastePct: 31 }],
-    ["tile", { ...TILE_VIEW, perBox: 0 }],
-    ["bodyfat", { ...BODYFAT_VIEW, sex: "other" }],
-    ["bodyfat", { ...BODYFAT_VIEW, sex: "female" }],
-    ["bodyfat", { ...BODYFAT_VIEW, neckCm: 85 }],
-    ["bodyfat", { ...BODYFAT_VIEW, weightKg: 20 }],
     ["subscription", { ...SUBSCRIPTION_VIEW, items: [] }],
     ["subscription", { ...SUBSCRIPTION_VIEW, items: [{ name: " ", amount: 10, cycle: "month" }] }],
     ["subscription", { ...SUBSCRIPTION_VIEW, items: [{ name: "x", amount: 0, cycle: "month" }] }],
@@ -3761,26 +2803,11 @@ test("电费 / 停车 / 瓷砖 / 体脂 / 订阅 围栏解析与确定性派生"
     expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
   }
 
-  // 可选字段宽松：电费全参数、停车带封顶、瓷砖带规格与箱数、体脂带体重、订阅带币种。
   const sparse = parseCardReply(
-    "```power\n" + JSON.stringify({ watts: 800, hoursPerDay: 5, pricePerKwh: 0.55, count: 3 }) +
-      "\n```\n```parking\n" + JSON.stringify({ enter: "09:00", exit: "12:00", ratePerHour: 6, freeMinutes: 15, cap: 15 }) +
-      "\n```\n```tile\n" + JSON.stringify({ areaM2: 12, tileLengthCm: 80, tileWidthCm: 80, wastePct: 5, perBox: 3 }) +
-      "\n```\n```bodyfat\n" + JSON.stringify({ sex: "female", heightCm: 165, waistCm: 72, neckCm: 32, hipCm: 95, weightKg: 55 }) +
-      "\n```\n```subscription\n" + JSON.stringify({ items: [{ name: "x", amount: 10, cycle: "week" }], currency: "$" }) + "\n```",
+    "```subscription\n" + JSON.stringify({ items: [{ name: "x", amount: 10, cycle: "week" }], currency: "$" }) + "\n```",
   )
-  expect(sparse.cards.length).toBe(5)
-  expect((sparse.cards[1] as { card: { data: { cap: number } } }).card.data.cap).toBe(15)
+  expect(sparse.cards.length).toBe(1)
 
-  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
-  expect(cardToText({ type: "power", data: POWER_VIEW }))
-    .toBe("电费：1500 瓦 · 每天 8 小时 · 电价 0.6 元/度\n每天 12 度 · 每月约 ¥216 · 每年约 ¥2628 · 碳排放 2497.9 kg/年")
-  expect(cardToText({ type: "parking", data: PARKING_VIEW }))
-    .toBe("停车：10:10 → 13:40 · ¥8/小时\n停车 3 小时 30 分 · 免费 30 分钟 · 应付 ¥24")
-  expect(cardToText({ type: "tile", data: TILE_VIEW }))
-    .toBe("瓷砖：25 m² · 60 × 60 厘米 · 损耗 8%\n约 75 片（折合 27 m² · 13 箱）")
-  expect(cardToText({ type: "bodyfat", data: BODYFAT_VIEW }))
-    .toBe("体脂率：男 · 身高 178 cm · 腰 85 / 颈 38 cm\n约 16.4%（健身，参考 14–17%）")
   expect(cardToText({ type: "subscription", data: SUBSCRIPTION_VIEW }))
     .toBe("订阅：2 项\n每年 ¥1814 · 每月约 ¥151.17\n- 云盘 每年 ¥998 → 每年 ¥998\n- 音乐会员 每月 ¥68 → 每年 ¥816")
 })
@@ -3819,101 +2846,34 @@ test("卡片索引：只收卡片与 ready 天气、最新在前、摘要与侧�
     { id: "b1", kind: "bot", text: "算好了" },
     { id: "w-loading", kind: "weather", city: "上海", days: 1, state: "loading" },
     { id: "w-ready", kind: "weather", city: "上海", days: 1, state: "ready", data: WEATHER_VIEW as unknown as WeatherView },
-    { id: "c2", kind: "card", card: { type: "tip", data: { bill: 300, tipRate: 10, people: 3 } } },
+    { id: "c2", kind: "card", card: { type: "budget", data: { title: "本月预算", items: [{ category: "餐饮", budget: 3000, spent: 2150 }] } } },
     { id: "a1", kind: "approval", approvalId: "ap", taskId: "t1" },
-    { id: "c3", kind: "card", card: { type: "debt", data: { variant: "loan", data: { principal: 100, rate: 4.2, years: 30 } } } },
+    { id: "c3", kind: "card", card: { type: "rep", data: { variant: "convert", data: { value: 180, unit: "磅", items: [{ unit: "公斤", value: 81.6 }] } } } },
   ]
   const entries = cardIndex(messages, preview)
-  // 只收 c1 / w-ready / c2 / c3，最新在前；文字、loading 天气、审批都不进索引。
   expect(entries.map((e) => e.id)).toEqual(["c3", "c2", "w-ready", "c1"])
-  // 序号从最新往回数 1 起。
   expect(entries.map((e) => e.seq)).toEqual([1, 2, 3, 4])
-  // 类型给图标分类用；天气归一为 "weather"。
-  expect(entries.map((e) => e.kind)).toEqual(["debt", "tip", "weather", "loan"])
-  // 合并卡带源围栏名别名（搜索 `loan` 要能命中 c3），普通卡没有别名。
-  expect(entries[0]!.alias).toBe("loan")
+  expect(entries.map((e) => e.kind)).toEqual(["rep", "budget", "weather", "loan"])
+  expect(entries[0]!.alias).toBe("convert")
   expect(entries[2]!.alias).toBeUndefined()
-  // 摘要与侧栏 preview 同一口径（不另写一份文案，避免两处漂移）。
   expect(entries[3]!.summary).toBe(preview(messages[1]))
-  expect(entries[1]!.summary).toBe("AA：300 元 3 人")
-  // 空 / 缺省消息流给空索引（入口钮据此隐藏）。
+  expect(entries[1]!.summary).toBe("预算：本月预算")
   expect(cardIndex([], preview)).toEqual([])
   expect(cardIndex(undefined, preview)).toEqual([])
-  // 只有文字气泡时也是空索引。
   expect(cardIndex([{ id: "u", kind: "user", text: "你好" }], preview)).toEqual([])
-  // 合并卡的快捷追问回落源围栏名：debt 卡按 loan 查得到，统一卡型本身没有条目。
-  expect(followUpsFor("debt", "loan")).toEqual(["提前还 10 万能省多少利息？", "等额本金和等额本息差多少？"])
-  expect(followUpsFor("date", "countdown")).toEqual(["提前 3 天提醒我", "那天天气怎么样？"])
-  // rank 卡的 variant 必须等于源围栏名（scorecard）：改短成 score 会让 chips 与索引搜索查不到。
-  expect(followUpsFor("rank", "scorecard")).toEqual(["为什么这项给 3 分？", "按 10 分制重新打"])
-  expect(followUpsFor("date")).toBeUndefined()
-  // 普通卡型直查不受影响；旧持久化消息的 legacy 围栏名同表直查。
+  expect(followUpsFor("rep", "convert")).toEqual(["再换算成英制单位", "反向换算一下"])
+  expect(followUpsFor("rep")).toBeUndefined()
   expect(followUpsFor("loan")).toEqual(["提前还 10 万能省多少利息？", "等额本金和等额本息差多少？"])
 })
 
-test("对比度 / 1RM / 宏量 / 子网 / 回本 围栏解析与确定性派生", () => {
-  const CONTRAST_VIEW = { title: "正文配色", fg: "#767676", bg: "#FFFFFF" }
-  const ONEREP_VIEW = { title: "卧推", weightKg: 80, reps: 5 }
-  const MACROS_VIEW = { title: "减脂期", kcal: 2200, weightKg: 70, goal: "cut" }
+test("子网 围栏解析与确定性派生", () => {
   const SUBNET_VIEW = { title: "办公室", ip: "192.168.1.10", prefix: 24 }
-  const ROI_VIEW = { title: "开个小店", invest: 120000, monthlyProfit: 3500 }
 
-  const ok = parseCardReply(
-    "算好了。\n```contrast\n" + JSON.stringify(CONTRAST_VIEW) +
-      "\n```\n```onerepmax\n" + JSON.stringify(ONEREP_VIEW) +
-      "\n```\n```macros\n" + JSON.stringify(MACROS_VIEW) +
-      "\n```\n```subnet\n" + JSON.stringify(SUBNET_VIEW) +
-      "\n```\n```roi\n" + JSON.stringify(ROI_VIEW) + "\n```",
-  )
+  const ok = parseCardReply("算好了。\n```subnet\n" + JSON.stringify(SUBNET_VIEW) + "\n```")
   expect(ok.text).toBe("算好了。")
-  expect(ok.cards.length).toBe(5)
-  expect(ok.cards.map((c) => (c as { card: { type: string } }).card.type)).toEqual([
-    "contrast", "onerepmax", "macros", "subnet", "roi",
-  ])
+  expect(ok.cards.length).toBe(1)
+  expect((ok.cards[0] as { card: { type: string } }).card.type).toBe("subnet")
 
-  // 对比度：#767676 在白底上约 4.54 : 1 → 正文 AA 过、AAA 不过。
-  const ct = contrastReport("#767676", "#FFFFFF")!
-  expect(ct.ratio).toBe(4.54)
-  expect(ct.aaNormal).toBe(true)
-  expect(ct.aaaNormal).toBe(false)
-  expect(ct.aaLarge).toBe(true)
-  expect(ct.level).toBe("AA")
-  // 黑底白字 21 : 1 拿满；三位缩写展开成六位。
-  expect(contrastReport("#fff", "#000")!.ratio).toBe(21)
-  expect(contrastReport("#fff", "#000")!.level).toBe("AAA")
-  expect(normalizeHex("#abc")).toBe("#AABBCC")
-  expect(normalizeHex("FFFFFF")).toBe(null)
-  expect(normalizeHex("#GGG")).toBe(null)
-  expect(contrastReport("#fff", "white")).toBe(null)
-
-  // 1RM：80 kg × 5 次 → 90 kg；95% ≈ 85.5 kg 做 3 次。
-  const rm = oneRepMaxReport(80, 5)!
-  expect(rm.oneRepMax).toBe(90)
-  expect(rm.rows[0]).toEqual({ pct: 95, weightKg: 85.5, reps: 3 })
-  expect(rm.rows[1]).toEqual({ pct: 90, weightKg: 81, reps: 5 })
-  expect(oneRepMaxReport(80, 1)!.oneRepMax).toBe(80)
-  expect(oneRepMaxReport(80, 12)!.highReps).toBe(true)
-  expect(oneRepMaxReport(0, 5)).toBe(null)
-  expect(oneRepMaxReport(501, 5)).toBe(null)
-  expect(oneRepMaxReport(80, 0)).toBe(null)
-  expect(oneRepMaxReport(80, 16)).toBe(null)
-
-  // 宏量：2200 千卡 / 70 kg 减脂 → 蛋白 140 g、脂肪 61.1 g、碳水 272.5 g，占比加满 100。
-  const mc = macroReport(2200, 70, "cut")!
-  expect(mc.protein.grams).toBe(140)
-  expect(mc.protein.kcal).toBe(560)
-  expect(mc.protein.pct).toBe(25)
-  expect(mc.fat.grams).toBe(61.1)
-  expect(mc.fat.kcal).toBe(550)
-  expect(mc.carb.grams).toBe(272.5)
-  expect(mc.carb.kcal).toBe(1090)
-  expect(mc.protein.pct + mc.fat.pct + mc.carb.pct).toBe(100)
-  expect(macroReport(400, 70, "cut")).toBe(null)
-  expect(macroReport(2200, 10, "cut")).toBe(null)
-  // 热量扣完蛋白与脂肪后碳水为负 → 拒绝（不硬凑出负数克数）。
-  expect(macroReport(500, 300, "cut")).toBe(null)
-
-  // 子网：/24 网络号、广播、可用范围与主机数。
   const sn = subnetReport("192.168.1.10", 24)!
   expect(sn.network).toBe("192.168.1.0/24")
   expect(sn.mask).toBe("255.255.255.0")
@@ -3922,7 +2882,6 @@ test("对比度 / 1RM / 宏量 / 子网 / 回本 围栏解析与确定性派生"
   expect(sn.firstHost).toBe("192.168.1.1")
   expect(sn.lastHost).toBe("192.168.1.254")
   expect(sn.hostCount).toBe(254)
-  // /31 点对点两个地址、/32 单主机（RFC 3021 口径）。
   expect(subnetReport("10.0.0.0", 31)!.hostCount).toBe(2)
   expect(subnetReport("10.0.0.0", 31)!.kind).toBe("point")
   expect(subnetReport("10.0.0.7", 32)!.hostCount).toBe(1)
@@ -3932,23 +2891,9 @@ test("对比度 / 1RM / 宏量 / 子网 / 回本 围栏解析与确定性派生"
   expect(subnetReport("192.168.1.1", 33)).toBe(null)
   expect(subnetReport("192.168.1.1", 24.5)).toBe(null)
 
-  // 回本：12 万 ÷ 3500 = 34.3 个月；三年累计 12.6 万、回报 +5%。
-  const ro = roiReport(120000, 3500)!
-  expect(Math.abs(ro.paybackMonths - 34.3) < 1e-9).toBe(true)
-  expect(ro.milestones[0]!.roiPct).toBe(-65)
-  expect(ro.milestones[1]!.roiPct).toBe(-30)
-  expect(ro.milestones[2]!.roiPct).toBe(5)
-  expect(ro.milestones[2]!.profit).toBe(126000)
-  expect(roiReport(120000, 0)).toBe(null)
-  expect(roiReport(0, 3500)).toBe(null)
-
-  // 非法围栏 → 整段回落正文（宁缺毋滥）。
-  const bad = parseCardReply(
-    "```contrast\n" + JSON.stringify({ fg: "#GGG", bg: "#FFF" }) +
-      "\n```\n```subnet\n" + JSON.stringify({ ip: "300.1.1.1", prefix: 24 }) + "\n```",
-  )
+  const bad = parseCardReply("```subnet\n" + JSON.stringify({ ip: "300.1.1.1", prefix: 24 }) + "\n```")
   expect(bad.cards.length).toBe(0)
-  expect(bad.text).toContain("```contrast")
+  expect(bad.text).toContain("```subnet")
 })
 
 test("对话卡片响应式尺寸：宽屏支持中卡、窄屏自动降小卡，非标准尺寸卡片不显示缩放切换", () => {
@@ -3956,18 +2901,15 @@ test("对话卡片响应式尺寸：宽屏支持中卡、窄屏自动降小卡�
   expect(canFitMediumCard(599)).toBe(false)
   expect(canFitMediumCard(600)).toBe(true)
 
-  // 偏好中卡：宽度够时渲染中卡，宽度变窄自动切小卡，宽度恢复后自动切回中卡。
   expect(resolveWidgetCardSize("medium", 720)).toBe("medium")
   expect(resolveWidgetCardSize("medium", 520)).toBe("small")
   expect(resolveWidgetCardSize("medium", 600)).toBe("medium")
 
-  // 手动收起为小卡后，宽屏仍保持小卡；再切回中卡才恢复中卡。
   expect(resolveWidgetCardSize("small", 800)).toBe("small")
   expect(resolveWidgetCardSize("small", 420)).toBe("small")
 
-  // 标准小/中卡与 ready 天气支持切换；地图 / 图表 / 小票 / 专注计时与未就绪天气不切换。
   expect(isResizableCardMessage({ id: "c1", kind: "card", card: { type: "todo", data: { title: "待办", items: [{ text: "买菜" }] } } })).toBe(true)
-  expect(isResizableCardMessage({ id: "c2", kind: "card", card: { type: "download", data: { title: "下载", size: 10, sizeUnit: "GB", speed: 100, speedUnit: "Mbps" } } })).toBe(true)
+  expect(isResizableCardMessage({ id: "c2", kind: "card", card: { type: "loan", data: { title: "房贷", principal: 100, rate: 3.6, years: 30 } } })).toBe(true)
   expect(isResizableCardMessage({ id: "c3", kind: "card", card: { type: "map", data: { markers: [{ id: "m1", title: "A", lat: 0, lon: 0 }] } } })).toBe(false)
   expect(isResizableCardMessage({ id: "c4", kind: "card", card: { type: "mermaid", data: { code: "flowchart LR\nA-->B" } } })).toBe(false)
   expect(isResizableCardMessage({ id: "w1", kind: "weather", city: "上海", days: 1, state: "ready", data: WEATHER_VIEW as unknown as WeatherView })).toBe(true)

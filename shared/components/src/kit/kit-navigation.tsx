@@ -401,10 +401,10 @@ function Tabs(props: {
 	const iconOnly = !!props.icons?.some(Boolean) || !!props.imageIcons?.some(Boolean);
 	const palette = () => props.tone === "dark"
 		? {
-				bar: "rgba(252,252,252,0.07)",
-				pill: "rgba(252,252,252,0.12)",
-				pillShadow: "inset 0 1px 0 0 rgba(252,252,252,0.06)",
-				muted: "rgba(252,252,252,0.7)",
+				bar: props.barColor ?? "rgba(252,252,252,0.07)",
+				pill: props.pillColor ?? "rgba(252,252,252,0.12)",
+				pillShadow: "inset 0 1px 0 0 rgba(252,252,252,0.16), 0 2px 8px 0 rgba(0,0,0,0.14)",
+				muted: "rgba(252,252,252,0.74)",
 				fg: "#fcfcfc",
 			}
 		: {

@@ -642,16 +642,15 @@ registerPlayground("todo-card", {
 });
 
 registerPlayground("countdown-card", {
-	defaults: { title: "考研", date: "2026-12-20", tag: "考试", variant: "1" },
+	defaults: { title: "考研", date: "2026-12-20", tag: "考试" },
 	controls: [
 		{ key: "title", label: "事件名", type: "text" },
 		{ key: "date", label: "目标日", type: "text" },
 		{ key: "tag", label: "角标", type: "text" },
-		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
 		<Live
-			deps={() => `cd:${s.title()}:${s.date()}:${s.tag()}:${s.variant()}`}
+			deps={() => `cd:${s.title()}:${s.date()}:${s.tag()}`}
 			make={() => (
 				<CountdownCard
 					size={galleryCardSize()}
@@ -659,7 +658,6 @@ registerPlayground("countdown-card", {
 					date={String(s.date())}
 					time="08:30 开考"
 					tag={String(s.tag())}
-					variant={variant123(s)}
 				/>
 			)}
 		/>

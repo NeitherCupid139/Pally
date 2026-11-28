@@ -152,6 +152,7 @@ import { ChoiceCardDemo } from "./ChoiceCardDemo";
 import { DocCardDemo } from "./DocCardDemo";
 import { DissolveDemo } from "./DissolveDemo";
 import { NowPlayingDemo } from "../../../shared/components/src/kit/kit-now-playing";
+import { AnimatedNumberDemo } from "../../../shared/components/src/kit/kit-animated-number";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -735,6 +736,7 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-color-swatch": ColorSwatchDemo,
 	"kit-color-picker": ColorPickerDemo,
 	"kit-typography": TypographyDemo,
+	"animated-number": AnimatedNumberDemo,
 	"kit-kbd": KbdDemo,
 	"kit-scroll-shadow": ScrollShadowDemo,
 	// ---- Markdown（不是套件组件：`nsh/base` 的 TextView markdown 元素总表） ----

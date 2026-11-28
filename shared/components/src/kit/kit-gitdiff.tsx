@@ -4,10 +4,15 @@
 // 改动建议是模型自己的回答（生成型内容，同代码片段先例），组件只排版与滚动，
 // 不做语法高亮、不执行、不自动应用改动。
 
-import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Scroll, Text, View, colorScheme, type TextStyle } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export type DiffOp = "add" | "del" | "ctx";
 
@@ -26,21 +31,13 @@ export interface GitDiffCardProps {
 	testID?: string;
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-/** 代码块的固定深底：内容色（同终端 / 编辑器），浅深主题都用它，字色随之固定。 */
-const CODE_BG = "#1B1D22";
+/** 代码块的固定深底：内容色（同终端 / 编辑器），浅深主题都用它。 */
+const CODE_BG = "#18181B";
 const CODE_FG = "#E6E8EC";
-const CODE_MUTED = "#8A919E";
-const CODE_ADD = "#7BD98F";
-const CODE_ADD_BG = "rgba(23,201,100,0.12)";
-const CODE_DEL = "#F28B8D";
-const CODE_DEL_BG = "rgba(255,56,60,0.14)";
+const CODE_ADD = "#4ADE80";
+const CODE_ADD_BG = "rgba(34,197,94,0.14)";
+const CODE_DEL = "#F87171";
+const CODE_DEL_BG = "rgba(239,68,68,0.16)";
 
 const CODE: TextStyle = {
 	fontSize: 12,
@@ -52,46 +49,57 @@ const CODE: TextStyle = {
 const PREFIX: Record<DiffOp, string> = { add: "+", del: "-", ctx: " " };
 
 export function GitDiffCard(props: GitDiffCardProps) {
+	const medium = isMediumWidget(props.size);
 	const adds = props.lines.filter((line) => line.op === "add").length;
 	const dels = props.lines.filter((line) => line.op === "del").length;
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.18 : 0.11);
+
 	return (
 		<View
 			testID={props.testID ?? "gitdiff-card"}
 			role="group"
 			accessibilityLabel={`代码对比 ${props.title ?? ""}，加 ${adds} 行，删 ${dels} 行`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 18 : 14,
+				flexDirection: "column",
+				gap: 10,
 			}}
 		>
-			{/* 头：标题 + 语言角标 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="file-diff" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "代码改动"}
-					</Text>
-					<Text style={{ fontSize: 11.5, lineHeight: 16, fontVariant: ["tabular-nums"], numberOfLines: 1, color: T.muted }}>
-						{`+${adds} −${dels}`}
-					</Text>
-				</View>
-				<If when={!!props.lang}>
-					<View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: T.accentSoft, flexShrink: 0, maxWidth: 96 }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", numberOfLines: 1, color: T.accentSoftFg }}>
-							{props.lang}
+			{/* 顶栏：标题 + +N / -M 统计胶囊 + 语言 */}
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+				<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+					{props.title ?? "代码改动"}
+				</Text>
+
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+					<View style={{ paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 999, backgroundColor: widgetAlpha("#16A34A", tintAlpha()) }}>
+						<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: "#16A34A" }}>
+							{`+${adds}`}
 						</Text>
 					</View>
-				</If>
+					<View style={{ paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 999, backgroundColor: widgetAlpha("#EC4A4A", tintAlpha()) }}>
+						<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: "#EC4A4A" }}>
+							{`−${dels}`}
+						</Text>
+					</View>
+					<If when={!!props.lang && medium}>
+						<View style={{ paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, backgroundColor: T.hoverTint, maxWidth: 92 }}>
+							<Text style={{ fontSize: 11, lineHeight: 14, fontWeight: "600", color: T.muted, numberOfLines: 1 }}>
+								{props.lang}
+							</Text>
+						</View>
+					</If>
+				</View>
 			</View>
 
-			{/* 改动块：固定深底 + 前缀列；长改动在块内滚动 */}
-			<View style={{ marginHorizontal: 12, borderRadius: 14, overflow: "hidden", backgroundColor: CODE_BG }}>
-				<Scroll scrollbar={false} style={{ maxHeight: 264 }} contentStyle={{ paddingVertical: 10, paddingHorizontal: 12, gap: 1 }}>
+			{/* 改动槽：深底等宽 + 行级红绿底色 */}
+			<View style={{ flex: 1, minHeight: 0, borderRadius: 14, overflow: "hidden", backgroundColor: CODE_BG }}>
+				<Scroll
+					scrollbar={false}
+					style={{ flex: 1 }}
+					contentStyle={{ paddingVertical: 10, paddingHorizontal: 10, gap: 2 }}
+				>
 					{props.lines.map((line) => {
 						const fg = line.op === "add" ? CODE_ADD : line.op === "del" ? CODE_DEL : CODE_FG;
 						return (
@@ -99,30 +107,28 @@ export function GitDiffCard(props: GitDiffCardProps) {
 								style={{
 									flexDirection: "row",
 									gap: 8,
-									borderRadius: 4,
+									paddingHorizontal: 6,
+									borderRadius: 5,
 									backgroundColor: line.op === "add" ? CODE_ADD_BG : line.op === "del" ? CODE_DEL_BG : "transparent",
 								}}
 							>
-								<Text style={{ ...CODE, color: fg, width: 12, flexShrink: 0, opacity: 0.8 }}>{PREFIX[line.op]}</Text>
-								<Text style={{ ...CODE, color: fg, flex: 1, minWidth: 0 }}>{line.text === "" ? " " : line.text}</Text>
+								<Text style={{ ...CODE, color: fg, width: 10, flexShrink: 0, opacity: 0.85 }}>
+									{PREFIX[line.op]}
+								</Text>
+								<Text style={{ ...CODE, color: fg, flex: 1, minWidth: 0 }}>
+									{line.text === "" ? " " : line.text}
+								</Text>
 							</View>
 						);
 					})}
 				</Scroll>
 			</View>
 
-			{/* 脚注 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="git-branch" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{props.note}
-						</Text>
-					</View>
-				</If>
-			</View>
+			<If when={!!props.note}>
+				<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
+					{props.note}
+				</Text>
+			</If>
 		</View>
 	);
 }

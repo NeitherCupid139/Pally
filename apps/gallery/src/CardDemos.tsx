@@ -45,7 +45,6 @@ import { Base64Card } from "../../../shared/components/src/kit/kit-base64";
 import { UnitPriceCard } from "../../../shared/components/src/kit/kit-unitprice";
 import { BurnCard } from "../../../shared/components/src/kit/kit-burn";
 import { PaceCard } from "../../../shared/components/src/kit/kit-pace";
-import { DateDiffCard } from "../../../shared/components/src/kit/kit-datediff";
 import { FuelCard } from "../../../shared/components/src/kit/kit-fuel";
 import { PercentCard } from "../../../shared/components/src/kit/kit-percent";
 import { RadixCard } from "../../../shared/components/src/kit/kit-radix";
@@ -65,7 +64,6 @@ import { NumCnCard } from "../../../shared/components/src/kit/kit-numcn";
 import { InstallmentCard } from "../../../shared/components/src/kit/kit-installment";
 import { PregnancyCard } from "../../../shared/components/src/kit/kit-pregnancy";
 import { IdCardCard } from "../../../shared/components/src/kit/kit-idcard";
-import { WeekNumCard } from "../../../shared/components/src/kit/kit-weeknum";
 import { TipCard } from "../../../shared/components/src/kit/kit-tip";
 import { VatCard } from "../../../shared/components/src/kit/kit-vat";
 import { TargetCard } from "../../../shared/components/src/kit/kit-target";
@@ -93,6 +91,7 @@ import { MusicCard } from "../../../shared/components/src/kit/kit-music";
 import { MermaidDiagram } from "../../../shared/components/src/kit/kit-diagram";
 import { type WidgetSize } from "../../../shared/components/src/kit/kit-widget";
 import { CardSizes } from "./card-size";
+import { A2UIStudioDemo } from "./a2ui-studio";
 
 /** 同一条卡的多个设计档，每档同屏展示 small 与 medium。 */
 function Variants(props: { designs: { label: string; render: (size: WidgetSize) => JSX.Element }[] }) {
@@ -106,6 +105,7 @@ function Variants(props: { designs: { label: string; render: (size: WidgetSize) 
 }
 
 export const CARD_DEMOS: Record<string, () => JSX.Element> = {
+	"a2ui-playground": () => <A2UIStudioDemo />,
 	"todo-card": () => (
 		<CardSizes
 			render={(size) => (
@@ -124,12 +124,16 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 		/>
 	),
 	"countdown-card": () => (
-		<Variants
-			designs={[
-				{ label: "倒数日 · 剩余天数", render: (size) => <CountdownCard size={size} title="考研" date="2026-12-20" time="08:30 开考" tag="考试" variant={1} /> },
-				{ label: "日期间隔 · 两个日期", render: (size) => <DateDiffCard size={size} title="距离年底" from="2026-11-17" to="2026-12-31" variant={1} /> },
-				{ label: "周数 · ISO 周", render: (size) => <WeekNumCard size={size} date="2026-11-17" note="ISO 8601 · 周一起始" variant={1} /> },
-			]}
+		<CardSizes
+			render={(size) => (
+				<CountdownCard
+					size={size}
+					title="考研"
+					date="2026-12-20"
+					time="08:30 开考"
+					tag="考试"
+				/>
+			)}
 		/>
 	),
 	"habit-card": () => {
@@ -210,18 +214,73 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 		);
 	},
 	"fx-card": () => (
-		<CardSizes
-			render={(size) => (
-				<FxCard
-					size={size}
-					from="USD"
-					to="CNY"
-					amount={100}
-					converted={723.1}
-					rate={7.231}
-					date="2026-11-13"
-				/>
-			)}
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 汇率换算（FxCard）",
+					render: (size) => (
+						<FxCard
+							size={size}
+							from="USD"
+							to="CNY"
+							amount={100}
+							converted={723.1}
+							rate={7.231}
+							date="2026-11-13"
+						/>
+					),
+				},
+				{
+					label: "派生 2 · 单位换算（ConvertCard · 点击下卡胶囊切单位）",
+					render: (size) => (
+						<ConvertCard
+							size={size}
+							value={180}
+							unit="磅"
+							items={[
+								{ unit: "公斤", value: 81.6 },
+								{ unit: "英石", value: 12.86 },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 3 · 进制转换（RadixCard · 点击下卡胶囊切进制）",
+					render: (size) => <RadixCard size={size} value={255} base={10} />,
+				},
+				{
+					label: "派生 4 · Base64 编解码（Base64Card）",
+					render: (size) => <Base64Card size={size} text="server=prod" mode="encode" />,
+				},
+				{
+					label: "派生 5 · 时间戳换算（EpochCard · 点击下卡胶囊切时区）",
+					render: (size) => <EpochCard size={size} ts={1731500000} unit="s" />,
+				},
+				{
+					label: "派生 6 · 中文数字大写（NumCnCard · 点击下卡胶囊切格式）",
+					render: (size) => <NumCnCard size={size} value={12300} currency="¥" />,
+				},
+				{
+					label: "派生 7 · 价税分离（VatCard）",
+					render: (size) => <VatCard size={size} title="专票" amount={1130} rate={0.13} mode="invent" />,
+				},
+				{
+					label: "派生 8 · 折扣满减（DiscountCard）",
+					render: (size) => (
+						<DiscountCard
+							size={size}
+							title="秋冬外套"
+							original={599}
+							discount={0.8}
+							tiers={[{ threshold: 300, off: 40 }]}
+						/>
+					),
+				},
+				{
+					label: "派生 9 · 倍速播放（PlaybackCard · 点击下卡胶囊切倍速）",
+					render: (size) => <PlaybackCard size={size} title="播客长访谈" durationSec={7200} speed={1.5} />,
+				},
+			]}
 		/>
 	),
 	"split-card": () => (
@@ -326,19 +385,57 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 	"vat-card": () => <CardSizes render={(size) => <VatCard size={size} title="这张发票" amount={1130} rate={0.13} />} />,
 	"inflate-card": () => <CardSizes render={(size) => <InflateCard size={size} title="婚礼预算" amount={300000} rate={0.03} years={10} />} />,
 	"trip-card": () => (
-		<CardSizes
-			render={(size) => (
-				<TripCard
-					size={size}
-					title="东京三日"
-					meta={{ days: "3 天", budget: "人均 ¥8000" }}
-					days={[
-						{ label: "D1", title: "经典打卡", items: [{ time: "09:00", name: "浅草寺", place: "台东区", note: "早去避开人流" }] },
-						{ label: "D2", items: [{ name: "筑地市场" }] },
-					]}
-					tips={["西瓜卡提前买"]}
-				/>
-			)}
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 行程安排（TripCard · 点击 D1/D2 切天）",
+					render: (size) => (
+						<TripCard
+							size={size}
+							title="东京三日"
+							meta={{ days: "3 天", budget: "人均 ¥8000" }}
+							days={[
+								{ label: "D1", title: "经典打卡", items: [{ time: "09:00", name: "浅草寺", place: "台东区", note: "早去避开人流" }, { time: "14:00", name: "晴空塔", place: "墨田区" }] },
+								{ label: "D2", title: "海鲜与银座", items: [{ time: "08:30", name: "筑地市场", place: "中央区" }, { time: "13:00", name: "银座逛街" }] },
+							]}
+							tips={["西瓜卡提前买"]}
+						/>
+					),
+				},
+				{
+					label: "派生 2 · 项目时间线（TimelineCard · 全部/待办/已完成切换）",
+					render: (size) => (
+						<TimelineCard
+							size={size}
+							title="v2.0 发布计划"
+							items={[
+								{ date: "11-10", label: "接口冻结", desc: "契约 v4 封板", done: true },
+								{ date: "11-20", label: "灰度放量", desc: "先开 10% 设备", done: true },
+								{ date: "12-01", label: "全量发布", desc: "同步更新文档" },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 3 · 训练计划（WorkoutCard）",
+					render: (size) => (
+						<WorkoutCard
+							size={size}
+							title="居家练背"
+							meta={{ duration: "20 分钟", level: "中级" }}
+							items={[
+								{ name: "俯身划船", sets: 4, reps: "8-12", note: "腰背挺直" },
+								{ name: "超人式", sets: 3, reps: "12" },
+								{ name: "平板支撑", sets: 3, reps: "45 秒" },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 4 · Cron 调度排期（CronCard · 触发时刻/五域拆解切换）",
+					render: (size) => <CronCard size={size} expr="30 9 * * 1-5" desc="工作日早上 9 点半" />,
+				},
+			]}
 		/>
 	),
 	"recipe-card": () => (
@@ -382,7 +479,35 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 			)}
 		/>
 	),
-	"pregnancy-card": () => <CardSizes render={(size) => <PregnancyCard size={size} title="宝宝" lmp="2026-05-10" />} />,
+	"pregnancy-card": () => (
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 孕周里程碑（PregnancyCard）",
+					render: (size) => <PregnancyCard size={size} title="宝宝" lmp="2026-05-10" />,
+				},
+				{
+					label: "派生 2 · 生日与年龄（AgeCard）",
+					render: (size) => <AgeCard size={size} title="生日" date="1995-08-20" />,
+				},
+				{
+					label: "派生 3 · 到达时刻（EtaCard）",
+					render: (size) => (
+						<EtaCard
+							size={size}
+							title="高铁回家"
+							depart="14:20"
+							legs={[
+								{ minutes: 25, label: "地铁去南站" },
+								{ minutes: 140, label: "高铁二等座" },
+								{ minutes: 20, label: "打车到家" },
+							]}
+						/>
+					),
+				},
+			]}
+		/>
+	),
 	"idcard-card": () => <CardSizes render={(size) => <IdCardCard size={size} id="33010219950820123X" />} />,
 	"paint-card": () => (
 		<Variants
@@ -395,9 +520,28 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 	"bmi-card": () => (
 		<Variants
 			designs={[
-				{ label: "方案 A · 读数", render: (size) => <BmiCard size={size} title="体检" height={170} weight={65} age={28} variant={1} /> },
-				{ label: "方案 B · 深色体检", render: (size) => <BmiCard size={size} title="体检" height={170} weight={65} age={28} variant={2} /> },
-				{ label: "方案 C · 体检单", render: (size) => <BmiCard size={size} title="体检" height={170} weight={65} age={28} variant={3} /> },
+				{
+					label: "派生 1 · 健康指标（BmiCard）",
+					render: (size) => <BmiCard size={size} title="体检 BMI" height={170} weight={65} age={28} />,
+				},
+				{
+					label: "派生 2 · 体脂率估算（BodyFatCard）",
+					render: (size) => (
+						<BodyFatCard size={size} title="体脂估算" sex="male" heightCm={178} waistCm={85} neckCm={38} weightKg={75} />
+					),
+				},
+				{
+					label: "派生 3 · 空气质量（AqiCard）",
+					render: (size) => <AqiCard size={size} place="上海" aqi={72} pm25={38} pm10={62} o3={88} />,
+				},
+				{
+					label: "派生 4 · 颜色对比度（ContrastCard）",
+					render: (size) => <ContrastCard size={size} title="正文配色" fg="#1E40AF" bg="#EFF6FF" />,
+				},
+				{
+					label: "派生 5 · 热量缺口（DeficitCard · Medium 档可点选日均缺口）",
+					render: (size) => <DeficitCard size={size} title="减到 70 公斤" nowKg={78} goalKg={70} />,
+				},
 			]}
 		/>
 	),
@@ -421,7 +565,43 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 	"burn-card": () => <CardSizes render={(size) => <BurnCard size={size} activity="run" minutes={30} weightKg={65} />} />,
 	"pace-card": () => <CardSizes render={(size) => <PaceCard size={size} distanceKm={5} durationSec={1500} />} />,
 	"caffeine-card": () => (
-		<CardSizes render={(size) => <CaffeineCard size={size} items={[{ name: "美式", mg: 150, at: "14:30" }]} bedtime="23:30" />} />
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 咖啡因衰减（CaffeineCard）",
+					render: (size) => (
+						<CaffeineCard
+							size={size}
+							items={[
+								{ name: "冰美式", mg: 150, at: "09:30" },
+								{ name: "拿铁", mg: 95, at: "14:30" },
+							]}
+							bedtime="23:30"
+						/>
+					),
+				},
+				{
+					label: "派生 2 · 睡眠周期波（SleepCard · 顶栏 Tabs 切周期）",
+					render: (size) => <SleepCard size={size} mode="wake" time="07:00" />,
+				},
+				{
+					label: "派生 3 · 日出日落弧（SunCard）",
+					render: (size) => <SunCard size={size} place="北京" lat={39.9} lon={116.4} tz={8} />,
+				},
+				{
+					label: "派生 4 · 复利储蓄曲线（SavingsCard）",
+					render: (size) => <SavingsCard size={size} title="教育基金" principal={50000} monthly={2000} rate={4.5} years={10} currency="¥" />,
+				},
+				{
+					label: "派生 5 · 通胀购买力（InflateCard · 顶栏 Tabs 切往后/往前）",
+					render: (size) => <InflateCard size={size} title="婚礼预算" amount={300000} rate={0.03} years={10} />,
+				},
+				{
+					label: "派生 6 · 回本曲线（RoiCard）",
+					render: (size) => <RoiCard size={size} title="开个小店" invest={120000} monthlyProfit={3500} />,
+				},
+			]}
+		/>
 	),
 	"steps-card": () => <CardSizes render={(size) => <StepsCard size={size} title="今天的步数" steps={8500} />} />,
 	"deficit-card": () => <CardSizes render={(size) => <DeficitCard size={size} title="减到 70 公斤" nowKg={78} goalKg={70} />} />,
@@ -588,7 +768,67 @@ export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 	),
 	"contrast-card": () => <CardSizes render={(size) => <ContrastCard size={size} title="正文配色" fg="#767676" bg="#FFFFFF" />} />,
 	"onerepmax-card": () => <CardSizes render={(size) => <OneRepMaxCard size={size} title="卧推" weightKg={80} reps={5} />} />,
-	"macros-card": () => <CardSizes render={(size) => <MacrosCard size={size} title="减脂期的一天" kcal={2200} weightKg={70} goal="cut" />} />,
+	"macros-card": () => (
+		<Variants
+			designs={[
+				{
+					label: "派生 1 · 宏量营养素（MacrosCard）",
+					render: (size) => <MacrosCard size={size} title="减脂期的一天" kcal={2200} weightKg={70} goal="cut" />,
+				},
+				{
+					label: "派生 2 · 今日饮水（WaterCard）",
+					render: (size) => (
+						<WaterCard
+							size={size}
+							weightKg={60}
+							cups={[
+								{ name: "温水", ml: 300, at: "08:10" },
+								{ name: "矿泉水", ml: 500, at: "10:30" },
+								{ name: "气泡水", ml: 330, at: "14:20" },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 3 · 今日步数（StepsCard）",
+					render: (size) => <StepsCard size={size} title="今天的步数" steps={8500} />,
+				},
+				{
+					label: "派生 4 · 目标进度（GoalCard）",
+					render: (size) => (
+						<GoalCard
+							size={size}
+							title="年度阅读"
+							unit="本"
+							done={18}
+							target={24}
+							deadline="2026-12-31"
+							milestones={[{ label: "读完 12 本", done: true }, { label: "写 10 篇书评" }]}
+						/>
+					),
+				},
+				{
+					label: "派生 5 · 本月预算（BudgetCard）",
+					render: (size) => (
+						<BudgetCard
+							size={size}
+							title="11 月预算"
+							currency="¥"
+							items={[
+								{ category: "餐饮", budget: 2500, spent: 1820 },
+								{ category: "交通", budget: 800, spent: 540 },
+								{ category: "购物", budget: 1500, spent: 1680 },
+							]}
+						/>
+					),
+				},
+				{
+					label: "派生 6 · 税后工资构成（SalaryCard）",
+					render: (size) => <SalaryCard size={size} title="11 月工资" gross={25000} social={4200} special={1500} />,
+				},
+			]}
+		/>
+	),
 	"subnet-card": () => <CardSizes render={(size) => <SubnetCard size={size} title="办公室网段" ip="192.168.1.10" prefix={24} />} />,
 	"roi-card": () => <CardSizes render={(size) => <RoiCard size={size} title="开个小店" invest={120000} monthlyProfit={3500} />} />,
 	"mermaid-diagram": () => (

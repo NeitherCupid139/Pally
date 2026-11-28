@@ -13,8 +13,14 @@ pub mod stream;
 
 pub const BASIC_CATALOG_ID: &str =
     "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
+pub const PALLY_CARD_CATALOG_ID: &str =
+    "https://pally.ai/a2ui/v1_0/catalogs/cards/catalog.json";
 pub const MAX_POLL_FRAME_LIMIT: usize = 100;
 pub const DEFAULT_POLL_RETRY_AFTER_MS: u64 = 250;
+
+pub fn is_allowlisted_catalog_id(id: &str) -> bool {
+    id == BASIC_CATALOG_ID || id == PALLY_CARD_CATALOG_ID
+}
 
 /// Errors returned for invalid or unsupported A2UI protocol messages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

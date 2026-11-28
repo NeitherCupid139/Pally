@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::schema::{self, A2uiSchema};
-use super::{A2uiProtocolError, A2uiRendererDataModel, BASIC_CATALOG_ID};
+use super::{is_allowlisted_catalog_id, A2uiProtocolError, A2uiRendererDataModel};
 
 #[derive(Debug)]
 pub struct A2uiAgentPlan {
@@ -558,10 +558,10 @@ fn function_metadata(
 
 fn validate_catalog_id(catalog_id: Option<&str>) -> Result<(), A2uiProtocolError> {
     if let Some(id) = catalog_id {
-        if id != BASIC_CATALOG_ID {
+        if !is_allowlisted_catalog_id(id) {
             return Err(protocol_error(
                 "UNKNOWN_CATALOG",
-                "仅允许固定 vendored 的 A2UI Basic Catalog",
+                "仅允许固定白名单的 A2UI Basic Catalog 或 Pally Card Catalog",
             ));
         }
     }
@@ -1082,5 +1082,30 @@ mod tests {
         let mut target = json!({"component":"Card","style":{"color":"red","size":2}});
         merge_patch(&mut target, &json!({"style":{"color":null}}));
         assert_eq!(target, json!({"component":"Card","style":{"size":2}}));
+    }
+
+    #[test]
+    fn pally_card_catalog_schema_accepts_six_archetypes_and_rejects_untrusted() {
+        let schema = schema::get().expect("A2UI schema should initialize");
+        let pally_id = super::super::PALLY_CARD_CATALOG_ID;
+        assert!(validate_catalog_id(Some(pally_id)).is_ok());
+        assert!(validate_catalog_id(Some("https://untrusted.example/catalog.json")).is_err());
+
+        let envelopes = [
+            json!({"version":"1.0","createSurface":{"surfaceId":"s-swap","catalogId":pally_id,"components":[{"id":"root","component":"SwapCard","size":"medium","from":{"label":"A","value":"1","badge":{"code":"A","symbol":"A","bg":"#000"}},"to":{"label":"B","value":"2","badge":{"code":"B","symbol":"B","bg":"#111"}}}]}}),
+            json!({"version":"1.0","createSurface":{"surfaceId":"s-gauge","catalogId":pally_id,"components":[{"id":"root","component":"GaugeCard","title":"评分","valueText":{"@path":"/score"},"position":0.9,"activeSegment":1,"segments":[{"weight":50,"color":"#f00","label":"低"},{"weight":50,"color":"#0f0","label":"高"}]}],"dataModel":{"score":"92"}}}),
+            json!({"version":"1.0","createSurface":{"surfaceId":"s-ring","catalogId":pally_id,"components":[{"id":"root","component":"RingCard","title":"开支","centerValue":"¥9,210","slices":[{"label":"居住","value":4800,"color":"#3b82f6","display":"¥4,800"}]}]}}),
+            json!({"version":"1.0","createSurface":{"surfaceId":"s-wave","catalogId":pally_id,"components":[{"id":"root","component":"WaveCard","title":"QPS","valueText":"3,180","points":[0.2,0.8,0.5],"color":"#0ea5e9","metrics":[{"label":"均值","value":"1,420"}]}]}}),
+            json!({"version":"1.0","createSurface":{"surfaceId":"s-sched","catalogId":pally_id,"components":[{"id":"root","component":"ScheduleCard","title":"排期","groups":[{"tab":"灰度","items":[{"title":"步骤 1","color":"#10b981"}]}]}]}}),
+            json!({"version":"1.0","createSurface":{"surfaceId":"s-spot","catalogId":pally_id,"components":[{"id":"root","component":"SpotlightCard","title":"上线","accent":"#6366f1","plateTop":"DEC","plateMain":"15","stats":[{"label":"剩余","value":"2 项"}]}]}}),
+        ];
+        for env in &envelopes {
+            schema
+                .validate_agent_to_renderer(env)
+                .expect("Pally Card Catalog envelope should validate");
+        }
+        assert!(schema
+            .validate_agent_to_renderer(&json!({"version":"1.0","createSurface":{"surfaceId":"s-bad","catalogId":pally_id,"components":[{"id":"root","component":"ArbitraryHTML"}]}}))
+            .is_err());
     }
 }

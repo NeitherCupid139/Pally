@@ -8,10 +8,15 @@
 // 电价缺省 0.6 元/度（居民第一档通行值）；碳排放按 0.5703 kg CO₂/度
 // （2022 年全国电网平均排放因子，脚注明示）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
+import { Text, View, colorScheme } from "nsh";
 import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import {
+	WIDGET_NUM,
+	isMediumWidget,
+	widgetAlpha,
+	widgetSurfaceStyle,
+	type WidgetSizeInput,
+} from "./kit-widget";
 
 export interface PowerCardProps {
 	/** 标题（「空调开一晚」）。 */
@@ -95,99 +100,173 @@ export function powerReport(
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+const AMBER = "#F59E0B";
+const GREEN = "#16A34A";
 
 export function PowerCard(props: PowerCardProps) {
+	const medium = isMediumWidget(props.size);
 	const r = powerReport(props.watts, props.hoursPerDay, props.pricePerKwh, props.count);
 	const hours = props.hoursPerDay ?? 8;
 	const price = props.pricePerKwh ?? 0.6;
 	const count = props.count ?? 1;
+	const tintAlpha = () => (colorScheme() === "dark" ? 0.16 : 0.09);
+	const amberFg = () => (colorScheme() === "dark" ? "#FBBF24" : "#B45309");
+
+	const topBar = (
+		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+			<Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+				{props.title ?? "电费估算"}
+			</Text>
+			<View
+				style={{
+					paddingHorizontal: 8,
+					paddingVertical: 3,
+					borderRadius: 999,
+					backgroundColor: widgetAlpha(AMBER, tintAlpha()),
+					flexShrink: 0,
+				}}
+			>
+				<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 14, fontWeight: "600", color: amberFg() }}>
+					{`${props.watts}W${count > 1 ? ` × ${count}` : ""}`}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const heroBlock = (
+		<View style={{ gap: 2 }}>
+			<Text style={{ fontSize: 11.5, lineHeight: 15, color: T.muted }}>每月电费（按 30 天）</Text>
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
+				<Text style={{ fontSize: 20, lineHeight: 26, fontWeight: "600", color: T.muted }}>¥</Text>
+				<Text
+					style={{
+						...WIDGET_NUM,
+						fontSize: medium ? 46 : 42,
+						lineHeight: medium ? 52 : 48,
+						fontWeight: "600",
+						letterSpacing: -1.8,
+						color: T.foreground,
+						numberOfLines: 1,
+					}}
+					adjustsFontSizeToFit
+				>
+					{r ? moneyText(r.costMonth) : "—"}
+				</Text>
+			</View>
+			<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 1 }}>
+				{`约 ${r ? kwhText(r.kwhMonth) : "—"} 度 · 每天 ${hours} 小时`}
+			</Text>
+		</View>
+	);
+
 	return (
 		<View
 			testID={props.testID ?? "power-card"}
 			role="group"
 			accessibilityLabel={`${props.watts} 瓦${count > 1 ? ` × ${count} 台` : ""}每天 ${hours} 小时，每月电费约 ${r ? moneyText(r.costMonth) : "—"} 元`}
 			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				...widgetSurfaceStyle(props.size, props.width),
+				padding: medium ? 20 : 16,
+				flexDirection: medium ? "row" : "column",
+				gap: medium ? 20 : 0,
 			}}
 		>
-			{/* 头：标题 + 参数 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="zap" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "电费估算"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.watts} 瓦${count > 1 ? ` × ${count} 台` : ""} · 每天 ${hours} 小时 · ${price} 元/度`}
-					</Text>
-				</View>
-			</View>
+			<If
+				when={medium}
+				else={
+					<View style={{ flex: 1, justifyContent: "space-between" }}>
+						{topBar}
+						{heroBlock}
 
-			{/* 主行：每月电费 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>每月电费（按 30 天）</Text>
-					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-						<Text style={{ fontSize: 15, lineHeight: 20, color: T.accentSoftFg }}>¥</Text>
-						<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-							{r ? moneyText(r.costMonth) : "—"}
-						</Text>
+						{/* 周期对照浅灰槽 */}
+						<View style={{ flexDirection: "row", gap: 8 }}>
+							{[
+								["每天电费", r ? `¥${moneyText(r.costDay)}` : "—", r ? `${kwhText(r.kwhDay)} 度` : "—"],
+								["每年电费", r ? `¥${moneyText(r.costYear)}` : "—", r ? `${kwhText(r.kwhYear)} 度` : "—"],
+							].map(([cap, cost, kwh]) => (
+								<View style={{ flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: T.hoverTint, gap: 2 }}>
+									<Text style={{ fontSize: 11, lineHeight: 14, color: T.muted }}>{cap}</Text>
+									<Text style={{ ...WIDGET_NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+										{cost}
+									</Text>
+									<Text style={{ ...WIDGET_NUM, fontSize: 10.5, lineHeight: 14, color: T.muted }}>{kwh}</Text>
+								</View>
+							))}
+						</View>
+
+						{/* 底部电价与碳排 */}
+						<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+							<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 15, color: T.muted }}>
+								{`${price} 元/度`}
+							</Text>
+							<Text style={{ ...WIDGET_NUM, fontSize: 11, lineHeight: 15, color: T.muted }}>
+								{`年碳排 ${r ? `${r.carbonYear} kg` : "—"}`}
+							</Text>
+						</View>
 					</View>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>
-						{`约 ${r ? kwhText(r.kwhMonth) : "—"} 度 · 每天 ${r ? kwhText(r.kwhDay) : "—"} 度`}
+				}
+			>
+				{/* Medium 左栏：标题 + 月电费大数字 + 电价口径 */}
+				<View style={{ width: 232, flexShrink: 0, justifyContent: "space-between" }}>
+					{topBar}
+					{heroBlock}
+					<Text style={{ ...WIDGET_NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
+						{props.note ?? `按 ${price} 元/度 · 0.5703 kg CO₂/度估算`}
 					</Text>
 				</View>
-			</View>
 
-			{/* 明细：每天 / 每年 / 碳排放 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>每年电费</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r ? `¥${moneyText(r.costYear)}` : "—"}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>每年碳排放</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r ? `${r.carbonYear} kg` : "—"}
-						</Text>
-					</View>
-				</View>
-			</View>
+				<View style={{ width: 1, backgroundColor: T.surfaceSeparator }} />
 
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="zap" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
+				{/* Medium 右栏：日 / 月 / 年用电明细 + 年碳排放 */}
+				<View style={{ flex: 1, minWidth: 0, justifyContent: "space-between", gap: 8 }}>
+					<View style={{ gap: 7 }}>
+						{[
+							["每天", r ? `${kwhText(r.kwhDay)} 度` : "—", r ? `¥${moneyText(r.costDay)}` : "—", false],
+							["每月（30 天）", r ? `${kwhText(r.kwhMonth)} 度` : "—", r ? `¥${moneyText(r.costMonth)}` : "—", true],
+							["每年（365 天）", r ? `${kwhText(r.kwhYear)} 度` : "—", r ? `¥${moneyText(r.costYear)}` : "—", false],
+						].map(([period, kwh, cost, highlight]) => (
+							<View
+								style={{
+									flexDirection: "row",
+									alignItems: "center",
+									gap: 10,
+									paddingVertical: 9,
+									paddingLeft: 10,
+									paddingRight: 14,
+									borderRadius: 12,
+									backgroundColor: highlight ? widgetAlpha(AMBER, tintAlpha()) : T.hoverTint,
+								}}
+							>
+								<View style={{ width: 3, height: 22, borderRadius: 2, backgroundColor: highlight ? AMBER : T.separatorTertiary }} />
+								<Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: highlight ? "600" : "500", color: T.foreground }}>
+									{period as string}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, fontSize: 12, lineHeight: 16, color: T.muted }}>
+									{kwh as string}
+								</Text>
+								<Text style={{ ...WIDGET_NUM, width: 68, textAlign: "right", fontSize: 14.5, lineHeight: 19, fontWeight: "600", color: highlight ? amberFg() : T.foreground }}>
+									{cost as string}
+								</Text>
+							</View>
+						))}
+					</View>
+
+					<View
+						style={{
+							flexDirection: "row",
+							alignItems: "center",
+							justifyContent: "space-between",
+							paddingVertical: 9,
+							paddingHorizontal: 12,
+							borderRadius: 12,
+							backgroundColor: widgetAlpha(GREEN, tintAlpha()),
+						}}
+					>
+						<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "500", color: T.foreground }}>
+							每年碳排放参考
+						</Text>
+						<Text style={{ ...WIDGET_NUM, fontSize: 13, lineHeight: 17, fontWeight: "600", color: GREEN }}>
+							{r ? `${r.carbonYear} kg CO₂` : "—"}
 						</Text>
 					</View>
 				</View>

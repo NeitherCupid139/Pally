@@ -1,18 +1,11 @@
-// BodyFatCard —— 体脂率估算卡（美国海军围度法）。
+// BodyFatCard —— 体脂率估算卡（美国海军围度法）：由 GaugeCard 精密弧形仪表盘原型派生。
 //
 // 数据由调用方给（任务结果里的 ```bodyfat 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 性别 / 身高 / 腰围 / 颈围（女性另需臀围）/ 体重都来自用户原话；**体脂率与
-// 脂肪量不进围栏**——本组件在渲染时算，模型不写「19.4%」。
-//
-// 口径：美国海军（US Navy）围度公式，围度单位厘米：
-//   男：495 / (1.0324 − 0.19077·log10(腰 − 颈) + 0.15456·log10(身高)) − 450
-//   女：495 / (1.29579 − 0.35004·log10(腰 + 臀 − 颈) + 0.22100·log10(身高)) − 450
-// 分级按 ACE 体脂率参考区间；公式是估算，不是医疗诊断（脚注明示）。
+// 脂肪量不进围栏**——本组件在渲染时算。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
-import { Icons } from "../Icons";
-import { T } from "./kit";
-import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
+import { GaugeCard, type GaugeSegment } from "./kit-gauge";
+import type { WidgetSizeInput } from "./kit-widget";
 
 export type BodyFatSex = "male" | "female";
 
@@ -59,7 +52,6 @@ export interface BodyFatReport {
 	leanMassKg: number | null;
 }
 
-/** 体脂分级区间（ACE 口径，闭开区间）。 */
 const BANDS: Record<BodyFatSex, { max: number; category: BodyFatCategory; label: string; range: string }[]> = {
 	male: [
 		{ max: 6, category: "essential", label: "必需脂肪", range: "< 6%" },
@@ -116,101 +108,54 @@ export function bodyFatReport(
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
-const NUM: TextStyle = {
-	fontVariant: ["tabular-nums"],
-};
+const COLORS = ["#0EA5E9", "#16A34A", "#22C55E", "#F59E0B", "#EC4A4A"];
 
 export function BodyFatCard(props: BodyFatCardProps) {
 	const r = bodyFatReport(props.sex, props.heightCm, props.waistCm, props.neckCm, props.hipCm, props.weightKg);
 	const sexText = props.sex === "male" ? "男" : "女";
+	const min = props.sex === "male" ? 2 : 10;
+	const max = props.sex === "male" ? 35 : 42;
+	const stops = props.sex === "male" ? [6, 14, 18, 25] : [14, 21, 25, 32];
+	const weights = [stops[0] - min, stops[1] - stops[0], stops[2] - stops[1], stops[3] - stops[2], max - stops[3]];
+	const segments: GaugeSegment[] = BANDS[props.sex].map((b, i) => ({
+		weight: weights[i]!,
+		color: COLORS[i]!,
+		label: b.label,
+		range: b.range,
+	}));
+	const activeIndex = r ? BANDS[props.sex].findIndex((b) => b.category === r.category) : 0;
+	const pos = r ? (r.pct - min) / (max - min) : 0;
+	const hasMass = r?.fatMassKg !== null && r?.fatMassKg !== undefined;
+
 	return (
-		<View
+		<GaugeCard
 			testID={props.testID ?? "bodyfat-card"}
-			role="group"
+			size={props.size}
+			width={props.width}
+			title={props.title ?? "体脂率估算"}
+			valueText={r ? `${r.pct}` : "—"}
+			unit="%"
+			subtitle={r ? `${sexText}性 · 参考 ${r.rangeText}` : "围度超出范围"}
+			position={pos}
+			segments={segments}
+			activeIndex={Math.max(0, activeIndex)}
+			minLabel={`${min}%`}
+			maxLabel={`${max}%`}
+			note={props.note ?? "美国海军围度法估算 · 非医疗诊断"}
 			accessibilityLabel={`${sexText}性，身高 ${props.heightCm}，腰围 ${props.waistCm}，颈围 ${props.neckCm}${props.hipCm !== undefined ? `，臀围 ${props.hipCm}` : ""}，体脂率约 ${r ? r.pct : "—"}%，${r?.categoryLabel ?? ""}`}
-			style={{
-				...CARD,
-				...widgetFrameStyle(props.size, props.width),
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
-		>
-			{/* 头：标题 + 围度 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="weight" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "体脂率估算"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${sexText} · 身高 ${props.heightCm} · 腰 ${props.waistCm} / 颈 ${props.neckCm}${props.hipCm !== undefined ? ` / 臀 ${props.hipCm}` : ""} cm`}
-					</Text>
-				</View>
-			</View>
-
-			{/* 主行：体脂率 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>估算体脂率</Text>
-					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-						<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-							{r ? r.pct : "—"}
-						</Text>
-						<Text style={{ fontSize: 15, lineHeight: 20, color: T.accentSoftFg }}>%</Text>
-					</View>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>
-						{r ? `${r.categoryLabel}区间 · 参考 ${r.rangeText}` : "围度组合超出公式适用范围"}
-					</Text>
-				</View>
-			</View>
-
-			{/* 明细：脂肪量 / 去脂体重（有体重才出）或参考区间 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>{r?.fatMassKg !== null && r?.fatMassKg !== undefined ? "脂肪量" : "参考区间"}</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.fatMassKg !== null && r?.fatMassKg !== undefined ? `${r.fatMassKg} kg` : (r?.rangeText ?? "—")}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>{r?.leanMassKg !== null && r?.leanMassKg !== undefined ? "去脂体重" : "测量方式"}</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.leanMassKg !== null && r?.leanMassKg !== undefined ? `${r.leanMassKg} kg` : "海军围度法"}
-						</Text>
-					</View>
-				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
-				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-						<Icons name="weight" size={11} color={T.muted} />
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-							{props.note}
-						</Text>
-					</View>
-				</View>
-			</If>
-		</View>
+			metrics={
+				hasMass
+					? [
+							{ label: "脂肪量", value: `${r!.fatMassKg}`, unit: "kg" },
+							{ label: "去脂体重", value: `${r!.leanMassKg}`, unit: "kg" },
+							{ label: "腰/颈围", value: `${props.waistCm}/${props.neckCm}` },
+						]
+					: [
+							{ label: "身高", value: `${props.heightCm}`, unit: "cm" },
+							{ label: "腰围", value: `${props.waistCm}`, unit: "cm" },
+							{ label: "颈围", value: `${props.neckCm}`, unit: "cm" },
+						]
+			}
+		/>
 	);
 }

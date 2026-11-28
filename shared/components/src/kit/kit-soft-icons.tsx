@@ -37,7 +37,38 @@ export type SoftIconName =
 	| "search"
 	| "clock"
 	| "cloud"
-	| "key";
+	| "key"
+	| "mail"
+	| "paperplane"
+	| "document"
+	| "bookmark"
+	| "link"
+	| "code"
+	| "chart"
+	| "globe"
+	| "device"
+	| "bolt"
+	| "camera"
+	| "image"
+	| "mic"
+	| "headphones"
+	| "music"
+	| "video"
+	| "palette"
+	| "user"
+	| "heart"
+	| "star"
+	| "pin"
+	| "compass"
+	| "wallet"
+	| "bag"
+	| "gift"
+	| "bulb"
+	| "rocket"
+	| "weather-sun"
+	| "weather-cloud"
+	| "weather-rain"
+	| "weather-storm";
 
 export const SOFT_ICON_NAMES: readonly SoftIconName[] = [
 	"assistant",
@@ -63,6 +94,37 @@ export const SOFT_ICON_NAMES: readonly SoftIconName[] = [
 	"clock",
 	"cloud",
 	"key",
+	"mail",
+	"paperplane",
+	"document",
+	"bookmark",
+	"link",
+	"code",
+	"chart",
+	"globe",
+	"device",
+	"bolt",
+	"camera",
+	"image",
+	"mic",
+	"headphones",
+	"music",
+	"video",
+	"palette",
+	"user",
+	"heart",
+	"star",
+	"pin",
+	"compass",
+	"wallet",
+	"bag",
+	"gift",
+	"bulb",
+	"rocket",
+	"weather-sun",
+	"weather-cloud",
+	"weather-rain",
+	"weather-storm",
 ] as const;
 
 export const SOFT_ICON_LABELS: Record<SoftIconName, string> = {
@@ -89,6 +151,37 @@ export const SOFT_ICON_LABELS: Record<SoftIconName, string> = {
 	clock: "定时提醒",
 	cloud: "云端同步",
 	key: "密钥凭证",
+	mail: "邮件收件",
+	paperplane: "快速发送",
+	document: "文档笔记",
+	bookmark: "书签标记",
+	link: "网页链接",
+	code: "代码开发",
+	chart: "数据分析",
+	globe: "网络浏览",
+	device: "设备连接",
+	bolt: "快捷自动化",
+	camera: "拍照视觉",
+	image: "图片相册",
+	mic: "语音输入",
+	headphones: "音频朗读",
+	music: "音乐媒体",
+	video: "视频影音",
+	palette: "外观主题",
+	user: "个人资料",
+	heart: "收藏喜欢",
+	star: "精选置顶",
+	pin: "位置标记",
+	compass: "探索发现",
+	wallet: "账单钱包",
+	bag: "购物清单",
+	gift: "权益礼遇",
+	bulb: "灵感创意",
+	rocket: "发布启动",
+	"weather-sun": "晴天太阳",
+	"weather-cloud": "多云云朵",
+	"weather-rain": "雨天云雨",
+	"weather-storm": "雷阵雨",
 };
 
 const VIEWBOX = 76;
@@ -148,6 +241,33 @@ function buildMiniSparkle(cx: number, cy: number, r: number): Path2D {
 	p.quadraticCurveTo(cx + k, cy + k, cx, cy + r);
 	p.quadraticCurveTo(cx - k, cy + k, cx - r, cy);
 	p.quadraticCurveTo(cx - k, cy - k, cx, cy - r);
+	p.closePath();
+	return p;
+}
+
+function buildSoftStar(outerR: number, innerR: number, roundRatio = 0.28): Path2D {
+	const pts: Array<[number, number]> = [];
+	for (let i = 0; i < 10; i++) {
+		const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+		const r = i % 2 === 0 ? outerR : innerR;
+		pts.push([Math.cos(angle) * r, Math.sin(angle) * r]);
+	}
+	const p = new Path2D();
+	for (let i = 0; i < 10; i++) {
+		const prev = pts[(i + 9) % 10]!;
+		const curr = pts[i]!;
+		const next = pts[(i + 1) % 10]!;
+		const inX = curr[0] + (prev[0] - curr[0]) * roundRatio;
+		const inY = curr[1] + (prev[1] - curr[1]) * roundRatio;
+		const outX = curr[0] + (next[0] - curr[0]) * roundRatio;
+		const outY = curr[1] + (next[1] - curr[1]) * roundRatio;
+		if (i === 0) {
+			p.moveTo(inX, inY);
+		} else {
+			p.lineTo(inX, inY);
+		}
+		p.quadraticCurveTo(curr[0], curr[1], outX, outY);
+	}
 	p.closePath();
 	return p;
 }
@@ -223,6 +343,88 @@ interface SoftIconPaths {
 	keyShaft: Path2D;
 	keyToothA: Path2D;
 	keyToothB: Path2D;
+	// mail
+	mailBody: Path2D;
+	// paperplane
+	planeBody: Path2D;
+	// document
+	docPage: Path2D;
+	docFold: Path2D;
+	// bookmark
+	bookmarkRibbon: Path2D;
+	bookmarkStar: Path2D;
+	// link
+	linkRingLeft: Path2D;
+	linkRingRight: Path2D;
+	// code
+	codeCard: Path2D;
+	// chart
+	chartCard: Path2D;
+	chartBarLeft: Path2D;
+	chartBarMid: Path2D;
+	chartBarRight: Path2D;
+	// device
+	deviceBody: Path2D;
+	deviceScreen: Path2D;
+	deviceSpeaker: Path2D;
+	// bolt
+	boltShape: Path2D;
+	// camera
+	camBump: Path2D;
+	camBody: Path2D;
+	// image
+	imgCard: Path2D;
+	imgHillBack: Path2D;
+	imgHillFront: Path2D;
+	// mic
+	micHead: Path2D;
+	micSlotTop: Path2D;
+	micSlotBot: Path2D;
+	// headphones
+	hpCupLeft: Path2D;
+	hpCupRight: Path2D;
+	hpPadLeft: Path2D;
+	hpPadRight: Path2D;
+	// music
+	musicBeam: Path2D;
+	// video
+	videoCard: Path2D;
+	videoPlay: Path2D;
+	// palette
+	paletteBody: Path2D;
+	// user
+	userBody: Path2D;
+	// heart
+	heartShape: Path2D;
+	// star
+	starShape: Path2D;
+	// pin
+	pinBody: Path2D;
+	// compass
+	compassNorth: Path2D;
+	compassSouth: Path2D;
+	// wallet
+	walletFlap: Path2D;
+	walletBody: Path2D;
+	walletClasp: Path2D;
+	// bag
+	bagBody: Path2D;
+	// gift
+	giftBase: Path2D;
+	giftLid: Path2D;
+	giftRibbonV: Path2D;
+	// bulb
+	bulbGlass: Path2D;
+	bulbBase: Path2D;
+	// rocket
+	rocketBody: Path2D;
+	rocketFinLeft: Path2D;
+	rocketFinRight: Path2D;
+	// weather
+	wxSunRay: Path2D;
+	wxCloudBase: Path2D;
+	wxRainCloudBase: Path2D;
+	wxRainDrop: Path2D;
 }
 
 let cached: SoftIconPaths | null = null;
@@ -419,6 +621,273 @@ function getPaths(): SoftIconPaths {
 	const keyToothA = buildCapsule(11, 2, 8.2, 12.5);
 	const keyToothB = buildCapsule(20.5, 2, 8.2, 9.5);
 
+	// 22. mail：晴空蓝胖圆润信封
+	const mailBody = buildRoundedRect(-27, -20, 54, 40, 14);
+
+	// 23. paperplane：晴空蓝胖圆润纸飞机
+	const planeBody = new Path2D();
+	planeBody.moveTo(-22, -5);
+	planeBody.lineTo(18, -21);
+	planeBody.quadraticCurveTo(26, -24, 23, -16);
+	planeBody.lineTo(9, 21);
+	planeBody.quadraticCurveTo(6, 28, 0.5, 22);
+	planeBody.lineTo(-6, 9);
+	planeBody.lineTo(-21, 3);
+	planeBody.quadraticCurveTo(-28, 0, -22, -5);
+	planeBody.closePath();
+
+	// 24. document：亮蓝胖圆角文档页 + 折角
+	const docPage = new Path2D();
+	docPage.moveTo(-10, -27);
+	docPage.lineTo(6, -27);
+	docPage.quadraticCurveTo(10.5, -27, 13.5, -24);
+	docPage.lineTo(20.5, -17);
+	docPage.quadraticCurveTo(23, -14.5, 23, -10);
+	docPage.lineTo(23, 14);
+	docPage.quadraticCurveTo(23, 27, 10, 27);
+	docPage.lineTo(-10, 27);
+	docPage.quadraticCurveTo(-23, 27, -23, 14);
+	docPage.lineTo(-23, -14);
+	docPage.quadraticCurveTo(-23, -27, -10, -27);
+	docPage.closePath();
+	const docFold = new Path2D();
+	docFold.moveTo(7, -27);
+	docFold.lineTo(7, -17);
+	docFold.quadraticCurveTo(7, -11, 13, -11);
+	docFold.lineTo(23, -11);
+	docFold.lineTo(23, -27);
+	docFold.closePath();
+
+	// 25. bookmark：钴蓝紫胖圆角书签
+	const bookmarkRibbon = new Path2D();
+	bookmarkRibbon.moveTo(-8, -27);
+	bookmarkRibbon.lineTo(8, -27);
+	bookmarkRibbon.quadraticCurveTo(20, -27, 20, -15);
+	bookmarkRibbon.lineTo(20, 20);
+	bookmarkRibbon.quadraticCurveTo(20, 27.5, 13.5, 23.5);
+	bookmarkRibbon.lineTo(2.5, 16.5);
+	bookmarkRibbon.quadraticCurveTo(0, 15, -2.5, 16.5);
+	bookmarkRibbon.lineTo(-13.5, 23.5);
+	bookmarkRibbon.quadraticCurveTo(-20, 27.5, -20, 20);
+	bookmarkRibbon.lineTo(-20, -15);
+	bookmarkRibbon.quadraticCurveTo(-20, -27, -8, -27);
+	bookmarkRibbon.closePath();
+	const bookmarkStar = buildMiniSparkle(0, -5, 10.5);
+
+	// 26. link：靛蓝紫双环互扣链接
+	const linkRingLeft = buildRoundedRect(-24, -10.5, 26, 21, 10.5);
+	const linkRingRight = buildRoundedRect(-2, -10.5, 26, 21, 10.5);
+
+	// 27. code：靛蓝紫胖圆角代码块
+	const codeCard = buildRoundedRect(-27, -24, 54, 48, 16);
+
+	// 28. chart：翡翠绿胖圆角数据卡 + 三柱
+	const chartCard = buildRoundedRect(-27, -25, 54, 50, 17);
+	const chartBarLeft = buildCapsule(-16.5, 0, 8.6, 15);
+	const chartBarMid = buildCapsule(-4.3, -13, 8.6, 28);
+	const chartBarRight = buildCapsule(7.9, -6, 8.6, 21);
+
+	// 29. device：钴蓝胖圆润手机设备
+	const deviceBody = buildRoundedRect(-19.5, -28, 39, 56, 12.5);
+	const deviceScreen = buildRoundedRect(-12.5, -14.5, 25, 28, 6);
+	const deviceSpeaker = buildCapsule(-5.5, -22.5, 11, 3.6);
+
+	// 30. bolt：暖金胖圆角闪电
+	const boltShape = new Path2D();
+	boltShape.moveTo(1, -24.5);
+	boltShape.quadraticCurveTo(6.5, -29.5, 8.5, -22.5);
+	boltShape.lineTo(5, -6);
+	boltShape.lineTo(14.5, -6);
+	boltShape.quadraticCurveTo(21.5, -6, 17, 0);
+	boltShape.lineTo(-1, 24.5);
+	boltShape.quadraticCurveTo(-6.5, 29.5, -8.5, 22.5);
+	boltShape.lineTo(-5, 6);
+	boltShape.lineTo(-14.5, 6);
+	boltShape.quadraticCurveTo(-21.5, 6, -17, 0);
+	boltShape.closePath();
+
+	// 31. camera：糖果粉胖圆润相机
+	const camBump = buildRoundedRect(-12, -25.5, 24, 12, 6);
+	const camBody = buildRoundedRect(-27, -17.5, 54, 41, 14.5);
+
+	// 32. image：翠绿胖圆角相框 + 双山峰
+	const imgCard = buildRoundedRect(-27, -24, 54, 48, 15.5);
+	const imgHillBack = new Path2D();
+	imgHillBack.moveTo(-2, 26);
+	imgHillBack.quadraticCurveTo(12, -2, 29, 26);
+	imgHillBack.closePath();
+	const imgHillFront = new Path2D();
+	imgHillFront.moveTo(-29, 26);
+	imgHillFront.quadraticCurveTo(-8, -8, 14, 26);
+	imgHillFront.closePath();
+
+	// 33. mic：珊瑚红胖胶囊麦克风
+	const micHead = buildCapsule(-12.5, -26, 25, 36);
+	const micSlotTop = buildCapsule(-5.5, -16, 11, 4.6);
+	const micSlotBot = buildCapsule(-5.5, -7.5, 11, 4.6);
+
+	// 34. headphones：亮紫胖头戴耳机
+	const hpCupLeft = buildRoundedRect(-27, -2, 14, 23, 7);
+	const hpCupRight = buildRoundedRect(13, -2, 14, 23, 7);
+	const hpPadLeft = buildCapsule(-15.5, 0, 7, 19);
+	const hpPadRight = buildCapsule(8.5, 0, 7, 19);
+
+	// 35. music：洋红粉胖双连音符顶梁
+	const musicBeam = new Path2D();
+	musicBeam.moveTo(-7, -19.5);
+	musicBeam.lineTo(19, -24.5);
+	musicBeam.quadraticCurveTo(23.5, -25.3, 23.5, -20.5);
+	musicBeam.lineTo(23.5, -13);
+	musicBeam.quadraticCurveTo(23.5, -10.5, 19.5, -9.8);
+	musicBeam.lineTo(-5.5, -5);
+	musicBeam.quadraticCurveTo(-10, -4.2, -10, -9);
+	musicBeam.lineTo(-10, -16);
+	musicBeam.quadraticCurveTo(-10, -19, -7, -19.5);
+	musicBeam.closePath();
+
+	// 36. video：暖珊瑚橙胖圆角播放块 + 圆角播放三角
+	const videoCard = buildRoundedRect(-27.5, -22, 55, 44, 15.5);
+	const videoPlay = new Path2D();
+	videoPlay.moveTo(-7.5, -10.5);
+	videoPlay.quadraticCurveTo(-7.5, -14.5, -3.5, -12.2);
+	videoPlay.lineTo(11.5, -3.2);
+	videoPlay.quadraticCurveTo(15.2, -1, 15.2, 0);
+	videoPlay.quadraticCurveTo(15.2, 1, 11.5, 3.2);
+	videoPlay.lineTo(-3.5, 12.2);
+	videoPlay.quadraticCurveTo(-7.5, 14.5, -7.5, 10.5);
+	videoPlay.closePath();
+
+	// 37. palette：薰衣草紫胖圆润调色盘
+	const paletteBody = new Path2D();
+	paletteBody.moveTo(0, -26.5);
+	paletteBody.bezierCurveTo(16, -26.5, 27.5, -15, 27.5, -1);
+	paletteBody.bezierCurveTo(27.5, 7, 21.5, 10.5, 15, 10.5);
+	paletteBody.bezierCurveTo(9, 10.5, 7, 14.5, 9.5, 19.5);
+	paletteBody.bezierCurveTo(11.5, 23.5, 7.5, 26.5, 0.5, 26.5);
+	paletteBody.bezierCurveTo(-15.5, 26.5, -27.5, 15, -27.5, 0);
+	paletteBody.bezierCurveTo(-27.5, -15, -15.5, -26.5, 0, -26.5);
+	paletteBody.closePath();
+
+	// 38. user：晴空蓝胖圆润肩膀
+	const userBody = new Path2D();
+	userBody.moveTo(-24, 21);
+	userBody.bezierCurveTo(-24, 6, -14, 2, 0, 2);
+	userBody.bezierCurveTo(14, 2, 24, 6, 24, 21);
+	userBody.quadraticCurveTo(24, 27, 17, 27);
+	userBody.lineTo(-17, 27);
+	userBody.quadraticCurveTo(-24, 27, -24, 21);
+	userBody.closePath();
+
+	// 39. heart：草莓红胖圆润爱心
+	const heartShape = new Path2D();
+	heartShape.moveTo(0, -12);
+	heartShape.bezierCurveTo(6, -24, 26.5, -23.5, 26.5, -5.5);
+	heartShape.bezierCurveTo(26.5, 9, 12, 19.5, 2.8, 25);
+	heartShape.quadraticCurveTo(0, 26.8, -2.8, 25);
+	heartShape.bezierCurveTo(-12, 19.5, -26.5, 9, -26.5, -5.5);
+	heartShape.bezierCurveTo(-26.5, -23.5, -6, -24, 0, -12);
+	heartShape.closePath();
+
+	// 40. star：暖金饱满圆润五角星
+	const starShape = buildSoftStar(28.5, 15.2, 0.3);
+
+	// 41. pin：珊瑚红胖圆润定位针
+	const pinBody = new Path2D();
+	pinBody.moveTo(0, -28.5);
+	pinBody.bezierCurveTo(15, -28.5, 23, -18, 23, -5.5);
+	pinBody.bezierCurveTo(23, 8.5, 9.5, 20.5, 2.8, 26.2);
+	pinBody.quadraticCurveTo(0, 28.5, -2.8, 26.2);
+	pinBody.bezierCurveTo(-9.5, 20.5, -23, 8.5, -23, -5.5);
+	pinBody.bezierCurveTo(-23, -18, -15, -28.5, 0, -28.5);
+	pinBody.closePath();
+
+	// 42. compass：松石绿指南针双半菱形指针
+	const compassNorth = new Path2D();
+	compassNorth.moveTo(0, -17.5);
+	compassNorth.quadraticCurveTo(2.4, -17.5, 3.6, -13);
+	compassNorth.lineTo(7.5, 0);
+	compassNorth.lineTo(-7.5, 0);
+	compassNorth.lineTo(-3.6, -13);
+	compassNorth.quadraticCurveTo(-2.4, -17.5, 0, -17.5);
+	compassNorth.closePath();
+	const compassSouth = new Path2D();
+	compassSouth.moveTo(0, 17.5);
+	compassSouth.quadraticCurveTo(2.4, 17.5, 3.6, 13);
+	compassSouth.lineTo(7.5, 0);
+	compassSouth.lineTo(-7.5, 0);
+	compassSouth.lineTo(-3.6, 13);
+	compassSouth.quadraticCurveTo(-2.4, 17.5, 0, 17.5);
+	compassSouth.closePath();
+
+	// 43. wallet：翠绿胖圆润钱包
+	const walletFlap = buildRoundedRect(-24, -24, 44, 18, 9);
+	const walletBody = buildRoundedRect(-27, -16, 54, 40, 14);
+	const walletClasp = buildCapsule(6, -3.5, 23, 15);
+
+	// 44. bag：暖橘胖圆润购物袋
+	const bagBody = new Path2D();
+	bagBody.moveTo(-12, -13);
+	bagBody.lineTo(12, -13);
+	bagBody.quadraticCurveTo(23, -13, 24, -2);
+	bagBody.lineTo(26, 13);
+	bagBody.quadraticCurveTo(27, 25, 15, 25);
+	bagBody.lineTo(-15, 25);
+	bagBody.quadraticCurveTo(-27, 25, -26, 13);
+	bagBody.lineTo(-24, -2);
+	bagBody.quadraticCurveTo(-23, -13, -12, -13);
+	bagBody.closePath();
+
+	// 45. gift：糖果粉胖礼物盒
+	const giftBase = buildRoundedRect(-23.5, -6, 47, 30, 11);
+	const giftLid = buildRoundedRect(-27, -17, 54, 15, 7);
+	const giftRibbonV = buildRoundedRect(-5, -17, 10, 41, 3);
+
+	// 46. bulb：暖金胖圆润灯泡
+	const bulbGlass = new Path2D();
+	bulbGlass.moveTo(0, -28);
+	bulbGlass.bezierCurveTo(14.5, -28, 22, -18, 22, -6);
+	bulbGlass.bezierCurveTo(22, 3.5, 13.5, 8.5, 11.5, 14.5);
+	bulbGlass.quadraticCurveTo(10.5, 18, 7, 18);
+	bulbGlass.lineTo(-7, 18);
+	bulbGlass.quadraticCurveTo(-10.5, 18, -11.5, 14.5);
+	bulbGlass.bezierCurveTo(-13.5, 8.5, -22, 3.5, -22, -6);
+	bulbGlass.bezierCurveTo(-22, -18, -14.5, -28, 0, -28);
+	bulbGlass.closePath();
+	const bulbBase = buildCapsule(-10.5, 19.5, 21, 8.2);
+
+	// 47. rocket：珊瑚橙胖圆润火箭
+	const rocketBody = new Path2D();
+	rocketBody.moveTo(0, -27.5);
+	rocketBody.bezierCurveTo(10, -20, 15, -6, 14, 12);
+	rocketBody.quadraticCurveTo(13.5, 18.5, 7, 18.5);
+	rocketBody.lineTo(-7, 18.5);
+	rocketBody.quadraticCurveTo(-13.5, 18.5, -14, 12);
+	rocketBody.bezierCurveTo(-15, -6, -10, -20, 0, -27.5);
+	rocketBody.closePath();
+	const rocketFinLeft = new Path2D();
+	rocketFinLeft.moveTo(-11, 2);
+	rocketFinLeft.quadraticCurveTo(-22, 7, -22, 16.5);
+	rocketFinLeft.quadraticCurveTo(-22, 20.5, -17.5, 19.5);
+	rocketFinLeft.lineTo(-10, 17);
+	rocketFinLeft.closePath();
+	const rocketFinRight = new Path2D();
+	rocketFinRight.moveTo(11, 2);
+	rocketFinRight.quadraticCurveTo(22, 7, 22, 16.5);
+	rocketFinRight.quadraticCurveTo(22, 20.5, 17.5, 19.5);
+	rocketFinRight.lineTo(10, 17);
+	rocketFinRight.closePath();
+
+	// 48–51. weather：晴 / 多云 / 雨 / 雷阵雨软糖风天气图标
+	const wxSunRay = buildCapsule(-4.1, -31.5, 8.2, 12.2);
+	const wxCloudBase = buildCapsule(-26, 2, 52, 21.5);
+	const wxRainCloudBase = buildCapsule(-24.5, -4, 49, 19.5);
+	const wxRainDrop = new Path2D();
+	wxRainDrop.moveTo(0, -8.2);
+	wxRainDrop.bezierCurveTo(4.2, -2.6, 5.6, 1.0, 5.6, 3.6);
+	wxRainDrop.arc(0, 3.6, 5.6, 0, Math.PI);
+	wxRainDrop.bezierCurveTo(-5.6, 1.0, -4.2, -2.6, 0, -8.2);
+	wxRainDrop.closePath();
+
 	cached = {
 		botHead,
 		botEarLeft,
@@ -469,6 +938,61 @@ function getPaths(): SoftIconPaths {
 		keyShaft,
 		keyToothA,
 		keyToothB,
+		mailBody,
+		planeBody,
+		docPage,
+		docFold,
+		bookmarkRibbon,
+		bookmarkStar,
+		linkRingLeft,
+		linkRingRight,
+		codeCard,
+		chartCard,
+		chartBarLeft,
+		chartBarMid,
+		chartBarRight,
+		deviceBody,
+		deviceScreen,
+		deviceSpeaker,
+		boltShape,
+		camBump,
+		camBody,
+		imgCard,
+		imgHillBack,
+		imgHillFront,
+		micHead,
+		micSlotTop,
+		micSlotBot,
+		hpCupLeft,
+		hpCupRight,
+		hpPadLeft,
+		hpPadRight,
+		musicBeam,
+		videoCard,
+		videoPlay,
+		paletteBody,
+		userBody,
+		heartShape,
+		starShape,
+		pinBody,
+		compassNorth,
+		compassSouth,
+		walletFlap,
+		walletBody,
+		walletClasp,
+		bagBody,
+		giftBase,
+		giftLid,
+		giftRibbonV,
+		bulbGlass,
+		bulbBase,
+		rocketBody,
+		rocketFinLeft,
+		rocketFinRight,
+		wxSunRay,
+		wxCloudBase,
+		wxRainCloudBase,
+		wxRainDrop,
 	};
 	return cached;
 }
@@ -1033,6 +1557,856 @@ export function drawSoftIcon(
 			cx.beginPath();
 			cx.arc(-14, 0, 6.6, 0, Math.PI * 2);
 			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "mail": {
+			// 邮件收件：晴空蓝胖圆润信封 + 深天蓝顶盖 + 粗白折痕 + 暖金火漆圆点
+			cx.save();
+			cx.translate(38, 39);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#38BDF8";
+			cx.fill(paths.mailBody);
+			cx.save();
+			cx.clip(paths.mailBody);
+			cx.fillStyle = "#0EA5E9";
+			cx.beginPath();
+			cx.moveTo(-29, -20);
+			cx.lineTo(0, 5);
+			cx.lineTo(29, -20);
+			cx.closePath();
+			cx.fill();
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 6.0;
+			cx.lineCap = "round";
+			cx.lineJoin = "round";
+			cx.beginPath();
+			cx.moveTo(-17.5, -9.5);
+			cx.lineTo(0, 4.5);
+			cx.lineTo(17.5, -9.5);
+			cx.stroke();
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(0, 4.5, 5.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "paperplane": {
+			// 快速发送：晴空蓝胖圆润纸飞机 + 深蓝折翼阴影 + 纯白折痕
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.04);
+			cx.fillStyle = "#2E8BF7";
+			cx.fill(paths.planeBody);
+			cx.save();
+			cx.clip(paths.planeBody);
+			cx.fillStyle = "#1467DB";
+			cx.beginPath();
+			cx.moveTo(26, -24);
+			cx.lineTo(-8, 10);
+			cx.lineTo(14, 30);
+			cx.closePath();
+			cx.fill();
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 5.4;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.moveTo(-4.5, 6.5);
+			cx.lineTo(11, -9);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "document": {
+			// 文档笔记：亮蓝胖圆角文档页 + 冰蓝折角 + 纯白粗横杠
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#4C82F7";
+			cx.fill(paths.docPage);
+			cx.save();
+			cx.clip(paths.docPage);
+			cx.fillStyle = "#356BE6";
+			cx.fillRect(0, -28, 26, 58);
+			cx.fillStyle = "#93C5FD";
+			cx.fill(paths.docFold);
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 5.6;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.moveTo(-12, -5);
+			cx.lineTo(3, -5);
+			cx.moveTo(-12, 5.5);
+			cx.lineTo(12, 5.5);
+			cx.moveTo(-12, 16);
+			cx.lineTo(7, 16);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "bookmark": {
+			// 书签标记：钴蓝紫胖丝带书签 + 纯白闪光星
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.05);
+			cx.fillStyle = "#5B6EF5";
+			cx.fill(paths.bookmarkRibbon);
+			cx.save();
+			cx.clip(paths.bookmarkRibbon);
+			cx.fillStyle = "#4353E0";
+			cx.fillRect(0, -29, 24, 60);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.bookmarkStar);
+			cx.restore();
+			break;
+		}
+		case "link": {
+			// 网页链接：靛蓝紫双环互扣胖链环
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.72);
+			cx.lineWidth = 9.2;
+			cx.lineCap = "round";
+			cx.lineJoin = "round";
+			cx.strokeStyle = "#4F46E5";
+			cx.stroke(paths.linkRingRight);
+			cx.strokeStyle = "#818CF8";
+			cx.stroke(paths.linkRingLeft);
+			// 重绘右环上沿交错段，呈现立体互扣感
+			cx.strokeStyle = "#4F46E5";
+			cx.beginPath();
+			cx.moveTo(4, -10.5);
+			cx.lineTo(13.5, -10.5);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "code": {
+			// 代码开发：靛蓝紫胖圆角代码块 + 纯白尖括号 + 暖金斜杠
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#6366F1";
+			cx.fill(paths.codeCard);
+			cx.save();
+			cx.clip(paths.codeCard);
+			cx.fillStyle = "#4F46E5";
+			cx.fillRect(0, -26, 30, 52);
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 5.8;
+			cx.lineCap = "round";
+			cx.lineJoin = "round";
+			cx.beginPath();
+			cx.moveTo(-10, -8.5);
+			cx.lineTo(-18, 0);
+			cx.lineTo(-10, 8.5);
+			cx.moveTo(10, -8.5);
+			cx.lineTo(18, 0);
+			cx.lineTo(10, 8.5);
+			cx.stroke();
+			cx.strokeStyle = "#FDE047";
+			cx.beginPath();
+			cx.moveTo(2.8, -10.5);
+			cx.lineTo(-2.8, 10.5);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "chart": {
+			// 数据分析：翡翠绿胖圆角数据卡 + 三根粗胖柱状条（暖金高亮中柱）
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.05);
+			cx.fillStyle = "#10B981";
+			cx.fill(paths.chartCard);
+			cx.save();
+			cx.clip(paths.chartCard);
+			cx.fillStyle = "#059669";
+			cx.fillRect(0, -28, 30, 56);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.chartBarLeft);
+			cx.fill(paths.chartBarRight);
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.chartBarMid);
+			cx.restore();
+			break;
+		}
+		case "globe": {
+			// 网络浏览：碧海青胖圆地球 + 纯白经纬弧线
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.06);
+			cx.fillStyle = "#06B6D4";
+			cx.beginPath();
+			cx.arc(0, 0, 27.5, 0, Math.PI * 2);
+			cx.fill();
+			cx.save();
+			cx.beginPath();
+			cx.arc(0, 0, 27.5, 0, Math.PI * 2);
+			cx.clip();
+			cx.fillStyle = "#0891B2";
+			cx.fillRect(0, -30, 30, 60);
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 4.6;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.moveTo(-28, 0);
+			cx.lineTo(28, 0);
+			cx.moveTo(-25, -12.5);
+			cx.quadraticCurveTo(0, -7, 25, -12.5);
+			cx.moveTo(-25, 12.5);
+			cx.quadraticCurveTo(0, 7, 25, 12.5);
+			cx.moveTo(0, -28);
+			cx.bezierCurveTo(-15.5, -14, -15.5, 14, 0, 28);
+			cx.moveTo(0, -28);
+			cx.bezierCurveTo(15.5, -14, 15.5, 14, 0, 28);
+			cx.stroke();
+			cx.restore();
+			cx.restore();
+			break;
+		}
+		case "device": {
+			// 设备连接：钴蓝胖圆润手机 + 纯白屏幕 + 暖金底键
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.06);
+			cx.fillStyle = "#3B82F6";
+			cx.fill(paths.deviceBody);
+			cx.save();
+			cx.clip(paths.deviceBody);
+			cx.fillStyle = "#2563EB";
+			cx.fillRect(0, -30, 22, 60);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.deviceSpeaker);
+			cx.fill(paths.deviceScreen);
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(0, 20.5, 3.8, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "bolt": {
+			// 快捷自动化：暖金胖圆角闪电 + 明黄高光点
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.05);
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.boltShape);
+			cx.save();
+			cx.clip(paths.boltShape);
+			cx.fillStyle = "#F59E0B";
+			cx.fillRect(0, -30, 26, 60);
+			cx.restore();
+			cx.fillStyle = "#FDE047";
+			cx.beginPath();
+			cx.arc(20, -18, 4.4, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "camera": {
+			// 拍照视觉：糖果粉胖相机 + 纯白大镜头环 + 暖金闪光点
+			cx.save();
+			cx.translate(38, 40);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#EC4899";
+			cx.fill(paths.camBump);
+			cx.fillStyle = "#F472B6";
+			cx.fill(paths.camBody);
+			cx.save();
+			cx.clip(paths.camBody);
+			cx.fillStyle = "#EC4899";
+			cx.fillRect(0, -20, 30, 46);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(0, 3, 13.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#DB2777";
+			cx.beginPath();
+			cx.arc(0, 3, 7.0, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(-2.5, 0.5, 2.3, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(16.5, -9, 3.6, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "image": {
+			// 图片相册：翠绿胖相框 + 暖金太阳 + 纯白圆润双山峰
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.05);
+			cx.fillStyle = "#34C992";
+			cx.fill(paths.imgCard);
+			cx.save();
+			cx.clip(paths.imgCard);
+			cx.fillStyle = "#25B680";
+			cx.fillRect(0, -26, 30, 52);
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(11.5, -9.5, 6.4, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#CCFBF1";
+			cx.fill(paths.imgHillBack);
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.imgHillFront);
+			cx.restore();
+			cx.restore();
+			break;
+		}
+		case "mic": {
+			// 语音输入：珊瑚红胖胶囊麦克风 + 纯白声波槽 + U 型托架
+			cx.save();
+			cx.translate(38, 37);
+			cx.rotate(-0.04);
+			cx.strokeStyle = "#EB4343";
+			cx.lineWidth = 6.2;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(0, -2, 19.5, 0.08 * Math.PI, 0.92 * Math.PI);
+			cx.stroke();
+			cx.beginPath();
+			cx.moveTo(0, 17.5);
+			cx.lineTo(0, 26.5);
+			cx.moveTo(-10.5, 26.5);
+			cx.lineTo(10.5, 26.5);
+			cx.stroke();
+			cx.fillStyle = "#FF5B5B";
+			cx.fill(paths.micHead);
+			cx.save();
+			cx.clip(paths.micHead);
+			cx.fillStyle = "#E53E3E";
+			cx.fillRect(0, -28, 16, 40);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.micSlotTop);
+			cx.fill(paths.micSlotBot);
+			cx.restore();
+			break;
+		}
+		case "headphones": {
+			// 音频朗读：亮紫胖头戴耳机 + 暖金内耳垫
+			cx.save();
+			cx.translate(38, 40);
+			cx.rotate(-0.04);
+			cx.strokeStyle = "#8E5CF6";
+			cx.lineWidth = 8.4;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(0, -2, 21.5, Math.PI, 0);
+			cx.stroke();
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.hpPadLeft);
+			cx.fill(paths.hpPadRight);
+			cx.fillStyle = "#9B6BFF";
+			cx.fill(paths.hpCupLeft);
+			cx.fillStyle = "#7C3AED";
+			cx.fill(paths.hpCupRight);
+			cx.restore();
+			break;
+		}
+		case "music": {
+			// 音乐媒体：洋红粉胖双连音符 + 纯白高光点
+			cx.save();
+			cx.translate(38, 39);
+			cx.rotate(-0.06);
+			cx.strokeStyle = "#F43F5E";
+			cx.lineWidth = 7.4;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.moveTo(-6.5, -14);
+			cx.lineTo(-6.5, 14);
+			cx.stroke();
+			cx.strokeStyle = "#E11D48";
+			cx.beginPath();
+			cx.moveTo(19.5, -19);
+			cx.lineTo(19.5, 9);
+			cx.stroke();
+			cx.fillStyle = "#F43F5E";
+			cx.fill(paths.musicBeam);
+			cx.save();
+			cx.clip(paths.musicBeam);
+			cx.fillStyle = "#E11D48";
+			cx.fillRect(6, -28, 22, 26);
+			cx.restore();
+			cx.fillStyle = "#F43F5E";
+			cx.beginPath();
+			cx.arc(-14, 14, 11.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#E11D48";
+			cx.beginPath();
+			cx.arc(12, 9, 11.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(-16.5, 11.5, 3.2, 0, Math.PI * 2);
+			cx.arc(9.5, 6.5, 3.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "video": {
+			// 视频影音：暖珊瑚橙胖圆角播放块 + 纯白圆角播放三角
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#FF7A45";
+			cx.fill(paths.videoCard);
+			cx.save();
+			cx.clip(paths.videoCard);
+			cx.fillStyle = "#EA580C";
+			cx.fillRect(0, -24, 30, 48);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.videoPlay);
+			cx.restore();
+			break;
+		}
+		case "palette": {
+			// 外观主题：薰衣草紫胖圆润调色盘 + 四颗高饱和颜料点 + 纯白拇指孔
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.06);
+			cx.fillStyle = "#B779F7";
+			cx.fill(paths.paletteBody);
+			cx.save();
+			cx.clip(paths.paletteBody);
+			cx.fillStyle = "#9333EA";
+			cx.fillRect(0, -28, 30, 56);
+			cx.restore();
+			const dots: Array<[number, number, string]> = [
+				[-13, -7, "#FF5B5B"],
+				[-3, -15.5, "#FFB423"],
+				[10, -13, "#34C992"],
+				[15.5, -1, "#38BDF8"],
+			];
+			for (const [dx, dy, color] of dots) {
+				cx.fillStyle = color;
+				cx.beginPath();
+				cx.arc(dx, dy, 4.8, 0, Math.PI * 2);
+				cx.fill();
+			}
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(-9.5, 10.5, 5.6, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "user": {
+			// 个人资料：晴空蓝双色胖圆润人像
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.04);
+			cx.fillStyle = "#3B82F6";
+			cx.beginPath();
+			cx.arc(0, -12, 13.5, 0, Math.PI * 2);
+			cx.fill();
+			cx.save();
+			cx.beginPath();
+			cx.arc(0, -12, 13.5, 0, Math.PI * 2);
+			cx.clip();
+			cx.fillStyle = "#2563EB";
+			cx.fillRect(0, -28, 16, 30);
+			cx.restore();
+			cx.fillStyle = "#3B82F6";
+			cx.fill(paths.userBody);
+			cx.save();
+			cx.clip(paths.userBody);
+			cx.fillStyle = "#2563EB";
+			cx.fillRect(0, 0, 26, 30);
+			cx.restore();
+			cx.restore();
+			break;
+		}
+		case "heart": {
+			// 收藏喜欢：草莓红胖圆润爱心 + 纯白高光弧
+			cx.save();
+			cx.translate(38, 39);
+			cx.rotate(-0.06);
+			cx.fillStyle = "#FF4D6D";
+			cx.fill(paths.heartShape);
+			cx.save();
+			cx.clip(paths.heartShape);
+			cx.fillStyle = "#E11D48";
+			cx.fillRect(0, -28, 30, 58);
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 5.2;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(-11.5, -6.5, 7, Math.PI * 1.08, Math.PI * 1.48);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "star": {
+			// 精选置顶：暖金饱满圆润五角星 + 纯白中心圆点
+			cx.save();
+			cx.translate(38, 39);
+			cx.rotate(-0.06);
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.starShape);
+			cx.save();
+			cx.clip(paths.starShape);
+			cx.fillStyle = "#F59E0B";
+			cx.fillRect(0, -32, 32, 64);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(0, 1.5, 5.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "pin": {
+			// 位置标记：珊瑚红胖圆润定位针 + 纯白大圆孔
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.05);
+			cx.fillStyle = "#FF5B5B";
+			cx.fill(paths.pinBody);
+			cx.save();
+			cx.clip(paths.pinBody);
+			cx.fillStyle = "#E53E3E";
+			cx.fillRect(0, -30, 26, 62);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(0, -6.5, 9.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "compass": {
+			// 探索发现：松石绿胖圆指南针 + 暖金/纯白双色指针
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#20C5B2";
+			cx.beginPath();
+			cx.arc(0, 0, 27.5, 0, Math.PI * 2);
+			cx.fill();
+			cx.save();
+			cx.beginPath();
+			cx.arc(0, 0, 27.5, 0, Math.PI * 2);
+			cx.clip();
+			cx.fillStyle = "#12AD9B";
+			cx.fillRect(0, -30, 30, 60);
+			cx.restore();
+			cx.rotate(0.65);
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.compassNorth);
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.compassSouth);
+			cx.fillStyle = "#12AD9B";
+			cx.beginPath();
+			cx.arc(0, 0, 3.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "wallet": {
+			// 账单钱包：翠绿胖圆润钱包 + 纯白搭扣带 + 暖金圆纽扣
+			cx.save();
+			cx.translate(38, 39);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#1FA876";
+			cx.fill(paths.walletFlap);
+			cx.fillStyle = "#34C992";
+			cx.fill(paths.walletBody);
+			cx.save();
+			cx.clip(paths.walletBody);
+			cx.fillStyle = "#25B680";
+			cx.fillRect(0, -18, 30, 44);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.walletClasp);
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(13.5, 4, 4.4, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "bag": {
+			// 购物清单：暖橘胖圆润购物袋 + 纯白微笑弧线提扣
+			cx.save();
+			cx.translate(38, 40);
+			cx.rotate(0.05);
+			cx.strokeStyle = "#EA580C";
+			cx.lineWidth = 7.2;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(0, -13, 11.5, Math.PI, 0);
+			cx.stroke();
+			cx.fillStyle = "#FB923C";
+			cx.fill(paths.bagBody);
+			cx.save();
+			cx.clip(paths.bagBody);
+			cx.fillStyle = "#EA580C";
+			cx.fillRect(0, -15, 30, 42);
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 5.4;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(0, -1.5, 10.5, 0.14 * Math.PI, 0.86 * Math.PI);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "gift": {
+			// 权益礼遇：糖果粉胖礼物盒 + 暖金丝带与双耳蝴蝶结
+			cx.save();
+			cx.translate(38, 41);
+			cx.rotate(-0.05);
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(-9, -21, 7.2, 0, Math.PI * 2);
+			cx.arc(9, -21, 7.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(-9, -21, 2.8, 0, Math.PI * 2);
+			cx.arc(9, -21, 2.8, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#F571B6";
+			cx.fill(paths.giftBase);
+			cx.save();
+			cx.clip(paths.giftBase);
+			cx.fillStyle = "#E04F9A";
+			cx.fillRect(0, -8, 26, 36);
+			cx.restore();
+			cx.fillStyle = "#FF85C4";
+			cx.fill(paths.giftLid);
+			cx.save();
+			cx.clip(paths.giftLid);
+			cx.fillStyle = "#F571B6";
+			cx.fillRect(0, -19, 30, 19);
+			cx.restore();
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.giftRibbonV);
+			cx.restore();
+			break;
+		}
+		case "bulb": {
+			// 灵感创意：暖金胖圆润灯泡 + 钢蓝灯座 + 纯白高光弧
+			cx.save();
+			cx.translate(38, 37);
+			cx.rotate(0.05);
+			cx.fillStyle = "#475569";
+			cx.beginPath();
+			cx.arc(0, 26.5, 5.2, 0, Math.PI);
+			cx.fill();
+			cx.fillStyle = "#64748B";
+			cx.fill(paths.bulbBase);
+			cx.fillStyle = "#FFB423";
+			cx.fill(paths.bulbGlass);
+			cx.save();
+			cx.clip(paths.bulbGlass);
+			cx.fillStyle = "#F59E0B";
+			cx.fillRect(0, -30, 26, 50);
+			cx.restore();
+			cx.strokeStyle = "#FFFFFF";
+			cx.lineWidth = 5.4;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(0, -6, 11.5, Math.PI * 1.06, Math.PI * 1.46);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "rocket": {
+			// 发布启动：珊瑚橙胖圆润火箭 + 靛蓝尾翼 + 纯白舷窗 + 暖金尾焰
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.72);
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(0, 22, 7.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#FDE047";
+			cx.beginPath();
+			cx.arc(0, 24.5, 4.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#6366F1";
+			cx.fill(paths.rocketFinLeft);
+			cx.fillStyle = "#4F46E5";
+			cx.fill(paths.rocketFinRight);
+			cx.fillStyle = "#FF6B4A";
+			cx.fill(paths.rocketBody);
+			cx.save();
+			cx.clip(paths.rocketBody);
+			cx.fillStyle = "#E84343";
+			cx.fillRect(0, -30, 18, 52);
+			cx.restore();
+			cx.fillStyle = "#FFFFFF";
+			cx.beginPath();
+			cx.arc(0, -4, 7.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.fillStyle = "#38BDF8";
+			cx.beginPath();
+			cx.arc(0, -4, 3.8, 0, Math.PI * 2);
+			cx.fill();
+			cx.restore();
+			break;
+		}
+		case "weather-sun": {
+			// 晴天太阳：饱满双色暖金日轮 + 8 道圆润胶囊光芒 + 柔白高光弧
+			cx.save();
+			cx.translate(38, 38);
+			cx.rotate(0.06);
+			for (let k = 0; k < 8; k++) {
+				cx.save();
+				cx.rotate((k * Math.PI) / 4);
+				cx.fillStyle = k % 2 === 0 ? "#FFE066" : "#FFB423";
+				cx.fill(paths.wxSunRay);
+				cx.restore();
+			}
+			cx.fillStyle = "#FFB423";
+			cx.beginPath();
+			cx.arc(0, 0, 17.5, 0, Math.PI * 2);
+			cx.fill();
+			cx.save();
+			cx.beginPath();
+			cx.arc(0, 0, 17.5, 0, Math.PI * 2);
+			cx.clip();
+			cx.fillStyle = "#F59E0B";
+			cx.fillRect(0, -20, 20, 40);
+			cx.restore();
+			cx.strokeStyle = "#FFF4C2";
+			cx.lineWidth = 4.2;
+			cx.lineCap = "round";
+			cx.beginPath();
+			cx.arc(0, 0, 11.2, Math.PI * 1.08, Math.PI * 1.48);
+			cx.stroke();
+			cx.restore();
+			break;
+		}
+		case "weather-cloud": {
+			// 多云云朵：后方冰蓝次云泡 + 前方饱满纯白蓬松云朵 + 底部柔和体积阴影
+			cx.save();
+			cx.translate(38, 40);
+			cx.rotate(-0.03);
+			cx.fillStyle = "#BDD9F7";
+			cx.beginPath();
+			cx.arc(13, -8.5, 13.5, 0, Math.PI * 2);
+			cx.arc(20.5, 2.5, 10.5, 0, Math.PI * 2);
+			cx.fill();
+			// 主云朵剪影
+			cx.fillStyle = "#FFFFFF";
+			cx.fill(paths.wxCloudBase);
+			cx.beginPath();
+			cx.arc(-13.5, 4, 13.5, 0, Math.PI * 2);
+			cx.arc(0.5, -5.5, 16.5, 0, Math.PI * 2);
+			cx.arc(14, 5.5, 12.2, 0, Math.PI * 2);
+			cx.fill();
+			// 底部体积微阴影，增强立体层次
+			cx.save();
+			cx.clip(paths.wxCloudBase);
+			cx.fillStyle = "#DCEBFA";
+			cx.fillRect(-28, 15.5, 56, 10);
+			cx.restore();
+			cx.restore();
+			break;
+		}
+		case "weather-rain": {
+			// 雨天云雨：蓬松双色柔云 + 三颗饱满高光水滴
+			cx.save();
+			cx.translate(38, 33);
+			cx.rotate(-0.02);
+			// 后方冰蓝云泡
+			cx.fillStyle = "#9AC5F0";
+			cx.beginPath();
+			cx.arc(12.5, -12, 12.2, 0, Math.PI * 2);
+			cx.arc(19, -2.5, 9.5, 0, Math.PI * 2);
+			cx.fill();
+			// 主云朵
+			cx.fillStyle = "#EEF6FF";
+			cx.fill(paths.wxRainCloudBase);
+			cx.beginPath();
+			cx.arc(-13, -2, 12.5, 0, Math.PI * 2);
+			cx.arc(0.5, -10.5, 15.2, 0, Math.PI * 2);
+			cx.arc(13.5, -0.5, 11.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.save();
+			cx.clip(paths.wxRainCloudBase);
+			cx.fillStyle = "#C8E0F8";
+			cx.fillRect(-26, 8.5, 52, 9);
+			cx.restore();
+			// 三颗饱满水滴
+			const drops: Array<[number, number, string]> = [
+				[-14, 24.5, "#38BDF8"],
+				[0, 28.5, "#0EA5E9"],
+				[14, 24.5, "#38BDF8"],
+			];
+			for (const [dx, dy, color] of drops) {
+				cx.save();
+				cx.translate(dx, dy);
+				cx.rotate(0.14);
+				cx.fillStyle = color;
+				cx.fill(paths.wxRainDrop);
+				cx.fillStyle = "#E0F2FE";
+				cx.beginPath();
+				cx.arc(-1.8, 2.2, 1.5, 0, Math.PI * 2);
+				cx.fill();
+				cx.restore();
+			}
+			cx.restore();
+			break;
+		}
+		case "weather-storm": {
+			// 雷阵雨：深灰蓝蓬松雷云 + 粗胖双色暖金闪电
+			cx.save();
+			cx.translate(38, 32);
+			cx.rotate(-0.02);
+			// 后方深板岩云泡
+			cx.fillStyle = "#475569";
+			cx.beginPath();
+			cx.arc(13, -12, 12.2, 0, Math.PI * 2);
+			cx.arc(19.5, -2.5, 9.5, 0, Math.PI * 2);
+			cx.fill();
+			// 主雷云
+			cx.fillStyle = "#94A3B8";
+			cx.fill(paths.wxRainCloudBase);
+			cx.beginPath();
+			cx.arc(-13, -2, 12.5, 0, Math.PI * 2);
+			cx.arc(0.5, -10.5, 15.2, 0, Math.PI * 2);
+			cx.arc(13.5, -0.5, 11.2, 0, Math.PI * 2);
+			cx.fill();
+			cx.save();
+			cx.clip(paths.wxRainCloudBase);
+			cx.fillStyle = "#64748B";
+			cx.fillRect(-26, 7.5, 52, 10);
+			cx.restore();
+			// 粗胖暖金闪电
+			cx.save();
+			cx.translate(0.5, 21.5);
+			cx.scale(0.58, 0.58);
+			cx.fillStyle = "#FFD84D";
+			cx.fill(paths.boltShape);
+			cx.save();
+			cx.clip(paths.boltShape);
+			cx.fillStyle = "#F59E0B";
+			cx.fillRect(0, -30, 26, 60);
+			cx.restore();
+			cx.restore();
 			cx.restore();
 			break;
 		}
