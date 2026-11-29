@@ -1,88 +1,24 @@
-// 桌面小组件（智能家居 / 快捷指令 / 习惯打卡热力图 / 呼吸冥想）：
-// 全部支持 4×4 (small) 与 8×4 (medium) 双尺寸差异化排版 + 浅色/深色双主题自适应。
+// 智能家居、习惯与冥想器物感 Agent 卡片（建筑陶瓷墙面开关板 / 森林绿 LED 打卡点阵 / 磨砂玉石呼吸仪）：
+// 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
 import { Canvas, Text, View, signal, type JSX } from "nsh";
-import { WIDGET_NUM, type WidgetSize } from "./kit-widget";
-import { widgetShell, widgetTheme } from "./kit-widget-theme";
+import { Icons } from "../Icons";
+import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 
 // ============================================================================
-// 1. HomeCard (4×4 2×2 房间控制 · 8×4 2×4 全屋场景面板)
+// 1. HomeCard (4×4 哑光石瓷 2×2 物理墙面开关板 · 8×4 2×4 全屋开关矩阵)
 // ============================================================================
 
 const HOME_TILES = [
-	{ id: "light", title: "Living Room", onText: "80%", offText: "Off", color: "#FF9F0A", glyph: "bulb" as const },
-	{ id: "ac", title: "Climate", onText: "24°C", offText: "Off", color: "#32ADE6", glyph: "fan" as const },
-	{ id: "blinds", title: "Blinds", onText: "Open", offText: "Closed", color: "#34C759", glyph: "blinds" as const },
-	{ id: "cinema", title: "Cinema", onText: "Active", offText: "Standby", color: "#AF52DE", glyph: "spark" as const },
-	{ id: "desk", title: "Desk Lamp", onText: "Warm", offText: "Off", color: "#FF9F0A", glyph: "bulb" as const },
-	{ id: "purifier", title: "Air Purifier", onText: "Auto", offText: "Off", color: "#32ADE6", glyph: "fan" as const },
-	{ id: "lock", title: "Front Door", onText: "Locked", offText: "Unlocked", color: "#34C759", glyph: "blinds" as const },
-	{ id: "sleep", title: "Good Night", onText: "Ready", offText: "Off", color: "#5E5CE6", glyph: "spark" as const },
+	{ id: "light", title: "Living", onText: "80%", offText: "Off", led: "#F59E0B", icon: "sun" as const },
+	{ id: "ac", title: "Climate", onText: "24°C", offText: "Off", led: "#0EA5E9", icon: "fan" as const },
+	{ id: "blinds", title: "Blinds", onText: "Open", offText: "Closed", led: "#22C55E", icon: "layers" as const },
+	{ id: "cinema", title: "Cinema", onText: "On", offText: "Off", led: "#A855F7", icon: "sparkles" as const },
+	{ id: "desk", title: "Desk", onText: "Warm", offText: "Off", led: "#F59E0B", icon: "sun" as const },
+	{ id: "purifier", title: "Air", onText: "Auto", offText: "Off", led: "#0EA5E9", icon: "fan" as const },
+	{ id: "lock", title: "Door", onText: "Locked", offText: "Open", led: "#22C55E", icon: "lock" as const },
+	{ id: "sleep", title: "Night", onText: "Ready", offText: "Off", led: "#6366F1", icon: "moon" as const },
 ] as const;
-
-function HomeGlyph(props: { kind: "bulb" | "fan" | "blinds" | "spark"; color: string }): JSX.Element {
-	return (
-		<Canvas
-			style={{ width: 22, height: 22 }}
-			draw={(ctx) => {
-				ctx.clearRect(0, 0, 22, 22);
-				ctx.strokeStyle = props.color;
-				ctx.fillStyle = props.color;
-				ctx.lineWidth = 1.8;
-				ctx.lineCap = "round";
-				ctx.lineJoin = "round";
-
-				if (props.kind === "bulb") {
-					ctx.beginPath();
-					ctx.arc(11, 9, 5, 0, Math.PI * 2);
-					ctx.stroke();
-					ctx.beginPath();
-					ctx.moveTo(8.5, 16.5);
-					ctx.lineTo(13.5, 16.5);
-					ctx.moveTo(9.5, 19);
-					ctx.lineTo(12.5, 19);
-					ctx.stroke();
-					return;
-				}
-				if (props.kind === "fan") {
-					ctx.beginPath();
-					ctx.arc(11, 11, 2, 0, Math.PI * 2);
-					ctx.fill();
-					for (let i = 0; i < 4; i++) {
-						const a = (i * Math.PI) / 2;
-						ctx.beginPath();
-						ctx.arc(11 + Math.cos(a) * 4.8, 11 + Math.sin(a) * 4.8, 2.9, 0, Math.PI * 2);
-						ctx.stroke();
-					}
-					return;
-				}
-				if (props.kind === "blinds") {
-					ctx.beginPath();
-					ctx.roundRect(3.5, 3.5, 15, 15, 2.5);
-					ctx.stroke();
-					ctx.beginPath();
-					ctx.moveTo(3.5, 8.5);
-					ctx.lineTo(18.5, 8.5);
-					ctx.moveTo(3.5, 13.5);
-					ctx.lineTo(18.5, 13.5);
-					ctx.stroke();
-					return;
-				}
-				ctx.beginPath();
-				ctx.moveTo(11, 2.5);
-				ctx.lineTo(13.3, 8.7);
-				ctx.lineTo(19.5, 11);
-				ctx.lineTo(13.3, 13.3);
-				ctx.lineTo(11, 19.5);
-				ctx.lineTo(8.7, 13.3);
-				ctx.lineTo(2.5, 11);
-				ctx.lineTo(8.7, 8.7);
-				ctx.closePath();
-				ctx.fill();
-			}}
-		/>
-	);
-}
 
 export function HomeCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
 	const size = props.size ?? "small";
@@ -103,9 +39,23 @@ export function HomeCard(props: { size?: WidgetSize; testID?: string } = {}): JS
 
 	const cols = size === "medium" ? 4 : 2;
 	const visible = HOME_TILES.slice(0, cols * 2);
+	const dim = WIDGET_SIZE[size];
 
 	return (
-		<View testID={props.testID ?? "home-card"} style={{ ...widgetShell(size, true), padding: 16, gap: 12 }}>
+		<View
+			testID={props.testID ?? "home-card"}
+			style={{
+				width: dim.width,
+				height: dim.height,
+				borderRadius: 34,
+				backgroundColor: "#E5E4DE",
+				padding: 16,
+				gap: 12,
+				overflow: "hidden",
+				boxShadow:
+					"inset 0 1px 0 rgba(255,255,255,0.92), 0 0 0 1px rgba(24,24,20,0.09), 0 20px 44px -12px rgba(24,24,20,0.18)",
+			}}
+		>
 			{[0, cols].map((start) => (
 				<View style={{ flex: 1, flexDirection: "row", gap: 12 }}>
 					{visible.slice(start, start + cols).map((tile) => {
@@ -117,21 +67,33 @@ export function HomeCard(props: { size?: WidgetSize; testID?: string } = {}): JS
 								onPress={() => toggle(tile.id)}
 								style={{
 									flex: 1,
-									borderRadius: 18,
-									padding: 14,
+									borderRadius: 20,
+									padding: 15,
 									justifyContent: "space-between",
-									backgroundColor: on() ? widgetTheme().bg : widgetTheme().tileBg,
-									borderWidth: 1,
-									borderColor: on() ? tile.color : widgetTheme().hairline,
+									backgroundColor: on() ? "#FAFAF7" : "#D9D8D1",
+									boxShadow: on()
+										? "inset 0 1px 0 #FFFFFF, 0 8px 18px -6px rgba(20,20,16,0.18), 0 0 0 1px rgba(20,20,16,0.06)"
+										: "inset 0 2px 6px rgba(20,20,16,0.12), inset 0 0 0 1px rgba(20,20,16,0.05)",
 									cursor: "pointer",
 								}}
 							>
-								<View style={{ width: 34, height: 34, borderRadius: 999, backgroundColor: on() ? tile.color : widgetTheme().pillBg, alignItems: "center", justifyContent: "center" }}>
-									<HomeGlyph kind={tile.glyph} color={on() ? "#FFFFFF" : widgetTheme().fgSub} />
+								<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+									<Icons name={tile.icon} size={20} color={on() ? "#181816" : "#8A8982"} />
+									<View
+										style={{
+											width: 8,
+											height: 8,
+											borderRadius: 999,
+											backgroundColor: on() ? tile.led : "rgba(24,24,20,0.16)",
+											boxShadow: on() ? `0 0 8px ${tile.led}` : undefined,
+										}}
+									/>
 								</View>
-								<View style={{ gap: 2 }}>
-									<Text style={{ fontSize: 13.5, fontWeight: "700", color: widgetTheme().fg, numberOfLines: 1 }}>{tile.title}</Text>
-									<Text style={{ fontSize: 11.5, fontWeight: "600", color: on() ? tile.color : widgetTheme().fgMuted }}>
+								<View style={{ gap: 1 }}>
+									<Text style={{ fontSize: 14.5, fontWeight: "700", color: on() ? "#181816" : "#6F6E68", numberOfLines: 1 }}>
+										{tile.title}
+									</Text>
+									<Text style={{ fontSize: 11.5, fontWeight: "700", color: on() ? tile.led : "#8A8982", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
 										{on() ? tile.onText : tile.offText}
 									</Text>
 								</View>
@@ -145,66 +107,7 @@ export function HomeCard(props: { size?: WidgetSize; testID?: string } = {}): JS
 }
 
 // ============================================================================
-// 2. ShortcutsCard (4×4 2×2 四色块 · 8×4 2×4 八项高频自动化)
-// ============================================================================
-
-const SHORTCUTS = [
-	{ id: "focus", title: "Focus Mode", bg: "#5E5CE6", icon: "☾" },
-	{ id: "note", title: "Quick Note", bg: "#FF9F0A", icon: "✎" },
-	{ id: "home", title: "Go Home", bg: "#34C759", icon: "➤" },
-	{ id: "trans", title: "Translate", bg: "#0A84FF", icon: "文" },
-	{ id: "timer", title: "25m Timer", bg: "#FF375F", icon: "⏱" },
-	{ id: "scan", title: "Scan Doc", bg: "#32ADE6", icon: "⊞" },
-	{ id: "water", title: "Log Water", bg: "#30B0C7", icon: "💧" },
-	{ id: "music", title: "Lo-Fi Radio", bg: "#AF52DE", icon: "♪" },
-] as const;
-
-export function ShortcutsCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
-	const size = props.size ?? "small";
-	const lastRun = signal<string | null>(null);
-	const cols = size === "medium" ? 4 : 2;
-	const visible = SHORTCUTS.slice(0, cols * 2);
-
-	return (
-		<View testID={props.testID ?? "shortcuts-card"} style={{ ...widgetShell(size), padding: 16, gap: 12 }}>
-			{[0, cols].map((start) => (
-				<View style={{ flex: 1, flexDirection: "row", gap: 12 }}>
-					{visible.slice(start, start + cols).map((item) => {
-						const ran = () => lastRun() === item.id;
-						return (
-							<View
-								role="button"
-								accessibilityLabel={`快捷指令 ${item.title}`}
-								onPress={() => lastRun.set(ran() ? null : item.id)}
-								style={{
-									flex: 1,
-									borderRadius: 18,
-									padding: 14,
-									justifyContent: "space-between",
-									backgroundColor: item.bg,
-									cursor: "pointer",
-								}}
-							>
-								<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-									<Text style={{ fontSize: 20, fontWeight: "700", color: "#FFFFFF" }}>{item.icon}</Text>
-									<If when={ran()}>
-										<Text style={{ fontSize: 11, fontWeight: "800", color: "rgba(255,255,255,0.92)" }}>✓</Text>
-									</If>
-								</View>
-								<Text style={{ fontSize: 14, lineHeight: 18, fontWeight: "700", color: "#FFFFFF", numberOfLines: 1 }}>
-									{item.title}
-								</Text>
-							</View>
-						);
-					})}
-				</View>
-			))}
-		</View>
-	);
-}
-
-// ============================================================================
-// 3. HabitCard (4×4 5×7 热力图 · 8×4 5×14 双月热力图 + 月度统计)
+// 2. HabitCard (4×4 深森绿 LED 打卡点阵板 · 8×4 十周荧光点阵板)
 // ============================================================================
 
 const HEATMAP_70: number[] = [
@@ -219,12 +122,13 @@ export function HabitCard(props: { size?: WidgetSize; testID?: string } = {}): J
 	const size = props.size ?? "small";
 	const checkedToday = signal(true);
 	const streak = () => (checkedToday() ? 14 : 13);
+	const dim = WIDGET_SIZE[size];
 
-	const cellColor = (lvl: number, isDark: boolean) => {
-		if (lvl === 0) return isDark ? "rgba(255,255,255,0.08)" : "#ECEEF2";
-		if (lvl === 1) return isDark ? "rgba(48,209,88,0.32)" : "#B7EFC5";
-		if (lvl === 2) return isDark ? "rgba(48,209,88,0.62)" : "#52D17A";
-		return "#30D158";
+	const ledColor = (lvl: number) => {
+		if (lvl === 0) return "rgba(255,255,255,0.07)";
+		if (lvl === 1) return "rgba(36,240,94,0.26)";
+		if (lvl === 2) return "rgba(36,240,94,0.58)";
+		return "#24F05E";
 	};
 
 	const cols = size === "medium" ? 14 : 7;
@@ -235,22 +139,39 @@ export function HabitCard(props: { size?: WidgetSize; testID?: string } = {}): J
 			role="button"
 			accessibilityLabel="习惯打卡热力图卡，点击切换今日打卡"
 			onPress={() => checkedToday.set(!checkedToday())}
-			style={{ ...widgetShell(size), padding: 22, justifyContent: "space-between", cursor: "pointer" }}
+			style={{
+				width: dim.width,
+				height: dim.height,
+				borderRadius: 34,
+				backgroundColor: "#0C1811",
+				padding: 24,
+				justifyContent: "space-between",
+				overflow: "hidden",
+				boxShadow:
+					"inset 0 1px 0 rgba(36,240,94,0.18), 0 0 0 1px rgba(36,240,94,0.12), 0 22px 48px -12px rgba(2,12,6,0.70)",
+				cursor: "pointer",
+			}}
 		>
 			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<View style={{ gap: 2 }}>
-					<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 0.9, color: "#30D158" }}>DAILY READING</Text>
-					<Text style={{ fontSize: 20, fontWeight: "700", color: widgetTheme().fg }}>{`${streak()} Day Streak`}</Text>
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+					<Text style={{ fontSize: 42, lineHeight: 44, fontWeight: "800", letterSpacing: -1.8, color: "#FFFFFF", ...WIDGET_NUM }}>
+						{String(streak())}
+					</Text>
+					<Text style={{ fontSize: 14, fontWeight: "700", color: "#24F05E" }}>
+						days
+					</Text>
 				</View>
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-					<If when={size === "medium"}>
-						<Text style={{ fontSize: 13, fontWeight: "600", color: widgetTheme().fgSub, ...WIDGET_NUM }}>
-							62 / 70 Days · 89%
-						</Text>
-					</If>
-					<View style={{ width: 30, height: 30, borderRadius: 999, backgroundColor: checkedToday() ? "#30D158" : widgetTheme().pillBg, alignItems: "center", justifyContent: "center" }}>
-						<Text style={{ fontSize: 14, fontWeight: "800", color: checkedToday() ? "#FFFFFF" : widgetTheme().fgMuted }}>✓</Text>
-					</View>
+				<View
+					style={{
+						width: 38,
+						height: 38,
+						borderRadius: 999,
+						backgroundColor: checkedToday() ? "#24F05E" : "rgba(255,255,255,0.08)",
+						alignItems: "center",
+						justifyContent: "center",
+					}}
+				>
+					<Icons name="check" size={18} strokeWidth={2.8} color={checkedToday() ? "#06190C" : "rgba(255,255,255,0.38)"} />
 				</View>
 			</View>
 
@@ -265,10 +186,10 @@ export function HabitCard(props: { size?: WidgetSize; testID?: string } = {}): J
 									style={{
 										width: size === "medium" ? 32 : 28,
 										height: 22,
-										borderRadius: 6,
-										backgroundColor: cellColor(level, widgetTheme().isDark),
+										borderRadius: 7,
+										backgroundColor: ledColor(level),
 										borderWidth: isToday ? 1.5 : 0,
-										borderColor: isToday ? widgetTheme().fg : "transparent",
+										borderColor: isToday ? "#FFFFFF" : "transparent",
 									}}
 								/>
 							);
@@ -278,11 +199,11 @@ export function HabitCard(props: { size?: WidgetSize; testID?: string } = {}): J
 			</View>
 
 			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 12, fontWeight: "500", color: widgetTheme().fgSub }}>
-					{size === "medium" ? "Last 10 Weeks · 30 mins daily goal" : "Last 35 days"}
+				<Text style={{ fontSize: 12, fontWeight: "700", color: "rgba(220,252,231,0.58)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					{size === "medium" ? "DAILY READING · 89%" : "DAILY READING"}
 				</Text>
-				<Text style={{ fontSize: 12, fontWeight: "600", color: checkedToday() ? "#30D158" : widgetTheme().fgMuted }}>
-					{checkedToday() ? "Done Today" : "Tap to Check In"}
+				<Text style={{ fontSize: 12, fontWeight: "700", color: checkedToday() ? "#24F05E" : "rgba(220,252,231,0.45)" }}>
+					{checkedToday() ? "CHECKED IN" : "TAP TO LOG"}
 				</Text>
 			</View>
 		</View>
@@ -290,7 +211,7 @@ export function HabitCard(props: { size?: WidgetSize; testID?: string } = {}): J
 }
 
 // ============================================================================
-// 4. MindfulnessCard (4×4 呼吸花瓣 · 8×4 左花瓣 + 右时长选择与今日静心)
+// 3. MindfulnessCard (4×4 磨砂深玉呼吸石 · 8×4 呼吸石 + 时长鹅卵石键)
 // ============================================================================
 
 const DURATIONS = ["1 MIN", "3 MIN", "5 MIN"] as const;
@@ -299,62 +220,81 @@ export function MindfulnessCard(props: { size?: WidgetSize; testID?: string } = 
 	const size = props.size ?? "small";
 	const active = signal(false);
 	const durIdx = signal(0);
+	const dim = WIDGET_SIZE[size];
 
 	const renderLotus = (box: number) => (
 		<Canvas
 			style={{ width: box, height: box }}
 			draw={(ctx) => {
 				const expanded = active();
-				const scale = box / 156;
+				const scale = box / 180;
 				const petals = 8;
-				const dist = expanded ? 28 : 20;
-				const pr = expanded ? 38 : 34;
+				const dist = expanded ? 34 : 23;
+				const pr = expanded ? 44 : 38;
 
 				ctx.clearRect(0, 0, box, box);
 				ctx.save();
 				ctx.scale(scale, scale);
 
+				const aura = ctx.createRadialGradient(90, 90, 8, 90, 90, 86);
+				aura.addColorStop(0, "rgba(94, 234, 212, 0.24)");
+				aura.addColorStop(1, "rgba(94, 234, 212, 0)");
+				ctx.fillStyle = aura;
+				ctx.beginPath();
+				ctx.arc(90, 90, 86, 0, Math.PI * 2);
+				ctx.fill();
+
 				for (let i = 0; i < petals; i++) {
 					const a = (i / petals) * Math.PI * 2;
-					const px = 78 + Math.cos(a) * dist;
-					const py = 78 + Math.sin(a) * dist;
+					const px = 90 + Math.cos(a) * dist;
+					const py = 90 + Math.sin(a) * dist;
 					const g = ctx.createRadialGradient(px, py, 2, px, py, pr);
-					g.addColorStop(0, "rgba(72, 219, 228, 0.54)");
-					g.addColorStop(1, "rgba(28, 168, 184, 0.14)");
+					g.addColorStop(0, "rgba(153, 246, 228, 0.62)");
+					g.addColorStop(1, "rgba(45, 212, 191, 0.14)");
 					ctx.fillStyle = g;
 					ctx.beginPath();
 					ctx.arc(px, py, pr, 0, Math.PI * 2);
 					ctx.fill();
 				}
 
-				ctx.fillStyle = "rgba(255,255,255,0.68)";
+				ctx.fillStyle = "rgba(255,255,255,0.82)";
 				ctx.beginPath();
-				ctx.arc(78, 78, expanded ? 12 : 8, 0, Math.PI * 2);
+				ctx.arc(90, 90, expanded ? 14 : 9, 0, Math.PI * 2);
 				ctx.fill();
 				ctx.restore();
 			}}
 		/>
 	);
 
-	const bg = () => (widgetTheme().isDark ? "#0D1F24" : "#EFF9FA");
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#0F3137",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(153,246,228,0.22), 0 0 0 1px rgba(94,234,212,0.14), 0 22px 48px -12px rgba(4,20,24,0.62)",
+	};
 
 	if (size === "medium") {
 		return (
-			<View
-				testID={props.testID ?? "mindfulness-card"}
-				style={{ ...widgetShell("medium"), backgroundColor: bg(), flexDirection: "row", padding: 24, gap: 24, alignItems: "center" }}
-			>
-				<View role="button" accessibilityLabel="呼吸花瓣" onPress={() => active.set(!active())} style={{ cursor: "pointer" }}>
-					{renderLotus(220)}
+			<View testID={props.testID ?? "mindfulness-card"} style={{ ...shellStyle, flexDirection: "row", alignItems: "center" }}>
+				<View
+					role="button"
+					accessibilityLabel="呼吸花瓣"
+					onPress={() => active.set(!active())}
+					style={{ width: 300, height: 300, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+				>
+					{renderLotus(228)}
 				</View>
-				<View style={{ flex: 1, height: "100%", justifyContent: "space-between", paddingVertical: 6 }}>
-					<View style={{ gap: 4 }}>
-						<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 1, color: "#32B8C6" }}>MINDFULNESS</Text>
-						<Text style={{ fontSize: 28, fontWeight: "700", color: widgetTheme().fg }}>
-							{active() ? "Inhale Slowly…" : "Breathe"}
+				<View style={{ width: 1, height: 244, backgroundColor: "rgba(153,246,228,0.14)" }} />
+				<View style={{ flex: 1, height: "100%", padding: 26, justifyContent: "space-between" }}>
+					<View style={{ gap: 6 }}>
+						<Text style={{ fontSize: 32, lineHeight: 36, fontWeight: "800", letterSpacing: -0.8, color: "#FFFFFF" }}>
+							{active() ? "Inhale…" : "Breathe"}
 						</Text>
-						<Text style={{ fontSize: 13.5, fontWeight: "500", color: widgetTheme().fgSub }}>
-							Take a quiet moment to focus on your breath.
+						<Text style={{ fontSize: 13.5, lineHeight: 19, fontWeight: "500", color: "rgba(204,251,241,0.68)" }}>
+							Follow the luminous petals for a quiet reset.
 						</Text>
 					</View>
 
@@ -367,16 +307,16 @@ export function MindfulnessCard(props: { size?: WidgetSize; testID?: string } = 
 									accessibilityLabel={`呼吸时长 ${label}`}
 									onPress={() => durIdx.set(i)}
 									style={{
-										paddingHorizontal: 12,
-										height: 30,
+										paddingHorizontal: 13,
+										height: 32,
 										borderRadius: 999,
-										backgroundColor: sel() ? "#32B8C6" : widgetTheme().pillBg,
+										backgroundColor: sel() ? "#5EEAD4" : "rgba(255,255,255,0.08)",
 										alignItems: "center",
 										justifyContent: "center",
 										cursor: "pointer",
 									}}
 								>
-									<Text style={{ fontSize: 12, fontWeight: "700", color: sel() ? "#FFFFFF" : widgetTheme().fg, ...WIDGET_NUM }}>
+									<Text style={{ fontSize: 12, fontWeight: "800", color: sel() ? "#082429" : "rgba(204,251,241,0.75)", ...WIDGET_NUM }}>
 										{label}
 									</Text>
 								</View>
@@ -389,16 +329,16 @@ export function MindfulnessCard(props: { size?: WidgetSize; testID?: string } = 
 						accessibilityLabel={active() ? "停止呼吸" : "开始呼吸"}
 						onPress={() => active.set(!active())}
 						style={{
-							height: 38,
+							height: 44,
 							borderRadius: 999,
-							backgroundColor: "#32B8C6",
+							backgroundColor: active() ? "rgba(255,255,255,0.14)" : "#FFFFFF",
 							alignItems: "center",
 							justifyContent: "center",
 							cursor: "pointer",
 						}}
 					>
-						<Text style={{ fontSize: 14, fontWeight: "700", color: "#FFFFFF" }}>
-							{active() ? "Stop Session" : `Start ${DURATIONS[durIdx()]}`}
+						<Text style={{ fontSize: 15, fontWeight: "800", color: active() ? "#FFFFFF" : "#0B252A" }}>
+							{active() ? "Stop" : `Start ${DURATIONS[durIdx()]}`}
 						</Text>
 					</View>
 				</View>
@@ -412,16 +352,18 @@ export function MindfulnessCard(props: { size?: WidgetSize; testID?: string } = 
 			role="button"
 			accessibilityLabel="呼吸冥想专注卡，点击开始或结束呼吸"
 			onPress={() => active.set(!active())}
-			style={{ ...widgetShell("small"), backgroundColor: bg(), padding: 22, justifyContent: "space-between", cursor: "pointer" }}
+			style={{ ...shellStyle, padding: 22, justifyContent: "space-between", cursor: "pointer" }}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.9, color: "#32B8C6" }}>MINDFULNESS</Text>
-				<Text style={{ fontSize: 12, fontWeight: "700", color: widgetTheme().fgSub, ...WIDGET_NUM }}>{DURATIONS[durIdx()]}</Text>
+			<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+				{renderLotus(192)}
 			</View>
-			<View style={{ alignItems: "center", justifyContent: "center" }}>{renderLotus(156)}</View>
-			<View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 22, fontWeight: "700", color: widgetTheme().fg }}>{active() ? "Inhale…" : "Breathe"}</Text>
-				<Text style={{ fontSize: 13, fontWeight: "600", color: "#32B8C6" }}>{active() ? "Tap to Stop" : "Start"}</Text>
+			<View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: 4 }}>
+				<Text style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.4, color: "#FFFFFF" }}>
+					{active() ? "Inhale…" : "Breathe"}
+				</Text>
+				<Text style={{ fontSize: 12.5, fontWeight: "700", color: "#5EEAD4", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", ...WIDGET_NUM }}>
+					{DURATIONS[durIdx()]}
+				</Text>
 			</View>
 		</View>
 	);

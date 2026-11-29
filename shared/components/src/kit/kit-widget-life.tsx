@@ -1,24 +1,24 @@
-// 桌面小组件（快递 / 电影票根 / 维修进度 / 航班动态）：
-// 全部支持 4×4 (small) 与 8×4 (medium) 双尺寸差异化排版 + 浅色/深色双主题自适应。
+// 出行与生活器物感 Agent 卡片（快递面单 / 影院票根 / 工坊维修铭牌 / 航空仪）：
+// 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
 import { Canvas, Text, View, signal, type JSX } from "nsh";
-import { WIDGET_NUM, type WidgetSize } from "./kit-widget";
-import { widgetShell, widgetTheme } from "./kit-widget-theme";
+import { Icons } from "../Icons";
+import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 
 // ============================================================================
-// 1. DeliveryCard (4×4 预计送达 + 绿色进度条 · 8×4 左日期 + 右物流时间轴)
+// 1. DeliveryCard (4×4 牛皮纸热敏快递面单 · 8×4 面单 + 物流路由单)
 // ============================================================================
 
 const DELIVERY_STAGES = [
-	{ label: "Shipped", next: "Delivered", date: "Dec 25, Sat", pct: 62, step: 1 },
-	{ label: "Out for Delivery", next: "Delivered", date: "Dec 25, Sat", pct: 84, step: 2 },
-	{ label: "Delivered", next: "Signed", date: "Dec 25, Sat", pct: 100, step: 3 },
-	{ label: "Ordered", next: "Shipped", date: "Dec 22, Wed", pct: 24, step: 0 },
+	{ label: "Shipped", next: "Delivered", date: "Dec 25", day: "SAT", step: 2 },
+	{ label: "Out for Delivery", next: "Delivered", date: "Dec 25", day: "SAT", step: 3 },
+	{ label: "Delivered", next: "Signed", date: "Dec 25", day: "SAT", step: 4 },
+	{ label: "Ordered", next: "Shipped", date: "Dec 22", day: "WED", step: 1 },
 ] as const;
 
 const TRACKING_STEPS = [
 	{ title: "Order Confirmed", loc: "Shenzhen Hub · Dec 22" },
-	{ title: "In Transit · Air Cargo", loc: "Shanghai Pudong · Dec 24" },
+	{ title: "Air Cargo Transit", loc: "Shanghai Pudong · Dec 24" },
 	{ title: "Out for Delivery", loc: "Jing'an Station · Today" },
 	{ title: "Delivered", loc: "Front Desk Signed" },
 ] as const;
@@ -27,6 +27,118 @@ export function DeliveryCard(props: { size?: WidgetSize; testID?: string } = {})
 	const size = props.size ?? "small";
 	const stageIdx = signal(0);
 	const stage = () => DELIVERY_STAGES[stageIdx()]!;
+	const dim = WIDGET_SIZE[size];
+
+	const kraftBg = (
+		<Canvas
+			style={{ position: "absolute", left: 0, top: 0, width: dim.width, height: dim.height }}
+			draw={(ctx) => {
+				const g = ctx.createLinearGradient(0, 0, dim.width * 0.5, dim.height);
+				g.addColorStop(0, "#DEC298");
+				g.addColorStop(0.55, "#D3B384");
+				g.addColorStop(1, "#C6A270");
+				ctx.fillStyle = g;
+				ctx.fillRect(0, 0, dim.width, dim.height);
+
+				let seed = 8821;
+				const next = () => {
+					seed = (seed * 16807) % 2147483647;
+					return (seed - 1) / 2147483646;
+				};
+				for (let i = 0; i < (size === "medium" ? 420 : 240); i++) {
+					ctx.fillStyle = next() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(48,30,10,0.055)";
+					ctx.beginPath();
+					ctx.arc(next() * dim.width, next() * dim.height, 0.7 + next() * 1.1, 0, Math.PI * 2);
+					ctx.fill();
+				}
+			}}
+		/>
+	);
+
+	const segmentBlocks = (
+		<View style={{ flexDirection: "row", gap: 5 }}>
+			{[1, 2, 3, 4].map((seg) => (
+				<View
+					style={{
+						flex: 1,
+						height: 8,
+						borderRadius: 3,
+						backgroundColor: seg <= stage().step ? "#1A1510" : "rgba(26,21,16,0.16)",
+					}}
+				/>
+			))}
+		</View>
+	);
+
+	const labelPane = (
+		<View style={{ width: 300, height: 300, padding: 22, justifyContent: "space-between" }}>
+			{/* 顶部黑色物流封条 */}
+			<View
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "space-between",
+					backgroundColor: "#1A1510",
+					borderRadius: 12,
+					paddingHorizontal: 14,
+					height: 36,
+				}}
+			>
+				<Text style={{ fontSize: 11.5, fontWeight: "800", letterSpacing: 1.1, color: "#F5E8D3", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					SF·142980312
+				</Text>
+				<Text style={{ fontSize: 11, fontWeight: "800", color: "#F59E0B", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					{stage().day}
+				</Text>
+			</View>
+
+			<View style={{ gap: 2 }}>
+				<Text
+					style={{
+						fontSize: 54,
+						lineHeight: 56,
+						fontWeight: "800",
+						letterSpacing: -2.2,
+						color: "#18130E",
+						...WIDGET_NUM,
+					}}
+				>
+					{stage().date}
+				</Text>
+				<Text style={{ fontSize: 14, fontWeight: "700", color: "rgba(24,19,14,0.68)" }}>
+					{stage().label}
+				</Text>
+			</View>
+
+			<View style={{ gap: 10 }}>
+				{segmentBlocks}
+				<Canvas
+					style={{ width: 256, height: 26 }}
+					draw={(ctx) => {
+						ctx.clearRect(0, 0, 256, 26);
+						ctx.fillStyle = "rgba(24,19,14,0.82)";
+						const bars = [3, 1, 2, 1, 4, 2, 1, 3, 1, 2, 3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 1, 2, 3, 1, 2, 2, 1, 3, 1, 2];
+						let x = 0;
+						bars.forEach((bw, i) => {
+							if (i % 2 === 0) ctx.fillRect(x, 0, bw * 2.3, 24);
+							x += bw * 2.3 + 2.5;
+						});
+					}}
+				/>
+			</View>
+		</View>
+	);
+
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#D3B384",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(255,244,224,0.55), 0 0 0 1px rgba(68,46,18,0.16), 0 20px 44px -12px rgba(48,30,10,0.28)",
+		cursor: "pointer" as const,
+	};
 
 	if (size === "medium") {
 		return (
@@ -35,61 +147,33 @@ export function DeliveryCard(props: { size?: WidgetSize; testID?: string } = {})
 				role="button"
 				accessibilityLabel="快递追踪卡，点击推进物流阶段"
 				onPress={() => stageIdx.set((stageIdx() + 1) % DELIVERY_STAGES.length)}
-				style={{
-					...widgetShell("medium"),
-					flexDirection: "row",
-					padding: 24,
-					gap: 24,
-					cursor: "pointer",
-				}}
+				style={{ ...shellStyle, flexDirection: "row" }}
 			>
-				<View style={{ width: 246, justifyContent: "space-between" }}>
-					<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 1, color: widgetTheme().fgSub }}>
-						ESTIMATED TIME
-					</Text>
-					<View style={{ gap: 4 }}>
-						<Text style={{ fontSize: 34, lineHeight: 38, fontWeight: "700", color: widgetTheme().fg, letterSpacing: -0.8 }}>
-							{stage().date}
-						</Text>
-						<Text style={{ fontSize: 13, fontWeight: "500", color: widgetTheme().fgSub }}>
-							SF Express · SF142980312
-						</Text>
-					</View>
-					<View style={{ gap: 10 }}>
-						<View style={{ height: 8, borderRadius: 999, backgroundColor: widgetTheme().track, overflow: "hidden" }}>
-							<View style={{ width: `${stage().pct}%`, height: 8, borderRadius: 999, backgroundColor: "#34C759" }} />
-						</View>
-						<View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-							<Text style={{ fontSize: 14, fontWeight: "700", color: widgetTheme().fg }}>{stage().label}</Text>
-							<Text style={{ fontSize: 14, fontWeight: "500", color: widgetTheme().fgMuted }}>{stage().next}</Text>
-						</View>
-					</View>
-				</View>
-
-				<View style={{ width: 1, backgroundColor: widgetTheme().hairline, marginVertical: 4 }} />
-
-				<View style={{ flex: 1, justifyContent: "space-between" }}>
-					<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 1, color: widgetTheme().fgMuted }}>
-						TRACKING TIMELINE
+				{kraftBg}
+				{labelPane}
+				<View style={{ width: 1, marginVertical: 24, backgroundColor: "rgba(24,19,14,0.16)" }} />
+				<View style={{ flex: 1, padding: 24, justifyContent: "space-between" }}>
+					<Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 1.2, color: "rgba(24,19,14,0.55)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+						ROUTE MANIFEST
 					</Text>
 					<View style={{ gap: 12 }}>
 						{TRACKING_STEPS.map((st, i) => {
-							const done = () => i <= stage().step;
+							const done = () => i < stage().step;
 							return (
 								<View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
 									<View
 										style={{
 											width: 10,
 											height: 10,
-											borderRadius: 999,
-											backgroundColor: done() ? "#34C759" : widgetTheme().track,
+											borderRadius: 3,
+											backgroundColor: done() ? "#18130E" : "rgba(24,19,14,0.18)",
 										}}
 									/>
 									<View style={{ flex: 1, minWidth: 0 }}>
-										<Text style={{ fontSize: 14, fontWeight: done() ? "700" : "500", color: done() ? widgetTheme().fg : widgetTheme().fgMuted }}>
+										<Text style={{ fontSize: 14.5, fontWeight: done() ? "800" : "600", color: done() ? "#18130E" : "rgba(24,19,14,0.45)" }}>
 											{st.title}
 										</Text>
-										<Text style={{ fontSize: 11.5, fontWeight: "500", color: widgetTheme().fgSub }}>
+										<Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(24,19,14,0.58)" }}>
 											{st.loc}
 										</Text>
 									</View>
@@ -108,82 +192,117 @@ export function DeliveryCard(props: { size?: WidgetSize; testID?: string } = {})
 			role="button"
 			accessibilityLabel="快递配送进度卡，点击切换物流阶段"
 			onPress={() => stageIdx.set((stageIdx() + 1) % DELIVERY_STAGES.length)}
-			style={{
-				...widgetShell("small"),
-				padding: 24,
-				justifyContent: "space-between",
-				cursor: "pointer",
-			}}
+			style={shellStyle}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgSub }}>
-					ESTIMATED TIME
-				</Text>
-				<View style={{ width: 30, height: 30, borderRadius: 999, backgroundColor: "rgba(52,199,89,0.16)", alignItems: "center", justifyContent: "center" }}>
-					<View style={{ width: 9, height: 9, borderRadius: 999, backgroundColor: "#34C759" }} />
-				</View>
-			</View>
-			<View style={{ gap: 6 }}>
-				<Text style={{ fontSize: 36, lineHeight: 40, fontWeight: "700", color: widgetTheme().fg, letterSpacing: -0.8 }}>
-					{stage().date}
-				</Text>
-				<Text style={{ fontSize: 13, fontWeight: "500", color: widgetTheme().fgSub }}>SF Express · Standard</Text>
-			</View>
-			<View style={{ gap: 12 }}>
-				<View style={{ height: 8, borderRadius: 999, backgroundColor: widgetTheme().track, overflow: "hidden" }}>
-					<View style={{ width: `${stage().pct}%`, height: 8, borderRadius: 999, backgroundColor: "#34C759" }} />
-				</View>
-				<View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-					<Text style={{ fontSize: 15, fontWeight: "700", color: widgetTheme().fg }}>{stage().label}</Text>
-					<Text style={{ fontSize: 15, fontWeight: "500", color: widgetTheme().fgMuted }}>{stage().next}</Text>
-				</View>
-			</View>
+			{kraftBg}
+			{labelPane}
 		</View>
 	);
 }
 
 // ============================================================================
-// 2. TicketCard (4×4 海报头 + 厅排座 · 8×4 左海报 + 右完整票根与条码)
+// 2. TicketCard (4×4 深绯红丝绒穿孔影院票根 · 8×4 双联撕裂票根 + 烫金条码)
 // ============================================================================
 
 const TICKET_SLOTS = [
-	{ title: "Dune · IMAX", date: "Dec 24, Fri", time: "19:30", cinema: "Grand Cinema · Hall 7", screen: "7", row: "H", seat: "21" },
-	{ title: "Interstellar", date: "Dec 26, Sun", time: "20:15", cinema: "Lumiere IMAX · Hall 3", screen: "3", row: "F", seat: "14" },
+	{ title: "DUNE", format: "IMAX 70MM", date: "DEC 24", time: "19:30", cinema: "Grand Cinema · Hall 7", screen: "07", row: "H", seat: "21" },
+	{ title: "INTERSTELLAR", format: "IMAX LASER", date: "DEC 26", time: "20:15", cinema: "Lumiere · Hall 3", screen: "03", row: "F", seat: "14" },
 ] as const;
 
 export function TicketCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
 	const size = props.size ?? "small";
 	const idx = signal(0);
 	const t = () => TICKET_SLOTS[idx()]!;
+	const dim = WIDGET_SIZE[size];
+	const gold = "#E8C688";
 
-	const renderPoster = (w: number, h: number, fadeBottom: boolean) => (
+	const velvetCanvas = (
 		<Canvas
-			style={{ width: w, height: h }}
+			style={{ position: "absolute", left: 0, top: 0, width: dim.width, height: dim.height }}
 			draw={(ctx) => {
-				const baseHex = widgetTheme().isDark ? "#232F38" : "#2C3942";
-				const bg = ctx.createLinearGradient(0, 0, w, h);
-				bg.addColorStop(0, "#1C242B");
-				bg.addColorStop(0.5, "#3E4A52");
-				bg.addColorStop(1, "#182128");
-				ctx.fillStyle = bg;
-				ctx.fillRect(0, 0, w, h);
+				const g = ctx.createLinearGradient(0, 0, dim.width * 0.4, dim.height);
+				g.addColorStop(0, "#8B1E2B");
+				g.addColorStop(0.55, "#6E1520");
+				g.addColorStop(1, "#4C0D15");
+				ctx.fillStyle = g;
+				ctx.fillRect(0, 0, dim.width, dim.height);
 
-				const orb = ctx.createRadialGradient(w * 0.42, h * 0.42, 8, w * 0.42, h * 0.42, Math.max(w, h) * 0.52);
-				orb.addColorStop(0, "rgba(254, 215, 170, 0.85)");
-				orb.addColorStop(0.45, "rgba(180, 140, 105, 0.42)");
-				orb.addColorStop(1, "rgba(28, 36, 43, 0)");
-				ctx.fillStyle = orb;
-				ctx.fillRect(0, 0, w, h);
+				// 穿孔撕裂虚线
+				ctx.strokeStyle = "rgba(232, 198, 136, 0.34)";
+				ctx.lineWidth = 1.5;
+				ctx.setLineDash([5, 5]);
+				ctx.beginPath();
+				if (size === "medium") {
+					ctx.moveTo(300, 18);
+					ctx.lineTo(300, 282);
+				} else {
+					ctx.moveTo(20, 194);
+					ctx.lineTo(280, 194);
+				}
+				ctx.stroke();
+				ctx.setLineDash([]);
 
-				if (fadeBottom) {
-					const fade = ctx.createLinearGradient(0, h * 0.5, 0, h);
-					fade.addColorStop(0, "rgba(44,57,66,0)");
-					fade.addColorStop(1, baseHex);
-					ctx.fillStyle = fade;
-					ctx.fillRect(0, h * 0.5, w, h * 0.5);
+				// 实体半圆撕口缺口
+				ctx.fillStyle = "#0D0B0E";
+				if (size === "medium") {
+					ctx.beginPath();
+					ctx.arc(300, 0, 11, 0, Math.PI * 2);
+					ctx.arc(300, 300, 11, 0, Math.PI * 2);
+					ctx.fill();
+				} else {
+					ctx.beginPath();
+					ctx.arc(0, 194, 11, 0, Math.PI * 2);
+					ctx.arc(300, 194, 11, 0, Math.PI * 2);
+					ctx.fill();
 				}
 			}}
 		/>
+	);
+
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#6E1520",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(255,215,180,0.24), 0 0 0 1px rgba(232,198,136,0.18), 0 22px 48px -12px rgba(42,6,12,0.62)",
+		cursor: "pointer" as const,
+	};
+
+	const mainStub = (
+		<View style={{ width: 300, height: 300, padding: 24, justifyContent: "space-between" }}>
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+				<Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 1.4, color: gold, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					{t().format}
+				</Text>
+				<Text style={{ fontSize: 12, fontWeight: "700", color: "rgba(255,244,230,0.72)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", ...WIDGET_NUM }}>
+					{`${t().date} · ${t().time}`}
+				</Text>
+			</View>
+
+			<View style={{ gap: 4 }}>
+				<Text style={{ fontSize: 34, lineHeight: 36, fontWeight: "800", letterSpacing: -0.8, color: "#FFFDF9", numberOfLines: 1 }}>
+					{t().title}
+				</Text>
+				<Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(255,244,230,0.68)" }}>
+					{t().cinema}
+				</Text>
+			</View>
+
+			<View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 18 }}>
+				{[
+					{ val: t().screen, label: "HALL" },
+					{ val: t().row, label: "ROW" },
+					{ val: t().seat, label: "SEAT" },
+				].map((col) => (
+					<View style={{ gap: 2 }}>
+						<Text style={{ fontSize: 32, lineHeight: 34, fontWeight: "800", color: gold, ...WIDGET_NUM }}>{col.val}</Text>
+						<Text style={{ fontSize: 10, fontWeight: "700", letterSpacing: 1.2, color: "rgba(255,244,230,0.52)" }}>{col.label}</Text>
+					</View>
+				))}
+			</View>
+		</View>
 	);
 
 	if (size === "medium") {
@@ -193,56 +312,35 @@ export function TicketCard(props: { size?: WidgetSize; testID?: string } = {}): 
 				role="button"
 				accessibilityLabel="电影票根卡，点击切换场次"
 				onPress={() => idx.set((idx() + 1) % TICKET_SLOTS.length)}
-				style={{
-					...widgetShell("medium"),
-					backgroundColor: widgetTheme().isDark ? "#232F38" : "#2C3942",
-					flexDirection: "row",
-					cursor: "pointer",
-				}}
+				style={{ ...shellStyle, flexDirection: "row" }}
 			>
-				<View style={{ width: 220, height: 300, overflow: "hidden" }}>
-					{renderPoster(220, 300, false)}
-					<View style={{ position: "absolute", left: 20, bottom: 20, gap: 2 }}>
-						<Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 1, color: "rgba(255,255,255,0.72)" }}>
+				{velvetCanvas}
+				{mainStub}
+				<View style={{ flex: 1, padding: 26, justifyContent: "space-between" }}>
+					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+						<Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 1.5, color: gold, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
 							ADMIT ONE
 						</Text>
-						<Text style={{ fontSize: 22, fontWeight: "800", color: "#FFFFFF" }}>{t().title}</Text>
-					</View>
-				</View>
-
-				<View style={{ flex: 1, padding: 24, justifyContent: "space-between" }}>
-					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 26, fontWeight: "700", color: "#FFFFFF" }}>{t().date}</Text>
-							<Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(255,255,255,0.68)" }}>{t().cinema}</Text>
-						</View>
-						<Text style={{ fontSize: 22, fontWeight: "700", color: "#FED7AA", ...WIDGET_NUM }}>{t().time}</Text>
+						<Icons name="ticket-percent" size={18} color={gold} />
 					</View>
 
-					<View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 14, borderTopWidth: 1, borderBottomWidth: 1, borderColor: "rgba(255,255,255,0.14)" }}>
-						{[
-							{ val: t().screen, label: "SCREEN" },
-							{ val: t().row, label: "ROW" },
-							{ val: t().seat, label: "SEAT" },
-						].map((col) => (
-							<View style={{ gap: 2 }}>
-								<Text style={{ fontSize: 28, lineHeight: 30, fontWeight: "700", color: "#FFFFFF", ...WIDGET_NUM }}>{col.val}</Text>
-								<Text style={{ fontSize: 10.5, fontWeight: "700", letterSpacing: 0.9, color: "rgba(255,255,255,0.56)" }}>{col.label}</Text>
-							</View>
-						))}
+					<View style={{ gap: 4 }}>
+						<Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(255,244,230,0.58)" }}>SHOWTIME</Text>
+						<Text style={{ fontSize: 44, lineHeight: 46, fontWeight: "800", letterSpacing: -1.6, color: "#FFFFFF", ...WIDGET_NUM }}>
+							{t().time}
+						</Text>
 					</View>
 
-					{/* 精致条形码 */}
 					<Canvas
-						style={{ width: 332, height: 38 }}
+						style={{ width: 248, height: 38 }}
 						draw={(ctx) => {
-							ctx.clearRect(0, 0, 332, 38);
-							ctx.fillStyle = "rgba(255,255,255,0.78)";
-							const widths = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 2, 1, 3, 1, 2, 3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 3, 2, 1, 4, 2, 1, 3, 2, 1, 2, 3];
+							ctx.clearRect(0, 0, 248, 38);
+							ctx.fillStyle = "rgba(232, 198, 136, 0.85)";
+							const widths = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 2, 1, 3, 1, 2, 3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 3, 2];
 							let x = 0;
 							widths.forEach((w, i) => {
-								if (i % 2 === 0) ctx.fillRect(x, 4, w * 2.2, 30);
-								x += w * 2.2 + 2.4;
+								if (i % 2 === 0) ctx.fillRect(x, 2, w * 2.1, 34);
+								x += w * 2.1 + 2.4;
 							});
 						}}
 					/>
@@ -257,92 +355,84 @@ export function TicketCard(props: { size?: WidgetSize; testID?: string } = {}): 
 			role="button"
 			accessibilityLabel="电影票根卡，点击切换场次"
 			onPress={() => idx.set((idx() + 1) % TICKET_SLOTS.length)}
-			style={{
-				...widgetShell("small"),
-				backgroundColor: widgetTheme().isDark ? "#232F38" : "#2C3942",
-				cursor: "pointer",
-			}}
+			style={shellStyle}
 		>
-			<View style={{ height: 124, overflow: "hidden" }}>{renderPoster(300, 124, true)}</View>
-			<View style={{ flex: 1, paddingHorizontal: 22, paddingBottom: 22, justifyContent: "space-between" }}>
-				<View style={{ gap: 2 }}>
-					<Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.8, color: "rgba(255,255,255,0.56)" }}>
-						{t().title.toUpperCase()}
-					</Text>
-					<Text style={{ fontSize: 26, lineHeight: 30, fontWeight: "700", color: "#FFFFFF" }}>{t().date}</Text>
-				</View>
-				<View style={{ borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.14)", paddingTop: 14, flexDirection: "row", justifyContent: "space-between" }}>
-					{[
-						{ val: t().screen, label: "SCREEN" },
-						{ val: t().row, label: "ROW" },
-						{ val: t().seat, label: "SEAT" },
-					].map((col) => (
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 26, lineHeight: 28, fontWeight: "700", color: "#FFFFFF", ...WIDGET_NUM }}>{col.val}</Text>
-							<Text style={{ fontSize: 10.5, fontWeight: "700", letterSpacing: 0.8, color: "rgba(255,255,255,0.56)" }}>{col.label}</Text>
-						</View>
-					))}
-				</View>
-			</View>
-			<View style={{ position: "absolute", left: -8, bottom: 84, width: 16, height: 16, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.22)" }} />
-			<View style={{ position: "absolute", right: -8, bottom: 84, width: 16, height: 16, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.22)" }} />
+			{velvetCanvas}
+			{mainStub}
 		</View>
 	);
 }
 
 // ============================================================================
-// 3. RepairCard (4×4 Apple Watch 状态 · 8×4 左设备 + 右三步维修进度)
+// 3. RepairCard (4×4 工业钢蓝工坊诊断铭牌 · 8×4 铭牌 + 三段工单指示灯)
 // ============================================================================
 
 const REPAIR_STAGES = [
-	{ status: "Under Repair…", pill: "Physical Inspection", date: "Dec 28", sub: "Estimated Pickup", color: "#5E5CE6", step: 1 },
-	{ status: "Diagnostic", pill: "Hardware Check", date: "Dec 26", sub: "In Progress", color: "#0A84FF", step: 0 },
-	{ status: "Completed", pill: "Ready for Pickup", date: "Today", sub: "Apple Store Nanjing Rd", color: "#30D158", step: 2 },
+	{ status: "INSPECTING", pill: "Physical Inspection", date: "Dec 28", sub: "Estimated Pickup", led: "#60A5FA", step: 1 },
+	{ status: "DIAGNOSTIC", pill: "Hardware Check", date: "Dec 26", sub: "Running Tests", led: "#FBBF24", step: 0 },
+	{ status: "READY", pill: "Ready for Pickup", date: "Today", sub: "Nanjing Rd Store", led: "#24F05E", step: 2 },
 ] as const;
-
-function WatchArt(): JSX.Element {
-	return (
-		<Canvas
-			style={{ width: 58, height: 68, flexShrink: 0 }}
-			draw={(ctx) => {
-				ctx.clearRect(0, 0, 58, 68);
-				ctx.fillStyle = "#27272A";
-				ctx.beginPath();
-				ctx.roundRect(17, 2, 24, 16, 4);
-				ctx.roundRect(17, 50, 24, 16, 4);
-				ctx.fill();
-				ctx.fillStyle = "#18181B";
-				ctx.beginPath();
-				ctx.roundRect(10, 14, 38, 40, 11);
-				ctx.fill();
-				ctx.strokeStyle = "rgba(255,255,255,0.16)";
-				ctx.lineWidth = 1;
-				ctx.stroke();
-				ctx.fillStyle = "#52525B";
-				ctx.beginPath();
-				ctx.roundRect(48, 22, 3.5, 9, 1.5);
-				ctx.fill();
-				const scr = ctx.createLinearGradient(14, 18, 44, 50);
-				scr.addColorStop(0, "#1E293B");
-				scr.addColorStop(1, "#09090B");
-				ctx.fillStyle = scr;
-				ctx.beginPath();
-				ctx.roundRect(14, 18, 30, 32, 8);
-				ctx.fill();
-				ctx.strokeStyle = "#38BDF8";
-				ctx.lineWidth = 2;
-				ctx.beginPath();
-				ctx.arc(29, 34, 8, -Math.PI / 2, Math.PI * 1.1);
-				ctx.stroke();
-			}}
-		/>
-	);
-}
 
 export function RepairCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
 	const size = props.size ?? "small";
 	const idx = signal(0);
 	const cur = () => REPAIR_STAGES[idx()]!;
+	const dim = WIDGET_SIZE[size];
+
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#1D2B3A",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(186,214,248,0.18), 0 0 0 1px rgba(148,184,224,0.12), 0 22px 48px -12px rgba(8,14,24,0.62)",
+		cursor: "pointer" as const,
+	};
+
+	const mainPlate = (
+		<View style={{ width: 300, height: 300, padding: 24, justifyContent: "space-between" }}>
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+					<View style={{ width: 9, height: 9, borderRadius: 999, backgroundColor: cur().led }} />
+					<Text style={{ fontSize: 12, fontWeight: "800", letterSpacing: 1.2, color: cur().led, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+						{cur().status}
+					</Text>
+				</View>
+				<Text style={{ fontSize: 11.5, fontWeight: "700", color: "rgba(210,226,245,0.48)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					#R5402918
+				</Text>
+			</View>
+
+			<View style={{ gap: 4 }}>
+				<Text style={{ fontSize: 28, lineHeight: 32, fontWeight: "800", letterSpacing: -0.6, color: "#FFFFFF" }}>
+					Apple Watch
+				</Text>
+				<Text style={{ fontSize: 14, fontWeight: "600", color: "rgba(210,226,245,0.68)" }}>
+					{`Series 7 · ${cur().pill}`}
+				</Text>
+			</View>
+
+			<View style={{ gap: 10 }}>
+				<View style={{ flexDirection: "row", gap: 6 }}>
+					{[0, 1, 2].map((s) => (
+						<View
+							style={{
+								flex: 1,
+								height: 7,
+								borderRadius: 999,
+								backgroundColor: s <= cur().step ? cur().led : "rgba(255,255,255,0.12)",
+							}}
+						/>
+					))}
+				</View>
+				<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+					<Text style={{ fontSize: 22, fontWeight: "800", color: "#FFFFFF", ...WIDGET_NUM }}>{cur().date}</Text>
+					<Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(210,226,245,0.58)" }}>{cur().sub}</Text>
+				</View>
+			</View>
+		</View>
+	);
 
 	if (size === "medium") {
 		const steps = ["Hardware Diagnostic", "Physical Inspection & Repair", "Quality Check & Ready"];
@@ -352,39 +442,16 @@ export function RepairCard(props: { size?: WidgetSize; testID?: string } = {}): 
 				role="button"
 				accessibilityLabel="设备维修状态卡，点击推进维修进度"
 				onPress={() => idx.set((idx() + 1) % REPAIR_STAGES.length)}
-				style={{
-					...widgetShell("medium"),
-					flexDirection: "row",
-					padding: 24,
-					gap: 24,
-					cursor: "pointer",
-				}}
+				style={{ ...shellStyle, flexDirection: "row" }}
 			>
-				<View style={{ width: 246, justifyContent: "space-between" }}>
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-						<WatchArt />
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 18, fontWeight: "700", color: widgetTheme().fg }}>Apple Watch</Text>
-							<Text style={{ fontSize: 14.5, fontWeight: "600", color: widgetTheme().fgSub }}>Series 7 · GPS</Text>
-						</View>
-					</View>
-					<View style={{ gap: 8 }}>
-						<Text style={{ fontSize: 15, fontWeight: "600", color: cur().color }}>{cur().status}</Text>
-						<View style={{ alignSelf: "flex-start", paddingHorizontal: 14, height: 30, borderRadius: 999, backgroundColor: cur().color, alignItems: "center", justifyContent: "center" }}>
-							<Text style={{ fontSize: 13, fontWeight: "700", color: "#FFFFFF" }}>{cur().pill}</Text>
-						</View>
-					</View>
-					<Text style={{ fontSize: 12.5, fontWeight: "500", color: widgetTheme().fgSub }}>Case ID · R5402918</Text>
-				</View>
-
-				<View style={{ width: 1, backgroundColor: widgetTheme().hairline, marginVertical: 4 }} />
-
-				<View style={{ flex: 1, justifyContent: "space-between" }}>
-					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
-						<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 1, color: widgetTheme().fgMuted }}>
-							REPAIR PROGRESS
+				{mainPlate}
+				<View style={{ width: 1, marginVertical: 24, backgroundColor: "rgba(186,214,248,0.12)" }} />
+				<View style={{ flex: 1, padding: 24, justifyContent: "space-between" }}>
+					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+						<Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 1.2, color: "rgba(210,226,245,0.52)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+							WORKBENCH LOG
 						</Text>
-						<Text style={{ fontSize: 13, fontWeight: "700", color: widgetTheme().fg }}>{cur().date}</Text>
+						<Icons name="wrench" size={16} color={cur().led} />
 					</View>
 					<View style={{ gap: 14 }}>
 						{steps.map((label, i) => {
@@ -395,24 +462,28 @@ export function RepairCard(props: { size?: WidgetSize; testID?: string } = {}): 
 										style={{
 											width: 24,
 											height: 24,
-											borderRadius: 999,
-											backgroundColor: done() ? cur().color : widgetTheme().track,
+											borderRadius: 8,
+											backgroundColor: done() ? cur().led : "rgba(255,255,255,0.08)",
 											alignItems: "center",
 											justifyContent: "center",
 										}}
 									>
-										<Text style={{ fontSize: 11, fontWeight: "800", color: done() ? "#FFFFFF" : widgetTheme().fgMuted }}>
-											{done() ? "✓" : String(i + 1)}
-										</Text>
+										{done() ? (
+											<Icons name="check" size={13} color="#0D1824" />
+										) : (
+											<Text style={{ fontSize: 11, fontWeight: "700", color: "rgba(210,226,245,0.45)" }}>{String(i + 1)}</Text>
+										)}
 									</View>
-									<Text style={{ fontSize: 14.5, fontWeight: done() ? "700" : "500", color: done() ? widgetTheme().fg : widgetTheme().fgMuted }}>
+									<Text style={{ fontSize: 14.5, fontWeight: done() ? "700" : "500", color: done() ? "#FFFFFF" : "rgba(210,226,245,0.45)" }}>
 										{label}
 									</Text>
 								</View>
 							);
 						})}
 					</View>
-					<Text style={{ fontSize: 12.5, fontWeight: "500", color: widgetTheme().fgSub }}>{cur().sub}</Text>
+					<Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(210,226,245,0.55)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+						TAP TO ADVANCE STAGE
+					</Text>
 				</View>
 			</View>
 		);
@@ -424,93 +495,121 @@ export function RepairCard(props: { size?: WidgetSize; testID?: string } = {}): 
 			role="button"
 			accessibilityLabel="设备维修状态卡，点击推进维修进度"
 			onPress={() => idx.set((idx() + 1) % REPAIR_STAGES.length)}
-			style={{
-				...widgetShell("small"),
-				padding: 22,
-				justifyContent: "space-between",
-				cursor: "pointer",
-			}}
+			style={shellStyle}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-				<WatchArt />
-				<View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-					<Text style={{ fontSize: 17, lineHeight: 21, fontWeight: "700", color: widgetTheme().fg }}>Apple Watch</Text>
-					<Text style={{ fontSize: 15, fontWeight: "600", color: widgetTheme().fgSub }}>Series 7</Text>
-				</View>
-			</View>
-			<View style={{ gap: 10 }}>
-				<Text style={{ fontSize: 15.5, fontWeight: "600", color: cur().color }}>{cur().status}</Text>
-				<View style={{ alignSelf: "flex-start", paddingHorizontal: 14, height: 32, borderRadius: 999, backgroundColor: cur().color, alignItems: "center", justifyContent: "center" }}>
-					<Text style={{ fontSize: 13.5, fontWeight: "700", color: "#FFFFFF" }}>{cur().pill}</Text>
-				</View>
-			</View>
-			<View style={{ gap: 2 }}>
-				<Text style={{ fontSize: 20, fontWeight: "700", color: widgetTheme().fg }}>{cur().date}</Text>
-				<Text style={{ fontSize: 12.5, fontWeight: "500", color: widgetTheme().fgSub }}>{cur().sub}</Text>
-			</View>
+			{mainPlate}
 		</View>
 	);
 }
 
 // ============================================================================
-// 4. FlightCard (4×4 起飞时刻 + 虚线航迹 · 8×4 完整 NRT → JFK 登机信息)
+// 4. FlightCard (4×4 深空航空雷达仪 · 8×4 航空雷达仪 + 登机门/座位仪表栏)
 // ============================================================================
 
 const FLIGHTS = [
-	{ code: "JL 006", dep: "NRT", depCity: "Tokyo Narita", arr: "JFK", arrCity: "New York", depTime: "16:40", arrTime: "15:25", gate: "G62", terminal: "T2", status: "On Time · 2h 15m", pct: 0.36 },
-	{ code: "NH 920", dep: "PVG", depCity: "Shanghai", arr: "HND", arrCity: "Tokyo Haneda", depTime: "14:25", arrTime: "18:10", gate: "D74", terminal: "T2", status: "Boarding · Now", pct: 0.72 },
+	{ code: "JL 006", dep: "NRT", depCity: "Tokyo Narita", arr: "JFK", arrCity: "New York", depTime: "16:40", arrTime: "15:25", gate: "G62", terminal: "T2", status: "ON TIME · 2H 15M", pct: 0.38 },
+	{ code: "NH 920", dep: "PVG", depCity: "Shanghai", arr: "HND", arrCity: "Tokyo Haneda", depTime: "14:25", arrTime: "18:10", gate: "D74", terminal: "T2", status: "BOARDING · NOW", pct: 0.72 },
 ] as const;
+
+function FlightRadarArc(props: { w: number; pct: number }): JSX.Element {
+	return (
+		<Canvas
+			style={{ width: props.w, height: 48 }}
+			draw={(ctx) => {
+				const { w, pct } = props;
+				ctx.clearRect(0, 0, w, 48);
+				const x0 = 10;
+				const x1 = w - 10;
+				const yBase = 38;
+				const peakY = 8;
+
+				// 虚线总航线弧
+				ctx.strokeStyle = "rgba(148, 197, 255, 0.22)";
+				ctx.lineWidth = 2;
+				ctx.setLineDash([4, 4]);
+				ctx.beginPath();
+				ctx.moveTo(x0, yBase);
+				ctx.quadraticCurveTo(w / 2, peakY, x1, yBase);
+				ctx.stroke();
+				ctx.setLineDash([]);
+
+				// 已飞航段发光轨迹
+				const steps = 28;
+				const endStep = Math.max(1, Math.round(steps * pct));
+				ctx.strokeStyle = "#38BDF8";
+				ctx.lineWidth = 2.8;
+				ctx.lineCap = "round";
+				ctx.beginPath();
+				for (let i = 0; i <= endStep; i++) {
+					const t = i / steps;
+					const px = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * (w / 2) + t * t * x1;
+					const py = (1 - t) * (1 - t) * yBase + 2 * (1 - t) * t * peakY + t * t * yBase;
+					if (i === 0) ctx.moveTo(px, py);
+					else ctx.lineTo(px, py);
+				}
+				ctx.stroke();
+
+				// 当前位置发光雷达点
+				const t = pct;
+				const cx = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * (w / 2) + t * t * x1;
+				const cy = (1 - t) * (1 - t) * yBase + 2 * (1 - t) * t * peakY + t * t * yBase;
+				ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+				ctx.beginPath();
+				ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.fillStyle = "#FFFFFF";
+				ctx.beginPath();
+				ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+				ctx.fill();
+			}}
+		/>
+	);
+}
 
 export function FlightCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
 	const size = props.size ?? "small";
 	const idx = signal(0);
 	const f = () => FLIGHTS[idx()]!;
+	const dim = WIDGET_SIZE[size];
 
-	const renderTrack = (w: number) => (
-		<Canvas
-			style={{ width: w, height: 26 }}
-			draw={(ctx) => {
-				const th = widgetTheme();
-				const y = 13;
-				const curX = 14 + (w - 28) * f().pct;
-				ctx.clearRect(0, 0, w, 26);
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#0B162B",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(125,211,252,0.20), 0 0 0 1px rgba(56,189,248,0.14), 0 22px 48px -12px rgba(4,10,24,0.68)",
+		cursor: "pointer" as const,
+	};
 
-				ctx.strokeStyle = th.track;
-				ctx.lineWidth = 2.5;
-				ctx.setLineDash([4, 5]);
-				ctx.beginPath();
-				ctx.moveTo(curX, y);
-				ctx.lineTo(w - 10, y);
-				ctx.stroke();
+	const mainInstrument = (
+		<View style={{ width: 300, height: 300, padding: 24, justifyContent: "space-between" }}>
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+				<Text style={{ fontSize: 13, fontWeight: "800", letterSpacing: 1.1, color: "#38BDF8", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					{f().code}
+				</Text>
+				<Text style={{ fontSize: 12, fontWeight: "800", color: "#24F05E", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", ...WIDGET_NUM }}>
+					{`GATE ${f().gate}`}
+				</Text>
+			</View>
 
-				ctx.setLineDash([]);
-				ctx.strokeStyle = "#0A84FF";
-				ctx.lineWidth = 2.8;
-				ctx.lineCap = "round";
-				ctx.beginPath();
-				ctx.moveTo(10, y);
-				ctx.lineTo(curX, y);
-				ctx.stroke();
+			<View style={{ gap: 2 }}>
+				<Text style={{ fontSize: 58, lineHeight: 60, fontWeight: "800", letterSpacing: -2.4, color: "#FFFFFF", ...WIDGET_NUM }}>
+					{f().depTime}
+				</Text>
+				<Text style={{ fontSize: 16, fontWeight: "700", letterSpacing: 1.4, color: "rgba(224,242,254,0.78)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					{`${f().dep}  →  ${f().arr}`}
+				</Text>
+			</View>
 
-				ctx.fillStyle = "#0A84FF";
-				ctx.beginPath();
-				ctx.arc(10, y, 4, 0, Math.PI * 2);
-				ctx.fill();
-				ctx.fillStyle = th.track;
-				ctx.beginPath();
-				ctx.arc(w - 10, y, 4, 0, Math.PI * 2);
-				ctx.fill();
-
-				ctx.fillStyle = "#0A84FF";
-				ctx.beginPath();
-				ctx.moveTo(curX + 8, y);
-				ctx.lineTo(curX - 5, y - 6);
-				ctx.lineTo(curX - 2, y);
-				ctx.lineTo(curX - 5, y + 6);
-				ctx.closePath();
-				ctx.fill();
-			}}
-		/>
+			<View style={{ gap: 4 }}>
+				<FlightRadarArc w={252} pct={f().pct} />
+				<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 0.9, color: "#38BDF8", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+					{f().status}
+				</Text>
+			</View>
+		</View>
 	);
 
 	if (size === "medium") {
@@ -520,52 +619,42 @@ export function FlightCard(props: { size?: WidgetSize; testID?: string } = {}): 
 				role="button"
 				accessibilityLabel="航班动态卡，点击切换航班"
 				onPress={() => idx.set((idx() + 1) % FLIGHTS.length)}
-				style={{
-					...widgetShell("medium"),
-					padding: 24,
-					justifyContent: "space-between",
-					cursor: "pointer",
-				}}
+				style={{ ...shellStyle, flexDirection: "row" }}
 			>
-				<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-					<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-						<Text style={{ fontSize: 14, fontWeight: "800", letterSpacing: 0.8, color: "#0A84FF" }}>{f().code}</Text>
-						<Text style={{ fontSize: 13.5, fontWeight: "600", color: "#34C759" }}>{f().status}</Text>
-					</View>
-					<View style={{ flexDirection: "row", gap: 8 }}>
-						<View style={{ paddingHorizontal: 10, height: 26, borderRadius: 999, backgroundColor: widgetTheme().pillBg, alignItems: "center", justifyContent: "center" }}>
-							<Text style={{ fontSize: 12, fontWeight: "700", color: widgetTheme().fg }}>{`TERMINAL ${f().terminal}`}</Text>
+				{mainInstrument}
+				<View style={{ width: 1, marginVertical: 24, backgroundColor: "rgba(125,211,252,0.14)" }} />
+				<View style={{ flex: 1, padding: 24, justifyContent: "space-between" }}>
+					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+						<View>
+							<Text style={{ fontSize: 34, lineHeight: 36, fontWeight: "800", color: "#FFFFFF", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{f().dep}</Text>
+							<Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(224,242,254,0.58)" }}>{f().depCity}</Text>
 						</View>
-						<View style={{ paddingHorizontal: 10, height: 26, borderRadius: 999, backgroundColor: widgetTheme().pillBg, alignItems: "center", justifyContent: "center" }}>
-							<Text style={{ fontSize: 12, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>{`GATE ${f().gate}`}</Text>
+						<View style={{ alignItems: "flex-end" }}>
+							<Text style={{ fontSize: 34, lineHeight: 36, fontWeight: "800", color: "#38BDF8", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{f().arr}</Text>
+							<Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(224,242,254,0.58)" }}>{f().arrCity}</Text>
 						</View>
 					</View>
-				</View>
 
-				<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
-					<View style={{ gap: 2 }}>
-						<Text style={{ fontSize: 40, lineHeight: 44, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>{f().dep}</Text>
-						<Text style={{ fontSize: 13, fontWeight: "500", color: widgetTheme().fgSub }}>{f().depCity}</Text>
+					<View style={{ flexDirection: "row", justifyContent: "space-between", padding: 16, borderRadius: 18, backgroundColor: "rgba(56,189,248,0.08)", borderWidth: 1, borderColor: "rgba(56,189,248,0.16)" }}>
+						{[
+							{ k: "TERMINAL", v: f().terminal },
+							{ k: "GATE", v: f().gate },
+							{ k: "SEAT", v: "12A" },
+						].map((cell) => (
+							<View style={{ gap: 2 }}>
+								<Text style={{ fontSize: 10, fontWeight: "700", letterSpacing: 1, color: "rgba(224,242,254,0.52)" }}>{cell.k}</Text>
+								<Text style={{ fontSize: 22, fontWeight: "800", color: "#FFFFFF", ...WIDGET_NUM }}>{cell.v}</Text>
+							</View>
+						))}
 					</View>
-					<View style={{ flex: 1, alignItems: "center" }}>{renderTrack(280)}</View>
-					<View style={{ alignItems: "flex-end", gap: 2 }}>
-						<Text style={{ fontSize: 40, lineHeight: 44, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>{f().arr}</Text>
-						<Text style={{ fontSize: 13, fontWeight: "500", color: widgetTheme().fgSub }}>{f().arrCity}</Text>
-					</View>
-				</View>
 
-				<View style={{ borderTopWidth: 1, borderTopColor: widgetTheme().hairline, paddingTop: 14, flexDirection: "row", justifyContent: "space-between" }}>
-					<View>
-						<Text style={{ fontSize: 11, fontWeight: "700", color: widgetTheme().fgMuted }}>DEPARTURE</Text>
-						<Text style={{ fontSize: 20, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>{f().depTime}</Text>
-					</View>
-					<View style={{ alignItems: "center" }}>
-						<Text style={{ fontSize: 11, fontWeight: "700", color: widgetTheme().fgMuted }}>SEAT</Text>
-						<Text style={{ fontSize: 20, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>12A</Text>
-					</View>
-					<View style={{ alignItems: "flex-end" }}>
-						<Text style={{ fontSize: 11, fontWeight: "700", color: widgetTheme().fgMuted }}>ARRIVAL</Text>
-						<Text style={{ fontSize: 20, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>{f().arrTime}</Text>
+					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+						<Text style={{ fontSize: 11.5, fontWeight: "700", color: "rgba(224,242,254,0.52)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+							ARRIVAL LOCAL
+						</Text>
+						<Text style={{ fontSize: 24, fontWeight: "800", color: "#FFFFFF", ...WIDGET_NUM }}>
+							{f().arrTime}
+						</Text>
 					</View>
 				</View>
 			</View>
@@ -578,29 +667,9 @@ export function FlightCard(props: { size?: WidgetSize; testID?: string } = {}): 
 			role="button"
 			accessibilityLabel="航班航程卡，点击切换航班"
 			onPress={() => idx.set((idx() + 1) % FLIGHTS.length)}
-			style={{
-				...widgetShell("small"),
-				padding: 22,
-				justifyContent: "space-between",
-				cursor: "pointer",
-			}}
+			style={shellStyle}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 13, fontWeight: "700", letterSpacing: 0.8, color: "#0A84FF" }}>{f().code}</Text>
-				<View style={{ paddingHorizontal: 10, height: 24, borderRadius: 999, backgroundColor: widgetTheme().pillBg, alignItems: "center", justifyContent: "center" }}>
-					<Text style={{ fontSize: 11.5, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>{`GATE ${f().gate}`}</Text>
-				</View>
-			</View>
-			<View style={{ gap: 4 }}>
-				<Text style={{ fontSize: 44, lineHeight: 46, fontWeight: "700", color: widgetTheme().fg, letterSpacing: -1, ...WIDGET_NUM }}>
-					{f().depTime}
-				</Text>
-				<Text style={{ fontSize: 15, fontWeight: "600", color: widgetTheme().fgSub }}>{`${f().dep}  ·  ${f().arr}`}</Text>
-			</View>
-			<View style={{ gap: 10 }}>
-				{renderTrack(256)}
-				<Text style={{ fontSize: 13, fontWeight: "600", color: "#34C759" }}>{f().status}</Text>
-			</View>
+			{mainInstrument}
 		</View>
 	);
 }

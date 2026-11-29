@@ -16,7 +16,7 @@ test("首屏 = 组件标签三栏：居中舞台直接展示 Button 全部形态
 	expect(texts).toContain("页面");
 	expect(texts).toContain("架构");
 	expect(texts).not.toContain("组件画廊");
-	expect(app.count("label:搜索")).toBe(1);
+	expect(app.count("label:搜索")).toBe(2);
 
 	// 舞台直接铺开 Button 的全部形态（可直接上手点击交互）
 	expect(texts).toContain("变体");
@@ -35,7 +35,7 @@ test("首屏 = 组件标签三栏：居中舞台直接展示 Button 全部形态
 	expect(texts).toContain("背景");
 	expect(texts).toContain("复制");
 	expect(texts).not.toContain("属性与状态");
-	expect(texts).not.toContain("布局");
+	expect(app.count("布局")).toBe(1);
 });
 
 test("检查器操作：移动端 / 桌面端切换、恢复默认背景与复制组件", async () => {
@@ -55,12 +55,12 @@ test("舞台活组件可直接交互（点击上传文件进加载态）", async
 
 test("跨组直达：Spotlight 搜索面板搜到别的分类直达该组件", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("label:搜索");
+	await app.press("label:搜索 >> nth=0");
 	await app.type("label:搜索框", "Calendar");
 	await app.press("label:搜索 Calendar");
 	expect(app.texts()).toContain("Calendar");
 
-	await app.press("label:搜索");
+	await app.press("label:搜索 >> nth=0");
 	await app.type("label:搜索框", "Tabs");
 	await app.press("label:搜索 Tabs");
 	expect(app.texts()).toContain("Tabs");
@@ -82,30 +82,47 @@ test("卡片组件：右栏移动端 / 桌面端切换在位可切", async () =>
 	await app.press("label:桌面端");
 });
 
-test("卡片组件：桌面小组件 24 枚融合卡片支持 4×4/8×4 切换、内部视图切换与深浅色", async () => {
+test("卡片组件：Agent 卡片分组含 20 枚双尺寸双主题卡片且无总览墙与系统启动器杂卡", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("label:标签 卡片");
-	await app.press("label:分组 桌面小组件");
-	await app.press("label:图层 小组件总览 · Wall");
-	const wallTexts = app.texts();
-	expect(wallTexts).toContain("TODAY SCHEDULE");
-	expect(wallTexts).toContain("Shanghai");
-	expect(wallTexts).toContain("AVG TIME IN BED");
-	expect(wallTexts).toContain("American Express");
-	expect(wallTexts).toContain("AAPL");
+	await app.press("label:分组 Agent 卡片");
+
+	const navTexts = app.texts();
+	expect(navTexts).not.toContain("小组件总览 · Wall");
+	expect(navTexts).not.toContain("MessageCard · 消息");
+	expect(navTexts).not.toContain("SiriCard · 建议");
+	expect(navTexts).not.toContain("DownloadCard · 下载");
+	expect(navTexts).not.toContain("ShortcutsCard · 快捷指令");
+
+	// 天气卡：4×4 与 8×4 及深浅色切换
+	await app.press("label:图层 WeatherCard · 天气");
+	expect(app.texts()).toContain("4 × 4");
+	expect(app.texts()).toContain("Shanghai");
+	await app.press("label:尺寸 8×4");
+	expect(app.texts()).toContain("8 × 4");
+	expect(app.texts()).toContain("MON");
 
 	// 深浅色切换
 	await app.press("label:深色");
 	await app.press("label:浅色");
 
-	// 时钟卡：4×4 支持 1城/4城切换，切到 8×4 显示 WORLD CLOCK 宽版
+	// 时钟卡：4×4 为沿边 60 刻度极简数字时钟，切到 8×4 显示 WORLD CLOCK 宽版
+	await app.press("label:尺寸 4×4");
 	await app.press("label:图层 ClockCard · 时钟");
 	expect(app.texts()).toContain("4 × 4");
-	await app.press("label:切换视图 1 城 / 4 城");
-	expect(app.texts()).toContain("WORLD");
+	expect(app.texts()).toContain("9:41");
 	await app.press("label:尺寸 8×4");
 	expect(app.texts()).toContain("8 × 4");
 	expect(app.texts()).toContain("WORLD CLOCK");
+
+	// 噪音计与决策转盘卡
+	await app.press("label:尺寸 4×4");
+	await app.press("label:图层 NoiseCard · 噪音计");
+	expect(app.texts()).toContain("47.8");
+	expect(app.texts()).toContain("32-80");
+
+	await app.press("label:图层 DecisionCard · 决策转盘");
+	expect(app.texts()).toContain("spin");
 
 	// 设备卡：4×4 支持 单设备/全部 切换
 	await app.press("label:尺寸 4×4");
@@ -131,6 +148,7 @@ test("标签页：页面 = shared/ui 真组件活预览（可独立挂载的页�
 	expect(texts).toContain("复制");
 
 	await app.press("label:页面 引导");
+	await app.waitFor("创建助理");
 	expect(app.texts().some((line) => line.includes("创建助理"))).toBe(true);
 
 	await app.press("label:页面 设置");

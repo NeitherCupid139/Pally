@@ -1,42 +1,41 @@
-// 桌面小组件统一浅色/深色主题令牌与通用精致原语：
-// - 精细多层阴影与顶部微高光边（Apple HIG 材质质感）
-// - 统一的 4×4 (300×300) / 8×4 (600×300) 尺寸辅助
-// - 卡片内轻量化形态切换胶囊（如 单盘/四盘、单设备/全部、网格/列表、余额/明细）
+// Agent 卡片统一浅色 / 深色质感令牌与极简原语：
+// - 克制的中性色阶 + 极细高光描边 + 多层柔影（Apple HIG / Dieter Rams 精密工业风）
+// - 卡片内极简分段切换器（无多余厚重底框，融入顶栏）
 
 import { Text, View, colorScheme, type JSX, type ViewStyle } from "nsh";
 import { WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 
 export const WIDGET_LIGHT_SHADOW =
-	"inset 0 1px 0 rgba(255,255,255,0.95), 0 0 0 0.5px rgba(0,0,0,0.06), 0 16px 36px -10px rgba(15,23,42,0.10), 0 2px 6px -1px rgba(15,23,42,0.04)";
+	"inset 0 1px 0 rgba(255,255,255,1), 0 0 0 1px rgba(17,17,19,0.055), 0 14px 34px -12px rgba(17,17,19,0.10), 0 2px 6px -1px rgba(17,17,19,0.04)";
 
 export const WIDGET_DARK_SHADOW =
-	"inset 0 1px 0 rgba(255,255,255,0.10), 0 0 0 0.5px rgba(255,255,255,0.08), 0 20px 44px -12px rgba(0,0,0,0.62), 0 4px 12px rgba(0,0,0,0.36)";
+	"inset 0 1px 0 rgba(255,255,255,0.09), 0 0 0 1px rgba(255,255,255,0.07), 0 22px 48px -14px rgba(0,0,0,0.68), 0 4px 12px rgba(0,0,0,0.36)";
 
-export const WIDGET_RADIUS = 28;
+export const WIDGET_RADIUS = 26;
 
 export interface WidgetTheme {
 	isDark: boolean;
 	/** 卡片主底面。 */
 	bg: string;
-	/** 表盘壳 / 拼贴外框底面。 */
+	/** 表盘壳 / 柔和次级底面。 */
 	bgSoft: string;
-	/** 内部子卡片/行底面。 */
+	/** 内部子区块底面。 */
 	tileBg: string;
-	/** 内部子卡片选中/高亮底面。 */
+	/** 内部子区块选中态底面。 */
 	tileActiveBg: string;
-	/** 主文字色。 */
+	/** 主墨色。 */
 	fg: string;
-	/** 次要文字色（Apple 语义灰）。 */
+	/** 次要文字色。 */
 	fgSub: string;
-	/** 弱标签文字色。 */
+	/** 极弱辅助文字色。 */
 	fgMuted: string;
 	/** 极细分隔线。 */
 	hairline: string;
 	/** 进度条底槽。 */
 	track: string;
-	/** 胶囊徽标底色。 */
+	/** 轻量胶囊底色。 */
 	pillBg: string;
-	/** 外壳阴影。 */
+	/** 卡片外影。 */
 	shadow: string;
 }
 
@@ -45,31 +44,31 @@ export function widgetTheme(): WidgetTheme {
 	if (isDark) {
 		return {
 			isDark: true,
-			bg: "#1C1C1F",
-			bgSoft: "#141417",
-			tileBg: "#28282C",
-			tileActiveBg: "#34343A",
+			bg: "#18181B",
+			bgSoft: "#121215",
+			tileBg: "#222226",
+			tileActiveBg: "#2C2C32",
 			fg: "#F5F5F7",
-			fgSub: "rgba(255,255,255,0.60)",
-			fgMuted: "rgba(255,255,255,0.38)",
-			hairline: "rgba(255,255,255,0.08)",
-			track: "rgba(255,255,255,0.13)",
-			pillBg: "rgba(255,255,255,0.11)",
+			fgSub: "#8E8E93",
+			fgMuted: "#5C5C62",
+			hairline: "rgba(255,255,255,0.075)",
+			track: "rgba(255,255,255,0.11)",
+			pillBg: "rgba(255,255,255,0.08)",
 			shadow: WIDGET_DARK_SHADOW,
 		};
 	}
 	return {
 		isDark: false,
 		bg: "#FFFFFF",
-		bgSoft: "#F2F2F6",
-		tileBg: "#F6F6F9",
-		tileActiveBg: "#EAEAF0",
-		fg: "#1C1C1E",
-		fgSub: "#86868B",
+		bgSoft: "#F5F5F7",
+		tileBg: "#F7F7F9",
+		tileActiveBg: "#ECECF0",
+		fg: "#111113",
+		fgSub: "#6E6E73",
 		fgMuted: "#AEAEB2",
-		hairline: "rgba(0,0,0,0.055)",
-		track: "#E8E8ED",
-		pillBg: "#F2F2F7",
+		hairline: "rgba(17,17,19,0.06)",
+		track: "#ECECF0",
+		pillBg: "#F2F2F6",
 		shadow: WIDGET_LIGHT_SHADOW,
 	};
 }
@@ -88,7 +87,24 @@ export function widgetShell(size: WidgetSize = "small", soft = false): ViewStyle
 	};
 }
 
-/** 卡片内极简双态切换胶囊（不抢主视觉，点按切换子视图）。 */
+/** 卡片顶栏微标签（全卡统一的克制字阶）。 */
+export function WidgetKicker(props: { text: string; color?: string }): JSX.Element {
+	return (
+		<Text
+			style={{
+				fontSize: 10.5,
+				lineHeight: 14,
+				fontWeight: "700",
+				letterSpacing: 1.15,
+				color: props.color ?? widgetTheme().fgMuted,
+			}}
+		>
+			{props.text}
+		</Text>
+	);
+}
+
+/** 卡片内极简双态分段胶囊（无噪点、融入顶栏）。 */
 export function WidgetModePill(props: {
 	options: readonly [string, string];
 	active: number;
@@ -96,10 +112,10 @@ export function WidgetModePill(props: {
 	onDarkSurface?: boolean;
 }): JSX.Element {
 	const th = widgetTheme();
-	const darkBg = props.onDarkSurface ? "rgba(255,255,255,0.14)" : th.pillBg;
-	const activeBg = props.onDarkSurface ? "rgba(255,255,255,0.28)" : th.bg;
+	const wrapBg = props.onDarkSurface ? "rgba(255,255,255,0.12)" : th.pillBg;
+	const activeBg = props.onDarkSurface ? "rgba(255,255,255,0.26)" : th.bg;
 	const activeFg = props.onDarkSurface ? "#FFFFFF" : th.fg;
-	const idleFg = props.onDarkSurface ? "rgba(255,255,255,0.65)" : th.fgSub;
+	const idleFg = props.onDarkSurface ? "rgba(255,255,255,0.62)" : th.fgSub;
 
 	return (
 		<View
@@ -111,7 +127,7 @@ export function WidgetModePill(props: {
 				alignItems: "center",
 				padding: 2,
 				borderRadius: 999,
-				backgroundColor: darkBg,
+				backgroundColor: wrapBg,
 				cursor: "pointer",
 			}}
 		>
@@ -126,12 +142,13 @@ export function WidgetModePill(props: {
 							alignItems: "center",
 							justifyContent: "center",
 							backgroundColor: isOn ? activeBg : "transparent",
+							boxShadow: isOn && !props.onDarkSurface ? "0 1px 2px rgba(0,0,0,0.08)" : undefined,
 						}}
 					>
 						<Text
 							style={{
 								fontSize: 10.5,
-								fontWeight: isOn ? "700" : "600",
+								fontWeight: isOn ? "700" : "500",
 								color: isOn ? activeFg : idleFg,
 							}}
 						>

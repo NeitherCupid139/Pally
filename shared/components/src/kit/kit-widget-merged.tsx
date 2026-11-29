@@ -1,15 +1,12 @@
-// 核心融合桌面小组件（设备电量 / 最近文件 / 财务账单）：
-// 全部支持 4×4 (small) 交互切换子视图 + 8×4 (medium) 双栏同屏展示 + 浅色/深色双主题自适应。
-// - DevicesCard: 4×4 可在「单设备 AirPods Max / 全部设备列表」间切换；8×4 左主力耳机 + 右全部设备电量
-// - FilesCard:   4×4 可在「2×2 网格 / 详细列表」间切换；8×4 左 2×2 媒体文件网格 + 右详细创作列表
-// - FinanceCard: 4×4 可在「运通白金余额 / 消费账单明细」间切换；8×4 左白金卡余额 + 右商户消费列表
+// 核心融合器物感 Agent 卡片（阳极银铝电量仪表 / 暖砂纸面印样盘 / 曜石黑叙事预算卡）：
+// 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
 import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Icons } from "../Icons";
 import { WIDGET_NUM, type WidgetSize } from "./kit-widget";
-import { WidgetModePill, widgetShell, widgetTheme } from "./kit-widget-theme";
 
 // ============================================================================
-// 1. DevicesCard (4×4 单设备/全部可切换 · 8×4 双栏设备总览)
+// 1. DevicesCard (4×4 阳极银铝电量仪表 · 8×4 电量仪表 + 内陷电池格矩阵)
 // ============================================================================
 
 const ANC_MODES = ["Noise Cancellation", "Transparency", "Off"] as const;
@@ -18,122 +15,37 @@ interface DeviceItem {
 	id: string;
 	name: string;
 	battery: number;
-	icon: "phone" | "headphones" | "laptop";
+	icon: "smartphone" | "volume-2" | "monitor";
 }
 
 const INITIAL_DEVICES: readonly DeviceItem[] = [
-	{ id: "iphone", name: "Yuhang's iPhone", battery: 63, icon: "phone" },
-	{ id: "sony", name: "SONY WH-1000XM4", battery: 82, icon: "headphones" },
-	{ id: "mac", name: "MacBook Pro", battery: 75, icon: "laptop" },
+	{ id: "iphone", name: "Yuhang's iPhone", battery: 63, icon: "smartphone" },
+	{ id: "sony", name: "SONY WH-1000XM4", battery: 82, icon: "volume-2" },
+	{ id: "mac", name: "MacBook Pro", battery: 75, icon: "monitor" },
 ];
 
-function DeviceGlyph(props: { kind: DeviceItem["icon"]; color: string }): JSX.Element {
+function SegmentedBatteryArc(props: { pct: number }): JSX.Element {
 	return (
 		<Canvas
-			style={{ width: 20, height: 20 }}
+			style={{ width: 108, height: 108 }}
 			draw={(ctx) => {
-				ctx.clearRect(0, 0, 20, 20);
-				ctx.strokeStyle = props.color;
-				ctx.fillStyle = props.color;
-				ctx.lineWidth = 1.6;
-				ctx.lineCap = "round";
-				ctx.lineJoin = "round";
-
-				if (props.kind === "phone") {
+				ctx.clearRect(0, 0, 108, 108);
+				const cx = 54;
+				const cy = 54;
+				const r = 44;
+				const total = 24;
+				const lit = Math.round((props.pct / 100) * total);
+				for (let i = 0; i < total; i++) {
+					const a = (i / total) * Math.PI * 2 - Math.PI / 2;
+					const on = i < lit;
+					ctx.strokeStyle = on ? "#16C752" : "rgba(17,18,22,0.14)";
+					ctx.lineWidth = 4.2;
+					ctx.lineCap = "round";
 					ctx.beginPath();
-					ctx.roundRect(5.5, 2.5, 9, 15, 2.2);
+					ctx.moveTo(cx + Math.cos(a) * (r - 8), cy + Math.sin(a) * (r - 8));
+					ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
 					ctx.stroke();
-					ctx.beginPath();
-					ctx.arc(10, 14.8, 0.9, 0, Math.PI * 2);
-					ctx.fill();
-					return;
 				}
-				if (props.kind === "headphones") {
-					ctx.beginPath();
-					ctx.arc(10, 10.5, 6.2, Math.PI, 0);
-					ctx.stroke();
-					ctx.beginPath();
-					ctx.roundRect(3, 10.5, 3.2, 6, 1.4);
-					ctx.roundRect(13.8, 10.5, 3.2, 6, 1.4);
-					ctx.stroke();
-					return;
-				}
-				ctx.beginPath();
-				ctx.roundRect(3.5, 4, 13, 9, 1.5);
-				ctx.stroke();
-				ctx.beginPath();
-				ctx.moveTo(2, 15.2);
-				ctx.lineTo(18, 15.2);
-				ctx.stroke();
-			}}
-		/>
-	);
-}
-
-function AirPodsMaxArt(): JSX.Element {
-	return (
-		<Canvas
-			style={{ width: 104, height: 108 }}
-			draw={(ctx) => {
-				const th = widgetTheme();
-				ctx.clearRect(0, 0, 104, 108);
-
-				const sh = ctx.createRadialGradient(52, 98, 6, 52, 98, 34);
-				sh.addColorStop(0, th.isDark ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.16)");
-				sh.addColorStop(1, "rgba(15,23,42,0)");
-				ctx.fillStyle = sh;
-				ctx.beginPath();
-				ctx.ellipse(52, 98, 34, 6.5, 0, 0, Math.PI * 2);
-				ctx.fill();
-
-				const archGrad = ctx.createLinearGradient(18, 14, 86, 14);
-				archGrad.addColorStop(0, "#7C91A8");
-				archGrad.addColorStop(0.5, "#B6C7D9");
-				archGrad.addColorStop(1, "#6C8199");
-				ctx.strokeStyle = archGrad;
-				ctx.lineWidth = 8;
-				ctx.lineCap = "round";
-				ctx.beginPath();
-				ctx.arc(52, 50, 32, Math.PI * 1.04, Math.PI * 1.96);
-				ctx.stroke();
-
-				ctx.strokeStyle = "rgba(255,255,255,0.72)";
-				ctx.lineWidth = 1.8;
-				ctx.beginPath();
-				ctx.arc(52, 50, 32, Math.PI * 1.12, Math.PI * 1.88);
-				ctx.stroke();
-
-				ctx.strokeStyle = "#CBD5E1";
-				ctx.lineWidth = 3;
-				ctx.beginPath();
-				ctx.moveTo(21, 50);
-				ctx.lineTo(21, 64);
-				ctx.moveTo(83, 50);
-				ctx.lineTo(83, 64);
-				ctx.stroke();
-
-				const drawCup = (x: number, y: number, isLeft: boolean) => {
-					const g = ctx.createLinearGradient(x, y, x + 22, y + 38);
-					g.addColorStop(0, "#E2ECF5");
-					g.addColorStop(0.42, "#B3C5D8");
-					g.addColorStop(1, "#7A90A8");
-					ctx.fillStyle = g;
-					ctx.beginPath();
-					ctx.roundRect(x, y, 20, 36, 9.5);
-					ctx.fill();
-
-					ctx.fillStyle = "rgba(255,255,255,0.45)";
-					ctx.beginPath();
-					ctx.roundRect(x + (isLeft ? 3 : 13.5), y + 5, 3, 25, 1.5);
-					ctx.fill();
-
-					ctx.fillStyle = "#526375";
-					ctx.beginPath();
-					ctx.roundRect(x + (isLeft ? 14.5 : 1), y + 3, 5, 30, 2.5);
-					ctx.fill();
-				};
-				drawCup(11, 58, true);
-				drawCup(73, 58, false);
 			}}
 		/>
 	);
@@ -141,7 +53,7 @@ function AirPodsMaxArt(): JSX.Element {
 
 export function DevicesCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
 	const size = props.size ?? "small";
-	const listMode = signal(false); // 4×4: false = 单设备 AirPods Max, true = 全部设备
+	const listMode = signal(false);
 	const ancIdx = signal(0);
 	const connectedMap = signal<Record<string, boolean>>({ iphone: true, sony: false, mac: true });
 
@@ -150,375 +62,257 @@ export function DevicesCard(props: { size?: WidgetSize; testID?: string } = {}):
 		connectedMap.set({ ...cur, [id]: !cur[id] });
 	};
 
-	const renderDeviceList = () => (
-		<View style={{ flex: 1, justifyContent: "space-between" }}>
-			<View style={{ gap: 2 }}>
-				{INITIAL_DEVICES.map((dev, idx) => {
-					const isConnected = () => !!connectedMap()[dev.id];
-					return (
-						<View
-							role="button"
-							accessibilityLabel={`${dev.name} 切换连接状态`}
-							onPress={() => toggleDevice(dev.id)}
-							style={{
-								flexDirection: "row",
-								alignItems: "center",
-								gap: 12,
-								paddingVertical: 10,
-								borderTopWidth: idx === 0 ? 0 : 1,
-								borderTopColor: widgetTheme().hairline,
-								cursor: "pointer",
-							}}
-						>
-							<DeviceGlyph
-								kind={dev.icon}
-								color={isConnected() ? widgetTheme().fg : widgetTheme().fgMuted}
-							/>
-							<View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-								<Text style={{ fontSize: 14.5, fontWeight: "600", color: isConnected() ? widgetTheme().fg : widgetTheme().fgSub, numberOfLines: 1 }}>
-									{dev.name}
-								</Text>
-								<Text style={{ fontSize: 12, fontWeight: "500", color: isConnected() ? widgetTheme().fgSub : widgetTheme().fgMuted, ...WIDGET_NUM }}>
-									{isConnected() ? `${dev.battery}% · Connected` : "Not Connected"}
-								</Text>
-							</View>
-							{/* 迷你电量条 */}
-							<If when={isConnected()}>
-								<View style={{ width: 34, height: 6, borderRadius: 999, backgroundColor: widgetTheme().track, overflow: "hidden" }}>
-									<View style={{ width: `${dev.battery}%`, height: 6, borderRadius: 999, backgroundColor: "#34C759" }} />
-								</View>
-							</If>
-						</View>
-					);
-				})}
+	const dim = size === "medium" ? { width: 600, height: 300 } : { width: 300, height: 300 };
+
+	const aluminumBg = (
+		<Canvas
+			style={{ position: "absolute", left: 0, top: 0, width: dim.width, height: dim.height }}
+			draw={(ctx) => {
+				const g = ctx.createLinearGradient(0, 0, dim.width * 0.45, dim.height);
+				g.addColorStop(0, "#EEF0F4");
+				g.addColorStop(0.55, "#E4E7ED");
+				g.addColorStop(1, "#D8DCE4");
+				ctx.fillStyle = g;
+				ctx.fillRect(0, 0, dim.width, dim.height);
+			}}
+		/>
+	);
+
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#E4E7ED",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(255,255,255,0.92), 0 0 0 1px rgba(17,18,22,0.09), 0 20px 44px -12px rgba(17,18,22,0.18)",
+	};
+
+	const renderHeroAudio = () => (
+		<View
+			role="button"
+			accessibilityLabel="AirPods Max 切换降噪模式"
+			onPress={() => ancIdx.set((ancIdx() + 1) % ANC_MODES.length)}
+			style={{ flex: 1, justifyContent: "space-between", cursor: "pointer" }}
+		>
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+				<View style={{ width: 108, height: 108, alignItems: "center", justifyContent: "center" }}>
+					<SegmentedBatteryArc pct={72} />
+					<View style={{ position: "absolute" }}>
+						<Icons name="volume-2" size={26} color="#141518" />
+					</View>
+				</View>
+				<Text
+					style={{
+						fontSize: 54,
+						lineHeight: 56,
+						fontWeight: "800",
+						letterSpacing: -2.4,
+						color: "#111216",
+						...WIDGET_NUM,
+					}}
+				>
+					72%
+				</Text>
 			</View>
 
-			<View
-				style={{
-					borderTopWidth: 1,
-					borderTopColor: widgetTheme().hairline,
-					paddingTop: 10,
-					flexDirection: "row",
-					alignItems: "center",
-					justifyContent: "space-between",
-				}}
-			>
-				<Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.7, color: widgetTheme().fgMuted }}>
-					3 MORE DEVICES
+			<View style={{ gap: 3 }}>
+				<Text style={{ fontSize: 19, lineHeight: 23, fontWeight: "700", letterSpacing: -0.4, color: "#111216" }}>
+					yuhang's Airpods Max
 				</Text>
-				<Text style={{ fontSize: 13, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>
-					75%
+				<Text style={{ fontSize: 13, fontWeight: "600", color: "#5E626E" }}>
+					{ANC_MODES[ancIdx()]}
 				</Text>
 			</View>
+		</View>
+	);
+
+	const renderDeviceCells = () => (
+		<View style={{ flex: 1, justifyContent: "space-between", gap: 8 }}>
+			{INITIAL_DEVICES.map((dev) => {
+				const isConnected = () => !!connectedMap()[dev.id];
+				return (
+					<View
+						role="button"
+						accessibilityLabel={`${dev.name} 切换连接状态`}
+						onPress={() => toggleDevice(dev.id)}
+						style={{
+							flex: 1,
+							borderRadius: 16,
+							backgroundColor: isConnected() ? "#F7F8FA" : "rgba(17,18,22,0.04)",
+							borderWidth: 1,
+							borderColor: isConnected() ? "rgba(17,18,22,0.08)" : "transparent",
+							paddingHorizontal: 14,
+							flexDirection: "row",
+							alignItems: "center",
+							gap: 12,
+							cursor: "pointer",
+						}}
+					>
+						<Icons name={dev.icon} size={17} color={isConnected() ? "#111216" : "#8E929E"} />
+						<View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+							<Text style={{ fontSize: 14, fontWeight: "700", color: isConnected() ? "#111216" : "#787C88", numberOfLines: 1 }}>
+								{dev.name}
+							</Text>
+							<Text style={{ fontSize: 11, fontWeight: "600", color: isConnected() ? "#16A34A" : "#8E929E", ...WIDGET_NUM }}>
+								{isConnected() ? `${dev.battery}% · Connected` : "Standby"}
+							</Text>
+						</View>
+						<If when={isConnected()}>
+							<View style={{ width: 36, height: 12, borderRadius: 4, backgroundColor: "rgba(17,18,22,0.10)", padding: 2 }}>
+								<View style={{ width: `${dev.battery}%`, height: "100%", borderRadius: 2, backgroundColor: "#16C752" }} />
+							</View>
+						</If>
+					</View>
+				);
+			})}
 		</View>
 	);
 
 	if (size === "medium") {
 		return (
-			<View
-				testID={props.testID ?? "devices-card"}
-				style={{
-					...widgetShell("medium"),
-					flexDirection: "row",
-					padding: 22,
-					gap: 22,
-				}}
-			>
-				{/* 左栏：AirPods Max 主力设备 */}
-				<View
-					role="button"
-					accessibilityLabel="AirPods Max 切换降噪模式"
-					onPress={() => ancIdx.set((ancIdx() + 1) % ANC_MODES.length)}
-					style={{ width: 256, justifyContent: "space-between", cursor: "pointer" }}
-				>
-					<View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
-						<AirPodsMaxArt />
-						<Text style={{ fontSize: 40, lineHeight: 44, fontWeight: "600", color: widgetTheme().fg, letterSpacing: -1.2, ...WIDGET_NUM }}>
-							72%
-						</Text>
-					</View>
-					<View style={{ gap: 4 }}>
-						<Text style={{ fontSize: 20, lineHeight: 24, fontWeight: "700", color: widgetTheme().fg }}>
-							yuhang's Airpods Max
-						</Text>
-						<Text style={{ fontSize: 14, fontWeight: "500", color: widgetTheme().fgSub }}>
-							{ANC_MODES[ancIdx()]}
-						</Text>
-					</View>
-				</View>
-
-				<View style={{ width: 1, backgroundColor: widgetTheme().hairline, marginVertical: 4 }} />
-
-				{/* 右栏：全部已连接设备列表 */}
-				{renderDeviceList()}
+			<View testID={props.testID ?? "devices-card"} style={{ ...shellStyle, flexDirection: "row" }}>
+				{aluminumBg}
+				<View style={{ width: 300, padding: 24 }}>{renderHeroAudio()}</View>
+				<View style={{ width: 1, marginVertical: 24, backgroundColor: "rgba(17,18,22,0.10)" }} />
+				<View style={{ flex: 1, padding: 22 }}>{renderDeviceCells()}</View>
 			</View>
 		);
 	}
 
 	return (
-		<View
-			testID={props.testID ?? "devices-card"}
-			style={{
-				...widgetShell("small"),
-				padding: 20,
-				justifyContent: "space-between",
-			}}
-		>
-			{/* 顶栏切换：单设备 / 全部 */}
-			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgMuted }}>
-					{listMode() ? "DEVICES" : "AUDIO"}
-				</Text>
-				<WidgetModePill
-					options={["单设备", "全部"]}
-					active={listMode() ? 1 : 0}
-					onToggle={() => listMode.set(!listMode())}
-				/>
-			</View>
-
-			<If when={!listMode()}>
-				<View
-					role="button"
-					accessibilityLabel="AirPods Max 切换降噪模式"
-					onPress={() => ancIdx.set((ancIdx() + 1) % ANC_MODES.length)}
-					style={{ flex: 1, justifyContent: "space-between", paddingTop: 10, cursor: "pointer" }}
-				>
-					<View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
-						<AirPodsMaxArt />
-						<Text style={{ fontSize: 40, lineHeight: 44, fontWeight: "600", color: widgetTheme().fg, letterSpacing: -1.2, ...WIDGET_NUM }}>
-							72%
-						</Text>
-					</View>
-					<View style={{ gap: 4 }}>
-						<Text style={{ fontSize: 20, lineHeight: 24, fontWeight: "700", color: widgetTheme().fg }}>
-							yuhang's Airpods Max
-						</Text>
-						<Text style={{ fontSize: 14, fontWeight: "500", color: widgetTheme().fgSub }}>
-							{ANC_MODES[ancIdx()]}
-						</Text>
+		<View testID={props.testID ?? "devices-card"} style={shellStyle}>
+			{aluminumBg}
+			<View style={{ flex: 1, padding: 22, justifyContent: "space-between" }}>
+				<View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+					<View
+						role="button"
+						accessibilityLabel="切换视图 单设备 / 全部"
+						onPress={() => listMode.set(!listMode())}
+						style={{
+							flexDirection: "row",
+							alignItems: "center",
+							padding: 2,
+							borderRadius: 999,
+							backgroundColor: "rgba(17,18,22,0.08)",
+							cursor: "pointer",
+						}}
+					>
+						{(["单设备", "全部"] as const).map((label, i) => {
+							const on = (listMode() ? 1 : 0) === i;
+							return (
+								<View
+									style={{
+										paddingHorizontal: 9,
+										height: 22,
+										borderRadius: 999,
+										alignItems: "center",
+										justifyContent: "center",
+										backgroundColor: on ? "#141518" : "transparent",
+									}}
+								>
+									<Text style={{ fontSize: 10.5, fontWeight: "700", color: on ? "#FFFFFF" : "#5E626E" }}>
+										{label}
+									</Text>
+								</View>
+							);
+						})}
 					</View>
 				</View>
-			</If>
 
-			<If when={listMode()}>
-				<View style={{ flex: 1, paddingTop: 6 }}>{renderDeviceList()}</View>
-			</If>
+				<If when={!listMode()}>
+					<View style={{ flex: 1, paddingTop: 6 }}>{renderHeroAudio()}</View>
+				</If>
+				<If when={listMode()}>
+					<View style={{ flex: 1, paddingTop: 10 }}>{renderDeviceCells()}</View>
+				</If>
+			</View>
 		</View>
 	);
 }
 
 // ============================================================================
-// 2. FilesCard (4×4 网格/列表可切换 · 8×4 左 2×2 网格 + 右详细列表)
+// 2. FilesCard (4×4 暖砂纸面印样陈列盘 · 8×4 印样盘 + 纸质索引清单)
 // ============================================================================
+
+const FILE_TILES = [
+	{ idx: 0, title: "Midnight Mix", tag: "FLAC", meta: "42 MB", icon: "radio" as const, surface: "#1E1A2E", ink: "#FFFFFF", accent: "#FB7185" },
+	{ idx: 1, title: "Alpine Sky", tag: "RAW", meta: "4.2 MB", icon: "image" as const, surface: "#1E3A5F", ink: "#FFFFFF", accent: "#38BDF8" },
+	{ idx: 2, title: "Portrait", tag: "LR", meta: "17/11", icon: "sparkles" as const, surface: "#FFFFFF", ink: "#141416", accent: "#0284C7" },
+	{ idx: 3, title: "Manifesto", tag: "MD", meta: "Draft", icon: "file-text" as const, surface: "#FAF7F0", ink: "#141416", accent: "#78716C" },
+] as const;
 
 export function FilesCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
 	const size = props.size ?? "small";
-	const listMode = signal(false); // 4×4: false = 2×2 网格, true = 详细列表
 	const selected = signal(0);
+	const dim = size === "medium" ? { width: 600, height: 300 } : { width: 300, height: 300 };
 
-	const renderBento = (tileDim: number) => (
-		<View style={{ gap: 10 }}>
-			<View style={{ flexDirection: "row", gap: 10 }}>
-				{/* Music 专辑 */}
-				<View
-					role="button"
-					accessibilityLabel="Apple Music 专辑封面"
-					onPress={() => selected.set(0)}
-					style={{
-						width: tileDim,
-						height: tileDim,
-						borderRadius: 16,
-						overflow: "hidden",
-						borderWidth: selected() === 0 ? 2 : 1,
-						borderColor: selected() === 0 ? "#0A84FF" : widgetTheme().hairline,
-						cursor: "pointer",
-					}}
-				>
-					<Canvas
-						style={{ width: tileDim, height: tileDim }}
-						draw={(ctx) => {
-							const bg = ctx.createRadialGradient(tileDim / 2, tileDim * 0.45, 8, tileDim / 2, tileDim / 2, tileDim * 0.65);
-							bg.addColorStop(0, "#F3F4F6");
-							bg.addColorStop(1, "#CBD5E1");
-							ctx.fillStyle = bg;
-							ctx.fillRect(0, 0, tileDim, tileDim);
-							ctx.strokeStyle = "rgba(15,23,42,0.16)";
-							ctx.lineWidth = 3;
-							ctx.beginPath();
-							ctx.arc(tileDim / 2, tileDim / 2, tileDim * 0.34, 0, Math.PI * 2);
-							ctx.stroke();
-							ctx.fillStyle = "#1E293B";
-							ctx.beginPath();
-							ctx.arc(tileDim / 2, tileDim * 0.42, tileDim * 0.13, 0, Math.PI * 2);
-							ctx.fill();
-							ctx.fillStyle = "#0F172A";
-							ctx.beginPath();
-							ctx.arc(tileDim / 2, tileDim * 0.86, tileDim * 0.26, Math.PI, 0);
-							ctx.fill();
-						}}
-					/>
-					<View style={{ position: "absolute", right: 6, bottom: 6, width: 22, height: 22, borderRadius: 6, backgroundColor: "#FA2D48", alignItems: "center", justifyContent: "center" }}>
-						<Text style={{ fontSize: 11, fontWeight: "800", color: "#FFFFFF" }}>♪</Text>
-					</View>
-				</View>
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#E5DFD2",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(255,255,255,0.75), 0 0 0 1px rgba(40,34,24,0.10), 0 20px 44px -12px rgba(40,34,24,0.20)",
+	};
 
-				{/* PNG 风景图 */}
-				<View
-					role="button"
-					accessibilityLabel="PNG 图像文件"
-					onPress={() => selected.set(1)}
-					style={{
-						width: tileDim,
-						height: tileDim,
-						borderRadius: 16,
-						overflow: "hidden",
-						borderWidth: selected() === 1 ? 2 : 1,
-						borderColor: selected() === 1 ? "#0A84FF" : widgetTheme().hairline,
-						cursor: "pointer",
-					}}
-				>
-					<Canvas
-						style={{ width: tileDim, height: tileDim }}
-						draw={(ctx) => {
-							const th = widgetTheme();
-							const split = tileDim * 0.68;
-							const sky = ctx.createLinearGradient(0, 0, 0, split);
-							sky.addColorStop(0, "#3B82F6");
-							sky.addColorStop(1, "#93C5FD");
-							ctx.fillStyle = sky;
-							ctx.fillRect(0, 0, tileDim, split);
-							ctx.fillStyle = "#1E3A8A";
-							ctx.beginPath();
-							ctx.moveTo(0, split);
-							ctx.lineTo(tileDim * 0.34, split * 0.52);
-							ctx.lineTo(tileDim * 0.68, split * 0.86);
-							ctx.lineTo(tileDim * 0.86, split * 0.65);
-							ctx.lineTo(tileDim, split);
-							ctx.closePath();
-							ctx.fill();
-							ctx.fillStyle = th.bg;
-							ctx.fillRect(0, split, tileDim, tileDim - split);
-							ctx.fillStyle = th.fg;
-							ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
-							ctx.textAlign = "center";
-							ctx.textBaseline = "middle";
-							ctx.fillText("PNG", tileDim / 2, split + (tileDim - split) / 2);
-						}}
-					/>
-				</View>
-			</View>
-
-			<View style={{ flexDirection: "row", gap: 10 }}>
-				{/* Lr 黑白人像 */}
-				<View
-					role="button"
-					accessibilityLabel="Lightroom 黑白照片"
-					onPress={() => selected.set(2)}
-					style={{
-						width: tileDim,
-						height: tileDim,
-						borderRadius: 16,
-						overflow: "hidden",
-						borderWidth: selected() === 2 ? 2 : 1,
-						borderColor: selected() === 2 ? "#0A84FF" : widgetTheme().hairline,
-						cursor: "pointer",
-					}}
-				>
-					<Canvas
-						style={{ width: tileDim, height: tileDim }}
-						draw={(ctx) => {
-							ctx.fillStyle = "#E5E7EB";
-							ctx.fillRect(0, 0, tileDim, tileDim);
-							ctx.fillStyle = "#111827";
-							ctx.beginPath();
-							ctx.ellipse(tileDim / 2, tileDim / 2, tileDim * 0.36, tileDim * 0.20, -0.15, 0, Math.PI * 2);
-							ctx.fill();
-							ctx.fillStyle = "#F9FAFB";
-							ctx.beginPath();
-							ctx.ellipse(tileDim / 2, tileDim / 2, tileDim * 0.28, tileDim * 0.13, -0.15, 0, Math.PI * 2);
-							ctx.fill();
-							ctx.fillStyle = "#030712";
-							ctx.beginPath();
-							ctx.arc(tileDim / 2, tileDim / 2, tileDim * 0.10, 0, Math.PI * 2);
-							ctx.fill();
-						}}
-					/>
-					<View style={{ position: "absolute", right: 6, bottom: 6, width: 22, height: 22, borderRadius: 6, backgroundColor: "#001E36", borderWidth: 1, borderColor: "#31A8FF", alignItems: "center", justifyContent: "center" }}>
-						<Text style={{ fontSize: 10, fontWeight: "800", color: "#31A8FF" }}>Lr</Text>
-					</View>
-				</View>
-
-				{/* Think Different iA 文档 */}
-				<View
-					role="button"
-					accessibilityLabel="Think Different 笔记"
-					onPress={() => selected.set(3)}
-					style={{
-						width: tileDim,
-						height: tileDim,
-						borderRadius: 16,
-						backgroundColor: widgetTheme().bg,
-						borderWidth: selected() === 3 ? 2 : 1,
-						borderColor: selected() === 3 ? "#0A84FF" : widgetTheme().hairline,
-						padding: 11,
-						justifyContent: "space-between",
-						cursor: "pointer",
-					}}
-				>
-					<View style={{ gap: 1 }}>
-						<Text style={{ fontSize: 14, lineHeight: 17, fontWeight: "700", color: widgetTheme().fg }}>Think</Text>
-						<Text style={{ fontSize: 14, lineHeight: 17, fontWeight: "700", color: widgetTheme().fg }}>Different</Text>
-					</View>
-					<Text style={{ fontSize: 10.5, fontWeight: "500", color: widgetTheme().fgSub, ...WIDGET_NUM }}>2021/5/17</Text>
-				</View>
-			</View>
-		</View>
-	);
-
-	const renderList = () => (
-		<View style={{ flex: 1, gap: 10, justifyContent: "center" }}>
-			{[
-				{ idx: 2, title: "Portrait By Jack…", meta: "17/11/21 · Lightroom", badge: "Lr", bg: "#001E36", fg: "#31A8FF" },
-				{ idx: 3, title: "Think Different", meta: "7:37 · iA Writer", badge: "iA", bg: widgetTheme().bg, fg: widgetTheme().fg },
-				{ idx: 1, title: "Alpine Sky.png", meta: "Yesterday · 4.2 MB", badge: "PNG", bg: "#0A84FF", fg: "#FFFFFF" },
-			].map((row) => (
-				<View
-					role="button"
-					accessibilityLabel={row.title}
-					onPress={() => selected.set(row.idx)}
-					style={{
-						flex: 1,
-						borderRadius: 16,
-						backgroundColor: selected() === row.idx ? widgetTheme().tileActiveBg : widgetTheme().tileBg,
-						paddingHorizontal: 14,
-						flexDirection: "row",
-						alignItems: "center",
-						gap: 12,
-						cursor: "pointer",
-					}}
-				>
-					<View
-						style={{
-							width: 34,
-							height: 34,
-							borderRadius: 9,
-							backgroundColor: row.bg,
-							borderWidth: 1,
-							borderColor: widgetTheme().hairline,
-							alignItems: "center",
-							justifyContent: "center",
-						}}
-					>
-						<Text style={{ fontSize: 10.5, fontWeight: "800", color: row.fg }}>{row.badge}</Text>
-					</View>
-					<View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-						<Text style={{ fontSize: 15, fontWeight: "700", color: widgetTheme().fg, numberOfLines: 1 }}>
-							{row.title}
-						</Text>
-						<Text style={{ fontSize: 12, fontWeight: "500", color: widgetTheme().fgSub, ...WIDGET_NUM }}>
-							{row.meta}
-						</Text>
-					</View>
+	const renderSheets = (tileDim: number) => (
+		<View style={{ gap: 12 }}>
+			{[0, 2].map((start) => (
+				<View style={{ flexDirection: "row", gap: 12 }}>
+					{FILE_TILES.slice(start, start + 2).map((tile) => {
+						const isSel = () => selected() === tile.idx;
+						return (
+							<View
+								role="button"
+								accessibilityLabel={tile.title}
+								onPress={() => selected.set(tile.idx)}
+								style={{
+									width: tileDim,
+									height: tileDim,
+									borderRadius: 18,
+									backgroundColor: tile.surface,
+									padding: 13,
+									justifyContent: "space-between",
+									boxShadow: isSel()
+										? "0 0 0 2px #141416, 0 12px 24px -6px rgba(24,20,14,0.34)"
+										: "0 6px 14px -4px rgba(24,20,14,0.18)",
+									cursor: "pointer",
+								}}
+							>
+								<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+									<Icons name={tile.icon} size={17} color={tile.accent} />
+									<Text
+										style={{
+											fontSize: 10,
+											fontWeight: "800",
+											letterSpacing: 0.8,
+											color: tile.ink === "#FFFFFF" ? "rgba(255,255,255,0.58)" : "#8C877E",
+											fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+										}}
+									>
+										{tile.tag}
+									</Text>
+								</View>
+								<View style={{ gap: 2 }}>
+									<Text style={{ fontSize: 13.5, lineHeight: 17, fontWeight: "700", color: tile.ink, numberOfLines: 1 }}>
+										{tile.title}
+									</Text>
+									<Text
+										style={{
+											fontSize: 10.5,
+											fontWeight: "600",
+											color: tile.ink === "#FFFFFF" ? "rgba(255,255,255,0.62)" : "#78736A",
+											...WIDGET_NUM,
+										}}
+									>
+										{tile.meta}
+									</Text>
+								</View>
+							</View>
+						);
+					})}
 				</View>
 			))}
 		</View>
@@ -526,22 +320,55 @@ export function FilesCard(props: { size?: WidgetSize; testID?: string } = {}): J
 
 	if (size === "medium") {
 		return (
-			<View
-				testID={props.testID ?? "files-card"}
-				style={{
-					...widgetShell("medium", true),
-					flexDirection: "row",
-					padding: 20,
-					gap: 20,
-					alignItems: "center",
-				}}
-			>
-				{renderBento(124)}
-				<View style={{ flex: 1, height: "100%", justifyContent: "space-between", gap: 10 }}>
-					<Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 1, color: widgetTheme().fgMuted }}>
-						RECENT WORKS
+			<View testID={props.testID ?? "files-card"} style={{ ...shellStyle, flexDirection: "row", alignItems: "center" }}>
+				<View style={{ width: 300, height: 300, alignItems: "center", justifyContent: "center" }}>
+					{renderSheets(120)}
+				</View>
+				<View style={{ width: 1, height: 244, backgroundColor: "rgba(40,34,24,0.12)" }} />
+				<View style={{ flex: 1, height: "100%", padding: 24, justifyContent: "space-between" }}>
+					<Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 1.2, color: "#787166", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+						CONTACT SHEET · 04
 					</Text>
-					{renderList()}
+					<View style={{ gap: 6 }}>
+						{FILE_TILES.map((row) => {
+							const active = () => selected() === row.idx;
+							return (
+								<View
+									role="button"
+									accessibilityLabel={row.title}
+									onPress={() => selected.set(row.idx)}
+									style={{
+										flexDirection: "row",
+										alignItems: "center",
+										justifyContent: "space-between",
+										paddingHorizontal: 14,
+										paddingVertical: 11,
+										borderRadius: 14,
+										backgroundColor: active() ? "#191816" : "rgba(255,255,255,0.45)",
+										cursor: "pointer",
+									}}
+								>
+									<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+										<Icons name={row.icon} size={15} color={active() ? row.accent : "#57534E"} />
+										<Text style={{ fontSize: 14.5, fontWeight: "700", color: active() ? "#FFFFFF" : "#1C1917" }}>
+											{row.title}
+										</Text>
+									</View>
+									<Text
+										style={{
+											fontSize: 11.5,
+											fontWeight: "600",
+											color: active() ? "rgba(255,255,255,0.68)" : "#78716C",
+											fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+											...WIDGET_NUM,
+										}}
+									>
+										{`${row.tag} · ${row.meta}`}
+									</Text>
+								</View>
+							);
+						})}
+					</View>
 				</View>
 			</View>
 		);
@@ -550,185 +377,250 @@ export function FilesCard(props: { size?: WidgetSize; testID?: string } = {}): J
 	return (
 		<View
 			testID={props.testID ?? "files-card"}
-			style={{
-				...widgetShell("small", true),
-				padding: 16,
-				justifyContent: "space-between",
-			}}
+			style={{ ...shellStyle, alignItems: "center", justifyContent: "center" }}
 		>
-			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-				<Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgMuted }}>
-					RECENT FILES
-				</Text>
-				<WidgetModePill
-					options={["网格", "列表"]}
-					active={listMode() ? 1 : 0}
-					onToggle={() => listMode.set(!listMode())}
-				/>
-			</View>
-
-			<If when={!listMode()}>
-				<View style={{ alignItems: "center", paddingTop: 6 }}>{renderBento(112)}</View>
-			</If>
-
-			<If when={listMode()}>
-				<View style={{ flex: 1, paddingTop: 10 }}>{renderList()}</View>
-			</If>
+			{renderSheets(122)}
 		</View>
 	);
 }
 
 // ============================================================================
-// 3. FinanceCard (4×4 余额/消费可切换 · 8×4 左白金卡余额 + 右消费明细)
+// 3. FinanceCard (4×4 曜石黑叙事排版预算卡 · 8×4 叙事预算 + 深色消费明细)
 // ============================================================================
 
+interface BudgetProfile {
+	balance: string;
+	last4: string;
+	spentToday: string;
+	lastAmount: string;
+	merchant: string;
+	brandColor: string;
+	accent: string;
+}
+
+const BUDGET_PROFILES: readonly BudgetProfile[] = [
+	{
+		balance: "$1,341.46",
+		last4: "*7654",
+		spentToday: "$87.9",
+		lastAmount: "$23",
+		merchant: "Starbucks",
+		brandColor: "#00704A",
+		accent: "#24F05E",
+	},
+	{
+		balance: "$4,820.10",
+		last4: "*3872",
+		spentToday: "$127.0",
+		lastAmount: "$127",
+		merchant: "Apple Store",
+		brandColor: "#2C2C30",
+		accent: "#38BDF8",
+	},
+];
+
 const SPENDING_ITEMS = [
-	{ name: "Starbucks", meta: "Today · Coffee", amount: "$17.32", bg: "#00704A", mark: "★" },
-	{ name: "Apple Store", meta: "Yesterday · Tech", amount: "$127.00", bg: "#1C1C1E", mark: "" },
-	{ name: "Uber Trip", meta: "May 16 · Transit", amount: "$34.50", bg: "#111827", mark: "U" },
+	{ name: "Starbucks", meta: "Today · 09:18", amount: "$23.00", accent: "#00704A", icon: "coffee" as const },
+	{ name: "Whole Foods", meta: "Today · 08:05", amount: "$64.90", accent: "#16A34A", icon: "shopping-bag" as const },
+	{ name: "Apple Store", meta: "Yesterday · Hardware", amount: "$127.00", accent: "#A1A1AA", icon: "apple" as const },
 ] as const;
 
-export function FinanceCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
-	const size = props.size ?? "small";
-	const spendingMode = signal(false); // 4×4: false = Amex 余额, true = 消费明细
-	const masked = signal(false);
-
-	const renderAmexHeader = (w: number, h: number) => (
+function InlineBrandBadge(props: { merchant: string; color: string }): JSX.Element {
+	return (
 		<Canvas
-			style={{ width: w, height: h }}
+			style={{ width: 26, height: 26 }}
 			draw={(ctx) => {
-				const th = widgetTheme();
-				const bg = ctx.createLinearGradient(0, 0, w, h);
-				if (th.isDark) {
-					bg.addColorStop(0, "#2E3138");
-					bg.addColorStop(1, "#1F2126");
-				} else {
-					bg.addColorStop(0, "#EDEFF2");
-					bg.addColorStop(1, "#D5D9E0");
-				}
-				ctx.fillStyle = bg;
-				ctx.fillRect(0, 0, w, h);
-
-				const cx = 20;
-				const cy = 18;
-				const cw = 122;
-				const ch = 76;
-				ctx.fillStyle = th.isDark ? "rgba(0,0,0,0.42)" : "rgba(15,23,42,0.14)";
+				ctx.clearRect(0, 0, 26, 26);
+				ctx.fillStyle = props.color;
 				ctx.beginPath();
-				ctx.roundRect(cx + 2, cy + 5, cw, ch, 8);
+				ctx.arc(13, 13, 12.5, 0, Math.PI * 2);
 				ctx.fill();
 
-				const cardGrad = ctx.createLinearGradient(cx, cy, cx + cw, cy + ch);
-				cardGrad.addColorStop(0, "#F7F8FA");
-				cardGrad.addColorStop(0.38, "#D4D9E2");
-				cardGrad.addColorStop(0.65, "#E8ECF2");
-				cardGrad.addColorStop(1, "#A8B0BC");
-				ctx.fillStyle = cardGrad;
+				ctx.strokeStyle = "rgba(255,255,255,0.88)";
+				ctx.lineWidth = 1.4;
 				ctx.beginPath();
-				ctx.roundRect(cx, cy, cw, ch, 8);
+				ctx.arc(13, 13, 9.5, 0, Math.PI * 2);
+				ctx.stroke();
+
+				ctx.fillStyle = "#FFFFFF";
+				ctx.beginPath();
+				ctx.arc(13, 11.2, 3.2, 0, Math.PI * 2);
 				ctx.fill();
-				ctx.strokeStyle = "rgba(255,255,255,0.75)";
-				ctx.lineWidth = 1;
-				ctx.stroke();
-
-				ctx.strokeStyle = "rgba(55,65,81,0.30)";
-				ctx.lineWidth = 0.9;
 				ctx.beginPath();
-				ctx.roundRect(cx + 5, cy + 5, cw - 10, ch - 10, 4);
-				ctx.stroke();
-
-				ctx.fillStyle = "rgba(55,65,81,0.52)";
-				ctx.font = "700 7px -apple-system, BlinkMacSystemFont, sans-serif";
-				ctx.textAlign = "center";
-				ctx.fillText("AMERICAN EXPRESS", cx + cw / 2, cy + 17);
-
-				ctx.strokeStyle = "rgba(55,65,81,0.38)";
-				ctx.lineWidth = 1.1;
-				ctx.beginPath();
-				ctx.arc(cx + cw / 2, cy + 44, 14, 0, Math.PI * 2);
-				ctx.stroke();
-				ctx.fillStyle = "rgba(55,65,81,0.16)";
+				ctx.arc(13, 19.5, 5.2, Math.PI * 1.12, Math.PI * 1.88);
 				ctx.fill();
 			}}
 		/>
 	);
+}
+
+export function FinanceCard(props: { size?: WidgetSize; testID?: string } = {}): JSX.Element {
+	const size = props.size ?? "small";
+	const profileIdx = signal(0);
+	const p = () => BUDGET_PROFILES[profileIdx()]!;
+	const dim = size === "medium" ? { width: 600, height: 300 } : { width: 300, height: 300 };
+
+	const obsidianBg = (
+		<Canvas
+			style={{ position: "absolute", left: 0, top: 0, width: dim.width, height: dim.height }}
+			draw={(ctx) => {
+				const g = ctx.createLinearGradient(0, 0, dim.width * 0.6, dim.height);
+				g.addColorStop(0, "#1E1E22");
+				g.addColorStop(0.45, "#121215");
+				g.addColorStop(1, "#0A0A0C");
+				ctx.fillStyle = g;
+				ctx.fillRect(0, 0, dim.width, dim.height);
+			}}
+		/>
+	);
+
+	const proseLineStyle = {
+		flexDirection: "row" as const,
+		alignItems: "center" as const,
+		flexWrap: "nowrap" as const,
+	};
+	const mutedWord = {
+		fontSize: 25,
+		lineHeight: 33,
+		fontWeight: "500" as const,
+		letterSpacing: -0.6,
+		color: "#7E7E87",
+	};
+	const brightWord = {
+		fontSize: 25,
+		lineHeight: 33,
+		fontWeight: "600" as const,
+		letterSpacing: -0.6,
+		color: "#F5F5F7",
+		...WIDGET_NUM,
+	};
+
+	const narrativePane = (
+		<View
+			role="button"
+			accessibilityLabel="预算叙事卡，点击切换银行卡"
+			onPress={() => profileIdx.set((profileIdx() + 1) % BUDGET_PROFILES.length)}
+			style={{
+				width: 300,
+				height: 300,
+				paddingHorizontal: 24,
+				paddingVertical: 26,
+				justifyContent: "space-between",
+				cursor: "pointer",
+			}}
+		>
+			<Text
+				style={{
+					fontSize: 31,
+					lineHeight: 36,
+					fontWeight: "600",
+					letterSpacing: -0.9,
+					color: p().accent,
+					...WIDGET_NUM,
+				}}
+			>
+				{p().balance}
+			</Text>
+
+			<View style={{ gap: 2 }}>
+				<View style={proseLineStyle}>
+					<Text style={mutedWord}>{"on card "}</Text>
+					<Text style={brightWord}>{p().last4}</Text>
+				</View>
+				<View style={proseLineStyle}>
+					<Text style={brightWord}>{p().spentToday}</Text>
+					<Text style={mutedWord}>{" spent"}</Text>
+				</View>
+				<View style={proseLineStyle}>
+					<Text style={mutedWord}>{"today. Last "}</Text>
+					<Text style={brightWord}>{p().lastAmount}</Text>
+				</View>
+				<Text style={mutedWord}>purchase at</Text>
+			</View>
+
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+				<InlineBrandBadge merchant={p().merchant} color={p().brandColor} />
+				<Text
+					style={{
+						fontSize: 26,
+						lineHeight: 30,
+						fontWeight: "600",
+						letterSpacing: -0.6,
+						color: "#FFFFFF",
+					}}
+				>
+					{p().merchant}
+				</Text>
+			</View>
+		</View>
+	);
+
+	const shellStyle = {
+		width: dim.width,
+		height: dim.height,
+		borderRadius: 34,
+		backgroundColor: "#111113",
+		overflow: "hidden" as const,
+		boxShadow:
+			"inset 0 1px 0 rgba(255,255,255,0.14), 0 0 0 1px rgba(255,255,255,0.08), 0 22px 48px -12px rgba(0,0,0,0.62)",
+	};
 
 	if (size === "medium") {
 		return (
-			<View
-				testID={props.testID ?? "finance-card"}
-				style={{
-					...widgetShell("medium"),
-					flexDirection: "row",
-				}}
-			>
-				{/* 左栏：Amex 卡片 + 余额 */}
-				<View
-					role="button"
-					accessibilityLabel="点击隐藏或显示金额"
-					onPress={() => masked.set(!masked())}
-					style={{ width: 280, justifyContent: "space-between", cursor: "pointer" }}
-				>
-					<View style={{ height: 108, overflow: "hidden" }}>{renderAmexHeader(280, 108)}</View>
-					<View style={{ flex: 1, padding: 20, justifyContent: "space-between" }}>
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 17, fontWeight: "700", color: widgetTheme().fg }}>American Express</Text>
-							<Text style={{ fontSize: 13, fontWeight: "600", color: widgetTheme().fgSub, ...WIDGET_NUM }}>•••• 3872</Text>
-						</View>
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 10.5, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgMuted }}>BALANCE</Text>
-							<View style={{ flexDirection: "row", alignItems: "baseline" }}>
-								<Text style={{ fontSize: 32, lineHeight: 36, fontWeight: "700", color: widgetTheme().fg, letterSpacing: -0.6, ...WIDGET_NUM }}>
-									{masked() ? "$•,•••" : "$1,789"}
-								</Text>
-								<Text style={{ fontSize: 20, fontWeight: "600", color: widgetTheme().fgMuted, ...WIDGET_NUM }}>
-									{masked() ? ".••" : ".22"}
-								</Text>
-							</View>
-						</View>
-					</View>
-				</View>
-
-				<View style={{ width: 1, backgroundColor: widgetTheme().hairline, marginVertical: 20 }} />
-
-				{/* 右栏：消费账单汇总 */}
-				<View style={{ flex: 1, padding: 22, justifyContent: "space-between" }}>
+			<View testID={props.testID ?? "finance-card"} style={{ ...shellStyle, flexDirection: "row" }}>
+				{obsidianBg}
+				{narrativePane}
+				<View style={{ width: 1, marginVertical: 26, backgroundColor: "rgba(255,255,255,0.09)" }} />
+				<View style={{ flex: 1, padding: 26, justifyContent: "space-between" }}>
 					<View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 10.5, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgMuted }}>
-								TOTAL SPENDING
-							</Text>
-							<Text style={{ fontSize: 28, lineHeight: 32, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>
-								{masked() ? "$•••.••" : "$397.25"}
-							</Text>
-						</View>
-						<Text style={{ fontSize: 11.5, fontWeight: "600", color: widgetTheme().fgSub }}>This Week</Text>
+						<Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 1.2, color: "#7E7E87" }}>
+							RECENT ACTIVITY
+						</Text>
+						<Text style={{ fontSize: 12, fontWeight: "600", color: p().accent, ...WIDGET_NUM }}>
+							{p().last4}
+						</Text>
 					</View>
 
-					<View style={{ gap: 10 }}>
-						{SPENDING_ITEMS.map((row) => (
-							<View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+					<View>
+						{SPENDING_ITEMS.map((row, idx) => (
+							<View
+								style={{
+									flexDirection: "row",
+									alignItems: "center",
+									gap: 12,
+									paddingVertical: 11,
+									borderTopWidth: idx === 0 ? 0 : 1,
+									borderTopColor: "rgba(255,255,255,0.08)",
+								}}
+							>
 								<View
 									style={{
-										width: 34,
-										height: 34,
+										width: 32,
+										height: 32,
 										borderRadius: 999,
-										backgroundColor: row.name === "Apple Store" && widgetTheme().isDark ? "#2C2C2E" : row.bg,
+										backgroundColor: "rgba(255,255,255,0.08)",
 										alignItems: "center",
 										justifyContent: "center",
 									}}
 								>
-									<Text style={{ fontSize: 15, fontWeight: "700", color: "#FFFFFF" }}>{row.mark}</Text>
+									<Icons name={row.icon} size={15} color="#F5F5F7" />
 								</View>
 								<View style={{ flex: 1, minWidth: 0 }}>
-									<Text style={{ fontSize: 14.5, fontWeight: "700", color: widgetTheme().fg }}>{row.name}</Text>
-									<Text style={{ fontSize: 11.5, fontWeight: "500", color: widgetTheme().fgSub }}>{row.meta}</Text>
+									<Text style={{ fontSize: 15, fontWeight: "600", color: "#F5F5F7" }}>{row.name}</Text>
+									<Text style={{ fontSize: 11.5, fontWeight: "500", color: "#7E7E87" }}>{row.meta}</Text>
 								</View>
-								<Text style={{ fontSize: 14.5, fontWeight: "700", color: widgetTheme().fg, ...WIDGET_NUM }}>
+								<Text style={{ fontSize: 15, fontWeight: "700", color: "#FFFFFF", ...WIDGET_NUM }}>
 									{row.amount}
 								</Text>
 							</View>
 						))}
+					</View>
+
+					<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+						<Text style={{ fontSize: 12, fontWeight: "500", color: "#7E7E87" }}>Daily Limit</Text>
+						<Text style={{ fontSize: 13, fontWeight: "700", color: "#F5F5F7", ...WIDGET_NUM }}>
+							$87.9 / $200
+						</Text>
 					</View>
 				</View>
 			</View>
@@ -736,78 +628,9 @@ export function FinanceCard(props: { size?: WidgetSize; testID?: string } = {}):
 	}
 
 	return (
-		<View testID={props.testID ?? "finance-card"} style={{ ...widgetShell("small") }}>
-			<If when={!spendingMode()}>
-				<View style={{ flex: 1 }}>
-					<View style={{ height: 108, overflow: "hidden" }}>{renderAmexHeader(300, 108)}</View>
-					<View
-						role="button"
-						accessibilityLabel="点击隐藏或显示金额"
-						onPress={() => masked.set(!masked())}
-						style={{ flex: 1, padding: 20, justifyContent: "space-between", cursor: "pointer" }}
-					>
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 17, fontWeight: "700", color: widgetTheme().fg }}>American Express</Text>
-							<Text style={{ fontSize: 13, fontWeight: "600", color: widgetTheme().fgSub, ...WIDGET_NUM }}>•••• 3872</Text>
-						</View>
-						<View style={{ gap: 2 }}>
-							<Text style={{ fontSize: 10.5, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgMuted }}>BALANCE</Text>
-							<View style={{ flexDirection: "row", alignItems: "baseline" }}>
-								<Text style={{ fontSize: 32, lineHeight: 36, fontWeight: "700", color: widgetTheme().fg, letterSpacing: -0.6, ...WIDGET_NUM }}>
-									{masked() ? "$•,•••" : "$1,789"}
-								</Text>
-								<Text style={{ fontSize: 20, fontWeight: "600", color: widgetTheme().fgMuted, ...WIDGET_NUM }}>
-									{masked() ? ".••" : ".22"}
-								</Text>
-							</View>
-						</View>
-					</View>
-				</View>
-			</If>
-
-			<If when={spendingMode()}>
-				<View style={{ flex: 1, padding: 20, paddingTop: 46, justifyContent: "space-between" }}>
-					<View style={{ gap: 2 }}>
-						<Text style={{ fontSize: 34, lineHeight: 38, fontWeight: "700", color: widgetTheme().fg, letterSpacing: -0.8, ...WIDGET_NUM }}>
-							$397.25
-						</Text>
-						<Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.9, color: widgetTheme().fgMuted }}>
-							TOTAL SPENDING
-						</Text>
-					</View>
-					<View style={{ gap: 12 }}>
-						{SPENDING_ITEMS.slice(0, 2).map((row) => (
-							<View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-								<View
-									style={{
-										width: 38,
-										height: 38,
-										borderRadius: 999,
-										backgroundColor: row.name === "Apple Store" && widgetTheme().isDark ? "#2C2C2E" : row.bg,
-										alignItems: "center",
-										justifyContent: "center",
-									}}
-								>
-									<Text style={{ fontSize: 16, fontWeight: "700", color: "#FFFFFF" }}>{row.mark}</Text>
-								</View>
-								<View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-									<Text style={{ fontSize: 15.5, fontWeight: "700", color: widgetTheme().fg }}>{row.name}</Text>
-									<Text style={{ fontSize: 13.5, fontWeight: "600", color: widgetTheme().fgSub, ...WIDGET_NUM }}>{row.amount}</Text>
-								</View>
-							</View>
-						))}
-					</View>
-				</View>
-			</If>
-
-			{/* 右上角切换：余额 / 明细 */}
-			<View style={{ position: "absolute", right: 14, top: 14 }}>
-				<WidgetModePill
-					options={["余额", "明细"]}
-					active={spendingMode() ? 1 : 0}
-					onToggle={() => spendingMode.set(!spendingMode())}
-				/>
-			</View>
+		<View testID={props.testID ?? "finance-card"} style={shellStyle}>
+			{obsidianBg}
+			{narrativePane}
 		</View>
 	);
 }

@@ -78,7 +78,7 @@ export function setGridCardSpan(next: CardGridSize): void {
 /** 卡片页的网格尺寸；不在网格上的卡片返回 null。 */
 export function cardGridSize(id: string): CardGridSize | null {
 	if (id === "grid-card") return gridCardSpan();
-	if (id.startsWith("widget-") && id !== "widget-wall") {
+	if (id.startsWith("widget-")) {
 		return widgetPreviewSize() === "medium" ? { cols: 8, rows: 4 } : { cols: 4, rows: 4 };
 	}
 	return FIXED_GRID[id] ?? null;
