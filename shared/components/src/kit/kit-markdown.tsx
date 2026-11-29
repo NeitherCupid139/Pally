@@ -14,6 +14,7 @@ import {
 	Text,
 	View,
 	computed,
+	effect,
 	signal,
 	type JSX,
 	type TextStyle,
@@ -479,7 +480,27 @@ export function Markdown(props: MarkdownProps) {
 	const lineHeight = () => props.lineHeight ?? 21;
 	const fgColor = () => props.color ?? T.foreground;
 
-	const parsed = computed(() => parseMarkdownCached(props.markdown, props.options));
+	/** 流式涨字时把解析合并到 ~40ms 一次：逐 token 更新时没必要每帧重建整份
+	 *  document（长回复的 CommonMark 解析与原生文本排版都按整段走）。最后一段
+	 *  文字仍会在安静 40ms 后落到界面上，不做节流丢失。 */
+	const committed = signal(props.markdown);
+	let latest = props.markdown;
+	let settleTimer: ReturnType<typeof setTimeout> | null = null;
+	effect(() => {
+		latest = props.markdown;
+		if (latest === committed()) return;
+		if (settleTimer !== null) return;
+		settleTimer = setTimeout(() => {
+			settleTimer = null;
+			if (latest !== committed()) committed.set(latest);
+		}, 40);
+	});
+	effect(() => () => {
+		if (settleTimer !== null) clearTimeout(settleTimer);
+		settleTimer = null;
+	});
+
+	const parsed = computed(() => parseMarkdownCached(committed(), props.options));
 
 	const renderCustomNode = (
 		node: TextViewCustomNode,

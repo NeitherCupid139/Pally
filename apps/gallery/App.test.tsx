@@ -82,6 +82,39 @@ test("卡片组件：右栏移动端 / 桌面端切换在位可切", async () =>
 	await app.press("label:桌面端");
 });
 
+test("卡片组件：桌面小组件 24 枚融合卡片支持 4×4/8×4 切换、内部视图切换与深浅色", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("label:标签 卡片");
+	await app.press("label:分组 桌面小组件");
+	await app.press("label:图层 小组件总览 · Wall");
+	const wallTexts = app.texts();
+	expect(wallTexts).toContain("TODAY SCHEDULE");
+	expect(wallTexts).toContain("Shanghai");
+	expect(wallTexts).toContain("AVG TIME IN BED");
+	expect(wallTexts).toContain("American Express");
+	expect(wallTexts).toContain("AAPL");
+
+	// 深浅色切换
+	await app.press("label:深色");
+	await app.press("label:浅色");
+
+	// 时钟卡：4×4 支持 1城/4城切换，切到 8×4 显示 WORLD CLOCK 宽版
+	await app.press("label:图层 ClockCard · 时钟");
+	expect(app.texts()).toContain("4 × 4");
+	await app.press("label:切换视图 1 城 / 4 城");
+	expect(app.texts()).toContain("WORLD");
+	await app.press("label:尺寸 8×4");
+	expect(app.texts()).toContain("8 × 4");
+	expect(app.texts()).toContain("WORLD CLOCK");
+
+	// 设备卡：4×4 支持 单设备/全部 切换
+	await app.press("label:尺寸 4×4");
+	await app.press("label:图层 DevicesCard · 设备");
+	expect(app.texts()).toContain("yuhang's Airpods Max");
+	await app.press("label:切换视图 单设备 / 全部");
+	expect(app.texts()).toContain("Yuhang's iPhone");
+});
+
 test("标签页：页面 = shared/ui 真组件活预览（可独立挂载的页面已接真组件）", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("label:标签 页面");

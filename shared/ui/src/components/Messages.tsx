@@ -2380,6 +2380,21 @@ function BotView(props: {
             >
               {() => {
                 const raw = props.m().text
+                // 绝大多数回复没有 A2UI 围栏：先做一次正则探测，命中才按行切分。
+                // 此前每条回复每次涨字都整段 split，纯文本也要白白分配一遍。
+                if (!/^\s*```a2ui/i.test(raw)) {
+                  return (
+                    <Markdown
+                      markdown={raw}
+                      selectable
+                      links="open"
+                      fontSize={15 * fontScale()}
+                      lineHeight={22 * fontScale()}
+                      color={T.foreground}
+                      style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
+                    />
+                  )
+                }
                 const segs = extractA2UIBlocks(raw)
                 const hasA2UI = segs.some((s) => s.kind === "a2ui")
                 if (!hasA2UI) {

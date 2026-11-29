@@ -3,10 +3,12 @@
 import { type JSX } from "nsh";
 import { A2UIBookingDemo, A2UIV08Demo, A2UIWeatherDemo } from "./a2ui-studio";
 import { GridCardDemo } from "./GridCardDemo";
+import { WIDGET_SHOWCASE_DEMOS } from "./WidgetShowcaseDemos";
 
 export const CARD_DEMOS: Record<string, () => JSX.Element> = {
 	"grid-card": () => <GridCardDemo />,
 	"a2ui-weather": () => <A2UIWeatherDemo />,
 	"a2ui-booking": () => <A2UIBookingDemo />,
 	"a2ui-v08": () => <A2UIV08Demo />,
+	...WIDGET_SHOWCASE_DEMOS,
 };

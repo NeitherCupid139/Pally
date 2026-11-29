@@ -28,6 +28,7 @@ import {
   type InputRef,
   type JSX,
   type ListRef,
+  type Signal,
   type ViewRef,
 } from "nsh"
 import { APPS, APP_CATEGORIES, APP_CATEGORY, INITIAL_CONNECTIONS, mergedCardFence, panelApps, type AppId, type Bot, type Look, type Message } from "../data"
@@ -3431,6 +3432,8 @@ export default function Chat(props: {
     if (currentId !== lastBotId) {
       lastBotId = currentId
       flushPendingDeletes()
+      // 不同助理的消息 id 不假设全局唯一：换会话时不复用旧行的正文 signal。
+      msgRowCache.clear()
       windowLimit.set(CHAT_WINDOW_SIZE)
       historyOpen.set(false)
       exitSelectMode()
@@ -3455,12 +3458,13 @@ export default function Chat(props: {
   const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
 
   /** 消息流渲染行：消息之间按本地日历日插一行日期分隔（今天 / 昨天 / M月D日）。
-   *  computed 缓存 + 按 Message 引用复用行对象：单条消息更新时其余行引用不变，
-   *  原生 List 不会对整屏已挂载 cell 触发无谓的响应式重算。 */
+   *  行对象按消息 id 复用、正文另走每行一个 signal：流式涨字只 set 变化那一行，
+   *  `each` 数组引用保持不变，原生 List 不会把整屏已挂载 cell 全部重挂。 */
   type StreamRow =
-    | { kind: "msg"; m: Message }
+    | { kind: "msg"; id: string; m: Message; push: Signal<Message>; last: Message }
     | { kind: "day"; key: string; label: string }
-  const msgRowCache = new WeakMap<Message, { kind: "msg"; m: Message }>()
+  type MsgRow = Extract<StreamRow, { kind: "msg" }>
+  const msgRowCache = new Map<string, MsgRow>()
   const dayRowCache = new Map<string, { kind: "day"; key: string; label: string }>()
   let prevStreamRows: StreamRow[] = []
   const streamRows = computed<StreamRow[]>(() => {
@@ -3481,10 +3485,13 @@ export default function Chat(props: {
         rows.push(dayRow)
         prev = at
       }
-      let msgRow = msgRowCache.get(m)
+      let msgRow = msgRowCache.get(m.id)
       if (!msgRow) {
-        msgRow = { kind: "msg", m }
-        msgRowCache.set(m, msgRow)
+        msgRow = { kind: "msg", id: m.id, m, push: signal(m), last: m }
+        msgRowCache.set(m.id, msgRow)
+      } else if (msgRow.m !== m) {
+        // 行对象本身保持同一引用；最新消息对象留给按 id 定位（跳转 / 多选）用。
+        msgRow.m = m
       }
       rows.push(msgRow)
     }
@@ -3496,6 +3503,23 @@ export default function Chat(props: {
     }
     prevStreamRows = rows
     return rows
+  })
+  // 正文更新只推给对应的那一行（不重建 each 数组）。窗口内的消息逐条按引用比对，
+  // 只有真的换过对象的那一条才写 signal——单条回复涨字不再带动整屏 cell。
+  // 比对用行上的 last 引用而不是读 signal 本身：不订阅每行，避免 set 之后本
+  // effect 再被自己唤醒一次。
+  effect(() => {
+    const messages = bot().messages
+    const start = Math.max(0, messages.length - windowLimit())
+    for (let i = start; i < messages.length; i++) {
+      const message = messages[i]
+      if (!message) continue
+      const row = msgRowCache.get(message.id)
+      if (row && row.last !== message) {
+        row.last = message
+        row.push.set(message)
+      }
+    }
   })
 
   // 贴底交给 `List` 的原生 `maintainVisibleContentPosition`（淡入中的回复、底栏
@@ -3856,7 +3880,7 @@ export default function Chat(props: {
             {(r) =>
               r().kind === "msg" ? (
                 <MessageView
-                  m={() => (r() as { m: Message }).m}
+                  m={() => (r() as MsgRow).push()}
                   bot={() => bot()}
                   a={props.actions}
                   flash={() => flashId()}
@@ -3986,7 +4010,7 @@ export default function Chat(props: {
             when={r().kind === "day"}
             else={
               <MessageView
-                m={() => (r() as { kind: "msg"; m: Message }).m}
+                m={() => (r() as MsgRow).push()}
                 bot={() => bot()}
                 a={chatActions}
                 flash={() => flashId()}

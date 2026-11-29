@@ -56,6 +56,17 @@ const FIXED_GRID: Record<string, CardGridSize> = {
 /** 网格卡当前预览的规格（由 GridCardDemo 的规格切换驱动）。 */
 const gridCardSpan = signal<CardGridSize>({ cols: 8, rows: 4 });
 
+/** 桌面小组件当前预览尺寸（4×4 或 8×4，由各小组件页顶部的尺寸切换胶囊驱动）。 */
+const widgetPreviewSize = signal<WidgetSize>("small");
+
+export function currentWidgetPreviewSize(): WidgetSize {
+	return widgetPreviewSize();
+}
+
+export function setWidgetPreviewSize(next: WidgetSize): void {
+	widgetPreviewSize.set(next);
+}
+
 export function currentGridCardSpan(): CardGridSize {
 	return gridCardSpan();
 }
@@ -67,6 +78,9 @@ export function setGridCardSpan(next: CardGridSize): void {
 /** 卡片页的网格尺寸；不在网格上的卡片返回 null。 */
 export function cardGridSize(id: string): CardGridSize | null {
 	if (id === "grid-card") return gridCardSpan();
+	if (id.startsWith("widget-") && id !== "widget-wall") {
+		return widgetPreviewSize() === "medium" ? { cols: 8, rows: 4 } : { cols: 4, rows: 4 };
+	}
 	return FIXED_GRID[id] ?? null;
 }
 
