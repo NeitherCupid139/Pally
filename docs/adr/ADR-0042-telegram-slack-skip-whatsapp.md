@@ -16,8 +16,8 @@ ADR-0041 定下了「通道绑定当前助理、来信自动回复」的模型�
 ## 决策
 
 1. **Telegram 全接入**：Bot API 长轮询收、sendMessage 发；凭据只有一枚 Bot Token，机器人身份由 `getMe` 解析回填（用户只填 token）。群聊触发口径 = 实体 mention 命中 bot username（对齐钉钉的「只在被 @ 时推送」平台语义），单聊必回。发送超 Telegram 单条上限时分条发送。
-2. **Slack 全接入**：Socket Mode（WSS）收——不需要公网 webhook，与本地 CLI 的监听形态契合；凭据两枚（bot token + app-level token），打包存单一凭据条目。触发口径 = DM（message.im）必回、频道 `app_mention` 才回。连接需要用户在 Slack 建 App（开 Socket Mode + 订阅两类事件），面板说明如实给步骤。
-3. **WhatsApp 暂不接入**：官方 Cloud API 是 webhook 推送、需要公网 HTTPS 入口与 Meta 企业认证，而本地 CLI 只监听 loopback（架构铁律），接不了；面板如实标注原因，不做假按钮。后续路径 = 经中转收 webhook 转发给 CLI，另起 ADR。
+2. **Slack 全接入**：Socket Mode（WSS）收——不需要公网 webhook，与本地后端的监听形态契合；凭据两枚（bot token + app-level token），打包存单一凭据条目。触发口径 = DM（message.im）必回、频道 `app_mention` 才回。连接需要用户在 Slack 建 App（开 Socket Mode + 订阅两类事件），面板说明如实给步骤。
+3. **WhatsApp 暂不接入**：官方 Cloud API 是 webhook 推送、需要公网 HTTPS 入口与 Meta 企业认证，而本地后端只监听 loopback（架构铁律），接不了；面板如实标注原因，不做假按钮。后续路径 = 经中转收 webhook 转发给后端，另起 ADR。
 4. **触发口径总原则**：群聊 / 频道只在明确指向机器人（@ 提及 / 平台推送语义）时自动回复；单聊（私信 / DM）必回。避免机器人在群里刷屏。
 
 ## 备选方案

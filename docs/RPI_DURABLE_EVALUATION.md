@@ -19,7 +19,7 @@
 当前锁定的 `rpi-harness 0.7.1` 确实带 durable 运行层，但本仓仍应把自研 Run/Step 作为**业务副作用与人工对账的唯一权威**。本轮结论是：
 
 - **已经用**：`Session` / `JsonlSessionStorage` / torn-tail repair，继续作为对话与执行的连续记录（`AGENT_RUNTIME.md` §9）。
-- **试点可用**：`AgentHarness::create(allow_existing_session = true)` 的队列重建、commit-on-settle 产生的 transcript 修复、`steer` / `follow_up` 持久化队列；但只在 `apps/cli/src/loop/` 的显式开关试点里验证，不默认启用。
+- **试点可用**：`AgentHarness::create(allow_existing_session = true)` 的队列重建、commit-on-settle 产生的 transcript 修复、`steer` / `follow_up` 持久化队列；但只在 `apps/backend/src/loop/` 的显式开关试点里验证，不默认启用。
 - **不可直接用**：`resume_pending()` 的自动续跑、`ToolReplay::Safe`、harness 的 `RetryPolicy` 默认值、以及把 harness 的 `tool_started` / unknown 结果当成业务完成或幂等证据。
 - **不使用**：独立的 `rpi-durable` crate 与依赖升级；当前 0.7.1 依赖树没有它，也没有为了 checkpoint primitives 升版的必要。
 - **边界仍成立**：工具经 `tools::Executor`，风险、审批、任务状态由 CLI 独断；`rpi-*` 类型只出现在 `loop/`，符合 `ADR-0006` 的移除判定。

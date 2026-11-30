@@ -7,13 +7,13 @@
 | 负责 | Pally 作为 MCP client 的传输方式、可消费能力、风险映射与执行边界 |
 | 不负责 | MCP server 的安装与生命周期管理、工具自报风险的可信度、`PERMISSIONS.md` §4 的风险分级表本身 |
 | 上游 | `AGENT_RUNTIME.md` §7、§7.6；`PERMISSIONS.md` §4；`ARCHITECTURE.md` §3.2 |
-| 下游 | `AGENT_RUNTIME.md` §7.6；`API_SPEC.md` §4；Tool Registry 与 ToolExecutor |
+| 下游 | `AGENT_RUNTIME.md` §7.6；`API_SPEC.md` §4；Tool Registry 与 Tool Executor |
 
 ## 背景
 
-逐个开发外部服务连接器需要同步改动 Rust 代码、策略映射和 API 契约，也限制用户接入现成工具。MCP 提供了通用的外部工具协议，但 MCP server 是不受 Pally 控制的程序；因此连接方式必须避免绕过策略、审批、幂等与审计。
+逐个开发外部服务连接器需要同步改动后端代码、策略映射和 API 契约，也限制用户接入现成工具。MCP 提供了通用的外部工具协议，但 MCP server 是不受 Pally 控制的程序；因此连接方式必须避免绕过策略、审批、幂等与审计。
 
-MCP server 由用户配置并作为独立进程或远端服务连接。它不是嵌入 Pally 的业务 UI JavaScript 环境，不改变“NSH QuickJS 是唯一业务 UI JS 环境”的边界。
+MCP server 由用户配置并作为独立进程或远端服务连接。它不是嵌入 Pally 的业务 UI JavaScript 环境，不改变“NSGo QuickJS 是唯一业务 UI JS 环境”的边界。
 
 ## 决策
 
@@ -38,7 +38,7 @@ Pally 只实现 **MCP client**，不发布 MCP server。Pally 的需求是调用
 - `resources/list`、`resources/read`
 - `prompts/list`、`prompts/get`
 
-这些能力统一以 `mcp__<server>__<capability>` 命名进入 Tool Registry，与工具调用一样经 `GuardedRunner` 与 `Executor`，保留策略、幂等和审计。Server 未实现对应方法时返回真实 JSON-RPC 错误，不伪装成成功，也不静默当作能力缺失。
+这些能力统一以 `mcp__<server>__<capability>` 命名进入 Tool Registry，与工具调用一样经策略闸门与记账执行，保留策略、幂等和审计。Server 未实现对应方法时返回真实 JSON-RPC 错误，不伪装成成功，也不静默当作能力缺失。
 
 ### 不支持 sampling
 
@@ -47,7 +47,7 @@ Pally 只实现 **MCP client**，不发布 MCP server。Pally 的需求是调用
 ### 风险与执行
 
 - 所有 MCP 动作统一映射到 `mcp.call`，风险固定为 **R2**。不因 server 声明只读或提供其他提示而降低等级；Pally 无法可信地判断外部工具的真实副作用。
-- 必须沿 `ToolRunner` → `GuardedRunner` → `Executor` 执行，使策略、幂等、审批与审计保持统一。禁止为 MCP 建立直通执行路径。
+- 必须沿统一的工具执行管线（策略闸门 → 记账 → 执行）运行，使策略、幂等、审批与审计保持统一。禁止为 MCP 建立直通执行路径。
 - 工具声明为不可幂等的外部动作时，一律停在审批闸门，不依赖工具自述分流。
 
 ### 加载与故障
@@ -66,7 +66,7 @@ Pally 只实现 **MCP client**，不发布 MCP server。Pally 的需求是调用
 | 只暴露 tools | 资源与提示词是 MCP 的明确能力，忽略会形成“配置了却不可用” |
 | 按 server 自报的只读标记降低风险 | 无法验证外部程序是否遵守声明，会把授权判断交给不可信输入 |
 | 支持 sampling | 外部 server 可借此请求模型调用，扩大反向调用与授权边界 |
-| MCP 绕过 Executor 直接执行 | 失去统一策略、幂等和审计保护 |
+| MCP 绕过执行管线直接执行 | 失去统一策略、幂等和审计保护 |
 | 启动时连接所有 server | 增加普通命令延迟，并让单个坏配置影响整体启动 |
 
 ## 后果

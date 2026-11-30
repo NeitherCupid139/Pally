@@ -5,14 +5,19 @@
 | 文档编号 | PALLY-DATA-MODEL |
 | 状态 | 生效 |
 | 负责 | 核心实体与落地表的对应、本地 SQLite schema、事件模型、迁移规则、留存与导出/迁移 |
-| 不负责 | 任务状态机的状态集合与转移（`PRD.md` §4.4、`ARCHITECTURE.md` §3.3）；权限与审批语义（`PRD.md` §5、[`PERMISSIONS.md`](PERMISSIONS.md)）；IPC 契约字段与端点（`ARCHITECTURE.md` §4、[`API_SPEC.md`](API_SPEC.md)）；DDL 文本（以 `apps/cli/src/store/mod.rs` 的 `MIGRATIONS` 为准） |
+| 不负责 | 任务状态机的状态集合与转移（`PRD.md` §4.4、`ARCHITECTURE.md` §3.3）；权限与审批语义（`PRD.md` §5、[`PERMISSIONS.md`](PERMISSIONS.md)）；IPC 契约字段与端点（`ARCHITECTURE.md` §4、[`API_SPEC.md`](API_SPEC.md)）；DDL 文本（以 `apps/backend/src/store/mod.rs` 的 `MIGRATIONS` 为准） |
 | 上游 | `PRD.md` §7（核心实体与事件字段）、§5（授权字段与风险等级）、§8（NFR 编号）；`ARCHITECTURE.md` §3.5（存储）、§1.1（`session/` 与 `store/` 边界）；`TECH_STACK.md` §1.4（`rusqlite` 与迁移） |
 | 下游 | `PERMISSIONS.md`（授权与审批落库）、`API_SPEC.md`（接口形状）、`COST-MODEL.md`（用量口径）、`AGENT_RUNTIME.md`（读写语义） |
 
-> **代码是唯一真源。** 本文记录**已经落地**的存储事实（以 `apps/cli/src/store/mod.rs`、`runtime/task.rs`、
+> **代码是唯一真源。** 本文记录**已经落地**的存储事实（以 `apps/backend/src/store/mod.rs`、`runtime/task.rs`、
 > `device/mod.rs`、`approval/mod.rs`、`policy/mod.rs`、`session/mod.rs` 为准），
 > 尚未建表的实体在 §2 明确标注为「无表」。
 > 当本文与代码冲突时，**先以代码为准修正本文**，必要时再改代码。
+>
+> **迁移期有两套后端**（ADR-0050）：Go 版 `apps/backend` 仍是生产后端；Go 版 `apps/backend`
+> 是迁移目标，它的存储与状态机在 `apps/backend/internal/{store,tasks}/`。两套**同语义**：
+> 状态集合、合法转移表、事件模型、迁移规则、时间格式与本文一致；本文的字段口径对两者都适用，
+> 具体 DDL 各自以代码为准。
 
 ---
 
@@ -33,7 +38,7 @@
   本文只记「`state` 列取这些值」。
 - 权限与审批的语义、撤销规则 → 见 `PRD.md` §5；细则文档 [`PERMISSIONS.md`](PERMISSIONS.md)。
 - IPC 契约字段与端点 → 见 `ARCHITECTURE.md` §4 与 [`API_SPEC.md`](API_SPEC.md)。
-- 具体 DDL 迁移脚本的文本 → 以 `apps/cli/src/store/mod.rs` 的 `MIGRATIONS` 数组为准，本文不复制脚本。
+- 具体 DDL 迁移脚本的文本 → 以 `apps/backend/src/store/mod.rs` 的 `MIGRATIONS` 数组为准，本文不复制脚本。
 
 ---
 
@@ -67,7 +72,7 @@
 | `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015 / ADR-0017（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份（OAuth 会话 + 一次性令牌）；`deviceCode` 表随设备码流程停用而保留（不再写入）；**不含**订阅 / 配额 / 计费字段 |
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
-> （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。
+> （见 `apps/backend/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。
 >
 > 天气与产物预览都**不新增表**：天气围栏由 CLI 在结果落库前确定性补全（Open-Meteo + 本机城市表，
 > ADR-0022），完整视图随 `kind:"weather"` 消息留在会话内存态（专用天气端点/工具仍不存在，ADR-0022）；
@@ -93,6 +98,13 @@
 
 关于 `WAL` + `synchronous=NORMAL`：按 SQLite 语义，崩溃不会损坏数据库，但掉电可能丢失最近若干**已提交**事务。
 这是显式选择，不是缺陷；需要更强持久性时应评估该 PRAGMA。
+
+### 3.0b Go 后端（`apps/backend`）schema
+
+Go 后端沿用同一套表名与事务语义，但使用独立数据目录 `~/.pally-go`（切换生产前与 Go 的 `~/.pally` 并存），`PRAGMA user_version` 当前到 v14。
+新增表：`task_deps(parent_id, child_id, kind, created_at)`、`devices`（只存 secret 哈希、公钥、心跳）、`sync_cursors`、`seen_sources`、`federation_outbox` / `federation_receipts` / `federation_permits`、`health_samples(metric, recorded_at)`、`spend_records`、`location_requests`。`tasks` 补齐 `bot_id` / `work_dir` / `model_profile` / `project_id`；审批表由 `internal/approval` 在同库创建，字段与 Go 对齐。
+v14 追加 `a2ui_sessions` / `a2ui_streams` / `a2ui_stream_frames` / `a2ui_surfaces` / `a2ui_pending_functions` / `a2ui_start_requests`。第三方邮箱账号元数据落 `<data_dir>/remote-connectors.json`（不含令牌），凭据只进具名 Keychain 条目 `connector:<provider>:<email>`。
+`pally port export/import` 导出这些业务表的 JSON 快照（不含密钥、`ipc.key`、session JSONL），可从 Go 库合并到 Go 库。
 
 ### 3.1 `tasks`
 
@@ -184,6 +196,26 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 `completed` / `failed` = 结果已知，只幂等删除该行；`dispatched` / `uncertain` = 结果未知，
 保留人工对账入口且绝不重放。审批过期或被拒时（`approve_and_resume` 中状态非 `approved`）也调用
 `delete_pending_exec` 作废该行。因此该表不存在「只增不删」的悬挂行。
+
+### 3.4b Go 后端的 run/step 记账表（`apps/backend`，ADR-0050）
+
+新后端在 `apps/backend/internal/store/store.go` 的迁移 v3 建三张同语义表（字段是 Go 侧的最小同构子集，
+**无 undo_* 列**——补偿机制尚未移植）：
+
+| 表 | 列 | 说明 |
+| --- | --- | --- |
+| `runs` | `id` PK、`task_id`、`status`、`created_at`、`updated_at` | 一个任务的活动 run（`queued` / `running` / `waiting_user`）；`BeginRun` 复用活动 run，否则新建并直接置 `running` |
+| `run_steps` | `id` PK（= 幂等键）、`run_id`、`action`、`action_type`、`status`、`attempts`、`idempotency_key` UNIQUE、`params_hash`、`created_at`、`updated_at` | 步骤状态机 `prepared → dispatched → completed / failed / uncertain`；`completed` 永不重派，`dispatched`/`uncertain` 拒绝重发，失败的不可重试写需人工处理 |
+| `idempotency` | `key` PK、`tool`、`result`、`created_at` | 与 Go 侧同语义：已确认结果按幂等键回放 |
+
+幂等键为 `run:{run_id}:step:{sha256(logical_step_id)}`（`logical_step_id` = 工具名 + 参数哈希）；
+`tool_started` / `tool_finished` 事件与 Go 侧同口径。`uncertain` 步骤会把 run 置 `waiting_user` 并落一条对账 `note`。
+
+迁移 v5 另建 `memories`（`id` PK、`content`、`agent_id`、`source`、`source_task_id`、时间戳、`expires_at`、`invalid_at`）、
+`scheduled_tasks`（cron 定义与运行状态）、`agents`（助理登记）与 `prefs`（通知偏好等小配置）；
+迁移 v4 另建 `souls`（`bot_id` PK、`content`、`updated_at`）与 `usage_records`
+（`id` PK、`task_id`、`created_at`、`provider`、`model`、四类 token 计数、`total_tokens`、`cost_usd`），
+与 Go 侧同构；用量只落数字，不落提示词或回复正文（NFR-PRIV-1）。
 
 ### 3.5 `idempotency`
 
@@ -685,7 +717,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 7.3 导出 / 迁移（`NFR-PORT-1`）
 
-`pally port export` / `pally port import`（`apps/cli/src/cli/commands/port.rs`，落库逻辑在
+`pally port export` / `pally port import`（`apps/backend/src/cli/commands/port.rs`，落库逻辑在
 `Store::export_data` / `Store::import_data`）：
 
 - **导出**：schema **全部业务表**的 JSON 快照，逐表为行数组。防漏表护栏：
@@ -741,17 +773,17 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ## 附：本文引用的关键源码
 
-- `apps/cli/src/store/mod.rs` —— `MIGRATIONS`（实际 DDL）、`Store`（PRAGMA、迁移、各表读写、导出/导入）
-- `apps/cli/src/runtime/task.rs` —— `Task`、`TaskState`、`TaskEvent`、`EventKind`、`SCHEMA_VERSION`
-- `apps/cli/src/runtime/mod.rs` —— `Runtime::open`（恢复扫描、实例密钥/主 token）、`TICKET_TTL_SECS`、设备与票据
-- `apps/cli/src/runtime/scheduler.rs` —— DAG 准入判定与失败传播（`dependency_propagated`）
-- `apps/cli/src/approval/mod.rs` —— `ApprovalRequest`、`ApprovalStatus`、`ttl_for`、`sweep_expired`
-- `apps/cli/src/policy/mod.rs` —— `Risk`、`Action`（`parameters_hash`）、`Grant`、`Engine`
-- `apps/cli/src/device/mod.rs` —— `DeviceRecord`、票据签发/校验、实例密钥
-- `apps/cli/src/federation/mod.rs` —— `Identity`、`Envelope`、`Receipt`、白名单与大小上限、`receive`
-- `apps/cli/src/proactive.rs` —— `Suggestion`、去重键、流水线
-- `apps/cli/src/tools/mod.rs` —— 幂等键与「结果未知」标记（`unknown_key`）
-- `apps/cli/src/session/mod.rs` —— session JSONL 落盘与崩溃恢复
-- `apps/cli/src/secret/mod.rs`、`apps/cli/src/config.rs` —— 密钥落点与 `data_dir`/`db_path`/`retention_days`/`work_dir`
-- `apps/cli/src/api/mod.rs` —— `EventView`（审计视图复用 `task_events`）
-- `apps/cli/src/api/server.rs` —— `sync_events` / `sync_ack`（游标与 409 错误码）、`usage_summary`、联邦端点
+- `apps/backend/src/store/mod.rs` —— `MIGRATIONS`（实际 DDL）、`Store`（PRAGMA、迁移、各表读写、导出/导入）
+- `apps/backend/src/runtime/task.rs` —— `Task`、`TaskState`、`TaskEvent`、`EventKind`、`SCHEMA_VERSION`
+- `apps/backend/src/runtime/mod.rs` —— `Runtime::open`（恢复扫描、实例密钥/主 token）、`TICKET_TTL_SECS`、设备与票据
+- `apps/backend/src/runtime/scheduler.rs` —— DAG 准入判定与失败传播（`dependency_propagated`）
+- `apps/backend/src/approval/mod.rs` —— `ApprovalRequest`、`ApprovalStatus`、`ttl_for`、`sweep_expired`
+- `apps/backend/src/policy/mod.rs` —— `Risk`、`Action`（`parameters_hash`）、`Grant`、`Engine`
+- `apps/backend/src/device/mod.rs` —— `DeviceRecord`、票据签发/校验、实例密钥
+- `apps/backend/src/federation/mod.rs` —— `Identity`、`Envelope`、`Receipt`、白名单与大小上限、`receive`
+- `apps/backend/src/proactive.rs` —— `Suggestion`、去重键、流水线
+- `apps/backend/src/tools/mod.rs` —— 幂等键与「结果未知」标记（`unknown_key`）
+- `apps/backend/src/session/mod.rs` —— session JSONL 落盘与崩溃恢复
+- `apps/backend/src/secret/mod.rs`、`apps/backend/src/config.rs` —— 密钥落点与 `data_dir`/`db_path`/`retention_days`/`work_dir`
+- `apps/backend/src/api/mod.rs` —— `EventView`（审计视图复用 `task_events`）
+- `apps/backend/src/api/server.rs` —— `sync_events` / `sync_ack`（游标与 409 错误码）、`usage_summary`、联邦端点

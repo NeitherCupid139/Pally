@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0046 |
-| 状态 | 已采纳（决策 2 的表述被 [ADR-0047](ADR-0047-octet-admission-and-native-collaboration.md) 修正：放行的执行点与等待语义随 octet 准入管线，判定内容仍由 Pally 确定性规则给出；其余决策仍有效） |
+| 状态 | 已被 ADR-0050 取代（`octet` 与 Rust 后端一并退役，运行时改为 Go 的 PiG；本文的 `octet` 表述由 ADR-0050 取代） |
 | 负责 | Agent 运行时的选型与归属：Agent Loop、Provider、工具执行、会话持久化、扩展宿主，以及随之让位的策略与审批边界 |
 | 不负责 | 任务状态机与业务数据模型、审批弹窗的交互形态、UI 与宿主桥、连接器与密钥权限 |
 | 上游 | `PRD.md` §4；ADR-0002、ADR-0006 |
@@ -13,7 +13,9 @@
 
 ADR-0006 把 [`rpi`](https://github.com/bigfish1913/pi-rust) 定位为可替换的执行底座：Loop、Provider、工具环境、会话恢复与扩展生态由它提供，Pally 只保留业务状态与安全边界。这条路线把 Pally 长期绑定在 `rpi` 的 API、会话格式与 cdylib 扩展宿主上，升级与替换成本都落在适配层。
 
-人工决定改用 [`octet`](https://github.com/skaft-software/octet) 全量接管运行时，并接受随之而来的产品边界变化。`octet` 是完整的 Rust Agent 实现：自带 Agent Loop、模型路由、工具执行与 effect 策略、会话持久化、子进程扩展。它与 `rpi` 并非同一抽象层次的替代品，因此这不是依赖替换，而是运行时归属的转移。
+当时人工决定改用 [`octet`](https://github.com/skaft-software/octet) 全量接管运行时，并接受随之而来的产品边界变化。`octet` 是完整的 Rust Agent 实现：自带 Agent Loop、模型路由、工具执行与 effect 策略、会话持久化、子进程扩展。它与 `rpi` 并非同一抽象层次的替代品，因此这不是依赖替换，而是运行时归属的转移。
+
+**后续（ADR-0050）**：`octet` 与 Rust 后端一并退役，运行时改为 Go 的 [PiG](https://pi-in-go.dev/)。本文记录从 `rpi` 到 `octet` 的那次决策，其「运行时归属转移、业务状态仍由 Pally 持有」的结论由 ADR-0050 延续。
 
 ## 决策
 
@@ -39,3 +41,4 @@ ADR-0006 把 [`rpi`](https://github.com/bigfish1913/pi-rust) 定位为可替换�
 - 离线可测性需要在 `octet` 之上补齐确定性测试 Provider；补齐前，无 Key 的端到端任务链与部分门禁测试会缺失。
 - 会话格式变更，不提供隐式降级；旧会话需要迁移或明确不兼容。
 - ADR-0006 中「移除 `rpi-*` 后 Agent Loop 与 Policy Engine 无需改写」的前提不再成立。
+- 该结论随后被 ADR-0050 取代：运行时载体从 `octet`（Rust）改为 PiG（Go），但「唯一运行时、业务状态仍由 Pally 持有」不变。

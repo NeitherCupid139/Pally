@@ -18,189 +18,90 @@
 
 ## 0. 系统全景
 
-> 一句话：**`apps/cli` 是唯一的后端与业务层；其他都是展示（UI 壳）与中转（server）。**
+> 一句话：**`apps/backend` 是唯一的后端与业务层；`apps/host` 是生产 UI 宿主；`apps/server` 只做中转。**
 
 ```mermaid
 flowchart TB
     subgraph SHOW["展示层（无业务逻辑）"]
-        direction TB
-        HOSTS["Desktop（macOS · AppKit） · Mobile（iOS · UIKit）"]
-        TSX["TSX 模块（Native Shell / NSH）"]
-        RT["NSH Rust Runtime<br/>Taffy 布局 · reactive graph · QuickJS per view"]
-        HOSTS --> TSX --> RT
+        TSX["shared/ui TSX（页面与交互）"]
+        HOST["apps/host：Go 宿主 + PallyBridge"]
+        TSX --> HOST
     end
 
-    ADAPTER["Platform Host Adapter<br/>通知 / 后台 / 推送 / 文件 / 生物识别 / Keychain"]
+    ADAPTER["平台能力：通知 / 文件 / 生物识别 / Keychain"]
 
-    subgraph CORE["★ apps/cli —— Rust Agent Runtime（pally CLI）★"]
-        direction TB
-        DESC["唯一拥有业务逻辑、状态、策略、审批、持久化的地方"]
-        subgraph COMP["组件"]
-            direction LR
-            C1["Runtime API · Task Scheduler · Event Store"]
-            C2["Agent Loop（octet）· Model Gateway · Tool Registry"]
-            C3["Policy Engine · Approval Svc · Connector Host"]
-            C4["Audit Log · Secret Store"]
-        end
-        STORE["存储：SQLite（本地）/ D1（Cloudflare 托管，SQLite 方言，ADR-0039）· 密钥：OS Keychain<br/>无 UI 也能独立运行（终端直接可用）"]
-        DESC --> COMP --> STORE
+    subgraph CORE["★ apps/backend —— Go Agent Runtime（PiG）★"]
+        C1["Runtime API · Task Scheduler · Event Store"]
+        C2["Agent Loop（PiG）· Model Gateway · Tool Registry"]
+        C3["Policy Engine · Approval Svc · Connector Host"]
+        C4["Audit Log · Secret Store · Device / Relay / Federation"]
+        STORE["SQLite（本地）· 密钥 OS Keychain"]
+        C1 & C2 & C3 & C4 --> STORE
     end
 
     subgraph RELAY["中转层（apps/server，无业务决策）"]
-        direction TB
-        CP["控制面：Auth/Account · Device · Permission/Billing · 连接票据"]
+        CP["控制面：Auth/Account · Device · Billing · 票据"]
         DP["数据面：Durable Objects（WebSocket Relay，仅转发加密帧）"]
-        DS["数据服务：D1（已绑）· R2 / KV（未绑）"]
-        CP --> DP --> DS
     end
 
-    NORELAY["明确不做：不理解任务语义 · 不做审批 · 不存会话正文 · 不存模型 Key"]
-    RELAY -.-> NORELAY
-    RT -->|"IPC（loopback）· HTTPS · WSS"| ADAPTER
-    ADAPTER --> CORE
-    CORE <-->|"出站加密长连接（直连优先，失败回退）"| RELAY
+    HOST -->|"PallyBridge → /api/*（loopback）"| CORE
+    CORE <-->|"出站加密长连接"| RELAY
 ```
 
-
-NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。上图只画已接入的宿主壳（macOS / iOS）；
-Android、Windows、Linux、Web 端尚未建壳（六端范围见 ADR-0038）。
+Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本文只描述当前结构。
 
 **四条硬边界**：
 
-1. **业务逻辑边界**：只存在 `apps/cli`。UI 与 server 里出现业务判定即为越界。
-2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 模块只在 NSH runtime 里跑（ADR-0003）。
-3. **本地与云边界**：模型 Key 与正文默认不出本机；上云的只有必要元数据与加密帧（ADR-0004）。
-4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理（ADR-0005）。
+1. **业务逻辑边界**：只存在 `apps/backend`。
+2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 只经宿主桥取数据。
+3. **本地与云边界**：模型 Key 与正文默认不出本机。
+4. **可信与不可信边界**：对方 Bot 内容与下发模块一律按不可信输入处理。
 
-**核心实现原则：复用优先（Reuse-First）**：凡是运行时或成熟开源已有标准实现的能力（如目标跟踪、计划模式、会话待办、结构化提问、外部检索、MCP 等），一律优先引入现成实现，禁止重复自研。系统自身只做极薄的胶水层：经 `loop/` 适配并穿过 `Executor` 挂载统一策略与审计；内建文件 / 进程工具是策略闸门的必需实现，属明确的例外。
+**核心实现原则：复用优先**。MCP、cron、IMAP、CLI 框架等均优先接入成熟开源实现，自身只保留薄粘合层；内建文件 / 进程工具是策略闸门的必需例外。
 
 ---
 
 ## 1. 仓库结构
 
-**先记住一句话：这个仓库只有一个地方有业务逻辑 —— `apps/cli`。**
-其余全部是**展示层**（`desktop` / `mobile` + `shared/ui`）与**中转**（`server`）。
-
-| 目录 | 本质 | 权重 | 说明 |
-| --- | --- | --- | --- |
-| `apps/cli` | **Rust Agent 运行时本体** | ★★★ 核心 | `pally` CLI：Agent Loop、任务状态机、Policy/Approval、工具、存储、跨端连接全在这一层 |
-| `apps/desktop` | NSH 宿主壳（macOS） | ☆ | 只负责启动、嵌入 view、平台能力，零业务逻辑 |
-| `apps/mobile` | NSH 宿主壳（iOS） | ☆ | 同上；Android 壳未建 |
-| `apps/web` | NSH 宿主壳（HTML） | ☆ | 同上（HTML 后端）；目录未建，仓库中无此目录 |
-| `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面两个宿主共享 |
-| `shared/components` | Layer 3 组件库 | ☆ | 液态玻璃外壳（工具栏 / 玻璃条 / 按钮 / 面板 / 侧栏 / 浮层），原生优先；另有**图标**（lucide 1.62.0 全量数据 + `Icons` 组件，苹果平台按白名单走 SF Symbol）；供画廊与 `shared/ui` 共用 |
-| `shared/uisdk` | UI 行为层（NSH nshm） | ☆ | [UI SDK](https://ui-sdk.dev)（Vercel Labs）行为原语的 NSH 移植：选择 / 漫游焦点 / 前缀查找 / 浮层 / 排序 / 调整尺寸 + `definePrimitive`；只产出元素属性与状态，**不含样式**；供 `shared/ui` 与画廊共用 |
-| `apps/gallery` | 组件画廊（开发用） | ☆ | 独立 app（`nsh run` 可开，desktop / mobile 编进二进制供开发菜单打开），版式 1:1 对照 Fumadocs 文档站（侧栏 / 文档面板）；图标苹果平台走 SF Symbol、其它平台画 lucide；不进生产路径 |
-| `apps/server` | **中转** | ☆ | 控制面（D1：设备 / 票据）+ 数据面（TunnelDO），转发加密帧，不做业务决策、不存正文 |
+| 目录 | 本质 | 说明 |
+| --- | --- | --- |
+| `apps/backend` | Go Agent Runtime（PiG） | 唯一业务层：`/api/*`、任务状态机、策略、审批、工具闸门、幂等、存储、设备、Relay/E2E、联邦、MCP、A2UI、定时、终端 CLI |
+| `apps/host` | 生产 UI 宿主 | Go 宿主 + TSX，注册 `PallyBridge`；零业务逻辑 |
+| `apps/gallery` | 组件画廊 | 开发用，不进生产包 |
+| `shared/ui` / `shared/components` | TSX 真源 | 页面、交互与组件库；零业务逻辑 |
+| `apps/server` | 中转 | 控制面 + Relay；不做业务决策 |
 
 ```
 Pally/
-├── Cargo.toml      # 顶层 workspace（members: apps/cli + apps/desktop；profile 收在根）
-├── Cargo.lock      # workspace 依赖锁（入库）
-├── .nsh-version    # nsh 版本锁单一真源（apps/desktop/build.rs 与 apps/mobile/scripts/sync.sh 同读）
-├── nsh             # 仓库级 nsh 命令路由脚本（run / check / build / test）
 ├── apps/
-│   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）
-│   ├── desktop/    # NSH 宿主壳（macOS / AppKit；Windows / Linux 后端未建）
-│   ├── mobile/     # NSH 宿主壳（iOS；Android 壳未建）
-│   ├── gallery/    # 组件画廊：Fumadocs 版式（独立 app，不进生产路径）
-│   └── server/     # 仅中转：控制面（D1）+ 数据面（TunnelDO）
+│   ├── backend/   Go 后端 + /api/* + cmd/pally
+│   ├── host/      生产 UI 宿主
+│   ├── gallery/   组件画廊（开发用）
+│   └── server/    中转层
 ├── shared/
-│   ├── components/ # Layer 3 组件库：液态玻璃外壳 + Kit 组件套件（kit/）+ 图标
-│   ├── uisdk/      # UI 行为层（NSH nshm）：UI SDK 行为原语的移植，无样式
-│   ├── host-capabilities.json # 宿主授予模块的能力清单（单一真源，两端同读）
-│   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）
+│   ├── ui/        TSX 真源
+│   └── components/ 组件库
 └── docs/
-    ├── README.md        # 文档中心索引（读什么、约定、维护规则）
-    ├── PRD.md           # 需求（唯一权威）
-    ├── ROADMAP.md       # 路线图与退出标准
-    ├── ARCHITECTURE.md  # 本文：结构
-    ├── TECH_STACK.md    # 逐端技术选型
-    ├── AGENT_RUNTIME.md # 运行时实现地图与 octet 边界
-    ├── DATA_MODEL.md    # 实体、表结构、事件与迁移
-    ├── API_SPEC.md      # Typed Client API 与宿主桥契约
-    ├── PROTOCOL.md      # 数据面线路协议
-    ├── PERMISSIONS.md   # 授权、风险分级与审批
-    ├── MULTI_AGENT.md   # 多任务、跨 Bot 与多 Agent 编排
-    ├── TESTING.md       # 测试策略与验收门禁
-    ├── MATRIX.md        # 跨端验收矩阵
-    ├── ACCEPTANCE-RUNBOOK.md # 剩余人工验收执行手册
-    ├── DEPLOYMENT.md    # 构建、部署与运维
-    ├── COST-MODEL.md    # 单用户成本口径
-    ├── PUBLIC-COPY.md   # 对外文案口径与禁语
-    └── adr/             # 架构决策记录
+    ├── README.md 文档中心
+    ├── PRD.md 需求
+    ├── ARCHITECTURE.md 本文
+    ├── API_SPEC.md / DATA_MODEL.md / PERMISSIONS.md 等专题文档
+    └── adr/ 决策历史
 ```
-
-### 1.1 `apps/cli` 内部结构
-
-```
-apps/cli/
-├── src/
-│   ├── main.rs         # CLI 入口
-│   ├── lib.rs          # 库入口（模块公开面、`VERSION` / `CONTRACT_VERSION`）
-│   ├── cli/            # clap 定义与薄分发（`cli/mod.rs` + `cli/commands/` 按命令族拆分）
-│   ├── config.rs       # 配置读写（含模型选择持久化）
-│   ├── error.rs        # 统一错误类型
-│   ├── logging.rs      # tracing 脱敏 writer
-│   ├── util.rs         # 跨模块共用的小工具（now_ms 等，单一真源）
-│   ├── runtime/        # 任务状态机、Task Scheduler（scheduler.rs：DAG 准入与失败传播）
-│   ├── loop/           # octet-* 的唯一隔离层（模块名 `engine`）
-│   ├── policy/         # Policy Engine（R0–R3）、Grant 求值
-│   ├── approval/       # Approval Service、参数哈希、幂等键
-│   ├── model/          # Model Gateway（经 `loop/` 解析 provider 与模型）+ import.rs（模型配置一键导入）
-│   ├── tools/          # Tool Registry、Executor 受控包装、内建工具（`builtin.rs`）与连接器（mail / reminders / calendar）
-│   ├── mcp/            # MCP 客户端（stdio / Streamable HTTP），外挂工具仍走 tools 的策略 / 幂等 / 审计
-│   ├── skills.rs       # 全局技能指令包（`<data_dir>/skills.json`），启用后拼进系统提示词
-│   ├── session/        # octet 会话 + Pally transcript 侧车：JSONL、崩溃恢复
-│   ├── account/        # 账户登录（Better Auth 直连 OAuth + 本机回环一次性令牌、会话缓存、登出；ADR-0017）
-│   ├── device/         # 设备注册与短期连接票据（最小控制面，本地承载）
-│   ├── store/          # SQLite：Task / Event / Approval / Federation 表 + schema 迁移
-│   ├── secret/         # OS Keychain 封装、轮换
-│   ├── api/            # Runtime API（axum，`server.rs` 路由）+ Typed 契约导出
-│   ├── plugin/         # 插件挂点已下线（ADR-0014）；代码待清理
-│   ├── federation/     # 跨 Bot：身份、信封、验签、防重放
-│   ├── proactive.rs    # 主动服务流水线（Source → Normalize → … → Suggest）
-│   ├── project.rs      # 项目（个人工作区）：归属解析 + 共享上下文渲染（ADR-0034）
-│   ├── craft/          # Craft：模型现写的网页小应用（ADR-0037）；代码仍是 TSX 编译链路，待改造
-│   ├── relay_agent.rs  # Relay 出站端：`pally serve` 经 Relay 暴露本机 IPC
-│   ├── reconnect.rs    # 断线退避重连（纯状态机，时钟与随机可注入）
-│   ├── ipc_client.rs   # 终端 → 运行中的 `pally serve` 的本机 IPC 客户端
-│   ├── e2e.rs          # 帧体端到端加密（Relay 只见密文）
-│   └── nat.rs          # NAT 映射行为探测（STUN）
-├── Cargo.toml          # 直接依赖 octet-agent / octet-ai（git tag 锁定）；不再有 rpi-* 依赖
-└── Cargo.lock          # 提交入库（octet 与全部依赖锁定）
-```
-
-- **`loop/` 是隔离层**：`octet-*` 的 API 只允许在这里出现，其他模块不得直接 `use octet_*`。
-  这是 ADR-0046（唯一运行时、可整体替换）的实现手段。目录名 `loop` 是 Rust 关键字，
-  故模块名取 `engine`。
-- **`session/` 与 `store/` 不同**：session 是对话与执行的连续记录（崩溃恢复单位），
-  Task/Event/Audit 是业务状态与审计（授权判定依据）。两者不可合并。
-- **CLI 可以完全独立运行**：无 UI、无网络、无 Relay 也能跑任务（终端直用）。
-- UI 主机只是**同一个 CLI 的另一个前端**，不另写一套业务逻辑。
-- Typed Client API 的**唯一真源在 `src/api/`**，`shared/ui` 里的类型由它导出，不得手写。
-
-### 1.2 分层铁律
-
-1. **业务逻辑只允许写在 `apps/cli`**。UI 层出现「判断该不该执行」「算风险等级」「改任务状态」即为越界。
-2. **`apps/server` 不做业务决策**。它只做身份、设备、票据、加密帧转发与限额。
-3. **`shared/ui` 不含平台 API**。通知/推送/后台/生物识别一律走宿主 Adapter。
-4. **React 技术栈不进生产**。交付 UI 只有 NSH 元素（`View`/`Text`/`List`/`NavStack`）。
-5. **商业能力不进插件层**（ADR-0014、ADR-0016）：计费 / 配额 / 订阅 / Managed 由服务端与 CLI 的权益闸门承担，直接写在主仓；**产品级插件挂点已下线**，不再保留「插件只能拒不能放」那套机制。能力扩展只有两条路：运行时扩展（ADR-0046）与 MCP（ADR-0012）。
 
 ---
 
 ## 2. 客户端层（Native Shell）
 
-> NSH = [nsh.dev](https://nsh.dev/) 的 **Native Shell**：TSX 模块 + Rust runtime，用各平台原生控件绘制。
+> NSGo = [nsgo.dev](https://nsgo.dev/) 的 **Native Shell**：TSX 模块 + Go runtime，用各平台原生控件绘制。
 > 分层职责见 `PRD.md` §3.1；本文不重复它的文档，只记「我们怎么用它」。
 
 ### 2.1 宿主嵌入方式
 
 | 平台 | 嵌入入口 | 本仓库现状 |
 | --- | --- | --- |
-| iOS | `NshAppView`（`NativeShell.xcframework`） | `apps/mobile` 已接入（iOS 15+） |
-| 桌面 macOS | `AppView`（AppKit） | `apps/desktop` 已接入（macOS 14+） |
+| iOS | `NshAppView`（`NativeShell.xcframework`） | `apps/host` 已接入（iOS 15+） |
+| 桌面 macOS | `AppView`（AppKit） | `apps/host` 已接入（macOS 14+） |
 | Android | `NshView`（`nsh.aar`，API 28+） | 壳未建 |
 | 桌面 Windows / Linux | `AppView`（Win32 / GTK4） | 壳未建 |
 | Web | `createPlayer` | 未接入 |
@@ -214,26 +115,26 @@ apps/cli/
   - URL 模式（`{ url }`，本地 dev server）：`http` + 字面回环地址 `127.0.0.1` / `[::1]` + 显式端口、
     无 userinfo；载入只放行与目标 origin 完全一致的导航。
   `webview` **不进入**模块的能力授予面（`shared/host-capabilities.json` 不含它，`grant_tests` 仍断言缺席）。
-  预览页与 CLI 进程、NSH 沙箱完全隔离：不携带 `x-pally-token`、不读 `ipc.json`、不持有任何 CLI 凭据。
+  预览页与 CLI 进程、NSGo 沙箱完全隔离：不携带 `x-pally-token`、不读 `ipc.json`、不持有任何 CLI 凭据。
 
 ### 2.1.1 宿主 grant 清单（当前授予项）
 
 模块被授予的能力的**单一真源**是 `shared/host-capabilities.json`（macOS 由
-`apps/desktop/src/main.rs` 以 `parse_capabilities(GRANTED)` 作为 `Policy.granted` 装入；
-iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内容：
+`apps/host/src/main.rs` 以 `parse_capabilities(GRANTED)` 作为 `Policy.granted` 装入；
+iOS 由 `apps/host/scripts/sync.sh` 拷同一份进应用资源）。当前内容：
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | `clipboard` | `true` | 允许剪贴板读写 |
 | `network.hosts` | `["images.unsplash.com", "tile.openstreetmap.org"]` | 显式主机白名单（地图底图瓦片，ADR-0022）；**不含** loopback |
 
-**明确未授予的高危项**（缺省即拒绝，`apps/desktop/src/main.rs` 的 `grant_tests` 逐项断言）：
+**明确未授予的高危项**（缺省即拒绝，`apps/host/src/main.rs` 的 `grant_tests` 逐项断言）：
 `webview`、`statusBar`、`openUrl`、`keychain`、`fs`、`process`；网络白名单不得含
 `127.0.0.1` / `localhost` / `::1`。
 
 后果（源码级）：`nsh-core` 的 `Access::each` 取「声明 ∩ 授予」，未授予的 scheme 会被
 `deny` → `access_denied`。`shared/ui` 已移除 `openUrl` 声明，外链改走宿主
-`openExternal` 命令：`apps/desktop/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`，
+`openExternal` 命令：`apps/host/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`，
 不把 `openUrl` 能力授予模块（ADR-0007）。
 
 `webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
@@ -248,7 +149,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 
 ### 2.2 能力与边界
 
-| 类型 | NSH 提供 | 宿主自己实现 |
+| 类型 | NSGo 提供 | 宿主自己实现 |
 | --- | --- | --- |
 | 网络 | `fetch`、`AbortController`、流式响应（需声明 network 能力） | 与 `pally` CLI 的 IPC/鉴权 |
 | 存储 | `Storage`（`nsh` 导出；按 key 存字符串，跨启动，上限 5 MB） | 与 `pally` CLI 的状态同步与冲突处理 |
@@ -259,7 +160,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 | 安全存储 | **不提供** | Keychain / Keystore 由宿主 + `pally` CLI 自持 |
 | 生物识别 | **不提供** | 宿主原生实现 |
 
-> 这张表是**关键分工线**：NSH 只负责「画」与沙箱内的受限能力，
+> 这张表是**关键分工线**：NSGo 只负责「画」与沙箱内的受限能力，
 > 通知/推送/后台/安全存储/生物识别必须由宿主壳做，否则 R3 审批会失去可信路径。
 
 ### 2.3 动态模块（签名下发）
@@ -267,7 +168,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 - 格式：`.nshpkg`，Ed25519 签名，release key 由 offline root 签证。
 - 校验：设备端验签 + 吊销检查 + 回滚保护（版本单调）。
 - 沙箱：`NshLimits`（内存 / 调用时长 / 节点数）按屏类型分级配置。
-- 上线前：CI 门禁用 `nsh check`（类型）与 `nsh test`（无头交互），未过不签名；`--trace` 采集原生操作序列做回归。
+- 上线前：CI 门禁做类型检查与构建；未过不签名。
 
 **硬约束**：`approval.*` / `grant.*` / `device.*` 这三个高危接口**不可授予**任何可下发模块。
 
@@ -287,14 +188,14 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 安全基线是**能力边界，不是沙箱**：页面可见与可发出的内容就是它的全部边界，产品文案不得称其为沙箱。
 移动端要先把产物落到应用沙盒再交给 WebView；缺这条文件通道时不提供 Craft 入口。
 
-> **代码现状**：`apps/cli/src/craft/` 与 `apps/desktop/src/craft.rs` 仍是改造前的 TSX 链路
+> **代码现状**：`apps/backend/src/craft/` 与 `apps/host/src/craft.rs` 仍是改造前的 TSX 链路
 > （`nsh-bundler` → `build/bundle.js`，宿主 `AppView::load` 原地加载）。按 ADR-0037 改成网页产物
 > 尚未开工；`nsh-bundler` 依赖与相关脚本随那次改造清理。
 
 ### 2.4 Typed Client API
 
-- 单一契约来源，类型由 Rust 侧生成（对应 `shared/ui/` 的 TS 声明）。
-- 契约版本 `CONTRACT_VERSION = 4`（`apps/cli/src/api/mod.rs`）**只增不改**：加法变更在同版本内追加端点；
+- 单一契约来源，类型由 Go 侧生成（对应 `shared/ui/` 的 TS 声明）。
+- 契约版本 `CONTRACT_VERSION = 4`（`apps/backend/src/api/mod.rs`）**只增不改**：加法变更在同版本内追加端点；
   **不兼容变更必须升主版本**。任何变更都要同步两端类型、更新契约快照，并在 `API_SPEC.md` 留痕。
 
 ### 2.4.1 宿主桥（PallyBridge，v1）
@@ -311,7 +212,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 二次认证」意图，风险与放行仍由 CLI 独断。
 
 > **实现口径**：`PallyBridge` 是数据桥（0×0 隐形视图，只转发 CLI 快照与意图），
-> 字段与命令形状按 `API_SPEC.md` §9 的契约。桌面壳只注册它（`apps/desktop/src/bridge.rs`）；
+> 字段与命令形状按 `API_SPEC.md` §9 的契约。桌面壳只注册它（`apps/host/src/bridge.rs`）；
 > iOS 壳另注册 Layer 3 玻璃组件（`PallyComponents` 与 prominent 玻璃按钮，`PallyGlassComponents.swift`）。
 > 其余界面 100% 是 TSX + `shared/components` 的 Kit；未注册的原生元素由 TSX 自绘（`hasNative(...)` 探测为 false）。
 
@@ -324,9 +225,9 @@ notifications  · background     · push        · files
 biometrics     · keychain       · deepLink    · updater
 ```
 
-- 这些能力**不经 NSH 沙箱**，由宿主原生代码直接提供。
+- 这些能力**不经 NSGo 沙箱**，由宿主原生代码直接提供。
 - 密钥等高风险界面用宿主原生组件渲染，不走 TSX 模块：
-  macOS `apps/desktop/src/panels.rs`（NSAlert 流）、iOS `SecretsViewController`。
+  macOS `apps/host/src/panels.rs`（NSAlert 流）、iOS `SecretsViewController`。
   审批的确认交互按 ADR-0035 走应用内 Kit 弹窗（模块提交意图，CLI 做风险与哈希复核）；
   桌面菜单「审批…」与 iOS 首页「审批」入口仍是原生面板（R3 原生二次认证）。
 - 平台能力缺失时必须**显式降级**，不允许静默失败。
@@ -335,7 +236,7 @@ biometrics     · keychain       · deepLink    · updater
 
 ---
 
-## 3. `pally` CLI（Rust Agent Runtime，`apps/cli`）
+## 3. `pally` CLI（Go Agent Runtime，`apps/backend`）
 
 > 这是**仓库的主体**。其他目录都是它的前端或中转。
 > 它必须能在无 UI、无网络、无 Relay 的情况下独立跑完一个任务。
@@ -439,7 +340,7 @@ biometrics     · keychain       · deepLink    · updater
   `device.heartbeat` 只要求普通鉴权。TSX 模块的可达性由宿主
   `grantCapabilities` 保证（无 loopback 网络），这道头是纵深防御。
 - 权限中心是 UI 分节（宿主设置桥的 `permissions.*` 操作别名，不是独立 HTTP API），只从 CLI 的设备列表、最小 Federation 规则视图与现存连接器快照读取状态；撤销仍调用原生专用 API。诊断由 CLI 查询持久化 / 运行态事实并把底层异常映射成固定状态文案，宿主只转发请求、UI 只展示结果与用户主动选择的恢复动作；复制报告不得包含凭据或消息内容。未持久化的策略 `Grant` 不得在 UI 伪装成可撤销授权。
-- 任何契约变更：升版本或加法追加 → 同步两端类型 → 更新契约快照（`apps/cli/tests/fixtures/contract-v1.ts`，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，评审只允许新增行）与 `API_SPEC.md`。
+- 任何契约变更：升版本或加法追加 → 同步两端类型 → 更新契约快照（由 `apps/backend/internal/` 的类型与契约测试锁定）与 `API_SPEC.md`。
 
 ---
 
@@ -455,7 +356,7 @@ biometrics     · keychain       · deepLink    · updater
 | 连接票据 | 短期票据，用于建立数据面连接 | 长期凭证 |
 
 > **两条路径并存**：`apps/server` 的控制面（D1：`devices` / `kv` 表，设备注册 + `POST /v1/auth/ticket`
-> 票据签发）已实现并部署到 Cloudflare（Worker `pally-server` + D1 `pally-control`，见 `DEPLOYMENT.md` §5）；`apps/cli` 的 `device/` 模块承载**本地**最小控制面（`pally device …` +
+> 票据签发）已实现并部署到 Cloudflare（Worker `pally-server` + D1 `pally-control`，见 `DEPLOYMENT.md` §5）；`apps/backend` 的 `device/` 模块承载**本地**最小控制面（`pally device …` +
 > `POST /v1/auth/ticket`），与 server 契约同形。本地路径不经过 server：
 > Relay / server 完全不可用时 CLI 本地闭环不降级。
 
@@ -482,7 +383,7 @@ biometrics     · keychain       · deepLink    · updater
 ```mermaid
 flowchart TB
     U(["User"])
-    subgraph CLI["apps/cli —— Rust Agent Runtime"]
+    subgraph CLI["apps/backend —— Go Agent Runtime"]
         API["Runtime API"]
         LOOP["Agent Loop"]
         MG["Model Gateway"]
@@ -524,7 +425,7 @@ flowchart TB
 | Tool 调用 | 模型产出参数 | Schema 校验 + Policy 判定 + 幂等键 |
 | Connector | 外部数据 | 最小权限、路径/Schema 校验、防穿越注入 |
 | Federation | 对方 Bot 消息 | 全量不可信输入、白名单、大小限制、防重放 |
-| 动态 UI | 下发 TSX 模块 | NSH Ed25519 验签 + 吊销 + 回滚保护 + QuickJS 沙箱 + `grantCapabilities` 最小集 |
+| 动态 UI | 下发 TSX 模块 | NSGo Ed25519 验签 + 吊销 + 回滚保护 + QuickJS 沙箱 + `grantCapabilities` 最小集 |
 | 产物预览 | `work_dir` 内的 HTML 文件 / agent 起的回环 dev server URL | 宿主原生 WKWebView。文件模式：绝对路径 canonicalize 后必须在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式（ADR-0018）：只收 `http` + 字面回环地址 + 显式端口，导航限于目标 origin。预览页无 token / 无 CLI 凭据（ADR-0018 / ADR-0018） |
 | 日志 | 全链路 | 不落密钥与正文 |
 
@@ -537,4 +438,4 @@ flowchart TB
 | ARCH-Q2 | `octet` 版本升级策略（`octet-agent` / `octet-ai` 同 tag `v0.10.4`，未发布 crates.io、只能 git 锁；升级只动 `loop/`） | Agent Loop / 会话层 | ADR-0046 复核 |
 | ARCH-Q4 | 会话正文是否允许上云（默认不允许） | 隐私/体验 | 待产品决策 |
 
-结构问题的归属（决定写进对应 ADR，本文只留索引）：ARCH-Q1 → ADR-0007（首方模块 `nsh build` 内嵌，第三方签名包）；ARCH-Q3 → ADR-0010（Relay 迁 Rust 的 C1–C4 判据）；ARCH-Q5 → ADR-0009（DAG 准入归 Scheduler，Loop 只在准入后被调用）。
+结构问题的归属（决定写进对应 ADR，本文只留索引）：ARCH-Q1 → ADR-0007（首方模块 `nsh build` 内嵌，第三方签名包）；ARCH-Q3 → ADR-0010（Relay 迁 Go 的 C1–C4 判据）；ARCH-Q5 → ADR-0009（DAG 准入归 Scheduler，Loop 只在准入后被调用）。
