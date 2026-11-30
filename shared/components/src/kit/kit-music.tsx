@@ -4,7 +4,7 @@
 // 只读 `music_now_playing` 工具结果或用户原话，组件只渲染快照——不做后台轮询、
 // 不控制播放（与工具的契约一致，见 `apps/cli/src/tools/music.rs`）。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import {

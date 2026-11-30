@@ -4,7 +4,7 @@
 // iOS `UIGlassEffect`）；否则用 `backdrop-filter` 的 TSX 近似。
 // 它是**铺在内容后面的一层**（absolute fill），本身不承载 children。
 
-import { View } from "nsh"
+import { View } from "nsgo"
 import { glassStyle, type GlassVariant } from "./glass"
 import { NativeGlassSurface, hasNative } from "./native"
 import { radii } from "./tokens"
@@ -12,10 +12,10 @@ import { radii } from "./tokens"
 export interface GlassSurfaceProps {
   radius?: number
   variant?: GlassVariant
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
 }
 
-const fill: import("nsh").ViewStyle = {
+const fill: import("nsgo").ViewStyle = {
   position: "absolute",
   left: 0,
   top: 0,

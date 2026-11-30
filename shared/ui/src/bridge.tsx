@@ -11,7 +11,7 @@
 // 仍由 CLI 独断。未注册组件的宿主（含无宿主的预览环境）里，桥是空视图、
 // 命令是 no-op，不影响渲染。
 
-import { announce, computed, nativeComponent, signal, untracked } from "nsh"
+import { announce, computed, nativeComponent, signal, untracked } from "nsgo"
 import type { Bot } from "./data"
 import type { ImProviderId, ImStatus } from "./im-providers"
 

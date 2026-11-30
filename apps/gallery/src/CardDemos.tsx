@@ -1,6 +1,6 @@
 // 卡片组件活示例表：供 demos.tsx 合并进 DEMOS。
 
-import { type JSX } from "nsh";
+import { type JSX } from "nsgo";
 import { A2UIBookingDemo, A2UIV08Demo, A2UIWeatherDemo } from "./a2ui-studio";
 import { GridCardDemo } from "./GridCardDemo";
 import { WIDGET_SHOWCASE_DEMOS } from "./WidgetShowcaseDemos";

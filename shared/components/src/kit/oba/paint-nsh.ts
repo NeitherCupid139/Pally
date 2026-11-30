@@ -6,7 +6,7 @@
 // surface-projected eyes, thinking/blocked marks, and gradient ribbons) onto
 // NSH's native `<Canvas>` (`CanvasRenderingContext2D` + `Path2D`).
 
-import { Path2D, type CanvasRenderingContext2D } from "nsh";
+import { Path2D, type CanvasRenderingContext2D } from "nsgo";
 import type { AvatarFrame, EyeMark, FramePath, Matrix } from "./render";
 
 export interface Bounds {

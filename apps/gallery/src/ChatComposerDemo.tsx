@@ -1,11 +1,11 @@
 // 画廊里的聊天输入框（Composer）活示例：复用主会话页真实 Composer 组件，
 // 展示单行/多行胶囊、+ 能力菜单、@ 提及、Tab 幽灵补全、编辑/引用提示条、停止态与语音体验。
 
-import { Text, View, signal } from "nsh";
-import { DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
-import { space, text } from "../../../shared/components/src/kit/tokens";
-import { Composer } from "../../../shared/ui/src/components/Chat";
-import { DEFAULT_LOOK, type Bot } from "../../../shared/ui/src/data";
+import { Text, View, signal } from "nsgo";
+import { DemoBlock, StyledButton, T } from "../shared/components/src/kit/kit";
+import { space, text } from "../shared/components/src/kit/tokens";
+import { Composer } from "../shared/ui/src/components/Chat";
+import { DEFAULT_LOOK, type Bot } from "../shared/ui/src/data";
 
 const DEMO_BOT: Bot = {
 	...DEFAULT_LOOK,

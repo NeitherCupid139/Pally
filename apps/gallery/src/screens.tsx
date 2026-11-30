@@ -7,27 +7,47 @@
 // `useIsDesktop()`，让引导页与设置页（移动端 `SettingsPage` / 桌面端 `SettingsDialog`）
 // 按对应端形态实时重排。
 
-import { Clipboard, signal, Text, View } from "nsh"
-import { Button } from "nsh/base"
-import { color, radius, space, text } from "../../../shared/components/src/kit/tokens"
-import { Icons } from "../../../shared/components/src/Icons"
-import { StyledButton } from "../../../shared/components/src/kit/kit"
-import { Badge } from "../../../shared/components/src/kit/kit-display"
-import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls"
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation"
-import { setAppIcons, setBrandSvgs, setFaceImages, setUiIcons } from "../../../shared/ui/src/asset-registry"
-import { setDesktopOverride } from "../../../shared/ui/src/lib"
+import { Clipboard, signal, Text, View } from "nsgo"
+import { Button } from "nsgo/base"
+import { color, radius, space, text } from "../shared/components/src/kit/tokens"
+import { Icons } from "../shared/components/src/Icons"
+import { StyledButton } from "../shared/components/src/kit/kit"
+import { Badge } from "../shared/components/src/kit/kit-display"
+import { ScrollShadow } from "../shared/components/src/kit/kit-controls"
+import { Tabs } from "../shared/components/src/kit/kit-navigation"
+import { setAppIcons, setBrandSvgs, setFaceImages, setUiIcons } from "../shared/ui/src/asset-registry"
+import { setDesktopOverride } from "../shared/ui/src/lib"
 import { APP_ICONS, BRAND_SVGS, FACE_IMAGES, UI_ICONS } from "./ui-assets.gen"
-import Onboarding from "../../../shared/ui/src/components/Onboarding"
-import { SettingsDialog, SettingsPage } from "../../../shared/ui/src/components/Settings"
+import Onboarding from "../shared/ui/src/components/Onboarding"
+import { SettingsDialog, SettingsPage } from "../shared/ui/src/components/Settings"
+import Chat from "../shared/ui/src/components/Chat"
+import TasksPage from "../shared/ui/src/components/Tasks"
+import NewBotDialog from "../shared/ui/src/components/NewBotDialog"
+import SidePanel from "../shared/ui/src/components/SidePanel"
+import { Modal } from "../shared/components/src/kit/kit-overlays"
 import {
-	DEFAULT_LOOK,
 	DEFAULT_PREFS,
 	INITIAL_CONNECTIONS,
 	type AppId,
-	type Bot,
 	type Prefs,
-} from "../../../shared/ui/src/data"
+} from "../shared/ui/src/data"
+import {
+	actions,
+	activeBot,
+	activeBotId,
+	bots,
+	connections,
+	draft,
+	enterToSend,
+	editing,
+	quote,
+	send,
+	sideOpen,
+	tasks,
+	typing,
+	createBot,
+	setConnection,
+} from "./page-state"
 import { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./canvas-constants"
 
 // 资源注册：原生 ImageAsset 静态导入，先于任何页面渲染执行。
@@ -50,30 +70,23 @@ export interface PageEntry {
 	ready: boolean;
 }
 
-/** 左栏页面清单：shared/ui 主应用里真实存在的页面。ready = 能在画廊独立
- *  挂载；待接的页面要主应用会话管线的 App 层状态（不是资源问题）。 */
+/** 左栏页面清单：shared/ui 主应用里真实存在的页面。六页都已在画廊侧
+ *  自备 App 层状态并挂真组件；ready 保留给以后新增页面时如实标记。 */
 export const PAGES: PageEntry[] = [
-	{ id: "chat", label: "会话（主界面）", ready: false },
+	{ id: "chat", label: "会话（主界面）", ready: true },
 	{ id: "onboarding", label: "引导", ready: true },
-	{ id: "tasks", label: "任务", ready: false },
+	{ id: "tasks", label: "任务", ready: true },
 	{ id: "settings", label: "设置", ready: true },
-	{ id: "new-bot", label: "新建助理", ready: false },
-	{ id: "panel", label: "工作面板", ready: false },
+	{ id: "new-bot", label: "新建助理", ready: true },
+	{ id: "panel", label: "工作面板", ready: true },
 ];
 
 const PAGE_GROUPS: { title: string; items: PageEntry[] }[] = [
-	{ title: "已接入", items: PAGES.filter((p) => p.ready) },
-	{ title: "待接入", items: PAGES.filter((p) => !p.ready) },
+	{ title: "页面", items: PAGES },
 ];
 
-/** 待接页面的如实原因（一页一句；资源问题已由接缝解决，剩下的都是
- *  「页面依赖主应用 App 层状态」或「页面本身是手机档」）。 */
-const UNWIRED_NOTES: Record<string, string> = {
-	chat: "这个页面要主应用会话管线的 App 层状态（助理列表 / 消息 / 桥接）；接它需要把那部分状态一起抽件。",
-	tasks: "任务页只在手机档渲染（`TasksPage` 带 `!isDesktop()` 守卫，桌面端任务在工作面板）；画廊窗口是桌面档，挂上也不显示。",
-	"new-bot": "新建助理是对话流的第一站，同样要会话管线的 App 层状态。",
-	panel: "工作面板与任务详情同样挂在会话管线的状态上。",
-};
+/** 四个页面依赖的 App 层状态由 `src/page-state.ts` 在画廊侧自备，因此
+ *  六页全部挂的是 shared/ui 的真组件（开发壳，不连 CLI）。 */
 
 const selected = signal("chat");
 const viewport = signal<PageViewport>("desktop");
@@ -111,11 +124,6 @@ export function hasPage(id: string): boolean {
 // ---------------------------------------------------------------------------
 
 const prefs = signal<Prefs>({ ...DEFAULT_PREFS });
-const connections = signal({ ...INITIAL_CONNECTIONS });
-const bots = signal<Bot[]>([
-	{ ...DEFAULT_LOOK, id: "gallery-pally", name: "Pally", desc: "本机助理（画廊示例状态）", time: "09:41", messages: [] },
-	{ ...DEFAULT_LOOK, face: "einstein" as const, id: "gallery-scholar", name: "学者", desc: "查证与总结", time: "08:15", messages: [] },
-]);
 
 const setPref = (key: keyof Prefs, value: Prefs[keyof Prefs]) =>
 	prefs.update((p) => ({ ...p, [key]: value }));
@@ -235,8 +243,8 @@ function PagesList(props: { selected: () => string; onSelect: (id: string) => vo
 	);
 }
 
-/** 中间：所选页面的活预览。ready = 真组件（与主应用同一份代码）；待接 =
- *  一行如实说明（要 App 层会话管线状态，不是资源问题）。 */
+/** 中间：所选页面的活预览。六页都挂 shared/ui 的真组件；四个原本待接的
+ *  页面所需的 App 层状态由 `src/page-state.ts` 在画廊侧自备。 */
 function PagePreview(props: {
 	selected: () => string;
 	viewport: () => PageViewport;
@@ -248,8 +256,7 @@ function PagePreview(props: {
 		prefs: () => prefs(),
 		setPref,
 		connections: () => connections(),
-		setConnection: (app: AppId, on: boolean) =>
-			connections.update((c) => ({ ...c, [app]: on })),
+		setConnection,
 		bots: () => bots(),
 		onTogglePin: (botId: string) =>
 			bots.update((list) => list.map((b) => (b.id === botId ? { ...b, pinned: !b.pinned } : b))),
@@ -264,7 +271,82 @@ function PagePreview(props: {
 	};
 
 	const renderBody = (mode: PageViewport) => {
+		const isDesktop = mode === "desktop";
 		switch (id()) {
+			case "chat":
+				return (
+					<Chat
+						bot={activeBot}
+						bots={bots}
+						typing={() => !!typing()[activeBot().id]}
+						desktop={isDesktop}
+						enterToSend={enterToSend}
+						visible={() => true}
+						actions={actions}
+						onSend={send}
+						onBack={isDesktop ? undefined : () => props.onSelect("tasks")}
+						onSidePanel={() => sideOpen.set(true)}
+						sideOpen={sideOpen}
+						tasks={tasks}
+						connections={connections}
+						onConnect={(app) => setConnection(app, true)}
+						onSelectBot={(botId) => activeBotId.set(botId)}
+						draft={draft}
+						editing={editing}
+						onCancelEdit={() => editing.set(false)}
+						quote={quote}
+						onCancelQuote={() => quote.set(null)}
+						onDeleteMessages={(ids) => {
+							for (const msgId of ids) actions.remove?.(msgId);
+						}}
+						onUpdateBot={(patch) =>
+							bots.update((list) =>
+								list.map((b) => (b.id === activeBot().id ? { ...b, ...patch } : b)),
+							)
+						}
+					/>
+				);
+			case "tasks":
+				return (
+					<TasksPage
+						bots={bots}
+						typing={typing}
+						tasks={tasks}
+						onOpen={(botId) => {
+							activeBotId.set(botId);
+							props.onSelect("chat");
+						}}
+						onBack={() => props.onSelect("chat")}
+					/>
+				);
+			case "new-bot":
+				return (
+					<View style={{ flex: 1, minHeight: 0, backgroundColor: "#fff" }}>
+						<NewBotDialog
+							onClose={() => props.onSelect("chat")}
+							onCreate={(next) => {
+								createBot(next);
+								props.onSelect("chat");
+							}}
+						/>
+					</View>
+				);
+			case "panel":
+				return (
+					<SidePanel
+						visible={() => true}
+						onClose={() => props.onSelect("chat")}
+						desktop={isDesktop}
+						bot={activeBot}
+						connections={connections}
+						setConnection={setConnection}
+						navigation={() => null}
+						onContinueTask={() => {}}
+						onResumeTask={() => {}}
+						resumeResult={() => null}
+						taskBadge={() => tasks().filter((t) => t.kind === "needs").length}
+					/>
+				);
 			case "onboarding":
 				return (
 					<ScrollShadow
@@ -326,19 +408,6 @@ function PagePreview(props: {
 						</View>
 					</View>
 				</If>
-			</If>
-			<If when={page() !== undefined && !page()!.ready}>
-				<View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.x6 }}>
-					<View style={{ maxWidth: 460, gap: space.x2 }}>
-						<Text style={{ fontSize: 13, fontWeight: "600", color: color.foreground }}>
-							{`${page()!.label} · 待接入`}
-						</Text>
-						<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: color.mutedForeground }}>
-							{UNWIRED_NOTES[id()] ?? "这个页面还不能在画廊独立挂载。"}
-							资源已不是问题——引导 / 设置已挂真组件。
-						</Text>
-					</View>
-				</View>
 			</If>
 		</View>
 	);

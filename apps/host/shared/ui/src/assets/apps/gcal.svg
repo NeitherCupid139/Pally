@@ -1,0 +1,32 @@
+<svg viewBox="0 0 100 100" width="100" height="100" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="gcal-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F6F7F9" />
+    </linearGradient>
+    <clipPath id="gcal-clip">
+      <rect x="20" y="20" width="60" height="60" rx="9" />
+    </clipPath>
+  </defs>
+
+  <!-- Background squircle -->
+  <rect width="100" height="100" rx="22.5" fill="url(#gcal-bg)" />
+  <rect width="100" height="100" rx="22.5" fill="none" stroke="rgba(0,0,0,0.08)" stroke-width="1" />
+
+  <!-- Google Calendar sheet -->
+  <g clip-path="url(#gcal-clip)">
+    <rect x="20" y="20" width="60" height="60" fill="#FFFFFF" />
+    <!-- Top bar -->
+    <rect x="20" y="20" width="60" height="13" fill="#4285F4" />
+    <!-- Date blocks (Google colors) -->
+    <rect x="20" y="33" width="30" height="29" fill="#4285F4" />
+    <rect x="50" y="33" width="30" height="29" fill="#34A853" />
+    <rect x="20" y="62" width="30" height="18" fill="#FBBC04" />
+    <rect x="50" y="62" width="30" height="18" fill="#EA4335" />
+    <!-- "31" drawn as paths (native SVG has no <text>) -->
+    <g fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M37 44h6a4.5 4.5 0 0 1 0 9h-3.5a4.5 4.5 0 0 1 3.5 9h-6" />
+      <path d="M57 46l4-3v20" />
+    </g>
+  </g>
+</svg>

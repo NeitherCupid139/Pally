@@ -4,7 +4,7 @@
 // 走原生（macOS `NSBezelStyleGlass` / iOS `glassButtonConfiguration`）；
 // 否则用 TSX 玻璃近似（可放任意 JSX 图标）。
 
-import { Text, View, type JSX } from "nsh"
+import { Text, View, type JSX } from "nsgo"
 import { glassStyle, type GlassVariant } from "./glass"
 import { NativeGlassButton, hasNative } from "./native"
 import { colors, font, radii, space } from "./tokens"
@@ -22,7 +22,7 @@ export interface GlassButtonProps {
   size?: number
   disabled?: boolean
   onPress?: () => void
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
   /** TSX 兜底用的图标（原生路径只认 `symbol`）。 */
   children?: JSX.Element
 }

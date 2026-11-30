@@ -11,7 +11,7 @@
 // - 选中态用 `<If>` 双实例（style 派生值会冻结，C-28），不用条件表达式。
 // - 徽标的对勾用画廊 lucide 图标（`Icons`），不手绘路径。
 
-import { Text, View, effect, signal } from "nsh"
+import { Text, View, effect, signal } from "nsgo"
 import { SIDEBAR_BG_ORDER, SIDEBAR_BGS, sidebarBg, type SidebarBgId } from "../theme"
 import { Icons } from "../../../components/src/Icons"
 import { t } from "../i18n"
@@ -149,7 +149,7 @@ export default function SidebarBgPicker(props: {
   const focusedId = signal<SidebarBgId>(current())
 
   // 偏好被别处改写时同步焦点。
-  effect(() => focusedId.set(current()))
+  effect(() => { focusedId.set(current()) })
 
   const pick = (next: SidebarBgId) => {
     focusedId.set(next)

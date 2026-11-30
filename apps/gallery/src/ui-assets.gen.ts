@@ -1,7 +1,7 @@
 // 由 scripts/gen-ui-assets.mjs 生成——不要手改；shared/ui 资源变更后重跑。
 // 使用画廊目录内的原生 ImageAsset 静态导入，避免 base64 撑爆 dev server 的 16 MiB WebSocket 帧上限。
 
-import type { ImageAsset } from "nsh";
+import type { ImageAsset } from "nsgo";
 export { FACE_IMAGES } from "./AgentFacePortraits";
 
 import appleCalendarPng from "./assets/apps/apple-calendar.png";

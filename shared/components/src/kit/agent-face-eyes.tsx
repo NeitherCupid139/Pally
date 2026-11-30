@@ -11,7 +11,7 @@ import {
 	reduceMotion,
 	signal,
 	type CanvasRenderingContext2D,
-} from "nsh";
+} from "nsgo";
 import type { AvatarEyes } from "./oba/types";
 
 /** 助理的六个状态（与 AgentHead3D / Avatar 共用）。 */

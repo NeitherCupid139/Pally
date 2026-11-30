@@ -1,6 +1,6 @@
 // Layer 3 · GlassBar —— 悬浮玻璃条（顶部 / 底部 / 浮动动作条）。
 
-import { View, type JSX } from "nsh"
+import { View, type JSX } from "nsgo"
 import { type GlassVariant } from "./glass"
 import { GlassSurface } from "./GlassSurface"
 import { layout, radii, space } from "./tokens"
@@ -11,7 +11,7 @@ export interface GlassBarProps {
   padding?: number
   gap?: number
   variant?: GlassVariant
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
   children: JSX.Element | JSX.Element[]
 }
 

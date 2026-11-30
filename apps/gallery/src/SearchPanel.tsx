@@ -4,12 +4,12 @@
 //   页面 → 页面清单（点选切到那页）
 //   架构 → 子系统（点选右栏看详情）
 
-import { computed, effect, keymap, signal, Text, View, type Signal } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
-import { color, space, text } from "../../../shared/components/src/kit/tokens";
-import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
-import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../shared/components/src/kit/motion";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { computed, effect, keymap, signal, Text, View, type Signal } from "nsgo";
+import { Button, Dialog, Input } from "nsgo/base";
+import { color, space, text } from "../shared/components/src/kit/tokens";
+import { ScrollShadow } from "../shared/components/src/kit/kit-controls";
+import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../shared/components/src/kit/motion";
+import { Icons, type IconsName } from "../shared/components/src/Icons";
 import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
 import { PAGES } from "./screens";
 import { ARCH_GROUPS } from "./Architecture";

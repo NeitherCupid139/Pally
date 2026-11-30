@@ -1,7 +1,7 @@
 // Layer 3 · GlassPanel —— 玻璃容器（面板 / 卡片 / 浮层内容）。
 // 原生材质由 GlassSurface 负责，内容按普通 TSX 布局叠在上面。
 
-import { View, type JSX } from "nsh"
+import { View, type JSX } from "nsgo"
 import { type GlassVariant } from "./glass"
 import { GlassSurface } from "./GlassSurface"
 import { radii, space } from "./tokens"
@@ -11,7 +11,7 @@ export interface GlassPanelProps {
   variant?: GlassVariant
   padding?: number
   gap?: number
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
   children: JSX.Element | JSX.Element[]
 }
 

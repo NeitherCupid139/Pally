@@ -1,7 +1,7 @@
 // EditBotDialog —— 点击顶部灵动岛打开的助理编辑弹窗（肖像 / 名字 / 职责 / 权限 / 项目文件夹）。
 // 遮罩 / 居中 / ESC 由画廊 Modal 承载，与 NewBotDialog 保持同一套 Kit 控件与滚动视口口径。
 
-import { Scroll, Text, View, effect, signal, windowSize } from "nsh"
+import { Scroll, Text, View, effect, signal, windowSize } from "nsgo"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { StyledButton, T } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"

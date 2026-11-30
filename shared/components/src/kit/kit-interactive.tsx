@@ -9,8 +9,8 @@
 // - Celebration：Canvas 物理模拟彩屑迸发与飘落动效（画面中心迸发；粒子留在
 //   普通数组里按 dt 积分，重绘只由一份 `frame` 信号扳机——不进 JSX 树）。
 
-import { Canvas, Path2D, Scroll, Text, View, createAnimatedValue, effect, reduceMotion, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX, type TextStyle, type ViewStyle } from "nsh";
-import { Button } from "nsh/base";
+import { Canvas, Path2D, Scroll, Text, View, createAnimatedValue, effect, reduceMotion, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX, type TextStyle, type ViewStyle } from "nsgo";
+import { Button } from "nsgo/base";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
 import { Icons, type IconsName } from "../Icons";

@@ -14,8 +14,8 @@ import {
 	effect,
 	signal,
 	type CanvasRenderingContext2D,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { AnimatedNumber } from "./kit-animated-number";
@@ -407,7 +407,7 @@ function PrecisionTimerCard(props: MetricCardProps) {
 	const tickSlider = (
 		<View
 			focusable
-			onKeyDown={(e) => {
+			onKeyDown={(e: any) => {
 				if (running()) return;
 				if (e.key === "ArrowRight" || e.key === "ArrowUp") {
 					const next = Math.min(maxM, selectedMin() + 5);
@@ -555,7 +555,7 @@ function PrecisionTimerCard(props: MetricCardProps) {
 						<Text style={{ fontSize: 11.5, fontWeight: "600", color: T.muted }}>快速预设</Text>
 						<View
 							focusable
-							onKeyDown={(e) => {
+							onKeyDown={(e: any) => {
 								if (e.key === "ArrowRight" || e.key === "Right") movePreset(1);
 								else if (e.key === "ArrowLeft" || e.key === "Left") movePreset(-1);
 								else if (e.key === "Home" && presets.length > 0) selectPreset(presets[0]!);

@@ -8,7 +8,7 @@
 // （Mbps），文件是 byte 口径（MB），换算 ÷8 正是这类估算最容易错的地方——
 // 全部换算收在这里，模型不碰数字。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

@@ -5,7 +5,7 @@
 // 不进围栏**——由本组件在渲染时确定性推算。max 要么全部给、要么全部不给
 // （缺省 5 分制），混着写说明口径没对齐，解析层拒绝。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

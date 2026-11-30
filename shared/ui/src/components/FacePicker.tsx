@@ -17,7 +17,7 @@ import {
   reduceMotion,
   signal,
   type WheelEvent,
-} from "nsh"
+} from "nsgo"
 import { AgentHead3D } from "../../../components/src/kit/agent-head-3d"
 import { AGENT_CHARACTERS, type AgentCharacterId } from "../../../components/src/kit/agent-head-characters"
 import type { FaceId } from "../../../components/src/kit/agent-face-portraits"
@@ -301,7 +301,7 @@ export default function FacePicker(props: {
 
   return (
     <View
-      {...panResponder.panHandlers}
+      {...(panResponder.panHandlers as any)}
       onWheel={onWheel}
       onLayout={({ bounds }) => {
         if (bounds.size.width > 40) stageW.set(bounds.size.width)

@@ -22,8 +22,8 @@ import {
 	type CanvasRenderingContext2D,
 	type JSX,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 

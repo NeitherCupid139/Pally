@@ -35,8 +35,8 @@
 import {
   Text, View, createMotion, effect, reduceMotion, signal,
   type Easing, type MotionFrame, type MotionSpec, type ViewStyle,
-} from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
+} from "nsgo";
+import { color } from "../shared/components/src/kit/tokens";
 
 
 /* [Pally] `window.matchMedia` → NSH 的 `reduceMotion()`。 */

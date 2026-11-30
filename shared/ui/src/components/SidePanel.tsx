@@ -16,7 +16,7 @@ import {
   type ViewRef,
   createAnimatedValue,
   createMotion,
-} from "nsh"
+} from "nsgo"
 import { StyledButton, T } from "../../../components/src/kit/kit"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Modal } from "../../../components/src/kit/kit-overlays"
@@ -158,7 +158,7 @@ export default function SidePanel(props: {
     if (open === lastVisible) return
     lastVisible = open
     if (!isDesk()) return
-    root()?.animateLayout(SPRING_PANEL)
+    root()?.animateLayout!(SPRING_PANEL)
   })
 
   const MIN_PANEL_WIDTH = 450

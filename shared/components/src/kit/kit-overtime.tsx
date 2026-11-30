@@ -8,7 +8,7 @@
 // 法定节假日 3；基数 = 月薪 ÷ 21.75 ÷ 8 的时薪。直接给时薪时以它为基数。
 // 休息日按「不能安排补休」口径算 2 倍并在脚注明示。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -4,7 +4,7 @@
 // 数值是生成型内容（同翻译先例），但**条长由本组件在渲染时确定性归一**
 // （按最大值），模型不写百分比——同倒数日「剩余天数界面自己算」的先例。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -5,14 +5,14 @@
 // 右栏（INSPECTOR_WIDTH）同步给出「负责什么 / 不负责什么 / 关键文件」。
 // 口径与 docs/ARCHITECTURE.md 一致，卡片内容只放结论摘要（文档是真相源）。
 
-import { Scroll, Text, View, signal } from "nsh";
-import { Button } from "nsh/base";
-import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
-import { Icons } from "../../../shared/components/src/Icons";
-import { StyledButton } from "../../../shared/components/src/kit/kit";
-import { Badge } from "../../../shared/components/src/kit/kit-display";
-import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
-import { MermaidDiagram } from "../../../shared/components/src/kit/kit-diagram";
+import { Scroll, Text, View, signal } from "nsgo";
+import { Button } from "nsgo/base";
+import { color, radius, space, text } from "../shared/components/src/kit/tokens";
+import { Icons } from "../shared/components/src/Icons";
+import { StyledButton } from "../shared/components/src/kit/kit";
+import { Badge } from "../shared/components/src/kit/kit-display";
+import { ScrollShadow } from "../shared/components/src/kit/kit-controls";
+import { MermaidDiagram } from "../shared/components/src/kit/kit-diagram";
 import { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./canvas-constants";
 
 export interface ArchNode {

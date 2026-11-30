@@ -10,11 +10,11 @@ import {
 	ShaderEffect,
 	View,
 	reduceMotion,
-	shadersAvailable,
 	type AnimatedValue,
 	type JSX,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
+import { shadersAvailable } from "../../../../stubs/nsgo-compat";
 
 const PARTICLE_DISSOLVE_WGSL = /* wgsl */ `
 fn hash21(p: vec2f) -> f32 {

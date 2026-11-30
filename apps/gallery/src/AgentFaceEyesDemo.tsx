@@ -1,13 +1,13 @@
 // Live AgentFaceEyes demo in Gallery: clean 2×5 circular face expression showcase.
 
-import { Text, View } from "nsh";
+import { Text, View } from "nsgo";
 import {
 	AGENT_FACE_EXPRESSIONS,
 	AGENT_FACE_EXPRESSION_LABELS,
 	AgentFaceEyes,
 	type AgentFaceExpression,
-} from "../../../shared/components/src/kit/agent-face-eyes";
-import { color } from "../../../shared/components/src/kit/tokens";
+} from "../shared/components/src/kit/agent-face-eyes";
+import { color } from "../shared/components/src/kit/tokens";
 
 export function AgentFaceEyesDemo() {
 	const firstRow = AGENT_FACE_EXPRESSIONS.slice(0, 5);

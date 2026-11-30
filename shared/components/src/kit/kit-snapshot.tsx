@@ -43,8 +43,8 @@ import {
 	type AnimatedValue,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons, type IconsName } from "../Icons";
 import { T } from "./kit";
 

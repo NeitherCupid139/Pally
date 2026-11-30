@@ -28,7 +28,7 @@ import {
 	signal,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
-} from "nsh";
+} from "nsgo";
 import { hasNative } from "../native";
 import { Icons } from "../Icons";
 import { space, text } from "./tokens";

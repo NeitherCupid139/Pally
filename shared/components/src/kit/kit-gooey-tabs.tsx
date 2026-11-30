@@ -14,7 +14,7 @@ import {
 	signal,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
-} from "nsh";
+} from "nsgo";
 import { DemoBlock } from "./kit";
 
 export type GooeyDeviceIcon = "watch" | "mobile" | "tablet" | "desktop";

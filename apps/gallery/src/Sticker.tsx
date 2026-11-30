@@ -7,17 +7,17 @@
 // - 贴纸本体走 shared/components/src/kit/sticker.tsx 的 WGSL 模切白边 + 入场压平
 //   + 悬停抬升、轮廓阴影偏移与覆膜扫光。
 
-import { Text, View, signal } from "nsh";
-import { space } from "../../../shared/components/src/kit/tokens";
-import { StyledButton, T } from "../../../shared/components/src/kit/kit";
-import { ActionFan, type ActionFanAct } from "../../../shared/components/src/kit/kit-action-node";
-import { BubbleTail, voiceBubbleBg } from "../../../shared/components/src/kit/kit-voice";
-import type { Sticker } from "../../../shared/ui/src/data";
+import { Text, View, signal } from "nsgo";
+import { space } from "../shared/components/src/kit/tokens";
+import { StyledButton, T } from "../shared/components/src/kit/kit";
+import { ActionFan, type ActionFanAct } from "../shared/components/src/kit/kit-action-node";
+import { BubbleTail, voiceBubbleBg } from "../shared/components/src/kit/kit-voice";
+import type { Sticker } from "../shared/ui/src/data";
 import {
 	MessageSticker,
 	StickerAddButton,
 	type StickerPick,
-} from "../../../shared/ui/src/components/MessageSticker";
+} from "../shared/ui/src/components/MessageSticker";
 
 const BOT_PICKS = ["👍", "❤️", "🎉", "✅", "✨", "🤔"] as const;
 

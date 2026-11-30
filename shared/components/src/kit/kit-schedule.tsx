@@ -5,8 +5,8 @@
 // 行程安排（TripCard）、时间线（TimelineCard）、训练计划（WorkoutCard）、
 // Cron 触发排期（CronCard）均作为薄适配层由此原型派生。
 
-import { Scroll, Text, View, colorScheme, signal } from "nsh";
-import { Button } from "nsh/base";
+import { Scroll, Text, View, colorScheme, signal } from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { Tabs } from "./kit-navigation";
@@ -158,7 +158,7 @@ export function ScheduleCard(props: ScheduleCardProps) {
 			</If>
 			<View
 				focusable
-				onKeyDown={(e) => {
+				onKeyDown={(e: any) => {
 					if (e.key === "ArrowDown" || e.key === "Down") {
 						moveListFocus(1);
 						return;

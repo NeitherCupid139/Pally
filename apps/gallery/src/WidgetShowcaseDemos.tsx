@@ -1,42 +1,42 @@
 // Agent 卡片画廊活示例（20 枚 Agent 响应卡片，全部支持 4×4 / 8×4 双尺寸切换 + 浅色/深色双主题）。
 
-import { Text, View, type JSX } from "nsh";
-import { T } from "../../../shared/components/src/kit/kit";
-import { type WidgetSize } from "../../../shared/components/src/kit/kit-widget";
+import { Text, View, type JSX } from "nsgo";
+import { T } from "../shared/components/src/kit/kit";
+import { type WidgetSize } from "../shared/components/src/kit/kit-widget";
 import {
 	ClockCard,
 	ScheduleCard,
 	StopwatchCard,
 	WeatherCard,
-} from "../../../shared/components/src/kit/kit-widget-clocks";
+} from "../shared/components/src/kit/kit-widget-clocks";
 import {
 	DevicesCard,
 	FilesCard,
 	FinanceCard,
-} from "../../../shared/components/src/kit/kit-widget-merged";
-import { PodcastCard } from "../../../shared/components/src/kit/kit-widget-cards";
+} from "../shared/components/src/kit/kit-widget-merged";
+import { PodcastCard } from "../shared/components/src/kit/kit-widget-cards";
 import {
 	DeliveryCard,
 	FlightCard,
 	RepairCard,
 	TicketCard,
-} from "../../../shared/components/src/kit/kit-widget-life";
+} from "../shared/components/src/kit/kit-widget-life";
 import {
 	ActivityCard,
 	BookCard,
 	ScreenTimeCard,
 	SleepCard,
 	StocksCard,
-} from "../../../shared/components/src/kit/kit-widget-extra-a";
+} from "../shared/components/src/kit/kit-widget-extra-a";
 import {
 	HabitCard,
 	HomeCard,
 	MindfulnessCard,
-} from "../../../shared/components/src/kit/kit-widget-extra-b";
+} from "../shared/components/src/kit/kit-widget-extra-b";
 import {
 	DecisionCard,
 	NoiseCard,
-} from "../../../shared/components/src/kit/kit-widget-tactile";
+} from "../shared/components/src/kit/kit-widget-tactile";
 import { currentWidgetPreviewSize, setWidgetPreviewSize } from "./card-size";
 
 /** 单张卡片的 4×4 / 8×4 交互预览容器（与右栏检查器网格尺寸实时联动）。 */

@@ -24,7 +24,7 @@ import {
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type ViewRef,
-} from "nsh";
+} from "nsgo";
 import { DemoBlock, T } from "./kit";
 import {
 	TEase,

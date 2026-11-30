@@ -7,7 +7,7 @@
 // - 4×4 = 300×300（等同 `small`），8×4 = 600×300（等同 `medium`）；
 // - 每条格线单线绘制（每格只画右、下两边），不留内边距，格子严格等宽等高。
 
-import { View, type JSX, type ViewStyle } from "nsh";
+import { View, type JSX, type ViewStyle } from "nsgo";
 import { T } from "./kit";
 import { WIDGET_CARD_SHADOW } from "./kit-widget";
 

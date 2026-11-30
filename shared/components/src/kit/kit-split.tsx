@@ -5,7 +5,7 @@
 // 在渲染时确定性计算**（整数分摊、贪心冲抵），模型只给原始账目、不写结论——
 // 同倒数日「剩余天数界面自己算」的先例。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

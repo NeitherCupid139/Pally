@@ -5,10 +5,10 @@
 // Figma 的习惯：缩放住在画布角落。胶囊浮在画布底缘居中，渲染顺序在抓手
 // 覆盖层之后，所以抓手档下它仍可点。聚焦某组件时左端给「返回画布」。
 
-import { View, type Signal } from "nsh";
-import { color, space } from "../../../shared/components/src/kit/tokens";
-import { StyledButton } from "../../../shared/components/src/kit/kit";
-import { ToggleButton } from "../../../shared/components/src/kit/kit-buttons";
+import { View, type Signal } from "nsgo";
+import { color, space } from "../shared/components/src/kit/tokens";
+import { StyledButton } from "../shared/components/src/kit/kit";
+import { ToggleButton } from "../shared/components/src/kit/kit-buttons";
 import { zoomPercent, type CanvasTool, type Viewport } from "./canvas-base";
 
 export interface CanvasToolbarProps {

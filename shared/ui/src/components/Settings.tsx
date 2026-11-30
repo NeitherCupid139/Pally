@@ -13,7 +13,7 @@
 //   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
-import { LayoutAnimation, Text, View, effect, reduceMotion, signal, windowSize, type JSX, type ViewStyle } from "nsh"
+import { LayoutAnimation, Text, View, effect, reduceMotion, signal, windowSize, type JSX, type ViewStyle } from "nsgo"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../components/src/kit/kit-forms"
 import { StyledButton } from "../../../components/src/kit/kit"
@@ -23,8 +23,8 @@ import { Track } from "../../../components/src/kit/kit-feedback"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { FOCUS_RING, MOTION_FEEDBACK, TDuration, enterMotion } from "../../../components/src/kit/motion"
-import { Input as MaskedInput } from "nsh/base"
-import { platform } from "nsh"
+import { Input as MaskedInput } from "nsgo/base"
+import { platform } from "nsgo"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, connectorApps, initialsOf, MAX_BOTS, MAX_PINS, PIN_LIMIT_FREE, pinLimitFor, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
@@ -489,9 +489,9 @@ function GeneralSection(props: SettingsProps) {
             sub={t("settings.general.languageSub")}
             right={
               <Select
-                sections={selectFlat(languageOptions())}
+                sections={selectFlat(languageOptions() as any) as any}
                 selected={() => new Set([props.prefs().language ?? "zh-CN"])}
-                onToggle={(id) => props.setPref("language", id)}
+                onToggle={(id: any) => props.setPref("language", id)}
                 width={150}
                 panelWidth={168}
                 align="end"
@@ -1266,7 +1266,7 @@ function AboutSection(props: SettingsProps) {
           <Row title="Leaflet" sub={t("settings.about.licenseLeaflet")} />
           <Row title="OpenStreetMap" sub={t("settings.about.licenseOsm")} />
           <Row title={t("settings.about.licenseSpec")} sub={t("settings.about.licenseSpecSub")} />
-          <Row title="nsh" sub={t("settings.about.licenseNsh")} />
+          <Row title="nsgo" sub={t("settings.about.licenseNsh")} />
         </Group>
         <Group
           title={t("settings.about.dataGroup")}

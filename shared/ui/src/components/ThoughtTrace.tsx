@@ -3,7 +3,7 @@
 // 事件与卡片调用 → 行的映射在 `trace-rows.ts`。这里将步骤列表统一交给
 // `ThinkingTrace`（`steps` 档位：干净的逐步勾选与工具调用，无原始编码）。
 
-import { Text, computed, type JSX } from "nsh"
+import { Text, computed, type JSX } from "nsgo"
 import { ThinkingTrace, type ThinkingRow } from "../../../components/src/kit/kit-thinking"
 import { thinkingRows, type TraceEvent } from "./trace-rows"
 

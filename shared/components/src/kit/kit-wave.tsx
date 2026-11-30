@@ -11,7 +11,7 @@ import {
 	View,
 	colorScheme,
 	type CanvasRenderingContext2D,
-} from "nsh";
+} from "nsgo";
 import { T } from "./kit";
 import { Tabs } from "./kit-navigation";
 import {

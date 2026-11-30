@@ -3,7 +3,7 @@
 // 图标本体在 `shared/components/src/Icons.tsx`（子集表 `icons-used.ts` + SF Symbol 分流）；
 // 这里只留 Spinner，别再往这个文件塞图标。
 
-import { Canvas, Path2D, View } from "nsh"
+import { Canvas, Path2D, View } from "nsgo"
 import { SPIN_DURATION } from "../../../components/src/kit/motion"
 
 /** 静态 Path2D 预先构造，避免动画旋转时每帧重复分配与计算 */

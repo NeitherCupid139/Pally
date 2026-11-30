@@ -1,6 +1,6 @@
 // 画廊里的维也纳收据卡活示例（替代旧版消费账单卡）。
 
-import { ViennaReceipt, type VrReceiptData } from "../../../shared/components/src/kit/kit-vienna-receipt";
+import { ViennaReceipt, type VrReceiptData } from "../shared/components/src/kit/kit-vienna-receipt";
 import { CardSizes } from "./card-size";
 
 /** 画廊演示用的收据数据——维也纳 Neubau Print & Copy 打印店。 */

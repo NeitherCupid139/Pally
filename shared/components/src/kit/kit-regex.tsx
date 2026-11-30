@@ -7,7 +7,7 @@
 //   全局匹配（自动加 g），零宽命中跳过推进 lastIndex，防死循环；
 //   命中段在卡上高亮，未命中的示例整行给「不匹配」态。
 
-import { Scroll, Text, View, colorScheme } from "nsh";
+import { Scroll, Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

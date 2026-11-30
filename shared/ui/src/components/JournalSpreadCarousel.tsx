@@ -18,8 +18,8 @@ import {
   type JSX,
   type KeyEvent,
   type WheelEvent,
-} from "nsh"
-import { Button } from "nsh/base"
+} from "nsgo"
+import { Button } from "nsgo/base"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 
@@ -784,7 +784,7 @@ export default function JournalSpreadCarousel<T>(props: JournalSpreadCarouselPro
       <If when={props.viewMode() === "spread"}>
         <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
           <View
-            {...pan.panHandlers}
+            {...(pan.panHandlers as any)}
             onWheel={onWheel}
             onLayout={({ bounds }) => {
               if (bounds.size.width > 0) stageW.set(bounds.size.width)

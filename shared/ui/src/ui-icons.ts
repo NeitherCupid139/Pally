@@ -3,7 +3,7 @@
 // 跨目录宿主（组件画廊）用自身目录内的原生资源注册，见 gen-ui-assets.mjs。
 // App.tsx 顶部引一次本文件即生效。
 
-import type { ImageAsset } from "nsh"
+import type { ImageAsset } from "nsgo"
 import { setUiIcons } from "./asset-registry"
 
 import taskClipboardPng from "./assets/ui/task-clipboard.png"

@@ -1,8 +1,8 @@
 // Layer 3 · GlassSheet —— 玻璃底部面板。
 // 滑入/滑出、遮罩、Escape 都在 `nsh/base` Sheet（层 2）。
 
-import { type JSX } from "nsh"
-import { Sheet } from "nsh/base"
+import { type JSX } from "nsgo"
+import { Sheet } from "nsgo/base"
 import { glassStyle } from "./glass"
 import { radii, space } from "./tokens"
 

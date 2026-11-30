@@ -1,7 +1,7 @@
 // 画廊里的购物车卡活示例。示例商品只放在画廊（开发用、不进生产路径）；
 // 主 app 的卡片数据来自任务结果里的 ```cart 围栏（shared/ui/src/card-directive.ts）。
 
-import { CartCard } from "../../../shared/components/src/kit/kit-cart";
+import { CartCard } from "../shared/components/src/kit/kit-cart";
 import { CardSizes } from "./card-size";
 
 export function CartCardDemo() {

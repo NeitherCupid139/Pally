@@ -38,11 +38,11 @@ import {
   Text, View, createAnimatedValue, createMotion, effect, reduceMotion, signal,
   type Easing, type InputRef, type InputStyle, type MotionFrame, type MotionSpec,
   type TextStyle, type ViewStyle,
-} from "nsh";
-import { Input } from "nsh/base";
-import { color } from "../../../shared/components/src/kit/tokens";
-import { ICONS } from "../../../shared/components/src/icons-data";
-import { createIcons } from "../../../shared/components/src/icon-base";
+} from "nsgo";
+import { Input } from "nsgo/base";
+import { color } from "../shared/components/src/kit/tokens";
+import { ICONS } from "../shared/components/src/icons-data";
+import { createIcons } from "../shared/components/src/icon-base";
 /* [Pally] 「one spring, for everything that settles」在 Pally 的真源是
    `./ActionNode` 导出的 springOf / useSpring / clamp。这里只复用 clamp：
    本块的 caret / merge 两颗弹簧是原实现按帧积分的写法，照抄其数值即可。 */

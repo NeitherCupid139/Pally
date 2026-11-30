@@ -25,8 +25,8 @@ import {
 	type DimensionValue,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Button, TextView } from "nsh/base";
+} from "nsgo";
+import { Button, TextView } from "nsgo/base";
 import { Icons, type IconsName } from "../Icons";
 import { TEase, enterMotion } from "./motion";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

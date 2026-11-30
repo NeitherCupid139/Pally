@@ -1,12 +1,12 @@
 // 自绘标题栏 —— 三个无关闭钮的标签页（组件 / 页面 / 架构）居中，右端一颗
 // 搜索钮（打开 Spotlight 命令面板式搜索，按当前标签搜各自的范围，⌘K 同效）。
 
-import { Text, View } from "nsh";
-import { Button } from "nsh/base";
-import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
-import { StyledButton } from "../../../shared/components/src/kit/kit";
-import { MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
-import { titleBar } from "nsh/desktop";
+import { Text, View } from "nsgo";
+import { Button } from "nsgo/base";
+import { color, radius, space, text } from "../shared/components/src/kit/tokens";
+import { StyledButton } from "../shared/components/src/kit/kit";
+import { MOTION_FEEDBACK } from "../shared/components/src/kit/motion";
+import { titleBar } from "nsgo/desktop";
 
 export type GalleryTab = "components" | "cards" | "pages" | "architecture";
 

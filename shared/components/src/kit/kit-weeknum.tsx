@@ -13,7 +13,7 @@
 //   2 深色周历：四段季度的年尺（当季按周数比例填充），当周高亮；
 //   3 周档案：票面 / 档案纸，逐行点线列出各项。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

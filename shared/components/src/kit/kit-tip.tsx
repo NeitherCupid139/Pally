@@ -7,7 +7,7 @@
 // 口径：小费 = 账单 × 费率；总额 = 账单 + 小费；每人 = 总额 ÷ 人数向上取整到分
 // （AA 收钱不找零的通行口径），取整产生的多收零头单独标出。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

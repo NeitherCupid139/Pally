@@ -7,7 +7,7 @@
 // 凭据不经过这里（只进 CLI 的 Keychain）；`im.status` 经宿主桥原样透传，
 // `bot_id` 是 CLI 的加法字段。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { settingsCall } from "./bridge";
 
 export type ImProviderId = "feishu" | "lark" | "dingtalk" | "wechat" | "telegram" | "slack";

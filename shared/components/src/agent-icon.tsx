@@ -12,7 +12,7 @@ import {
 	Path2D,
 	type CanvasRenderingContext2D,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { AGENT_ICONS, type AgentIconName } from "./icons-agents";
 
 export interface AgentIconProps {

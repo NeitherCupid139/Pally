@@ -5,7 +5,7 @@
 // 数据由调用方给（任务结果里的 ```element 围栏，见 `shared/ui/src/card-directive.ts`）。
 // elementByZ（导出给 card-text 的确定性转写共用）查不到时解析层整卡拒绝。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

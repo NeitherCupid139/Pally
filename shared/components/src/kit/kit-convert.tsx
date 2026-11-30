@@ -4,7 +4,7 @@
 // 换算值是生成型内容，组件支持点击下卡单位胶囊动态切换多个目标单位，
 // 点击中央圆钮可翻转上下对照。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { SwapCard, swapBadgeColor } from "./kit-swap";
 import type { WidgetSizeInput } from "./kit-widget";
 

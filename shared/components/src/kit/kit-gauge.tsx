@@ -12,8 +12,8 @@ import {
 	signal,
 	type CanvasRenderingContext2D,
 	type JSX,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,
@@ -349,7 +349,7 @@ export function GaugeCard(props: GaugeCardProps) {
 			</Text>
 			<View
 				focusable
-				onKeyDown={(e) => {
+				onKeyDown={(e: any) => {
 					if (e.key === "ArrowRight" || e.key === "Right") moveSeg(1);
 					else if (e.key === "ArrowLeft" || e.key === "Left") moveSeg(-1);
 					else if (e.key === "Home" && props.segments.length > 0) selectedIdx.set(0);

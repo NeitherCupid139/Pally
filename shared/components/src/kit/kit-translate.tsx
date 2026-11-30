@@ -4,7 +4,7 @@
 // 译文就是模型自己给出的回答（生成型内容，同 Mermaid 先例），组件只排版，
 // 不做二次翻译、不补语言名。
 
-import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

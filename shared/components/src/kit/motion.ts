@@ -22,7 +22,7 @@ import {
   type Motion,
   type MotionSpec,
   type ViewStyle,
-} from "nsh"
+} from "nsgo"
 
 /* ------------------------------------------------------------------ transitions.dev 动效令牌 */
 

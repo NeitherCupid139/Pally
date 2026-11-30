@@ -4,8 +4,8 @@
 // 官方造型，把任务状态映射到眼睛状态，小尺寸列表项默认静态绘制保性能，不抢占父行点击。
 // AppTile 保持原有画法。
 
-import { Canvas, Path2D } from "nsh"
-import { View, Text, Image } from "nsh"
+import { Canvas, Path2D } from "nsgo"
+import { View, Text, Image } from "nsgo"
 import { APPS, type AppId, type FaceId, type Look, normalizeLook } from "../data"
 import { AgentHead3D } from "../../../components/src/kit/agent-head-3d"
 import type { AgentCharacterId } from "../../../components/src/kit/agent-head-characters"

@@ -2,10 +2,10 @@
 //
 // 同屏展示 small（300×300 收件箱小组件 + 点入快捷阅读与上下翻封）与 medium（600×300 双栏分组列表 + 阅读区）。
 
-import { View, signal } from "nsh";
+import { View, signal } from "nsgo";
 import { CardSizes } from "./card-size";
-import { StyledButton } from "../../../shared/components/src/kit/kit";
-import { MailCard, type MailItem } from "../../../shared/components/src/kit/kit-mail";
+import { StyledButton } from "../shared/components/src/kit/kit";
+import { MailCard, type MailItem } from "../shared/components/src/kit/kit-mail";
 
 const INITIAL_MAILS: MailItem[] = [
 	{

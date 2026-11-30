@@ -15,13 +15,13 @@ import {
 	createMotion,
 	effect,
 	reduceMotion,
-	shadersAvailable,
 	signal,
 	type AnimatedValue,
 	type JSX,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { shadersAvailable } from "../../../../stubs/nsgo-compat";
+import { Button } from "nsgo/base";
 import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";
 
 /** 删除吹散动画总时长（ms）。 */

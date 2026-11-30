@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```sleep 围栏，见 `shared/ui/src/card-directive.ts`）：
 // mode / 目标时刻进围栏，**各档建议时刻不进围栏**——UI 按 90 分钟周期与 14 分钟入睡延迟推算。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { WaveCard } from "./kit-wave";
 import type { WidgetSizeInput } from "./kit-widget";
 

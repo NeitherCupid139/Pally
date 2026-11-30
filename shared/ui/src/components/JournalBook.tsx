@@ -2,8 +2,8 @@
 // 平滑立体纸页切口 + 封底阴影 + 双层 --ds-book-bind 书脊折痕 + 左书脊 3D 翻掀），
 // 辅以克制轻盈的手账松紧绑带、燕尾丝带书签与和纸贴条。
 
-import { Canvas, Text, View, signal } from "nsh"
-import { Button } from "nsh/base"
+import { Canvas, Text, View, signal } from "nsgo"
+import { Button } from "nsgo/base"
 import { FOCUS_RING } from "../../../components/src/kit/motion"
 
 export interface JournalBookProps {
@@ -207,8 +207,8 @@ export default function JournalBook(props: JournalBookProps) {
   return (
     <Button
       onPress={props.onPress}
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
+      onMouseEnter={() => { hovered.set(true) }}
+      onMouseLeave={() => { hovered.set(false) }}
       accessibilityLabel={props.accessibilityLabel}
       focusStyle={{ boxShadow: FOCUS_RING }}
       style={{

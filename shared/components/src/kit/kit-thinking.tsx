@@ -26,8 +26,8 @@ import {
 	signal,
 	type JSX,
 	type ViewStyle,
-} from "nsh"
-import { Button } from "nsh/base"
+} from "nsgo"
+import { Button } from "nsgo/base"
 import { Icons, type IconsName } from "../Icons"
 import { DemoBlock, KitTooltip, Spinner, T, TShadow } from "./kit"
 import { EASE_ARRIVAL, FOCUS_RING, loopValue, MOTION_FEEDBACK, TCssEase, TDuration } from "./motion"

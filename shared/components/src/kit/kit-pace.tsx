@@ -7,7 +7,7 @@
 // 完赛预测用 Riegel 公式 T2 = T1 × (D2/D1)^1.06（公认的经验指数），预测的三个
 // 距离（5K / 10K / 半马）是**与用户所跑距离不同的固定目标距离**——界面明示是预测。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

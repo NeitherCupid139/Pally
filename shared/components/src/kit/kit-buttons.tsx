@@ -6,8 +6,8 @@
 // 底、选中 accent-soft 底 + accent-soft-foreground 字色。CloseButton 24×24、
 // 圆角 12、bg-default、字色 muted、按下 scale 0.93。
 
-import { Text, View, signal, type ViewStyle, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
+import { Text, View, signal, type ViewStyle, type ViewRef } from "nsgo";
+import { Button } from "nsgo/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";

@@ -5,7 +5,7 @@
 // - ScheduleCard:  4×4 单日大日期卡（18 Tuesday）；8×4 左日程列表 + 右交互月历
 // - WeatherCard:   4×4 温度 + 彩虹 UV 刻度条；8×4 暮色大气渐变 + 6 日交互预报条
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 import { WidgetKicker } from "./kit-widget-theme";
 

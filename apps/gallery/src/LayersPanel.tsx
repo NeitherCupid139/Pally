@@ -4,13 +4,13 @@
 //       → 带缩进引导线的条目行。
 // 点任意条目行直接进入该项的单组件页；搜索统一走顶栏搜索按钮打开的 Spotlight 命令面板（⌘K 同效）。
 
-import { Text, View, signal } from "nsh";
-import { Button } from "nsh/base";
-import { color, radius, space } from "../../../shared/components/src/kit/tokens";
-import { Icons } from "../../../shared/components/src/Icons";
-import { Badge } from "../../../shared/components/src/kit/kit-display";
-import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
-import { MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
+import { Text, View, signal } from "nsgo";
+import { Button } from "nsgo/base";
+import { color, radius, space } from "../shared/components/src/kit/tokens";
+import { Icons } from "../shared/components/src/Icons";
+import { Badge } from "../shared/components/src/kit/kit-display";
+import { ScrollShadow } from "../shared/components/src/kit/kit-controls";
+import { MOTION_FEEDBACK } from "../shared/components/src/kit/motion";
 import { CATEGORY_NAV, type NavGroup, type NavItem, type NavSection } from "./nav";
 
 export interface LayersPanelProps {

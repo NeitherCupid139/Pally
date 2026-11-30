@@ -9,7 +9,7 @@
 //   运动员 1.9）；三大营养素按 碳水 50% / 蛋白 20% / 脂肪 30% 热量占比折成克
 //   （4 / 4 / 9 千卡每克）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

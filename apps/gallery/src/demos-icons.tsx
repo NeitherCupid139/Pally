@@ -14,13 +14,13 @@
 // 直接铺 1908 个 Canvas）。回收要求每格的显示内容都从 `item()` 现读，不能
 // 把 item 先算成常量。
 
-import { Clipboard, List, Text, View, signal, windowSize } from "nsh";
-import { Button } from "nsh/base";
-import { color, radius, space, text, MONO } from "../../../shared/components/src/kit/tokens";
-import { ICONS, type IconName } from "../../../shared/components/src/icons-data";
-import { BRAND, type BrandName } from "../../../shared/components/src/icons-brand";
-import { createIcons } from "../../../shared/components/src/icon-base";
-import { DemoBlock } from "../../../shared/components/src/kit/kit";
+import { Clipboard, List, Text, View, signal, windowSize } from "nsgo";
+import { Button } from "nsgo/base";
+import { color, radius, space, text, MONO } from "../shared/components/src/kit/tokens";
+import { ICONS, type IconName } from "../shared/components/src/icons-data";
+import { BRAND, type BrandName } from "../shared/components/src/icons-brand";
+import { createIcons } from "../shared/components/src/icon-base";
+import { DemoBlock } from "../shared/components/src/kit/kit";
 
 /** 这页自己要**全量**表（app 别处用的 `Icons` 只是子集，见 `icons-used.ts`）：
  *  一份本地实例，只服务字形总表。 */

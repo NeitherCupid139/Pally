@@ -5,8 +5,8 @@
 // 渲染走 `<Canvas>` 静态自绘（同 kit-qr-arrival 的画法，不用成百上千个 View 拼格子）：
 // 坐标是点，平台按屏幕密度栅格化；白底留足静区，不单独画定位图形外的留白。
 
-import { Canvas, Clipboard, Text, View, signal, type CanvasRenderingContext2D } from "nsh";
-import { Button } from "nsh/base";
+import { Canvas, Clipboard, Text, View, signal, type CanvasRenderingContext2D } from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { encodeQr } from "./qr-encode";
 import { T } from "./kit";

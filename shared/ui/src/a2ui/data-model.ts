@@ -1,6 +1,6 @@
 // A2UI 响应式 DataModel、JSON Pointer 读写与 v1.0 Basic Catalog 渲染端函数引擎。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import type { A2UICheckRule, A2UIDynamicValue } from "./types";
 
 export interface A2UIEvalScope {

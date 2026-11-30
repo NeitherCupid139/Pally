@@ -1,7 +1,7 @@
 // UI 开发预览模式（`nsh run ui`）的桌面端模拟桥。
 // 仅由 `DevApp.tsx` 引入；生产 `App.tsx` 不依赖本文件，正式 bundle 不含这些假数据。
 
-import { announce, signal, untracked } from "nsh"
+import { announce, signal, untracked } from "nsgo"
 import {
   accountError,
   accountLoginPending,

@@ -9,8 +9,8 @@
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewRef, type ViewStyle } from "nsh"
-import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base"
+import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewRef, type ViewStyle } from "nsgo"
+import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsgo/base"
 import { mergedCardFence, type Bot, type Message } from "../data"
 import { t } from "../i18n"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
@@ -2143,7 +2143,7 @@ function SystemView(props: {
       </View>
       <If when={!!props.m().retry}>
         <MetaAction
-          label={() => t("common.retry")}
+          label={t("common.retry")}
           icon="rotate-ccw"
           color={() => "#2F6BEA"}
           onPress={() => {

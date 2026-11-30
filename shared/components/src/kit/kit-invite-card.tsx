@@ -21,8 +21,8 @@ import {
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type ImageAsset,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { StyledButton, T } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { FOCUS_RING, MOTION_FEEDBACK, TEase } from "./motion";

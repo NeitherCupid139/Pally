@@ -1,8 +1,8 @@
 // 画廊里的消费账单卡活示例。
 
-import { Text, View, signal } from "nsh";
-import { SpendReceipt, type RcBillDay } from "../../../shared/components/src/kit/kit-receipt";
-import { color } from "../../../shared/components/src/kit/tokens";
+import { Text, View, signal } from "nsgo";
+import { SpendReceipt, type RcBillDay } from "../shared/components/src/kit/kit-receipt";
+import { color } from "../shared/components/src/kit/tokens";
 
 /** 演示用的三天消费账单，仅作画廊演示；合计 / 对比结语 / 条码由组件算出。 */
 const DAYS: RcBillDay[] = [

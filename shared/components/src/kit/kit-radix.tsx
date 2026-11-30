@@ -4,7 +4,7 @@
 // 数值与原进制来自用户原话；**各进制表示与位宽不进围栏**——本组件在渲染时算，
 // 点击下卡进制胶囊可在十六 / 二 / 八 / 十进制间动态切换。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { SwapCard } from "./kit-swap";
 import type { WidgetSizeInput } from "./kit-widget";
 

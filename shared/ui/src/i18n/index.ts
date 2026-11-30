@@ -10,8 +10,9 @@
 //    组件画廊、headless 测试）都能保证切语言即时响应式刷新且零缺键兜底。
 // 3. `t(key, params)` 的 key 受 `I18nKey` 强类型约束，占位符统一采用 `%{name}`。
 
-import { locale, localeSettings, signal } from "nsh"
-import { addTranslations, setLocale } from "nsh/i18n"
+import { locale, signal } from "nsgo"
+import { localeSettings } from "../../../../stubs/nsgo-compat"
+import { addTranslations, setLocale } from "../../../../stubs/nsh-i18n"
 import { zhCN, type I18nKey } from "./zh-CN"
 import { zhTW } from "./zh-TW"
 import { ja } from "./ja"

@@ -6,8 +6,8 @@
 // - 支持搜索 Bot 会话（直接切入）与快捷命令（新建 Bot、设置、外观切换、主页等）。
 // - 键盘上下箭头选择、回车确认执行、esc 退出。
 
-import { Scroll, Text, View, computed, effect, keymap, signal, windowSize, type JSX } from "nsh"
-import { Button, Dialog, Input } from "nsh/base"
+import { Scroll, Text, View, computed, effect, keymap, signal, windowSize, type JSX } from "nsgo"
+import { Button, Dialog, Input } from "nsgo/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"

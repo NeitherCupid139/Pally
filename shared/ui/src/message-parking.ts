@@ -5,7 +5,7 @@
 // 条暂存进进程内 Map，回来时贴回去。正文真源仍是 CLI 的 chat feed，
 // 这里的裁剪只影响首屏恢复速度，不落盘、不改内容。
 
-import type { Signal } from "nsh"
+import type { Signal } from "nsgo"
 import type { Bot, Message } from "./data"
 
 /** 切走的助理保留的消息条数（摘要级）。 */

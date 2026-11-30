@@ -1,0 +1,604 @@
+// card-text.ts —— 卡片 / 消息 → 纯文本的确定性转写。
+//
+// 消费方是卡片消息悬停操作扇的「复制」、侧栏「导出对话」与 ⌘K 消息检索
+// （messageSearchText）：把已校验的卡片数据转成一段可粘贴 / 可检索的文本。
+// 纯函数、零业务逻辑；侧栏一行摘要（Sidebar.preview）语义不同，不共用这份转写。
+
+import type { CardView, Message, WeatherView } from "./data"
+import { loanPayment } from "../../components/src/kit/kit-loan"
+import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
+import { parseCronExpr } from "../../components/src/kit/kit-cron"
+import { budgetTotals } from "../../components/src/kit/kit-budget"
+import { workoutTotalSets } from "../../components/src/kit/kit-workout"
+import { savingsTotals } from "../../components/src/kit/kit-savings"
+import { regexMatches } from "../../components/src/kit/kit-regex"
+import { textStats } from "../../components/src/kit/kit-textstats"
+import { sleepSuggestions } from "../../components/src/kit/kit-sleep"
+import { sunReport, todayYMD } from "../../components/src/kit/kit-sun"
+import { TDEE_ACTIVITY, tdeeReport } from "../../components/src/kit/kit-tdee"
+import { ELEMENT_CATS, elementByZ } from "../../components/src/kit/kit-element"
+import { epochReport } from "../../components/src/kit/kit-epoch"
+import { aqiBand } from "../../components/src/kit/kit-aqi"
+import { decodeBase64, encodeBase64 } from "../../components/src/kit/kit-base64"
+import { unitPriceRows } from "../../components/src/kit/kit-unitprice"
+import { burnReport } from "../../components/src/kit/kit-burn"
+import { paceReport } from "../../components/src/kit/kit-pace"
+import { dateDiffReport } from "../../components/src/kit/kit-datediff"
+import { radixRows, radixBitLength } from "../../components/src/kit/kit-radix"
+import { ageReport } from "../../components/src/kit/kit-age"
+import { salaryReport } from "../../components/src/kit/kit-salary"
+import { waterReport } from "../../components/src/kit/kit-water"
+import { gradeReport } from "../../components/src/kit/kit-grade"
+import { calcReport } from "../../components/src/kit/kit-calc"
+import { discountReport } from "../../components/src/kit/kit-discount"
+import { numcnReport } from "../../components/src/kit/kit-numcn"
+import { pregnancyReport } from "../../components/src/kit/kit-pregnancy"
+import { idCardReport } from "../../components/src/kit/kit-idcard"
+import { SUBSCRIPTION_CYCLE_LABEL, subscriptionReport } from "../../components/src/kit/kit-subscription"
+import { subnetReport } from "../../components/src/kit/kit-subnet"
+
+/** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
+function money(n: number): string {
+  const fixed = Number.isInteger(n) ? `${n}` : n.toFixed(2)
+  const [int, dec] = fixed.split(".")
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return dec ? `${grouped}.${dec}` : grouped
+}
+
+/** 金额显示（不千分位）：整数去尾巴、小数留 2 位 —— 转写文本用，与卡面同源。 */
+function moneyPlain(n: number): string {
+  const fixed = Number.isInteger(n) ? `${n}` : n.toFixed(2)
+  return fixed
+}
+
+const checkbox = (done?: boolean) => (done ? "[x]" : "[ ]")
+
+/** 单位价显示：最多 4 位小数、去掉尾随零（单位价常有 4 位有效数字，2 位会丢）。 */
+function unitMoney(n: number): string {
+  const rounded = Math.round(n * 10000) / 10000
+  const fixed = String(rounded)
+  return fixed.includes("e") ? fixed : fixed.replace(/0+$/, "").replace(/\.$/, "")
+}
+
+/**
+ * 富卡片 → 纯文本（每种卡一种紧凑形态；字段缺失照实省略）。
+ * now 只为可复现：年龄 / 孕周这类按「今天」派生的行随它走，缺省取当前时刻。
+ */
+export function cardToText(card: CardView, now = Date.now()): string {
+  switch (card.type) {
+    case "map":
+      return card.data.title
+        ? `地图：${card.data.title}（${card.data.markers.map((m) => m.title).join("、")}）`
+        : `地图：${card.data.markers.map((m) => m.title).join("、")}`
+    case "stock":
+      return `${card.data.name}（${card.data.pair}）最新 ${money(card.data.price)}`
+    case "calendar":
+      return card.data.days
+        .map(
+          (day) =>
+            `${day.dateLabel} ${day.meetings.map((mt) => `${mt.time} ${mt.title}`).join("；") || "无安排"}`,
+        )
+        .join("\n")
+    case "boarding":
+      return [
+        `航班 ${card.data.flight} ${card.data.date}`,
+        `${card.data.from.code} ${card.data.from.time} → ${card.data.to.code} ${card.data.to.time}`,
+        `座位 ${card.data.seat} · 登机口 ${card.data.gate} · 登机 ${card.data.board}`,
+      ].join("\n")
+    case "receipt":
+      return [
+        card.data.store,
+        ...card.data.items.map((item) => `${item.name}  ${money(item.price)}`),
+        ...card.data.tax.map((t) => `${t.label}  ${money(t.tax)}`),
+      ].join("\n")
+    case "mail":
+      return card.data.items
+        .map((item) => `${item.unread ? "●" : "○"} ${item.from}：${item.subject}（${item.time}）`)
+        .join("\n")
+    case "heart":
+      return `心率 ${card.data.bpm} bpm${card.data.mode === "active" ? "（活动）" : card.data.mode === "resting" ? "（静息）" : ""}`
+    case "focus":
+      return `专注 ${card.data.minutes} 分钟`
+    case "parcel":
+      return [
+        `快递 ${card.data.carrier} ${card.data.tracking} · ${card.data.status}`,
+        ...card.data.events.map((e) => `${e.time} ${e.text}${e.place ? `（${e.place}）` : ""}`),
+      ].join("\n")
+    case "todo":
+      return [
+        card.data.title,
+        ...card.data.items.map((item) => `${checkbox(item.done)} ${item.text}${item.note ? `（${item.note}）` : ""}`),
+      ].join("\n")
+    case "translate":
+      return card.data.translated
+    case "recipe":
+      return [
+        card.data.name,
+        "",
+        "配料",
+        ...card.data.ingredients.map((line) => `- ${line}`),
+        "",
+        "步骤",
+        ...card.data.steps.map((line, i) => `${i + 1}. ${line}`),
+      ].join("\n")
+    case "music":
+      return `正在播放：${card.data.name} · ${card.data.artist}`
+    case "fx":
+      return `${money(card.data.amount)} ${card.data.from} = ${money(card.data.converted)} ${card.data.to}（1 ${card.data.from} = ${card.data.rate.toFixed(4)} ${card.data.to}${card.data.date ? `，${card.data.date}` : ""}）`
+    case "word":
+      return [
+        `${card.data.word}${card.data.phonetic ? ` ${card.data.phonetic}` : ""}`,
+        ...card.data.meanings.map((m) => `${m.pos ? `${m.pos} ` : ""}${m.def}`),
+        ...(card.data.examples ?? []).map((e) => `- ${e.text}${e.translated ? `\n  ${e.translated}` : ""}`),
+      ].join("\n")
+    case "compare":
+      return [
+        `对比：${card.data.title}`,
+        ...card.data.options.map(
+          (option) =>
+            `${option.name}${option.score !== undefined ? `（${option.score}）` : ""}\n  优：${option.pros.join("、") || "—"}\n  缺：${option.cons.join("、") || "—"}`,
+        ),
+        ...(card.data.verdict ? [`结论：${card.data.verdict}`] : []),
+      ].join("\n")
+    case "palette":
+      return card.data.colors.map((c) => `${c.hex}${c.name ? ` ${c.name}` : ""}${c.usage ? `（${c.usage}）` : ""}`).join("\n")
+    case "timeline":
+      return [
+        card.data.title,
+        ...card.data.items.map(
+          (step) => `${checkbox(step.done)} ${step.date} ${step.label}${step.desc ? ` — ${step.desc}` : ""}`,
+        ),
+      ].join("\n")
+    case "habit":
+      return [
+        `打卡：${card.data.name}`,
+        ...card.data.days.map((day) => `${checkbox(day.done)} ${day.date}`),
+      ].join("\n")
+    case "split": {
+      const cur = card.data.currency ?? ""
+      return [
+        `分账：${card.data.title}`,
+        ...card.data.expenses.map((e) => `- ${e.payer} 付 ${cur}${money(e.amount)}${e.note ? `（${e.note}）` : ""}`),
+      ].join("\n")
+    }
+    case "chart": {
+      // 图表值不是货币：整数原样、小数去掉尾零（不用 money 的两位小数）。
+      const plain = (n: number) => (Number.isInteger(n) ? `${n}` : `${Number(n.toFixed(2))}`)
+      const unit = card.data.unit ? ` ${card.data.unit}` : ""
+      return [
+        `统计图：${card.data.title}`,
+        ...card.data.items.map((item) => `- ${item.label} ${plain(item.value)}${unit}`),
+      ].join("\n")
+    }
+    case "goal": {
+      const unit = card.data.unit ? ` ${card.data.unit}` : ""
+      return [
+        `目标：${card.data.title} · ${card.data.done}/${card.data.target}${unit}`,
+        ...(card.data.milestones ?? []).map((m) => `${checkbox(m.done)} ${m.label}`),
+      ].join("\n")
+    }
+    case "rep": {
+      // 合并卡：换算 / Base64 / 进制 / 中文数字 / 时间戳共一个转写入口。
+      const d = card.data
+      if (d.variant === "convert") {
+        return [
+          `换算：${d.data.value} ${d.data.unit}`,
+          ...d.data.items.map((item) => `= ${item.value} ${item.unit}`),
+        ].join("\n")
+      }
+      if (d.variant === "base64") {
+        const value = d.data.mode === "decode" ? (decodeBase64(d.data.text) ?? "") : encodeBase64(d.data.text)
+        return [d.data.mode === "decode" ? "Base64 解码：" : "Base64 编码：", value].join("\n")
+      }
+      if (d.variant === "radix") {
+        const rows = radixRows(d.data.value, d.data.base)
+        const bits = radixBitLength(d.data.value)
+        if (!rows) return `进制：${d.data.value}`
+        return [
+          `进制：${d.data.value}${d.data.base !== undefined && d.data.base !== 10 ? ` (${d.data.base} 进制)` : ""}${bits ? ` · 位宽 ${bits} 位` : ""}`,
+          ...rows.map((row) => `${row.label}：${row.text}`),
+        ].join("\n")
+      }
+      if (d.variant === "numcn") {
+        const r = numcnReport(d.data.value, d.data.currency)
+        if (!r) return `中文数字：${d.data.value}`
+        return [
+          `中文数字：${r.cn}`,
+          `大写：${r.cnUpper}`,
+          ...(r.rmb ? [`金额：${r.rmb}`] : []),
+        ].join("\n")
+      }
+      const r = epochReport(d.data.ts, d.data.unit ?? "s")
+      return [
+        `时间戳：${d.data.ts} ${d.data.unit === "ms" ? "毫秒" : "秒"}（${r.relative}）`,
+        `本地 ${r.local} ${r.weekday} · UTC ${r.utc} · ${r.iso}`,
+      ].join("\n")
+    }
+    case "links":
+      return [
+        card.data.title ? `链接：${card.data.title}` : "链接",
+        ...card.data.items.map((item) => `- ${item.name} ${item.url}`),
+      ].join("\n")
+    case "loan": {
+      const method = card.data.method ?? "equal_payment"
+      const pay = loanPayment(card.data.principal, card.data.rate, card.data.years, method)
+      const head = `房贷：本金 ${card.data.principal} 万 · 年利率 ${card.data.rate}% · ${card.data.years} 年（${method === "equal_principal" ? "等额本金" : "等额本息"}）`
+      const monthly =
+        pay.monthly !== undefined
+          ? `月供约 ${money(pay.monthly)} 元`
+          : `首月约 ${money(pay.firstMonth ?? 0)} 元，末月约 ${money(pay.lastMonth ?? 0)} 元`
+      return `${head}\n${monthly}，利息合计 ${money(pay.interest)} 元`
+    }
+    case "bmi": {
+      const bmi = bmiScore(card.data.height, card.data.weight)
+      const [lo, hi] = bmiHealthyRange(card.data.height)
+      return `健康指标：BMI ${bmi}（${bmiLevel(bmi)}）\n身高 ${card.data.height} cm · 体重 ${card.data.weight} kg · 健康体重 ${lo}–${hi} kg`
+    }
+    case "shortcut":
+      return [
+        card.data.title ?? "快捷键",
+        ...card.data.items.map((item) => `- ${item.keys} ${item.desc}`),
+      ].join("\n")
+    case "worldclock": {
+      // 时刻是渲染快照：复制文本只转写清单与偏移，不复制会过期的时刻。
+      return [
+        card.data.title ? `时区对照：${card.data.title}` : "时区对照",
+        ...card.data.items.map((item) => `- ${item.city} UTC${item.offset >= 0 ? "+" : ""}${item.offset}`),
+      ].join("\n")
+    }
+    case "password":
+      // 密码本体在卡片上（点卡上的复制钮拿走）；转写只带参数，避免把密码写进文本层。
+      return [
+        card.data.title ?? "密码",
+        `${card.data.length} 位 · ${(card.data.sets ?? ["upper", "lower", "digit", "symbol"]).join("+")}${card.data.exclude === "ambiguous" ? " · 去易混" : ""}`,
+        "（密码在卡片上生成，点卡上的复制按钮拿走）",
+      ].join("\n")
+    case "cron": {
+      const parsed = parseCronExpr(card.data.expr)
+      return [
+        `Cron：${card.data.expr}${card.data.desc ? `（${card.data.desc}）` : ""}`,
+        parsed ? "表达式合法，触发时刻见卡片" : "表达式不合法",
+      ].join("\n")
+    }
+    case "quote":
+      return [
+        `「${card.data.text}」${card.data.author ? `—— ${card.data.author}` : ""}`,
+        ...(card.data.translated ? [card.data.translated] : []),
+      ].join("\n")
+    case "month":
+      return [
+        `月历：${card.data.month}`,
+        ...card.data.marks.map((m) => `- ${m.date.slice(5)} ${m.label}（${m.kind ?? "标记"}）`),
+      ].join("\n")
+    case "budget": {
+      // 合计与剩余由界面推算（围栏里不写），转写沿用同一口径。
+      const totals = budgetTotals(card.data.items)
+      return [
+        `预算：${card.data.title ?? "预算"}`,
+        ...card.data.items.map((item) => {
+          const over = item.spent > item.budget
+          return `- ${item.category} 已花 ${money(item.spent)} / 预算 ${money(item.budget)}（${over ? `超 ${money(item.spent - item.budget)}` : `剩 ${money(item.budget - item.spent)}`}）`
+        }),
+        `合计已花 ${money(totals.spent)} / ${money(totals.budget)}`,
+      ].join("\n")
+    }
+    case "pick":
+      // 抽中的结果在卡片上（界面本机随机抽）；转写只带候选，不带会变的结果。
+      return [
+        `抽签：${card.data.title ?? "抽签"}`,
+        `候选：${card.data.options.join(" / ")}`,
+        "（结果在卡片上，由界面本机随机抽）",
+      ].join("\n")
+    case "quiz":
+      return [
+        card.data.title ? `测验：${card.data.title}` : "测验",
+        ...card.data.items.map((item, i) => `${i + 1}. ${item.q}\n   答：${item.a}`),
+      ].join("\n")
+    case "workout": {
+      const metaParts = [card.data.meta?.level, card.data.meta?.duration].filter(Boolean).join(" · ")
+      return [
+        `训练：${card.data.title ?? "训练计划"}${metaParts ? `（${metaParts}）` : ""}`,
+        ...card.data.items.map((item) => `- ${item.name} ${item.sets}×${item.reps}`),
+        `共 ${workoutTotalSets(card.data.items)} 组`,
+      ].join("\n")
+    }
+    case "qrcode":
+      // 码在卡片上（本机渲染，扫一扫拿走）；转写只带编码内容。
+      return [
+        `二维码：${card.data.label ?? ""}`.trimEnd(),
+        card.data.text,
+        "（码在卡片上，由界面在你设备上渲染）",
+      ].join("\n")
+    case "savings": {
+      // 未来价值与利息由界面按月复利推算（同卡片口径）。
+      const totals = savingsTotals(card.data.principal, card.data.monthly, card.data.rate, card.data.years)
+      const cur = card.data.currency ?? ""
+      return [
+        `储蓄：${card.data.title ?? "储蓄计划"} · ${card.data.years} 年 ${card.data.rate}%/年`,
+        `到期约 ${cur}${money(totals.future)}，其中投入 ${cur}${money(totals.putIn)}、利息 ${cur}${money(totals.interest)}`,
+      ].join("\n")
+    }
+    case "regex": {
+      // 匹配结果由界面在示例上求值（同卡片口径）。
+      const results = card.data.samples.map((sample) => regexMatches(card.data.pattern, card.data.flags, sample))
+      return [
+        `正则：/${card.data.pattern}/${card.data.flags ?? ""}`,
+        ...results.map((r) => `- ${JSON.stringify(r.sample)}：${r.count} 处命中`),
+      ].join("\n")
+    }
+    case "textstats": {
+      // 各项统计由界面计数（同卡片口径）。
+      const stats = textStats(card.data.text)
+      return [
+        `文本统计：${card.data.title ?? "文本"}`,
+        `字符 ${stats.chars}（去空白 ${stats.charsNoSpace}）· 词数 ${stats.words} · ${stats.lines} 行 ${stats.paragraphs} 段 · 约读 ${stats.minutes} 分钟`,
+      ].join("\n")
+    }
+    case "sleep": {
+      // 各档建议时刻由界面按周期推算（同卡片口径）。
+      const mode = card.data.mode === "wake" ? `想在 ${card.data.time} 醒` : `打算 ${card.data.time} 睡`
+      return [
+        `睡眠：${mode}`,
+        ...sleepSuggestions(card.data.mode, card.data.time).map(
+          (s) => `- ${card.data.mode === "wake" ? "入睡" : "起床"} ${s.at}（${s.cycles} 个周期 · ${s.hours} 小时）`,
+        ),
+      ].join("\n")
+    }
+    case "sun": {
+      // 各时刻由界面按 NOAA 算法从经纬度推算（同卡片口径）。
+      const tz = card.data.tz ?? -new Date().getTimezoneOffset() / 60
+      const date = card.data.date ?? todayYMD()
+      const r = sunReport(card.data.lat, card.data.lon, tz, date)
+      if (r.polar === "day") return `日出日落：${card.data.place ?? ""} · ${date} 极昼（太阳不落山）`.trimEnd()
+      if (r.polar === "night") return `日出日落：${card.data.place ?? ""} · ${date} 极夜（太阳不升起）`.trimEnd()
+      return [
+        `日出日落：${card.data.place ?? ""} · ${date}`,
+        `日出 ${r.sunrise} · 日落 ${r.sunset} · 白昼 ${Math.floor((r.dayMinutes ?? 0) / 60)} 小时 ${(r.dayMinutes ?? 0) % 60} 分`,
+        `黄金时刻 早 ${r.goldenMorning} / 晚 ${r.goldenEvening} · 晨昏蒙影 ${r.civilBegin} – ${r.civilEnd}`,
+      ].join("\n")
+    }
+    case "tdee": {
+      // BMR / TDEE / 营养素由界面按公式推算（同卡片口径）。
+      const r = tdeeReport(card.data.sex, card.data.age, card.data.height, card.data.weight, card.data.activity ?? "moderate")
+      return [
+        `代谢：${card.data.sex === "male" ? "男" : "女"} · ${card.data.age} 岁 · ${card.data.height} cm · ${card.data.weight} kg · ${TDEE_ACTIVITY[card.data.activity ?? "moderate"].label}`,
+        `TDEE ${r.tdee} 千卡/天 · 基础代谢 ${r.bmr} 千卡 · 碳水 ${r.carbs} 克 / 蛋白 ${r.protein} 克 / 脂肪 ${r.fat} 克`,
+      ].join("\n")
+    }
+    case "element": {
+      // 名称与原子量取自内置元素表（同卡片口径）。
+      const el = elementByZ(card.data.z)
+      if (!el) return `元素：${card.data.z} 号`
+      return `元素：${el.zh}（${el.sym}，${el.z} 号）· 原子量 ${el.mass} · ${ELEMENT_CATS[el.cat].label}`
+    }
+    case "aqi": {
+      // 分级与建议由界面按六档口径映射（同卡片口径）。
+      const band = aqiBand(card.data.aqi)
+      const pollutants = [
+        ["PM2.5", card.data.pm25],
+        ["PM10", card.data.pm10],
+        ["O₃", card.data.o3],
+        ["NO₂", card.data.no2],
+        ["SO₂", card.data.so2],
+        ["CO", card.data.co],
+      ]
+        .filter((p): p is [string, number] => typeof p[1] === "number")
+        .map(([label, value]) => `${label} ${value}`)
+        .join(" · ")
+      return [
+        `空气质量：${card.data.place} · AQI ${card.data.aqi}（${band.level}）`,
+        pollutants ? `${pollutants}` : band.advice,
+      ].join("\n")
+    }
+    case "unitprice": {
+      // 单位价与排名由界面按规格折算（同卡片口径）。
+      const cur = card.data.currency ? `${card.data.currency} ` : ""
+      const rows = unitPriceRows(card.data.items)
+      return [
+        `比价：${card.data.title ?? `${rows.length} 件商品`}`,
+        ...rows.map(
+          (r) =>
+            `- ${r.name}：${cur}${money(r.price)} / ${r.qty}${r.unit} = ${cur}${unitMoney(r.per)} 每 ${r.unit}${r.best ? "（最划算）" : ""}`,
+        ),
+      ].join("\n")
+    }
+    case "burn": {
+      // 消耗热量由界面按内置 MET 表算（同卡片口径）。
+      const r = burnReport(card.data.activity, card.data.minutes, card.data.weightKg)
+      if (!r) return `运动消耗：${card.data.activity} ${card.data.minutes} 分钟`
+      return [
+        `运动消耗：${r.label} · ${card.data.minutes} 分钟 · ${card.data.weightKg} kg`,
+        `约 ${r.kcal} 千卡（每分钟 ${r.kcalPerMin} 千卡，MET ${r.met}）`,
+      ].join("\n")
+    }
+    case "pace": {
+      // 配速与完赛预测由界面算（同卡片口径）。
+      const r = paceReport(card.data.distanceKm, card.data.durationSec)
+      return [
+        `配速：${card.data.distanceKm} 公里 · 用时 ${r.durationText}`,
+        `每公里 ${r.paceText} · 平均 ${Math.round(r.speedKmh * 10) / 10} km/h`,
+        ...r.predictions.map((p) => `- 预测 ${p.label}：${p.text}`),
+      ].join("\n")
+    }
+    case "datediff": {
+      // 天数与工作日由界面算（同卡片口径）。
+      const r = dateDiffReport(card.data.from, card.data.to)
+      if (!r) return `日期间隔：${card.data.from} → ${card.data.to}`
+      return [
+        `日期间隔：${card.data.from} → ${card.data.to}`,
+        `相隔 ${r.days} 天 · 工作日 ${r.workdays} 天 · 周末 ${r.weekendDays} 天 · 约合 ${r.weeks} 周`,
+        `结束日是${r.toWeekdayText}`,
+      ].join("\n")
+    }
+    case "age": {
+      // 周岁 / 生肖 / 星座由界面按本地日历算（同卡片口径）。
+      const r = ageReport(card.data.date, now)
+      if (!r) return `年龄：${card.data.date}`
+      return [
+        `年龄：${card.data.date} · 周岁 ${r.years} 岁 ${r.months} 个月`,
+        `生肖${r.zodiac} · ${r.starSign} · 出生至今 ${r.totalDays} 天`,
+        r.isBirthdayToday ? "今天生日" : `下一个生日还有 ${r.nextBirthdayInDays} 天（${r.nextBirthdayWeekdayText}）`,
+      ].join("\n")
+    }
+    case "salary": {
+      // 税额与到手由界面按内置税率表算（同卡片口径）。
+      const r = salaryReport(card.data.gross, card.data.social, card.data.special)
+      if (!r) return `税后工资：税前 ${card.data.gross} 元`
+      return [
+        `税后工资：税前 ${card.data.gross} 元 · 个人所得税 ${r.tax} 元`,
+        `到手 ${r.net} 元 · 税率档 ${Math.round(r.rate * 100)}%（应纳税所得额 ${r.taxable} 元）`,
+      ].join("\n")
+    }
+    case "water": {
+      // 推荐量与剩余由界面按 30ml/kg 算（同卡片口径）。
+      const r = waterReport(card.data.weightKg, card.data.cups)
+      if (!r) return `饮水：${card.data.cups.length} 杯`
+      return [
+        `饮水：已喝 ${r.totalMl} ml · 推荐 ${r.recommendMl} ml（完成 ${r.percent}%）`,
+        r.done ? `已达标（超出 ${r.totalMl - r.recommendMl} ml）` : `还差 ${r.remainingMl} ml`,
+        ...card.data.cups.map((cup) => `- ${cup.at ? `${cup.at} ` : ""}${cup.name} ${cup.ml} ml`),
+      ].join("\n")
+    }
+    case "grade": {
+      // 加权平均与学分合计由界面算（同卡片口径）。
+      const r = gradeReport(card.data.items)
+      if (!r) return `成绩：${card.data.items.length} 门课`
+      return [
+        `成绩：${card.data.items.length} 门课 · 学分 ${r.credits}`,
+        `加权平均 ${r.average} · 最好 ${r.bestName} · 最弱 ${r.worstName}`,
+        ...card.data.items.map((item) => `- ${item.name} ${item.score} 分（${item.credit} 学分）`),
+      ].join("\n")
+    }
+    case "doc": {
+      const sourceLabel =
+        card.data.source === "obsidian"
+          ? "Obsidian"
+          : card.data.source === "docs"
+            ? "Docs"
+            : card.data.source === "doc"
+              ? "文档"
+              : "Notion"
+      const head = [
+        `${sourceLabel}：${card.data.emoji ? `${card.data.emoji} ` : ""}${card.data.title}`,
+        card.data.workspace,
+        card.data.updated,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+      return [head, card.data.excerpt, card.data.url].filter(Boolean).join("\n")
+    }
+    case "mermaid":
+      return card.data.code
+    case "calc": {
+      // 结果由界面按内置求值器算（同卡片口径）。
+      const r = calcReport(card.data.expr)
+      const unitSuffix = card.data.unit ? ` ${card.data.unit}` : ""
+      if (!r) return `算式：${card.data.expr}`
+      return `算式：${r.expr} = ${r.valueText}${unitSuffix}`
+    }
+    case "discount": {
+      // 实付与省了多少由界面按「先折扣后满减、每满可叠加」推算（同卡片口径）。
+      const r = discountReport(card.data.original, card.data.discount, card.data.tiers)
+      if (!r) return `折扣：原价 ${card.data.original}`
+      const currency = card.data.currency ?? "¥"
+      const ratePart = card.data.discount !== undefined ? ` · ${card.data.discount * 10} 折` : ""
+      const tierLines = (card.data.tiers ?? []).map((tier, i) => {
+        const hit = r.tiersHit[i]
+        return `- 满 ${tier.threshold} 减 ${tier.off}${hit > 0 ? ` × ${Math.round((hit / tier.off) * 100) / 100} 轮（− ${currency}${hit}）` : "（未达门槛）"}`
+      })
+      return [
+        `折扣：原价 ${currency}${card.data.original}${ratePart}`,
+        `实付 ${currency}${money(r.pay)} · 共省 ${currency}${money(r.saved)}`,
+        ...tierLines,
+      ].join("\n")
+    }
+    case "pregnancy": {
+      // 孕周与预产期由界面按本地日历推算（同卡片口径）。
+      const r = pregnancyReport(card.data.lmp, now)
+      if (!r) return `孕周：末次月经 ${card.data.lmp}`
+      return [
+        `孕周：末次月经 ${card.data.lmp}`,
+        `${r.stageText} · ${r.weeksText}`,
+        `预产期 ${r.dueDate}（${r.daysToDue >= 0 ? "还有" : "已过"} ${Math.abs(r.daysToDue)} 天）`,
+      ].join("\n")
+    }
+    case "idcard": {
+      // 校验结论 / 出生 / 性别 / 省份由界面按 GB 11643 推算（同卡片口径）；号码打码。
+      const r = idCardReport(card.data.id)
+      if (!r) return `身份证：格式不对`
+      return [
+        `身份证：${r.masked}`,
+        `${r.checkOk ? "校验位正确" : `校验位不符（应为 ${r.expectedCheck}）`}`,
+        `出生 ${r.birth} · ${r.gender} · ${r.province ?? "未知省份码"}`,
+      ].join("\n")
+    }
+    case "subscription": {
+      // 年支出与月均由界面按周期折算（同卡片口径）。
+      const currency = card.data.currency ?? "¥"
+      const r = subscriptionReport(card.data.items)
+      if (!r) return `订阅：${card.data.items.length} 项`
+      return [
+        `订阅：${card.data.items.length} 项`,
+        `每年 ${currency}${moneyPlain(r.yearlyTotal)} · 每月约 ${currency}${moneyPlain(r.monthlyTotal)}`,
+        ...r.lines.map(
+          (line) => `- ${line.name} ${SUBSCRIPTION_CYCLE_LABEL[line.cycle]} ${currency}${moneyPlain(line.amount)} → 每年 ${currency}${moneyPlain(line.yearly)}`,
+        ),
+      ].join("\n")
+    }
+    case "subnet": {
+      // 网络 / 广播 / 主机数由界面按位运算算（同卡片口径）。
+      const r = subnetReport(card.data.ip, card.data.prefix)
+      if (!r) return `子网：${card.data.ip}/${card.data.prefix}`
+      return [
+        `子网：${r.network}`,
+        `掩码 ${r.mask} · 反掩码 ${r.wildcard} · 广播 ${r.broadcast}`,
+        `可用 ${r.firstHost} – ${r.lastHost} · ${r.hostCount} 个主机${r.kind === "point" ? "（/31 点对点）" : r.kind === "host" ? "（/32 单主机）" : ""}`,
+      ].join("\n")
+    }
+  }
+}
+
+/** 天气卡 → 纯文本（实况 + 每天一行，含降水概率与预计降水量）。 */
+export function weatherToText(view: WeatherView): string {
+  const current = view.current
+  return [
+    `天气：${view.place} · ${view.source}`,
+    current.temp !== null ? `实况 ${Math.round(current.temp)}°${current.feels_like !== null ? `（体感 ${Math.round(current.feels_like)}°）` : ""} · ${current.text}` : current.text,
+    ...view.days.map((day) => {
+      const precip: string[] = []
+      if (typeof day.precip_prob === "number" && Number.isFinite(day.precip_prob)) {
+        precip.push(`降水概率 ${Math.round(day.precip_prob)}%`)
+      }
+      if (typeof day.precip_mm === "number" && Number.isFinite(day.precip_mm)) {
+        const mm = Math.round(day.precip_mm * 10) / 10
+        precip.push(`预计降水量 ${mm}mm`)
+      }
+      return `${day.tab} ${day.cond} ${Math.round(day.lo)}°~${Math.round(day.hi)}°${precip.length ? ` · ${precip.join("，")}` : ""}`
+    }),
+  ].filter((line) => line !== "").join("\n")
+}
+
+/** 消息 → 可检索文本的会话级缓存：Message 是不可变值（编辑 / 贴纸 / 状态更新
+ *  都换新对象），转写又是确定性纯函数，同一条消息的转写只需算一次。⌘K 每敲一个
+ *  字都会扫全部消息，不缓存会把 IRR 二分、NOAA 太阳时刻这类推算重复跑一遍。 */
+const SEARCH_TEXT_CACHE = new WeakMap<Message, string>()
+
+/**
+ * 一条消息的可检索文本（纯函数）：文字气泡给原文，卡片 / ready 天气给各自的
+ * 确定性转写（与悬停复制、导出对话同一份口径），其余消息（审批 / 提问 / 系统
+ * 行 / loading 与 error 天气）给空串——它们不是可回找的内容。
+ */
+export function messageSearchText(m: Message): string {
+  const cached = SEARCH_TEXT_CACHE.get(m)
+  if (cached !== undefined) return cached
+  const text =
+    m.kind === "user" || m.kind === "bot"
+      ? m.text
+      : m.kind === "card"
+        ? cardToText(m.card)
+        : m.kind === "weather" && m.state === "ready" && m.data
+          ? weatherToText(m.data)
+          : ""
+  SEARCH_TEXT_CACHE.set(m, text)
+  return text
+}

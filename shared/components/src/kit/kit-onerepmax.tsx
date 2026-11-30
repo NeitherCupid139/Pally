@@ -8,7 +8,7 @@
 // 超过 10 次的估算误差明显变大，卡内主读数旁会提醒。训练表按 95% / 90% /
 // 85% / 80% / 75% / 70% 反推可做次数，重量取整到 0.5 kg。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

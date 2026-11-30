@@ -13,9 +13,9 @@
 // （主 app 不挂，图片走默认渲染）。图片取 `images.unsplash.com`——两个 app 的
 // `network.hosts` 都放行了这一台（`docs/ARCHITECTURE.md` §权限）；换图改 `IMG`。
 
-import { View } from "nsh";
-import { DemoBlock, T, TShadow } from "../../../shared/components/src/kit/kit";
-import { Markdown } from "../../../shared/components/src/kit/kit-markdown";
+import { View } from "nsgo";
+import { DemoBlock, T, TShadow } from "../shared/components/src/kit/kit";
+import { Markdown } from "../shared/components/src/kit/kit-markdown";
 
 /** 图片示例（`images.unsplash.com`，宿主已放行）。 */
 const IMG = "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=520";

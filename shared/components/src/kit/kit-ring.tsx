@@ -11,8 +11,8 @@ import {
 	colorScheme,
 	signal,
 	type CanvasRenderingContext2D,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,
@@ -269,7 +269,7 @@ export function RingCard(props: RingCardProps) {
 				{/* Medium 右栏：带色条的构成明细 */}
 				<View
 					focusable
-					onKeyDown={(e) => {
+					onKeyDown={(e: any) => {
 						if (e.key === "ArrowDown" || e.key === "Down") moveSlice(1);
 						else if (e.key === "ArrowUp" || e.key === "Up") moveSlice(-1);
 						else if (e.key === "Home" && props.slices.length > 0) selectedIdx.set(0);

@@ -22,7 +22,7 @@
 import {
   Text, View, createAnimatedValue, effect, reduceMotion, signal,
   type AnimatedValue, type MouseEvent, type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { color } from "./tokens";
 import { AgentIcon, AGENT_ICONS, type AgentIconName } from "../agent-icon";
 

@@ -19,7 +19,7 @@ import {
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type TextStyle,
-} from "nsh";
+} from "nsgo";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 import { MOTION_FEEDBACK } from "./motion";
 

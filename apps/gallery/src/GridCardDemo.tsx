@@ -2,9 +2,9 @@
 // 让「单元格 75、宽高取 2 的倍数且最小 4、上限 8×8」的口径在画廊里直接看得见。
 // 卡片本身只有网格线，不放内容。
 
-import { Text, View, type JSX } from "nsh";
-import { T } from "../../../shared/components/src/kit/kit";
-import { GridCard, type GridSpan } from "../../../shared/components/src/kit/kit-grid-card";
+import { Text, View, type JSX } from "nsgo";
+import { T } from "../shared/components/src/kit/kit";
+import { GridCard, type GridSpan } from "../shared/components/src/kit/kit-grid-card";
 import { currentGridCardSpan, setGridCardSpan } from "./card-size";
 
 const SPANS: GridSpan[] = [4, 6, 8];

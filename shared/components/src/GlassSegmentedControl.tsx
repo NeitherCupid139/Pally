@@ -1,8 +1,8 @@
 // Layer 3 · GlassSegmentedControl —— 玻璃分段控件。
 // 原生优先：宿主注册了 `PallyGlassSegmented`（`NSSegmentedControl` / `UISegmentedControl`）。
 
-import { Text } from "nsh"
-import { Tab, Tabs } from "nsh/base"
+import { Text } from "nsgo"
+import { Tab, Tabs } from "nsgo/base"
 import { glassStyle } from "./glass"
 import { NativeGlassSegmented, hasNative } from "./native"
 import { colors, font, radii, space } from "./tokens"
@@ -13,7 +13,7 @@ export interface GlassSegmentedControlProps {
   onChange?: (index: number) => void
   /** 无障碍标签。 */
   label?: string
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
 }
 
 export function GlassSegmentedControl(props: GlassSegmentedControlProps) {
@@ -60,7 +60,7 @@ export function GlassSegmentedControl(props: GlassSegmentedControlProps) {
     <If when={hasNative("PallyGlassSegmented")} else={fallback}>
       <NativeGlassSegmented
         labels={props.options}
-        selected={props.value}
+        selected={props.value as any}
         label={props.label ?? ""}
         onChange={(index) => props.onChange?.(index)}
         style={{ height: 36, ...props.style }}

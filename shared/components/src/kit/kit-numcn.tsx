@@ -4,7 +4,7 @@
 // 数值来自用户原话；**中文数字与大写金额不进围栏**——本组件在渲染时按
 // 内置万进制规则转写，点击下卡胶囊可在「中文 / 大写 / 人民币」间动态切换。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { SwapCard } from "./kit-swap";
 import type { WidgetSizeInput } from "./kit-widget";
 

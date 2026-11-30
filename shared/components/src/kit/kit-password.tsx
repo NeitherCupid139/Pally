@@ -1,6 +1,6 @@
 // PasswordCard —— 纯白拟物密码卡：参数进围栏，密码本体由界面在本机生成，展示与交互由 VaultCard（variant = "secret"）统一派生。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { VaultCard } from "./kit-vault";
 import { type WidgetSizeInput } from "./kit-widget";
 

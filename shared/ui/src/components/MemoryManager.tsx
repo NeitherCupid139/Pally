@@ -16,8 +16,8 @@ import {
   effect,
   signal,
   type ViewRef,
-} from "nsh"
-import { Button, Input as NshInput } from "nsh/base"
+} from "nsgo"
+import { Button, Input as NshInput } from "nsgo/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { Chip } from "../../../components/src/kit/kit-display"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"

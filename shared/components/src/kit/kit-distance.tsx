@@ -8,7 +8,7 @@
 // 口径：地球半径取 6371 km（IAU 平均半径）；距离展示 km（< 10 km 给 m）；
 // 只算直线（大圆）距离，不估公路里程——脚注明示。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -8,8 +8,8 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Clipboard, Image, PanResponder, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, type Align, type JSX, type ViewRef, type ViewStyle } from "nsh"
-import { Button } from "nsh/base"
+import { Clipboard, Image, PanResponder, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, type Align, type JSX, type ViewRef, type ViewStyle } from "nsgo"
+import { Button } from "nsgo/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK, SPRING_SNAPPY, TDuration, TEase, pageSlideSpec } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -452,7 +452,7 @@ function UnreadDot(props: { size: number; top: number; right: number; border: nu
         borderColor: props.ring,
         opacity: pop,
         scale: pop,
-      }}
+      } as any}
     />
   )
 }
@@ -940,9 +940,9 @@ export default function Sidebar(props: {
     if (key === lastLayoutKey) return
     lastLayoutKey = key
     if (reduceMotion()) return
-    pinnedGridRef?.animateLayout(SPRING_SNAPPY)
-    for (const b of pins()) rowNodes[b.id]?.animateLayout(SPRING_SNAPPY)
-    for (const b of list()) rowNodes[b.id]?.animateLayout(SPRING_SNAPPY)
+    pinnedGridRef?.animateLayout!(SPRING_SNAPPY)
+    for (const b of pins()) rowNodes[b.id]?.animateLayout!(SPRING_SNAPPY)
+    for (const b of list()) rowNodes[b.id]?.animateLayout!(SPRING_SNAPPY)
   })
 
   return (

@@ -17,10 +17,10 @@
 // 浮层=白底圆角 24 + overlay 影、listbox 内边 6、节间 4；条目 min-h 36 圆角 16、
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
-import { Input as NshInput } from "nsh/base";
-import { Text, View, effect, reduceMotion, signal, type Align, type JSX, type ViewStyle, type ViewRef } from "nsh";
-import { createAnimatedValue, type Easing } from "nsh";
-import { Button } from "nsh/base";
+import { Input as NshInput } from "nsgo/base";
+import { Text, View, effect, reduceMotion, signal, type Align, type JSX, type ViewStyle, type ViewRef } from "nsgo";
+import { createAnimatedValue, type Easing } from "nsgo";
+import { Button } from "nsgo/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
@@ -2131,7 +2131,7 @@ function Select(props: {
 			>
 				<View
 					focusable
-					onKeyDown={(event) => {
+					onKeyDown={(event: any) => {
 						if (event.key === "Escape") {
 							setOpen(false);
 							return;

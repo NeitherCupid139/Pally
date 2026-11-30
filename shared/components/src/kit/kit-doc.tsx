@@ -17,7 +17,7 @@ import {
 	createAnimatedValue,
 	reduceMotion,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { Icons } from "../Icons";
 import { FOCUS_RING, TDuration, TEase, TCssEase, TScale } from "./motion";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

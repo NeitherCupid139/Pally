@@ -1,7 +1,7 @@
 // 单个助理群组的会话与委派界面（群组切换在左栏，这里只渲染选中的群）。
 // 这里仅呈现由上层 API/bridge 映射好的 UI view model；
 // 不创建执行状态机、不推断审批/恢复资格，也不自行判断临时授权是否到期。
-import { signal, Text, View, windowSize, type JSX } from "nsh"
+import { signal, Text, View, windowSize, type JSX } from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { MOTION_COLOR, TDuration, bubbleEnterMotion, enterMotion } from "../../../components/src/kit/motion"
 import { Modal } from "../../../components/src/kit/kit-overlays"

@@ -10,7 +10,7 @@
 //   2 深色月历：固定深色卡，标记日抬成浅色格，标记清单在下方；
 //   3 纸面月历：白色卡，大格子 + accent 软底，虚线下方接日程清单。
 
-import { Text, View, type TextStyle } from "nsh";
+import { Text, View, type TextStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

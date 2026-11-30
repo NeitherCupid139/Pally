@@ -4,7 +4,7 @@
 // 题目与答案是生成型内容（同单词 / 翻译先例）；题数角标由界面按条目数给，
 // 模型不写「共 N 题」。
 
-import { signal, Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { signal, Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```contrast 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 前景 / 背景十六进制进围栏，WCAG 2.x 相对亮度与 AA / AAA 判定由本组件推算。
 
-import { Text, View } from "nsh";
+import { Text, View } from "nsgo";
 import { T } from "./kit";
 import { GaugeCard, type GaugeSegment } from "./kit-gauge";
 import type { WidgetSizeInput } from "./kit-widget";

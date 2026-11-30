@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```pregnancy 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 末次月经日期进围栏；**孕周 / 预产期 / 阶段由本组件按 Naegele 法则推算**。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import { SpotlightCard } from "./kit-spotlight";
 import { widgetAlpha, type WidgetSizeInput } from "./kit-widget";

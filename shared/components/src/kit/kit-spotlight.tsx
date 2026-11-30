@@ -5,7 +5,7 @@
 // 孕周（PregnancyCard）、生日年龄（AgeCard）、到达时刻（EtaCard）均由此派生，
 // 与 EventCard 共同构成 Spotlight 家族。
 
-import { Text, View, colorScheme, type JSX } from "nsh";
+import { Text, View, colorScheme, type JSX } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

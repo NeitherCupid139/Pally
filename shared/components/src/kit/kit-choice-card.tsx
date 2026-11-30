@@ -17,8 +17,8 @@ import {
 	type LengthValue,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { StyledButton, T } from "./kit";
 import { Input as KitInput } from "./kit-forms";

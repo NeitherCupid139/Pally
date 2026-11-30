@@ -21,8 +21,8 @@ import {
 	type CanvasSize,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons, type IconsName } from "../Icons";
 import { MONO } from "./tokens";
 import { T } from "./kit";

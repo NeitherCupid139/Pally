@@ -7,7 +7,7 @@
 // 比价只在**同一单位**内成立（500 g 与 1 瓶没有可比性），所以最划算标记按单位分组
 // 计算，跨单位的行不参与排名。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

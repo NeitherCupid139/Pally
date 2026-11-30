@@ -1,7 +1,7 @@
 // 画廊里的 LoginCard 活示例（自带模拟登录态切换，开箱可看跑马灯动效与胶囊按钮反馈）。
 
-import { View, signal } from "nsh";
-import { LoginCard, type LoginCardProvider } from "../../../shared/components/src/kit/kit-login-card";
+import { View, signal } from "nsgo";
+import { LoginCard, type LoginCardProvider } from "../shared/components/src/kit/kit-login-card";
 
 const DEMO_PROVIDERS: LoginCardProvider[] = [
 	{ id: "github", label: "使用 GitHub 登录", activeLabel: "GitHub · 已登录", tone: "dark" },

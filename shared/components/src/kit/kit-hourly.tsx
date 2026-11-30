@@ -8,7 +8,7 @@
 // 时薪 = 日薪 ÷ 8；工时 / 天数用户给了才覆盖（每天工时 4–16、每月天数 1–31），
 // 脚注明示 21.75 天是月计薪天的法定口径（年 365 天 − 104 天双休 ÷ 12）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

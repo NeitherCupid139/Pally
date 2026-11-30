@@ -4,7 +4,7 @@
 //
 // 所有卡片组件统一接受 `size?: WidgetSize`（兼容旧版 `"s" | "m"`），默认 `"small"`。
 
-import { colorScheme, type TextStyle, type ViewStyle } from "nsh";
+import { colorScheme, type TextStyle, type ViewStyle } from "nsgo";
 import { T } from "./kit";
 
 /** 卡片标准尺寸档位。 */

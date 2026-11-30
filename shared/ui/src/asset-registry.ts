@@ -9,7 +9,7 @@
 // 引擎实测支持 data: URL 图片，2026-11-18 真宿主 onLoad 验证）。
 // 未注册时的兜底是 1×1 透明 png：headless / 未接资源的宿主不崩，只是图不可见。
 
-import type { ImageAsset } from "nsh"
+import type { ImageAsset } from "nsgo"
 import type { AgentFacePortrait } from "../../components/src/kit/agent-face"
 import { FACE_BY_ID, FACE_SPECS, type FaceId } from "../../components/src/kit/agent-face-portraits"
 import type { AppId } from "./data"

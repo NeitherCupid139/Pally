@@ -1,12 +1,12 @@
 // 画廊里的 VoiceRecorderPanel（语音输入面板）与 VoiceMicButton 活示例。
 
-import { Text, View, signal } from "nsh";
-import { DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
-import { space, text } from "../../../shared/components/src/kit/tokens";
+import { Text, View, signal } from "nsgo";
+import { DemoBlock, StyledButton, T } from "../shared/components/src/kit/kit";
+import { space, text } from "../shared/components/src/kit/tokens";
 import {
 	VoiceMicButton,
 	VoiceRecorderPanel,
-} from "../../../shared/components/src/kit/kit-voice";
+} from "../shared/components/src/kit/kit-voice";
 
 export function VoiceRecorderDemo() {
 	const open = signal(true);

@@ -7,7 +7,7 @@
 // 口径：百分比 = part ÷ whole × 100，保留 1 位小数；超出 whole 时进度条封顶、
 // 超出部分单独标出。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

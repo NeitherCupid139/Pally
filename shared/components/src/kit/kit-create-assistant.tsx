@@ -20,7 +20,7 @@ import {
 	reduceMotion,
 	signal,
 	type AnimatedValue,
-} from "nsh";
+} from "nsgo";
 import type { AgentFacePortrait } from "./agent-face";
 import { AGENT_FACE_EXPRESSIONS, type AgentFaceExpression } from "./agent-face-eyes";
 import { AgentHead3D } from "./agent-head-3d";

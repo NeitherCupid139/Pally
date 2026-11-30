@@ -14,8 +14,8 @@ import {
 	type DimensionValue,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { T, TShadow } from "./kit";
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 

@@ -7,7 +7,7 @@
 //   行数 = 换行分段；段落 = 空行分隔的非空块；阅读时长 = CJK 300 字/分 + 拉丁
 //   200 词/分，向上取整、至少 1 分钟。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

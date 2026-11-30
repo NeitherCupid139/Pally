@@ -5,7 +5,7 @@
 // （同密码先例：本机生成，围栏里出现 picked 整卡拒绝）。同一次挂载内结果稳定，
 // 「重抽」在本机重新抽一次；不跨启动保留（重新打开会话会重抽，随机本就如此）。
 
-import { signal, Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { signal, Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

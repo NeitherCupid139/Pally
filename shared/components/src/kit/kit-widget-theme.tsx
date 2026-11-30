@@ -2,7 +2,7 @@
 // - 克制的中性色阶 + 极细高光描边 + 多层柔影（Apple HIG / Dieter Rams 精密工业风）
 // - 卡片内极简分段切换器（无多余厚重底框，融入顶栏）
 
-import { Text, View, colorScheme, type JSX, type ViewStyle } from "nsh";
+import { Text, View, colorScheme, type JSX, type ViewStyle } from "nsgo";
 import { WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 
 export const WIDGET_LIGHT_SHADOW =

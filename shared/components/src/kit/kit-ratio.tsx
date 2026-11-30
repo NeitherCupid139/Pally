@@ -8,7 +8,7 @@
 // 全部条目同一单位口径（克 / 毫升混用是显示习惯，不换算）；用量展示整数或最多
 // 2 位小数（消毒液 1:100 这类小配比不丢精度）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

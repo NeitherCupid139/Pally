@@ -3,9 +3,9 @@
 // 组件本体在 `shared/components/src/kit/kit-snapshot.tsx`；这里只放演示状态
 // （按了几次 Snap），不承载任何业务逻辑。
 
-import { Text, View, signal } from "nsh";
-import { SnapshotToolbar } from "../../../shared/components/src/kit/kit-snapshot";
-import { color } from "../../../shared/components/src/kit/tokens";
+import { Text, View, signal } from "nsgo";
+import { SnapshotToolbar } from "../shared/components/src/kit/kit-snapshot";
+import { color } from "../shared/components/src/kit/tokens";
 
 export function SnapshotToolbarDemo() {
 	const snaps = signal(0);

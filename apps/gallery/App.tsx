@@ -7,9 +7,9 @@
 //   页面 —— shared/ui 真组件的活预览（左栏页面清单 + 中间真页面 + 右栏移动端/桌面端切换与页面名）
 //   架构 —— Mermaid 流程图总览 + 子系统详情（覆盖 Agent 运行时各环节）
 
-import { colorScheme, effect, keymap, mount, setColorScheme, signal, View } from "nsh";
-import { currentWindow } from "nsh/desktop";
-import { color } from "../../shared/components/src/kit/tokens";
+import { colorScheme, effect, keymap, mount, setColorScheme, signal, View } from "nsgo";
+import { Window } from "nsgo/desktop";
+import { color } from "./shared/components/src/kit/tokens";
 import { CATEGORY_NAV, navGroupOf, navSectionOf, type Preview } from "./src/nav";
 import { TitleBar, TITLEBAR_HEIGHT, type GalleryTab } from "./src/TitleBar";
 import { LayersPanel } from "./src/LayersPanel";
@@ -32,7 +32,7 @@ import { CanvasStage } from "./src/Canvas";
 import { Inspector } from "./src/Inspector";
 import { SearchPanel } from "./src/SearchPanel";
 import { setDeviceSize } from "./src/card-size";
-import { ComponentsCapabilityView } from "../../shared/components/src/native";
+import { ComponentsCapabilityView } from "./shared/components/src/native";
 import { loadGalleryState, saveGalleryState, type GallerySessionState } from "./src/state-store";
 
 export { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./src/canvas-constants";
@@ -171,7 +171,7 @@ function App() {
 	// 隐藏系统标题栏：窗控钮由引擎画进自绘栏（能力未授予时静默保持现状）。
 	effect(() => {
 		try {
-			currentWindow().set({ titleBar: { style: "hidden", height: TITLEBAR_HEIGHT } });
+			Window.setTitleBar("hidden", TITLEBAR_HEIGHT);
 		} catch {
 			// dev host 不支持 / 平台差异：保持系统标题栏，自绘栏照常渲染。
 		}

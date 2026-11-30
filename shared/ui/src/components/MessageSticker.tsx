@@ -22,8 +22,8 @@ import {
   signal,
   type Signal,
   type ViewRef,
-} from "nsh"
-import { Button } from "nsh/base"
+} from "nsgo"
+import { Button } from "nsgo/base"
 import type { Sticker } from "../data"
 import { Icons } from "../../../components/src/Icons"
 import { KitPopover, T } from "../../../components/src/kit/kit"

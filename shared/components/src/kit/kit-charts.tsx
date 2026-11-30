@@ -20,7 +20,7 @@ import {
 	type DimensionValue,
 	type JSX,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { space } from "./tokens";
 import { DemoBlock, T, TShadow } from "./kit";
 import { Icons, type IconsName } from "../Icons";

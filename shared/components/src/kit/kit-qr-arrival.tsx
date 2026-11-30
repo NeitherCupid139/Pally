@@ -12,7 +12,7 @@ import {
 	effect,
 	signal,
 	type CanvasRenderingContext2D,
-} from "nsh"
+} from "nsgo"
 import { DemoBlock, StyledButton } from "./kit"
 import { TDistance, TDuration, TEase, TScale } from "./motion"
 import { space } from "./tokens"

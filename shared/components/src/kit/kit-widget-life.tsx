@@ -1,7 +1,7 @@
 // 出行与生活器物感 Agent 卡片（快递面单 / 影院票根 / 工坊维修铭牌 / 航空仪）：
 // 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { Icons } from "../Icons";
 import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 

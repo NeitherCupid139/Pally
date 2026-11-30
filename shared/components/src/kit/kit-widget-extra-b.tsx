@@ -1,7 +1,7 @@
 // 智能家居、习惯与冥想器物感 Agent 卡片（建筑陶瓷墙面开关板 / 森林绿 LED 打卡点阵 / 磨砂玉石呼吸仪）：
 // 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { Icons } from "../Icons";
 import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 

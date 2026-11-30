@@ -7,7 +7,7 @@
 // 口径：时长 = 出场 − 入场，出场早于入场按次日（跨夜）；免费时段先扣；
 // 之后按半小时计费、不足半小时按半小时（向上取整）；封顶价给了就不超过它。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

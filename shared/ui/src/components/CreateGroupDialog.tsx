@@ -1,7 +1,7 @@
 // 建群弹窗：名称 + 已配置助理。群组的真源在 CLI，提交由 App 的
 // `createGroup` 完成；这里只维护表单与在途/失败状态。
 
-import { effect, signal, Text, View, windowSize } from "nsh"
+import { effect, signal, Text, View, windowSize } from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Modal } from "../../../components/src/kit/kit-overlays"

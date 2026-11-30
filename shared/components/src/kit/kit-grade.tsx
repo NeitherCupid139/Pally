@@ -7,7 +7,7 @@
 // 口径：加权平均 = Σ(分数 × 学分) ÷ Σ学分，保留 2 位小数；绩点换算各校口径
 // 不同，不换算（脚注明示「平均分按学分加权」）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

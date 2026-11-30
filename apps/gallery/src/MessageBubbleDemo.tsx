@@ -11,29 +11,29 @@ import {
 	effect,
 	reduceMotion,
 	signal,
-} from "nsh";
-import { Button } from "nsh/base";
-import { space } from "../../../shared/components/src/kit/tokens";
-import { StyledButton, T } from "../../../shared/components/src/kit/kit";
+} from "nsgo";
+import { Button } from "nsgo/base";
+import { space } from "../shared/components/src/kit/tokens";
+import { StyledButton, T } from "../shared/components/src/kit/kit";
 import {
 	ActionFan,
 	ActionFanButton,
 	type ActionFanAct,
-} from "../../../shared/components/src/kit/kit-action-node";
+} from "../shared/components/src/kit/kit-action-node";
 import {
 	DUST_DELETE_DURATION_MS,
 	DUST_UNDO_DURATION_MS,
 	DustDissolve,
-} from "../../../shared/components/src/kit/kit-dust-delete";
-import { BubbleTail, voiceBubbleBg } from "../../../shared/components/src/kit/kit-voice";
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
-import type { Sticker } from "../../../shared/ui/src/data";
+} from "../shared/components/src/kit/kit-dust-delete";
+import { BubbleTail, voiceBubbleBg } from "../shared/components/src/kit/kit-voice";
+import { FOCUS_RING, MOTION_FEEDBACK } from "../shared/components/src/kit/motion";
+import type { Sticker } from "../shared/ui/src/data";
 import {
 	MessageSticker,
 	StickerAddButton,
 	type StickerPick,
-} from "../../../shared/ui/src/components/MessageSticker";
-import { TypingBubble } from "../../../shared/ui/src/components/Messages";
+} from "../shared/ui/src/components/MessageSticker";
+import { TypingBubble } from "../shared/ui/src/components/Messages";
 
 type BubbleState = "idle" | "dust" | "gone" | "back";
 

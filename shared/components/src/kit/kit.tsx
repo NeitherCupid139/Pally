@@ -4,9 +4,9 @@
 // 色值按 oklch 主题变量精确换算成 sRGB（soft 档保留 alpha），尺寸 / 圆角 /
 // 字号按桌面档。各套件页不自己调色，一律从这里取。
 
-import { Overlay, Text, View, colorScheme, effect, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
-import { Button, Tooltip } from "nsh/base";
-import { Canvas, Path2D } from "nsh";
+import { Overlay, Text, View, colorScheme, effect, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsgo";
+import { Button, Tooltip } from "nsgo/base";
+import { Canvas, Path2D } from "nsgo";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import {
@@ -433,7 +433,7 @@ export function KitPopover(props: {
 	return (
 		<If when={presence.mounted()}>
 			<Overlay
-				anchor={anchor()}
+				anchor={anchor() as any}
 				placement={placement}
 				align={props.align ?? "start"}
 				offset={props.offset ?? 6}
@@ -442,7 +442,7 @@ export function KitPopover(props: {
 				margin={8}
 				onPressOutside={props.onClose}
 				onCancel={props.onClose}
-				style={{ width: typeof props.width === "function" ? props.width() : props.width }}
+				style={{ width: typeof props.width === "function" ? props.width() : props.width  as any}}
 			>
 				<PopoverSurface placement={placement} style={props.style} exiting={presence.exiting}>
 					{props.children}

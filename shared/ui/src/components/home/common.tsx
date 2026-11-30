@@ -1,6 +1,6 @@
 // home/common.tsx —— 主页各模块共用的小件与常量（自 Home.tsx 拆出，纯搬移）。
 
-import { PanResponder, Scroll, Text, View, signal, type JSX } from "nsh"
+import { PanResponder, Scroll, Text, View, signal, type JSX } from "nsgo"
 import type { AppId } from "../../data"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 import Avatar, { AppTile } from "../Avatar"
@@ -38,7 +38,7 @@ export function Tile(props: {
   /** 卡片描边色（跟着主题色走，深色卡不传）。 */
   tintRing?: string
   children: JSX.Element | JSX.Element[]
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
 }) {
   return (
     <View

@@ -17,7 +17,7 @@ import {
   signal,
   untracked,
   windowSize,
-} from "nsh"
+} from "nsgo"
 import { Alert } from "../../../components/src/kit/kit-feedback"
 import { Chip } from "../../../components/src/kit/kit-display"
 import { Markdown } from "../../../components/src/kit/kit-markdown"

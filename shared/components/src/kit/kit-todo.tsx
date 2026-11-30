@@ -17,7 +17,7 @@ import {
 	View,
 	colorScheme,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { Icons } from "../Icons";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 

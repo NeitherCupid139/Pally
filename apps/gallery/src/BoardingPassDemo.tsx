@@ -1,6 +1,6 @@
 // 画廊里的 Boarding Pass 活示例。
 
-import { BoardingPass } from "../../../shared/components/src/kit/kit-boarding";
+import { BoardingPass } from "../shared/components/src/kit/kit-boarding";
 import { CardSizes } from "./card-size";
 
 export function BoardingPassDemo() {

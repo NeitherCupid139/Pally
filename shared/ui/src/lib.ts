@@ -2,7 +2,7 @@
 //
 // `useIsDesktop` 用 `windowSize()` 的响应式 + `platform.idiom`（NSH 无 `matchMedia`，C-9）。
 
-import { platform, signal, windowSize } from "nsh"
+import { platform, signal, windowSize } from "nsgo"
 
 export const cn = (...c: (string | false | null | undefined)[]) =>
   c.filter(Boolean).join(" ")
@@ -112,7 +112,7 @@ export const useIsDesktop = () => {
 /** 旧 `Platform.isDesktop`：macOS / Windows / Linux，以及带鼠标的宽浏览器视口。 */
 export const isDesktop = () => {
   const override = desktopOverride()
-  return override !== null ? override : platform.idiom === "desktop" || platform.desktop
+  return override !== null ? override : platform.idiom === "desktop"
 }
 
 /** 当前安全区（供自定义 padding 使用；`SafeAreaView` 之外的场景）。 */

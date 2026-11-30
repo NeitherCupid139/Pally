@@ -18,7 +18,7 @@ import {
   type Easing,
   type MotionFrame,
   type MotionSpec,
-} from "nsh"
+} from "nsgo"
 import type { CompactContextOutcome, ContextBreakdown, UsageContextData } from "../bridge"
 import { t, type I18nKey } from "../i18n"
 

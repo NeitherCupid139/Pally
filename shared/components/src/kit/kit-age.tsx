@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```age 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 出生日期进围栏；**周岁 / 总天数 / 下个生日 / 生肖 / 星座由本组件按本地日历算**。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import { SpotlightCard } from "./kit-spotlight";
 import { WIDGET_NUM, widgetAlpha, type WidgetSizeInput } from "./kit-widget";

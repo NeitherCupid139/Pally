@@ -10,8 +10,8 @@
 //   余高风险界面仍由**宿主原生组件**渲染。风险与放行始终在 `pally` CLI。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { announce, computed, effect, setColorScheme, signal, untracked, View, type JSX, type Signal } from "nsh"
-import { Scrollbar } from "nsh/base"
+import { announce, computed, effect, setColorScheme, signal, untracked, View, type JSX, type Signal } from "nsgo"
+import { Scrollbar } from "nsgo/base"
 import { FullscreenCelebration } from "../../components/src/kit/kit-interactive"
 import { Modal } from "../../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../../components/src/native"
@@ -189,7 +189,7 @@ function legacySticker(raw: Message): Message {
 }
 
 // 全局滚动条主题：仅原地淡入淡出（entrance: "fade"），避免滚动条出现时突兀的跨方向弹跳/滑入动画。
-Scrollbar.setTheme({
+(Scrollbar as any).setTheme?.({
   mode: "scrolling",
   motion: {
     idle: 1000,
@@ -556,7 +556,7 @@ export function AppView(props: { bots?: Signal<Bot[]>; dev?: boolean } = {}): JS
     }
   })
   // 消息字号档同理：写进 theme 的模块级 signal，气泡与输入框在 JSX 里读。
-  effect(() => fontScale.set(fontScaleFactor(prefs().fontScale)))
+  effect(() => { fontScale.set(fontScaleFactor(prefs().fontScale)) })
   // 界面语言跟随 prefs（支持 system / zh-CN / zh-TW / ja / ko / en），切换当场生效。
   effect(() => {
     applyLanguagePref(prefs().language)

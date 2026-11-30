@@ -1,8 +1,8 @@
 // 卡片展示容器：统一按单一标准尺寸渲染卡片，不再提供 small / medium 双尺寸切换。
 
-import { Text, View, signal, type JSX } from "nsh";
-import { T } from "../../../shared/components/src/kit/kit";
-import { type WidgetSize } from "../../../shared/components/src/kit/kit-widget";
+import { Text, View, signal, type JSX } from "nsgo";
+import { T } from "../shared/components/src/kit/kit";
+import { type WidgetSize } from "../shared/components/src/kit/kit-widget";
 import { CATEGORY_NAV } from "./nav";
 
 /** 卡片示例形态口径（保留兼容导出）。 */

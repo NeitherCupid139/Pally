@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```inflate 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 金额 / 年通胀率 / 年限进围栏，**等价金额与购买力比例由本组件按复利算**。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { WaveCard } from "./kit-wave";
 import type { WidgetSizeInput } from "./kit-widget";
 

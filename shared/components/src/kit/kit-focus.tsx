@@ -1,7 +1,7 @@
 // FocusTimeCard / FocusCountdownCard —— 纯白精密专注计时卡（TimerCard）：
 // 彻底移除粉紫大渐变底色，统一由 MetricCard（variant = "timer"）纯白拟物原语派生，支持 small / medium 双尺寸。
 
-import { View } from "nsh";
+import { View } from "nsgo";
 import { MetricCard } from "./kit-metric";
 import { T } from "./kit";
 import { type WidgetSizeInput } from "./kit-widget";

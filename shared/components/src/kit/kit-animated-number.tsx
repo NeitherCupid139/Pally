@@ -16,7 +16,7 @@ import {
 	type Easing,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { DemoBlock, StyledButton, T } from "./kit";
 import { TDuration, TEase } from "./motion";
 

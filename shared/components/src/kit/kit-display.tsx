@@ -24,9 +24,9 @@
 // Custom Cells 六列定宽 824 走横向滚动（2026-10-26 人工报溢出后改）；纵向滚动的
 // 表体走 TableScrollBody 裁切盒——圆角属于视口不属于首末行，滚到哪里上下四角都在。
 
-import { PanResponder, Scroll, Text, View, reduceMotion, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsh";
-import { Image } from "nsh";
-import { Button, type TextViewStyles } from "nsh/base";
+import { PanResponder, Scroll, Text, View, reduceMotion, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsgo";
+import { Image } from "nsgo";
+import { Button, type TextViewStyles } from "nsgo/base";
 import { shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";

@@ -5,7 +5,7 @@
 // **月供 / 利息 / 还款总额不进围栏**——由本组件在渲染时按等额本息 / 等额本金
 // 公式确定性推算，模型不写（同打卡连续天数先例）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

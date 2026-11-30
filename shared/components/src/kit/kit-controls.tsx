@@ -14,11 +14,11 @@
 // 渐隐滚动区：四向渐隐随滚动显隐（onLayout+onScroll → effect → 动画值绑
 // 渐变层 opacity），visibility 可强制、onVisibilityChange 汇报。PressableFeedback = 按下缩放反馈的卡片。
 
-import { Input } from "nsh/base";
-import { Scroll, Text, View, effect, signal, type JSX, type Signal, type ViewRef } from "nsh";
-import { createAnimatedValue, type AnimatedValue } from "nsh";
-import { PanResponder } from "nsh";
-import { Button } from "nsh/base";
+import { Input } from "nsgo/base";
+import { Scroll, Text, View, effect, signal, type JSX, type Signal, type ViewRef } from "nsgo";
+import { createAnimatedValue, type AnimatedValue } from "nsgo";
+import { PanResponder } from "nsgo";
+import { Button } from "nsgo/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
@@ -1092,11 +1092,11 @@ const NEAR_BOTTOM_PX = 120;
  * 模糊 NSH 表达不了，原规格的 mask 渐隐以纯色渐变近似；宿主底色不是
  * surface 时传 `edge` 指定渐隐层颜色（如看板列的浅色调底）。 */
 function ScrollShadow(props: {
-	height?: import("nsh").DimensionValue;
+	height?: import("nsgo").DimensionValue;
 	/** 自适应内容高度时的上限（px，弹窗 / 浮层内必须用它而非裸 maxHeight + flex:1）。 */
 	maxHeight?: number;
-	style?: import("nsh").ViewStyle;
-	contentStyle?: import("nsh").ViewStyle;
+	style?: import("nsgo").ViewStyle;
+	contentStyle?: import("nsgo").ViewStyle;
 	scrollerRef?: (node: unknown) => void;
 	/** 渐隐长度（px），默认 40（scroll-shadow 的 --scroll-shadow-size）。 */
 	size?: number;

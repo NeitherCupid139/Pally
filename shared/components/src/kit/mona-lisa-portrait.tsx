@@ -3,7 +3,7 @@
 // Drawn in a 512x512 logical coordinate space and scaled smoothly to any `size`, matching
 // the normalized face bounding box [0.1484, 0.2148, 0.5273, 0.5352] used by AgentFace.
 
-import { Canvas, type CanvasRenderingContext2D } from "nsh";
+import { Canvas, type CanvasRenderingContext2D } from "nsgo";
 import type { AgentFacePortrait } from "./agent-face";
 import { FACE_BY_ID } from "./agent-face-portraits";
 

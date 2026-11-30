@@ -4,9 +4,9 @@
 // 以及状态矩阵渲染。右栏检查器按 `controls` 渲染套件控件（Input / Switch /
 // Tabs / Select / NumberField / ColorSwatch），改动实时同步到舞台。
 
-import { signal, Text, View, type JSX, type Signal } from "nsh";
-import { color, space, text } from "../../../shared/components/src/kit/tokens";
-import { BUTTON_VARIANTS, Spinner, StyledButton } from "../../../shared/components/src/kit/kit";
+import { signal, Text, View, type JSX, type Signal } from "nsgo";
+import { color, space, text } from "../shared/components/src/kit/tokens";
+import { BUTTON_VARIANTS, Spinner, StyledButton } from "../shared/components/src/kit/kit";
 import {
 	Checkbox,
 	Input,
@@ -16,19 +16,19 @@ import {
 	Select,
 	Switch,
 	type SelectSection,
-} from "../../../shared/components/src/kit/kit-forms";
-import { Slider } from "../../../shared/components/src/kit/kit-controls";
-import { Avatar, Badge, Chip, Kbd, type BadgeColor, type BadgeSize } from "../../../shared/components/src/kit/kit-display";
-import { Alert, ProgressCircle, Track } from "../../../shared/components/src/kit/kit-feedback";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
-import { ColorSwatch } from "../../../shared/components/src/kit/kit-colors";
-import { TodoCard } from "../../../shared/components/src/kit/kit-todo";
-import { CountdownCard } from "../../../shared/components/src/kit/kit-countdown";
-import { HabitCard } from "../../../shared/components/src/kit/kit-habit";
-import { FxCard } from "../../../shared/components/src/kit/kit-fx";
-import { ExpenseCard } from "../../../shared/components/src/kit/kit-expense";
-import { BudgetCard } from "../../../shared/components/src/kit/kit-budget";
-import type { IconsName } from "../../../shared/components/src/Icons";
+} from "../shared/components/src/kit/kit-forms";
+import { Slider } from "../shared/components/src/kit/kit-controls";
+import { Avatar, Badge, Chip, Kbd, type BadgeColor, type BadgeSize } from "../shared/components/src/kit/kit-display";
+import { Alert, ProgressCircle, Track } from "../shared/components/src/kit/kit-feedback";
+import { Tabs } from "../shared/components/src/kit/kit-navigation";
+import { ColorSwatch } from "../shared/components/src/kit/kit-colors";
+import { TodoCard } from "../shared/components/src/kit/kit-todo";
+import { CountdownCard } from "../shared/components/src/kit/kit-countdown";
+import { HabitCard } from "../shared/components/src/kit/kit-habit";
+import { FxCard } from "../shared/components/src/kit/kit-fx";
+import { ExpenseCard } from "../shared/components/src/kit/kit-expense";
+import { BudgetCard } from "../shared/components/src/kit/kit-budget";
+import type { IconsName } from "../shared/components/src/Icons";
 import { galleryCardSize } from "./card-size";
 
 // ---------------------------------------------------------------------------

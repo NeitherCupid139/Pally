@@ -2,18 +2,18 @@
 // avatars with subtle breathing & tilt animation (fixed gentle 3D perspective,
 // no 360° rotation) paired with the standalone AgentFaceEyes expression system.
 
-import { Text, View, signal } from "nsh";
+import { Text, View, signal } from "nsgo";
 import {
 	AGENT_FACE_STATES,
 	AGENT_FACE_STATE_LABELS,
 	type AgentFaceState,
-} from "../../../shared/components/src/kit/agent-face-eyes";
-import { AgentHead3D } from "../../../shared/components/src/kit/agent-head-3d";
+} from "../shared/components/src/kit/agent-face-eyes";
+import { AgentHead3D } from "../shared/components/src/kit/agent-head-3d";
 import {
 	AGENT_CHARACTERS,
 	type AgentCharacterId,
-} from "../../../shared/components/src/kit/agent-head-characters";
-import { color, space, text } from "../../../shared/components/src/kit/tokens";
+} from "../shared/components/src/kit/agent-head-characters";
+import { color, space, text } from "../shared/components/src/kit/tokens";
 
 export function AgentHead3DDemo() {
 	const character = signal<AgentCharacterId>("plant");

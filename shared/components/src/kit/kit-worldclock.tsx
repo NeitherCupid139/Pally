@@ -11,7 +11,7 @@
 // - 城市名统一采用亮橙色（#F26513），时间使用 12 小时制（带前导零）+ 柔和 AM/PM；
 // - small（300×300）纵向排 2 张城市子卡；medium（600×300）以 2×2 网格排最多 4 张。
 
-import { Canvas, Text, View } from "nsh";
+import { Canvas, Text, View } from "nsgo";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 
 export type WorldClockVariant = 1 | 2 | 3;

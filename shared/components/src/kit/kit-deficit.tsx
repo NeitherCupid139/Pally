@@ -4,8 +4,8 @@
 // 当前体重 / 目标体重（或想减的斤数）/ 日均缺口来自用户原话；**天数与周数不进
 // 围栏**——本组件在渲染时算，支持在 Medium 档点选不同日均缺口实时联动表盘与周数。
 
-import { Text, View, signal } from "nsh";
-import { Button } from "nsh/base";
+import { Text, View, signal } from "nsgo";
+import { Button } from "nsgo/base";
 import { T } from "./kit";
 import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 import { GaugeCard, type GaugeSegment } from "./kit-gauge";

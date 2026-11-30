@@ -5,8 +5,8 @@
 //   - spotlight：淡色渐隐氛围头 + 跨界悬浮日历牌 + 进度条与指标
 // 明细行支持点选高亮与方向键切换。
 
-import { Canvas, Scroll, Text, View, colorScheme, signal, type CanvasRenderingContext2D } from "nsh";
-import { Button } from "nsh/base";
+import { Canvas, Scroll, Text, View, colorScheme, signal, type CanvasRenderingContext2D } from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { SpotlightCard, type SpotlightStat } from "./kit-spotlight";
@@ -155,7 +155,7 @@ export function RecordCard(props: RecordCardProps) {
 		<Scroll scrollbar={false} style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 4 }}>
 			<View
 				focusable
-				onKeyDown={(e) => {
+				onKeyDown={(e: any) => {
 					if (e.key === "ArrowDown" || e.key === "Down") moveSelection(1);
 					else if (e.key === "ArrowUp" || e.key === "Up") moveSelection(-1);
 					else if (e.key === "Home" && items.length > 0) selectedIdx.set(0);

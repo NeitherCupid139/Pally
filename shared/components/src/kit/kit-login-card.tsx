@@ -21,8 +21,8 @@ import {
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type JSX,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { StyledButton, T } from "./kit";
 import { SOFT_ICON_LABELS, drawSoftIcon, type SoftIconName } from "./kit-soft-icons";

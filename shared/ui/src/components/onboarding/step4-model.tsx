@@ -1,4 +1,4 @@
-import { Text, View } from "nsh"
+import { Text, View } from "nsgo"
 import { MagneticSelect } from "../../../../components/src/kit/kit-magnetic-select"
 import { Icons } from "../../../../components/src/Icons"
 import { AgentIcon } from "../../../../components/src/agent-icon"

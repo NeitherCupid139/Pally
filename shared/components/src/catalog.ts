@@ -10,7 +10,7 @@
 // 必须声明它属于上面哪一类（`source`），画廊据此标注。
 
 /** 真实来源。 */
-export type Source = "nsh" | "base" | "host";
+export type Source = "nsgo" | "base" | "host";
 
 export interface SourceInfo {
   id: Source;
@@ -27,7 +27,7 @@ export interface SourceInfo {
 
 export const sources: SourceInfo[] = [
 	{
-		id: "nsh",
+		id: "nsgo",
 		name: "NSH 原语",
 		from: "`nsh` 包",
 		does: "布局（Taffy flex/grid）与绘制（文本、Canvas、图片）",
@@ -279,14 +279,14 @@ export const layer3: Layer3Component[] = [
 	},
 	{
 		name: "ToolbarSpacer",
-		source: "nsh",
+		source: "nsgo",
 		nativeName: null,
 		fallbackBase: [],
 		description: "工具栏右侧推位（一个 View）",
 	},
 	{
 		name: "TrafficLightInset",
-		source: "nsh",
+		source: "nsgo",
 		nativeName: null,
 		fallbackBase: [],
 		description: "红绿灯占位（一个 View）",
@@ -306,12 +306,12 @@ export function layer3BySource(source: Source): Layer3Component[] {
 export const TONE: Record<Source, string> = {
 	host: "#0A84FF",
 	base: "#7B4FE0",
-	nsh: "#0E8A63",
+	nsgo: "#0E8A63",
 };
 
 /** 来源 → 中文短名。 */
 export const SOURCE_LABEL: Record<Source, string> = {
 	host: "宿主原生",
 	base: "NSH Base UI",
-	nsh: "NSH 原语",
+	nsgo: "NSGo 原语",
 };

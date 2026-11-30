@@ -10,7 +10,7 @@
 //   标签 Kit FieldLabel、提交钮 Kit StyledButton、关闭钮 Kit
 //   CloseButton。肖像网格与 Onboarding 共用 FacePicker；表情取默认值，创建时不选。
 
-import { Scroll, Text, View, signal, windowSize } from "nsh"
+import { Scroll, Text, View, signal, windowSize } from "nsgo"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"

@@ -12,7 +12,7 @@
 // 月内利率 r 满足 Σ pay/(1+r)^k = 本金，二分到 1e-9（真实年化通常是名义的
 // 近两倍——这正是这张卡要揭的）。期数 1–36 白名单外拒绝。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

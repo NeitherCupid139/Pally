@@ -35,8 +35,8 @@ import {
 	windowSize,
 	type DimensionValue,
 	type Easing,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { MONO } from "./tokens";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
@@ -412,7 +412,7 @@ export function AgentScreen(props: AgentScreenProps) {
 						boxShadow: surfaceShadow(),
 						cursor: props.loading ? "default" : "pointer",
 						...MOTION_FEEDBACK,
-					}}
+					} as any}
 					hoverStyle={props.loading ? {} : { boxShadow: RAISED_SHADOW }}
 					activeStyle={props.loading || still ? {} : { transform: [{ scale: 0.985 }] }}
 					focusStyle={{ boxShadow: FOCUS_RING }}

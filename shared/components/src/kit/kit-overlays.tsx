@@ -17,11 +17,11 @@
 // 经触发器的 `tooltip` 属性挂载**——悬浮即现、离开即收、永不抢指针（2026-10-26
 // 人工报「onPress 切换不是悬浮触发」后改；此前是 KitPopover 点按开合 + 静态贴图）。
 
-import { Overlay, Text, View, effect, signal, type JSX, type ViewRef } from "nsh";
-import { createAnimatedValue } from "nsh";
-import { PanResponder, reduceMotion } from "nsh";
-import { windowSize } from "nsh";
-import { Button, Dialog } from "nsh/base";
+import { Overlay, Text, View, effect, signal, type JSX, type ViewRef } from "nsgo";
+import { createAnimatedValue } from "nsgo";
+import { PanResponder, reduceMotion } from "nsgo";
+import { windowSize } from "nsgo";
+import { Button, Dialog } from "nsgo/base";
 import { shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, KitTooltip, StyledButton, T, TShadow } from "./kit";
@@ -838,7 +838,7 @@ function BottomSheet(props: {
 			dragging = true;
 			dragDy = 0;
 			grabOffset = currentY;
-			void y.stop().then(({ value: v }) => {
+			void (y.stop() as unknown as Promise<{ value: number }>).then(({ value: v }) => {
 				if (!dragging) return;
 				grabOffset = v - dragDy;
 				currentY = Math.min(maxH, Math.max(0, grabOffset + dragDy));

@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```compare 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 优缺点与结论就是模型自己给出的回答（生成型内容），组件只排版，不评优劣、不改分数。
 
-import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

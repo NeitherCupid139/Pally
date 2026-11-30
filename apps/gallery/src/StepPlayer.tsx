@@ -26,8 +26,8 @@
 //
 
 
-import { Text, View, effect, reduceMotion, signal, type ViewStyle } from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
+import { Text, View, effect, reduceMotion, signal, type ViewStyle } from "nsgo";
+import { color } from "../shared/components/src/kit/tokens";
 
 
 /* [Pally] 上面「and a play button」/「fills while the step runs」是原组件的

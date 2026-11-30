@@ -5,19 +5,19 @@
 // Native（宿主注册原生组件）档 2026-10-25 按人工指示随分类选择器一起移除，
 // 画廊只剩套件示例；图标的宿主探针分流不受影响。
 
-import { Text, View, signal, type JSX } from "nsh";
-import { Button } from "nsh/base";
-import { color, space, text } from "../../../shared/components/src/kit/tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Text, View, signal, type JSX } from "nsgo";
+import { Button } from "nsgo/base";
+import { color, space, text } from "../shared/components/src/kit/tokens";
+import { Icons, type IconsName } from "../shared/components/src/Icons";
 import { CARD_DEMOS } from "./CardDemos";
-import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
-import { QrArrivalDemo } from "../../../shared/components/src/kit/kit-qr-arrival";
+import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "../shared/components/src/kit/kit";
+import { QrArrivalDemo } from "../shared/components/src/kit/kit-qr-arrival";
 import {
 	ButtonGroupDemo,
 	CloseButtonDemo,
 	ToggleButtonDemo,
 	ToggleButtonGroupDemo,
-} from "../../../shared/components/src/kit/kit-buttons";
+} from "../shared/components/src/kit/kit-buttons";
 import {
 	CheckboxDemo,
 	CheckboxGroupDemo,
@@ -37,7 +37,7 @@ import {
 	SwitchDemo as KitSwitchDemo,
 	TextAreaDemo,
 	TextFieldDemo,
-} from "../../../shared/components/src/kit/kit-forms";
+} from "../shared/components/src/kit/kit-forms";
 import {
 	AvatarDemo,
 	AvatarGroupDemo,
@@ -51,7 +51,7 @@ import {
 	TextKitDemo,
 	ToolbarDemo,
 	TypographyDemo,
-} from "../../../shared/components/src/kit/kit-display";
+} from "../shared/components/src/kit/kit-display";
 import {
 	AlertDemo,
 	ProgressBarDemo,
@@ -59,7 +59,7 @@ import {
 	SkeletonDemo,
 	SkeletonGroupDemo,
 	SpinnerDemo,
-} from "../../../shared/components/src/kit/kit-feedback";
+} from "../shared/components/src/kit/kit-feedback";
 import {
 	BreadcrumbsDemo,
 	DisclosureDemo,
@@ -70,7 +70,7 @@ import {
 	MenuDemo as KitMenuDemo,
 	PaginationDemo,
 	TabsKitDemo,
-} from "../../../shared/components/src/kit/kit-navigation";
+} from "../shared/components/src/kit/kit-navigation";
 import {
 	AlertDialogDemo,
 	BottomSheetDemo,
@@ -80,7 +80,7 @@ import {
 	PopoverDemo as KitPopoverDemo,
 	ToastDemo,
 	TooltipDemo,
-} from "../../../shared/components/src/kit/kit-overlays";
+} from "../shared/components/src/kit/kit-overlays";
 import {
 	CalendarDemo,
 	DateFieldDemo,
@@ -88,28 +88,28 @@ import {
 	DateRangePickerDemo,
 	RangeCalendarDemo,
 	TimeFieldDemo,
-} from "../../../shared/components/src/kit/kit-datetime";
+} from "../shared/components/src/kit/kit-datetime";
 import {
 	ColorAreaDemo,
 	ColorPickerDemo,
 	ColorSliderDemo,
 	ColorSwatchDemo,
-} from "../../../shared/components/src/kit/kit-colors";
+} from "../shared/components/src/kit/kit-colors";
 import {
 	AutocompleteDemo,
 	ComboBoxDemo,
 	PressableFeedbackDemo,
 	ScrollShadowDemo,
 	SliderDemo,
-} from "../../../shared/components/src/kit/kit-controls";
-import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
-import { CelebrationDemo, FlashcardDemo } from "../../../shared/components/src/kit/kit-interactive";
-import { StampStackDemo } from "../../../shared/components/src/kit/kit-stamp-stack";
-import { FocusTimeDemo } from "../../../shared/components/src/kit/kit-focus";
-import { HeartRateCardDemo } from "../../../shared/components/src/kit/kit-heart";
-import { EventCardDemo } from "../../../shared/components/src/kit/kit-event";
-import { CalendarDayCardDemo } from "../../../shared/components/src/kit/kit-calendar-day";
-import { MapDemo } from "../../../shared/components/src/kit/kit-map";
+} from "../shared/components/src/kit/kit-controls";
+import { ChartDemo } from "../shared/components/src/kit/kit-charts";
+import { CelebrationDemo, FlashcardDemo } from "../shared/components/src/kit/kit-interactive";
+import { StampStackDemo } from "../shared/components/src/kit/kit-stamp-stack";
+import { FocusTimeDemo } from "../shared/components/src/kit/kit-focus";
+import { HeartRateCardDemo } from "../shared/components/src/kit/kit-heart";
+import { EventCardDemo } from "../shared/components/src/kit/kit-event";
+import { CalendarDayCardDemo } from "../shared/components/src/kit/kit-calendar-day";
+import { MapDemo } from "../shared/components/src/kit/kit-map";
 import { IconsDemo } from "./demos-icons";
 import { SoftIconsDemo } from "./SoftIconsDemo";
 import { ActionNodeDemo } from "./ActionNode";
@@ -118,18 +118,18 @@ import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { StickerDemo } from "./Sticker";
 import { MessageBubbleDemo } from "./MessageBubbleDemo";
-import { DustDeleteDemo } from "../../../shared/components/src/kit/kit-dust-delete";
+import { DustDeleteDemo } from "../shared/components/src/kit/kit-dust-delete";
 import { AgentFaceEyesDemo } from "./AgentFaceEyesDemo";
 import { AgentHead3DDemo } from "./AgentHead3DDemo";
-import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
-import { GooeyTabsDemo } from "../../../shared/components/src/kit/kit-gooey-tabs";
+import { MagneticSelectDemo } from "../shared/components/src/kit/kit-magnetic-select";
+import { GooeyTabsDemo } from "../shared/components/src/kit/kit-gooey-tabs";
 import { StepPlayerDemo } from "./StepPlayer";
 import { CreateAssistantCardDemo } from "./CreateAssistantCardDemo";
 import { LoginCardDemo } from "./LoginCardDemo";
 import { SubscriptionHubCardDemo } from "./SubscriptionHubCardDemo";
 import { PlanStampCardDemo } from "./PlanStampCardDemo";
 import { InviteCardDemo } from "./InviteCardDemo";
-import { CategoryPickerDemo } from "../../../shared/components/src/kit/kit-category-picker";
+import { CategoryPickerDemo } from "../shared/components/src/kit/kit-category-picker";
 import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
@@ -139,18 +139,18 @@ import { MarkdownDemo } from "./Markdown";
 import { MailCardDemo } from "./MailCardDemo";
 import { ParcelCardDemo } from "./ParcelCardDemo";
 import { CartCardDemo } from "./CartCardDemo";
-import { AgentScreenDemo } from "../../../shared/components/src/kit/kit-agent-screen";
-import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-gradient";
-import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinking";
-import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
-import { LuggageDemo } from "../../../shared/components/src/kit/kit-luggage";
-import { RadioDemo } from "../../../shared/components/src/kit/kit-radio";
+import { AgentScreenDemo } from "../shared/components/src/kit/kit-agent-screen";
+import { GradientBackgroundDemo } from "../shared/components/src/kit/kit-gradient";
+import { ThinkingTraceDemo } from "../shared/components/src/kit/kit-thinking";
+import { TaskRowsDemo } from "../shared/components/src/kit/kit-taskrows";
+import { LuggageDemo } from "../shared/components/src/kit/kit-luggage";
+import { RadioDemo } from "../shared/components/src/kit/kit-radio";
 import { ChatComposerDemo } from "./ChatComposerDemo";
 import { VoiceRecorderDemo } from "./VoiceRecorderDemo";
 import { ChoiceCardDemo } from "./ChoiceCardDemo";
 import { DocCardDemo } from "./DocCardDemo";
-import { NowPlayingDemo } from "../../../shared/components/src/kit/kit-now-playing";
-import { AnimatedNumberDemo } from "../../../shared/components/src/kit/kit-animated-number";
+import { NowPlayingDemo } from "../shared/components/src/kit/kit-now-playing";
+import { AnimatedNumberDemo } from "../shared/components/src/kit/kit-animated-number";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）

@@ -4,7 +4,7 @@
 // 已完成 → done、失败 / 超时 / 被拒绝 → failed、取消 / 中断 → stopped。整行点击交给调用方
 // （面板里 = 推入任务详情页），明细留在详情页里看，所以这里不给行内明细。
 
-import { computed, type JSX } from "nsh"
+import { computed, type JSX } from "nsgo"
 import { TaskRows, type TaskRowItem, type TaskRowStatus } from "../../../components/src/kit/kit-taskrows"
 import type { LiveTask } from "../bridge"
 

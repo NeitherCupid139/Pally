@@ -8,7 +8,7 @@
 // 剩余部分所需分数 = (目标 − 已得加权和) ÷ 剩余权重；所需分数 > 满分即「够不到」，
 // 如实标出还差多少分而不是给一个假数字。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

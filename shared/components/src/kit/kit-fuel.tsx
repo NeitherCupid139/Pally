@@ -6,7 +6,7 @@
 //
 // 口径：油量 = 距离 × 油耗 ÷ 100；单价按「元 / 升」，币种只是展示符号。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -8,7 +8,7 @@
 // /0–/30 可用主机 = 2^(32−前缀) − 2；/31 按 RFC 3021 点对点链路算 2 个，
 // /32 是单主机。IPv4 只有四段十进制（不认 IPv6 与缩写形式）。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

@@ -1,12 +1,12 @@
 // Portrait backdrop mapping for Gallery: face-box specs live in shared/components/src/kit/agent-face-portraits.ts.
 
-import type { ImageAsset } from "nsh";
-import type { AgentFacePortrait } from "../../../shared/components/src/kit/agent-face";
+import type { ImageAsset } from "nsgo";
+import type { AgentFacePortrait } from "../shared/components/src/kit/agent-face";
 import {
 	FACE_SPECS,
 	type FaceId,
-} from "../../../shared/components/src/kit/agent-face-portraits";
-import { MONA_LISA_TSX_PORTRAIT } from "../../../shared/components/src/kit/mona-lisa-portrait";
+} from "../shared/components/src/kit/agent-face-portraits";
+import { MONA_LISA_TSX_PORTRAIT } from "../shared/components/src/kit/mona-lisa-portrait";
 
 import monalisa from "./assets/portraits/Monalisa.webp";
 import napoleon from "./assets/portraits/Napoleon.webp";

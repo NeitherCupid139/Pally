@@ -30,11 +30,11 @@ import {
 	createMotion,
 	effect,
 	reduceMotion,
-	shadersAvailable,
 	type AnimatedValue,
 	type ViewRef,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { shadersAvailable } from "../../../../stubs/nsgo-compat";
+import { Button } from "nsgo/base";
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 import { TShadow } from "./kit";
 
@@ -504,7 +504,7 @@ function PickerStickerTile(props: {
 	return (
 		<Button
 			accessibilityLabel={props.emoji.label}
-			onPress={props.onPick}
+			onPress={props.onPick as any}
 			onMouseEnter={() => {
 				if (props.still) {
 					hoverLift.set(1);

@@ -4,7 +4,7 @@
 // 视觉对照 原规格）：本文件只是主 app 的适配层——页面 API 不变，实现全在 Kit。
 // 平台差异编号见 COMPAT.md。
 
-import { Text, View, type JSX } from "nsh"
+import { Text, View, type JSX } from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import { Icons } from "../../../components/src/Icons"
@@ -34,7 +34,7 @@ export function Pill(props: {
 
 export function Card(props: {
  children: JSX.Element | JSX.Element[]
- style?: import("nsh").ViewStyle
+ style?: import("nsgo").ViewStyle
 }) {
  return (
   <KitCard style={{ maxWidth: 600, width: "100%", ...props.style }}>
@@ -55,7 +55,7 @@ export function Btn(props: {
  variant?: "primary" | "secondary"
  onClick?: () => void
  children: JSX.Element | string
- style?: import("nsh").ViewStyle
+ style?: import("nsgo").ViewStyle
  disabled?: boolean
 }) {
  const button = (

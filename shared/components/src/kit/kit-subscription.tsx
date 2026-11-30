@@ -7,7 +7,7 @@
 // 口径：按周期折算到年（周 52 / 月 12 / 季 4 / 年 1），月均 = 年支出 ÷ 12；
 // 条目按年支出从高到低排（先看最贵的那几项）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

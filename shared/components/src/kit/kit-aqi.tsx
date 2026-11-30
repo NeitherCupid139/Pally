@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```aqi 围栏，见 `shared/ui/src/card-directive.ts`）：
 // AQI 与污染物浓度进围栏，HJ 633 六档分级、颜色与建议由本组件确定性映射。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import { GaugeCard, type GaugeSegment } from "./kit-gauge";
 import { widgetAlpha, type WidgetSizeInput } from "./kit-widget";

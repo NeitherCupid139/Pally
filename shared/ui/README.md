@@ -1,11 +1,11 @@
-# shared/ui —— NSH TSX 模块（展示层）
+# shared/ui —— NSGo TSX 模块（展示层）
 
 一套 TSX 跑 iOS / Android / macOS / Windows / Linux / Web（六端，ADR-0038）；打包后由宿主壳
-（`apps/desktop` · `apps/mobile`）嵌入。**零业务逻辑**。
+（`apps/host` · `apps/host`）嵌入。**零业务逻辑**。
 
-NSH 见 <https://nsh.dev/>；仓库锁的版本以根目录 `.nsh-version` 为准（当前 `0.7.0`），
-`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` / `nsh-base` / `nsh-extra` 用精确版本 `=0.7.0`，
-`apps/desktop/build.rs` 要求 `nsh --version` 与 `.nsh-version` 严格相等，否则构建失败。
+NSGo 见 <https://nsgo.dev/>；仓库锁的版本以根目录 `.nsh-version` 为准（当前 `0.7.0`），
+`apps/host/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` / `nsh-base` / `nsh-extra` 用精确版本 `=0.7.0`，
+`apps/host/build.rs` 要求 `nsh --version` 与 `.nsh-version` 严格相等，否则构建失败。
 
 ## 命令
 
@@ -37,7 +37,7 @@ nsh.json                 # app 元数据（id dev.pally.app + capabilities）
 tsconfig.json            # extends .nsh/tsconfig.json（生成物）
 tests/ui.test.tsx        # 无头测试
 src/
-  theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质 / 侧栏背景档 / 状态表（NSH 无 CSS 文件）
+  theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质 / 侧栏背景档 / 状态表（NSGo 无 CSS 文件）
   lib.ts                 # cn / sleep / clock / msgTime / uid / isWide / isDesktop / useIsDesktop / px
   store.ts               # 本地持久化（`nsh` 的 `Storage`，异步接口；读到前不回写）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
@@ -77,11 +77,11 @@ src/
 **Kit 组件套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：
 `shared/ui` → `shared/components`）；`shared/components/src/` 另有 `Icons.tsx`。
 
-第三方邮箱的真授权 / 读取在 `apps/cli/src/connectors/`（OAuth 2.0 设备码、IMAP / SMTP、TLS），本目录只负责连接对话框与状态展示。
+第三方邮箱的真授权 / 读取在 `apps/backend/src/connectors/`（OAuth 2.0 设备码、IMAP / SMTP、TLS），本目录只负责连接对话框与状态展示。
 
 ## 与 COMPAT.md 的关系
 
-平台差异入口是 [`COMPAT.md`](COMPAT.md)：§1 是**必须遵守的 NSH 写法约定**，§2 逐条列
+平台差异入口是 [`COMPAT.md`](COMPAT.md)：§1 是**必须遵守的 NSGo 写法约定**，§2 逐条列
 「当前实现 / 约束原因 / 用户可见影响」（编号 `C-1`…`C-70`，有删除留空，**不重排、
 不复用**），§3 是边界纪律。编号被 `docs/TESTING.md`、`docs/ROADMAP.md`、
 `docs/ACCEPTANCE-RUNBOOK.md` 与源码注释引用。
@@ -90,16 +90,16 @@ src/
 
 - 按约定**不做自动视觉验证**：`nsh check` 管类型，`nsh test tests/ui.test.tsx` 只管
   headless 引擎下的可达性与布局契约（6 项，清单见 [`docs/TESTING.md`](../../docs/TESTING.md) §2.2）。
-- 视觉由人工逐条对照 [COMPAT.md](COMPAT.md) §2 判定接受与否；界面改动或 NSH 升级后按
+- 视觉由人工逐条对照 [COMPAT.md](COMPAT.md) §2 判定接受与否；界面改动或 NSGo 升级后按
   [`docs/ACCEPTANCE-RUNBOOK.md`](../../docs/ACCEPTANCE-RUNBOOK.md) §1 的复验清单重跑
   （macOS 窗口观感、原生面板、顶栏 / 发送键、红绿灯与双击缩放不抖动）。
-- 宿主层另有 iOS 自动化：`apps/mobile/PallyUITests/`（13 项 XCUITest，含实时审批与
+- 宿主层另有 iOS 自动化：`apps/host/PallyUITests/`（13 项 XCUITest，含实时审批与
   实时闭环用例），详见 [`docs/TESTING.md`](../../docs/TESTING.md)。
 
 ## 边界（不得违反）
 
 1. 不做业务判定：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
 2. 高危界面（R3 二次认证、密钥）由宿主**原生组件**渲染，不走本模块。
-3. 契约类型来自 `apps/cli/src/api/`（`pally contract`），不得手写。
+3. 契约类型来自 `apps/backend/src/api/`（`pally contract`），不得手写。
 4. 禁止 `react` / `react-dom` / DOM API / `localStorage`。
 5. **不放 mock 演示数据**：真实状态一律经宿主桥来自 CLI，无数据时显示空状态。

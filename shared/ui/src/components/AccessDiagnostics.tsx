@@ -1,4 +1,4 @@
-import { Clipboard, Text, View, platform, signal, type JSX } from "nsh"
+import { Clipboard, Text, View, platform, signal, type JSX } from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Card as KitCard } from "../../../components/src/kit/kit-display"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"

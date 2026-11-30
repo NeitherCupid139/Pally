@@ -4,7 +4,7 @@
 // `/v1/agent/workspace`；目录弹窗走桌面原生 `NSOpenPanel`（`agent.workspace.pick`）。
 // 模块内只缓存状态与转发意图。
 
-import { Text, View, effect, signal } from "nsh"
+import { Text, View, effect, signal } from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
 import { bridgeStatus, settingsCall } from "../bridge"

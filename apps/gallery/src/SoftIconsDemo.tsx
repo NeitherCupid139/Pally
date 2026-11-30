@@ -1,14 +1,14 @@
 // 画廊里的 SoftIcon 活示例（全套圆润高饱和矢量图标 + 尺寸档切换）。
 
-import { Text, View, signal } from "nsh";
-import { DemoBlock, T } from "../../../shared/components/src/kit/kit";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
+import { Text, View, signal } from "nsgo";
+import { DemoBlock, T } from "../shared/components/src/kit/kit";
+import { Tabs } from "../shared/components/src/kit/kit-navigation";
 import {
 	SOFT_ICON_LABELS,
 	SOFT_ICON_NAMES,
 	SoftIcon,
 	type SoftIconName,
-} from "../../../shared/components/src/kit/kit-soft-icons";
+} from "../shared/components/src/kit/kit-soft-icons";
 
 const SIZES = [24, 30, 48, 64] as const;
 

@@ -9,7 +9,7 @@
 // 省份取前两位（内置 34 省码）；地址码日期段是 8 位出生日期（YYYYMMDD），
 // 顺序码第 17 位奇数男 / 偶数女；15 位旧证不支持（缺校验位也无法推出生年）。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

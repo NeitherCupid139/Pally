@@ -12,8 +12,8 @@ import {
 	effect,
 	reduceMotion,
 	signal,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase } from "./motion";
@@ -310,7 +310,7 @@ export function SwapCard(props: SwapCardProps) {
 
 				<View
 					focusable
-					onKeyDown={(e) => {
+					onKeyDown={(e: any) => {
 						if (e.key === "ArrowRight" || e.key === "Right") moveSelection(1);
 						else if (e.key === "ArrowLeft" || e.key === "Left") moveSelection(-1);
 						else if (e.key === "Home" && visibleOptions.length > 0) selectedIdx.set(0);

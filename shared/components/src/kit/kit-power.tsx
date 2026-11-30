@@ -8,7 +8,7 @@
 // 电价缺省 0.6 元/度（居民第一档通行值）；碳排放按 0.5703 kg CO₂/度
 // （2022 年全国电网平均排放因子，脚注明示）。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

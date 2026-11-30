@@ -19,7 +19,7 @@ import {
 	nativeComponent,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
-} from "nsh";
+} from "nsgo";
 import { hasNative } from "../native";
 import { space, text } from "./tokens";
 import { T, TShadow } from "./kit";

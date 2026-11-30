@@ -6,10 +6,10 @@
 // `PallyComponentsCapability` 的名单里**（见 `catalog.ts` 的 hostComponents）。
 // 所以不能用 `hasNative("PallyNativeSwitch")` 探测，只能按平台判断。
 
-import { View } from "nsh"
-import { Switch } from "nsh/base"
-import { nativeComponent } from "nsh/native"
-import { platform } from "nsh/device"
+import { View } from "nsgo"
+import { Switch } from "nsgo/base"
+import { nativeComponent } from "nsgo"
+import { platform } from "nsgo"
 import { colors } from "./tokens"
 
 const NativeSwitch = nativeComponent<
@@ -32,7 +32,7 @@ export function GlassSwitch(props: GlassSwitchProps) {
   const fallback = (
     <Switch
       checked={props.on}
-      onChange={props.onChange}
+      onChange={props.onChange as any}
       style={{
         width: 46,
         height: 28,

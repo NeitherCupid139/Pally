@@ -28,8 +28,8 @@ import {
 	signal,
 	type Easing,
 	type ViewRef,
-} from "nsh";
-import { Button, Input as NshInput } from "nsh/base";
+} from "nsgo";
+import { Button, Input as NshInput } from "nsgo/base";
 import { space, text } from "./tokens";
 import { DemoBlock, KitPopover, T, TShadow } from "./kit";
 

@@ -4,8 +4,8 @@
 // 食谱是生成型内容（模型知识 / 工具结果，同 Mermaid 先例），组件只排版，
 // 不做营养计算、不改步骤顺序。
 
-import { Scroll, Text, View, colorScheme, signal } from "nsh";
-import { Button } from "nsh/base";
+import { Scroll, Text, View, colorScheme, signal } from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T, TShadow } from "./kit";
 import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";

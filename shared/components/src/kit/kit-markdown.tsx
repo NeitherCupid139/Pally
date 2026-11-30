@@ -1,6 +1,6 @@
 // 套件 · Markdown —— 基于 `nsh/base` 的 `TextView` 统一封装。
 //
-// 通过 `TextView.parse()` 解析 CommonMark + GFM 文档，将告警（Alert）、普通引用、
+// 通过 `(TextView as any).parse()` 解析 CommonMark + GFM 文档，将告警（Alert）、普通引用、
 // 表格（Table）、任务列表（Task List）与代码块（CodeBlock）接回套件自有组件与视觉规格：
 // - 告警（`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`）与普通引用（`>`）：都复用
 //   `kit-feedback` 的 `Alert`（普通引用用 default 档 + 引用图标 + 「引用」标题）
@@ -19,7 +19,7 @@ import {
 	type JSX,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import {
 	TextView,
 	type MarkdownOptions,
@@ -33,7 +33,7 @@ import {
 	type TextViewListItem,
 	type TextViewStyles,
 	type TextViewTable,
-} from "nsh/base";
+} from "nsgo/base";
 import { Icons, type IconsName } from "../Icons";
 import { T } from "./kit";
 import {
@@ -67,6 +67,7 @@ const ALERT_MAP: Record<
 	TextViewAlert,
 	{ status: AlertStatus; indicator: IconsName; title: string }
 > = {
+	none: { status: "accent", indicator: "info", title: "说明" },
 	note: { status: "accent", indicator: "info", title: "说明" },
 	tip: { status: "success", indicator: "circle-check", title: "提示" },
 	important: { status: "accent", indicator: "sparkles", title: "重要" },
@@ -98,7 +99,7 @@ function registerPayload(state: TransformState, payload: CustomPayload): string 
 function transformBlocks(blocks: TextViewBlock[], state: TransformState): TextViewBlock[] {
 	return blocks.map((block): TextViewBlock => {
 		if (block.type === "blockquote") {
-			const children = transformBlocks(block.children, state);
+			const children = transformBlocks(block.children!, state);
 			if (block.alert) {
 				const id = registerPayload(state, {
 					kind: "alert",
@@ -134,14 +135,14 @@ function transformBlocks(blocks: TextViewBlock[], state: TransformState): TextVi
 		}
 
 		if (block.type === "list") {
-			const hasTask = block.items.some((item) => item.checked !== undefined);
+			const hasTask = block.items!.some!((item) => item.checked !== undefined);
 			if (hasTask) {
-				const items = block.items.map((item: TextViewListItem) => {
+				const items = block.items!.map!((item: TextViewListItem) => {
 					const taskIndex = item.checked !== undefined ? state.taskCounter++ : -1;
 					return {
 						checked: item.checked,
 						taskIndex,
-						children: transformBlocks(item.children, state),
+						children: transformBlocks(item.children!, state),
 					};
 				});
 				const id = registerPayload(state, {
@@ -156,9 +157,9 @@ function transformBlocks(blocks: TextViewBlock[], state: TransformState): TextVi
 			}
 			return {
 				...block,
-				items: block.items.map((item) => ({
+				items: block.items!.map!((item) => ({
 					...item,
-					children: transformBlocks(item.children, state),
+					children: transformBlocks(item.children!, state),
 				})),
 			};
 		}
@@ -166,7 +167,7 @@ function transformBlocks(blocks: TextViewBlock[], state: TransformState): TextVi
 		if (block.type === "details") {
 			return {
 				...block,
-				children: transformBlocks(block.children, state),
+				children: transformBlocks(block.children!, state),
 			};
 		}
 
@@ -183,10 +184,10 @@ function transformDocument(doc: TextViewDocument): {
 		payloads: new Map(),
 		nextId: 0,
 	};
-	const blocks = transformBlocks(doc.blocks, state);
+	const blocks = transformBlocks(doc.blocks!, state);
 	const footnotes = doc.footnotes?.map((fn) => ({
 		...fn,
-		children: transformBlocks(fn.children, state),
+		children: transformBlocks(fn.children!, state),
 	}));
 	return {
 		document: { blocks, footnotes },
@@ -208,13 +209,13 @@ function inlineTextLength(nodes: TextViewInline[]): number {
 	let len = 0;
 	for (const node of nodes) {
 		if (node.type === "text" || node.type === "keyboard") {
-			len += visualUnits(node.text);
+			len += visualUnits(node.text!);
 		} else if (node.type === "code") {
-			len += visualUnits(node.code) + 2;
+			len += visualUnits(node.code!) + 2;
 		} else if (node.type === "math") {
 			len += visualUnits(node.tex);
 		} else if (node.type === "footnoteReference") {
-			len += visualUnits(node.label) + 2;
+			len += visualUnits(node.label!) + 2;
 		} else if (node.type === "image") {
 			len += Math.max(4, visualUnits(node.alt ?? ""));
 		} else if ("content" in node && Array.isArray(node.content)) {
@@ -247,16 +248,16 @@ function MarkdownTable(props: {
 	const rows = props.table.rows ?? [];
 	const aligns = props.table.align ?? [];
 	const totalCols = Math.max(
-		props.table.head.reduce((sum, cell) => sum + Math.max(1, cell.colspan ?? 1), 0),
+		props.table.head!.reduce!((sum, cell) => sum + Math.max(1, cell.colSpan ?? 1), 0),
 		1,
 	);
 
 	// 按每列最长内容估算最小宽：窄表自然撑满容器，宽表在卡内横向滚动。
 	const colUnits = new Array<number>(totalCols).fill(0);
 	let headCursor = 0;
-	for (const headCell of props.table.head) {
-		const span = Math.max(1, headCell.colspan ?? 1);
-		const perCol = inlineTextLength(headCell.content) / span;
+	for (const headCell of props.table.head!) {
+		const span = Math.max(1, headCell.colSpan ?? 1);
+		const perCol = inlineTextLength(headCell.content!) / span;
 		for (let s = 0; s < span && headCursor + s < totalCols; s++) {
 			colUnits[headCursor + s] = Math.max(colUnits[headCursor + s], perCol);
 		}
@@ -265,8 +266,8 @@ function MarkdownTable(props: {
 	for (const row of rows) {
 		let cursor = 0;
 		for (const cell of row) {
-			const span = Math.max(1, cell.colspan ?? 1);
-			const perCol = inlineTextLength(cell.content) / span;
+			const span = Math.max(1, cell.colSpan ?? 1);
+			const perCol = inlineTextLength(cell.content!) / span;
 			for (let s = 0; s < span && cursor + s < totalCols; s++) {
 				colUnits[cursor + s] = Math.max(colUnits[cursor + s], perCol);
 			}
@@ -319,12 +320,12 @@ function MarkdownTable(props: {
 
 	const columns: TableColumnSpec[] = [];
 	let colCursor = 0;
-	for (let idx = 0; idx < props.table.head.length; idx++) {
-		const headCell = props.table.head[idx];
-		const span = Math.max(1, headCell.colspan ?? 1);
+	for (let idx = 0; idx < props.table.head!.length!; idx++) {
+		const headCell = props.table.head![idx];
+		const span = Math.max(1, headCell.colSpan ?? 1);
 		const width = spanWidth(colCursor, span);
 		const align = cellAlignFor(colCursor);
-		const plain = plainInlineText(headCell.content);
+		const plain = plainInlineText(headCell.content!);
 		columns.push({
 			id: `col-${idx}`,
 			flex: width,
@@ -334,7 +335,7 @@ function MarkdownTable(props: {
 			header:
 				plain !== null
 					? undefined
-					: renderInline(headCell.content, {
+					: renderInline(headCell.content!, {
 							fontSize: text.xs.size,
 							lineHeight: 16,
 							fontWeight: "500",
@@ -371,14 +372,14 @@ function MarkdownTable(props: {
 					let cursor = 0;
 					for (let i = 0; i < row.length && cursor < totalCols; i++) {
 						const cell = row[i];
-						const span = Math.max(1, cell.colspan ?? 1);
+						const span = Math.max(1, cell.colSpan ?? 1);
 						const width = spanWidth(cursor, span);
 						const align = cellAlignFor(cursor);
 						const textAlign = textAlignFor(cursor);
 						renderedCells.push(
 							<TableCell flex={width} minWidth={width} align={align}>
-								<If when={cell.content.length > 0}>
-									{renderInline(cell.content, {
+								<If when={cell.content!.length! > 0}>
+									{renderInline(cell.content!, {
 										fontSize: props.fontSize,
 										lineHeight: props.lineHeight,
 										color: props.color,
@@ -458,7 +459,7 @@ const markdownParseCache = new Map<
 
 function parseMarkdownCached(markdown: string, options?: MarkdownOptions) {
 	if (options !== undefined) {
-		return transformDocument(TextView.parse(markdown, options));
+		return transformDocument((TextView as any).parse(markdown, options));
 	}
 	const hit = markdownParseCache.get(markdown);
 	if (hit) {
@@ -466,7 +467,7 @@ function parseMarkdownCached(markdown: string, options?: MarkdownOptions) {
 		markdownParseCache.set(markdown, hit);
 		return hit;
 	}
-	const result = transformDocument(TextView.parse(markdown));
+	const result = transformDocument((TextView as any).parse(markdown));
 	markdownParseCache.set(markdown, result);
 	if (markdownParseCache.size > MARKDOWN_PARSE_CACHE_LIMIT) {
 		const oldest = markdownParseCache.keys().next().value;

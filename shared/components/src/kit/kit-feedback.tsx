@@ -11,8 +11,8 @@
 // Skeleton 圆角 4、bg surface-tertiary 70%、shimmer 用 pulse 关键帧近似；
 // Spinner 16/24/32/40。
 
-import { Canvas, type CanvasRenderingContext2D } from "nsh";
-import { Text, View, type JSX } from "nsh";
+import { Canvas, type CanvasRenderingContext2D } from "nsgo";
+import { Text, View, type JSX } from "nsgo";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";

@@ -7,7 +7,7 @@
 // `Home.tsx` 的布局信号）。写入建议 `void setItem(...).catch(() => {})`——
 // 唯一的拒绝路径是写满 5 MB，这几个 key 都是小字符串。
 
-import { Storage } from "nsh"
+import { Storage } from "nsgo"
 
 export function getItem(key: string): Promise<string | null> {
   return Storage.getItem(key)

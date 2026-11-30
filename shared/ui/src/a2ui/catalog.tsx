@@ -3,8 +3,8 @@
 // Row / Column / List / Card / Tabs / Divider / Modal / Button / TextField /
 // CheckBox / ChoicePicker / Slider / DateTimeInput）及 v0.8 别名（MultipleChoice）。
 
-import { Image, Scroll, Text, View, signal, type JSX, type ViewStyle } from "nsh";
-import { Button as NshButton } from "nsh/base";
+import { Image, Scroll, Text, View, signal, type JSX, type ViewStyle } from "nsgo";
+import { Button as NshButton } from "nsgo/base";
 import { Icons, type IconsName } from "../../../components/src/Icons";
 import { T, TShadow } from "../../../components/src/kit/kit";
 import { Slider as KitSlider } from "../../../components/src/kit/kit-controls";

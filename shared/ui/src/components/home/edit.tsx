@@ -1,6 +1,6 @@
 // home/edit.tsx —— 主页编辑模式的卡壳 / 拖拽改宽手柄 / 添加弹窗（自 Home.tsx 拆出，纯搬移）。
 
-import { PanResponder, Text, View, signal, type JSX } from "nsh"
+import { PanResponder, Text, View, signal, type JSX } from "nsgo"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { glass } from "../../theme"
 import { FOCUS_RING } from "../../../../components/src/kit/motion"

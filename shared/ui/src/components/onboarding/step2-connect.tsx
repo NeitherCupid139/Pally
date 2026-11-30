@@ -1,5 +1,5 @@
-import { Text, View, Image, signal, type JSX } from "nsh"
-import { Input } from "nsh/base"
+import { Text, View, Image, signal, type JSX } from "nsgo"
+import { Input } from "nsgo/base"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
@@ -22,7 +22,7 @@ export function StepL2(props: {
   accountEmail: () => string
   apps: () => AppId[]
   desktop: boolean
-  signIn: import("nsh").Signal<{ provider: SignInProviderId | null; email: string } | null>
+  signIn: import("nsgo").Signal<{ provider: SignInProviderId | null; email: string } | null>
   signInNote: () => string
   signOut: () => void
 }) {
@@ -100,7 +100,7 @@ export function StepL2(props: {
 export function StepR2(props: {
   accountEmail: () => string
   apps: () => AppId[]
-  name: import("nsh").Signal<string>
+  name: import("nsgo").Signal<string>
   toggleApp: (id: AppId) => void
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）

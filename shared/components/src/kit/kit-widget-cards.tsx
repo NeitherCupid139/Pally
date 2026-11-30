@@ -1,7 +1,7 @@
 // 播客磁带机卡（PodcastCard）：
 // 深梅紫哑光硬件机身 + 荧光薰衣草声波窗 + 超大倒计时数字 + 物理倍速与播放键。
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { Icons } from "../Icons";
 import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 

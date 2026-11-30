@@ -9,7 +9,7 @@
 //   2 纸面打卡表：白色纸面、墨色方块，像一张真的打卡纸；
 //   3 完成率：环形完成率 + 14 日点阵，读数优先。
 
-import { Canvas, Clipboard, Text, View, effect, signal } from "nsh";
+import { Canvas, Clipboard, Text, View, effect, signal } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

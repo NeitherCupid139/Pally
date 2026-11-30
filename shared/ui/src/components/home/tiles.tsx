@@ -1,6 +1,6 @@
 // home/tiles.tsx —— 主页 8 张小部件卡（自 Home.tsx 拆出，纯搬移）。
 
-import { PanResponder, Scroll, Text, View, signal, type JSX } from "nsh"
+import { PanResponder, Scroll, Text, View, signal, type JSX } from "nsgo"
 import type { AppId } from "../../data"
 import { glass } from "../../theme"
 import Avatar, { AppTile } from "../Avatar"

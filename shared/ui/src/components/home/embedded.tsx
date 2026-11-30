@@ -4,7 +4,7 @@
 // 将原负一屏的任务看板、日历、提醒事项、邮件等真实小组件收敛为紧凑卡片形态，
 // 不额外插标题行，视觉节奏与上方城市邮票及下方「推荐」分组自然衔接。
 
-import { Text, View, computed } from "nsh"
+import { Text, View, computed } from "nsgo"
 import { Icons } from "../../../../components/src/Icons"
 import { MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 import type { AppId } from "../../data"

@@ -1,6 +1,6 @@
 // home/widgets.tsx —— 主页布局模型：槽位 / 注册表 / 默认布局 / 迁移（自 Home.tsx 拆出，纯搬移）。
 
-import type { JSX } from "nsh"
+import type { JSX } from "nsgo"
 import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
 import { getItem, setItem } from "../../store"

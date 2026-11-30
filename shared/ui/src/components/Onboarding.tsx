@@ -8,7 +8,7 @@
 // 4. 导入模型（一键导入本机 pi / OpenCode / Codex，或用内置默认）
 // 5. 展示几个场景卡片（天气 / 股票 / 待办）+ 快捷开聊
 
-import { Clipboard, List, Scroll, Text, View, computed, createAnimatedValue, effect, platform, reduceMotion, signal, windowSize } from "nsh"
+import { Clipboard, List, Scroll, Text, View, computed, createAnimatedValue, effect, platform, reduceMotion, signal, windowSize } from "nsgo"
 import type { AppCategory, AppId, Look, Sticker } from "../data"
 import { APPS, APP_CATEGORIES, APP_CATEGORY, APP_SCOPES, panelApps } from "../data"
 import { t, type I18nKey } from "../i18n"

@@ -4,14 +4,14 @@
 // - 主题颜色（浅色 / 深色）
 // - 背景（控制整个舞台背景色，五色色板 + 恢复默认）
 
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
-import { colorScheme, setColorScheme } from "nsh";
-import { color, space, text } from "../../../shared/components/src/kit/tokens";
-import { StyledButton } from "../../../shared/components/src/kit/kit";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
-import { ColorSwatch } from "../../../shared/components/src/kit/kit-colors";
+import { Clipboard, Scroll, signal, Text, View } from "nsgo";
+import { colorScheme, setColorScheme } from "nsgo";
+import { color, space, text } from "../shared/components/src/kit/tokens";
+import { StyledButton } from "../shared/components/src/kit/kit";
+import { Tabs } from "../shared/components/src/kit/kit-navigation";
+import { ColorSwatch } from "../shared/components/src/kit/kit-colors";
 import { navItemOf, navSectionOf, type Preview } from "./nav";
-import { CARD_GRID_CELL } from "../../../shared/components/src/kit/kit-grid-card";
+import { CARD_GRID_CELL } from "../shared/components/src/kit/kit-grid-card";
 import { cardGridSize } from "./card-size";
 
 export interface InspectorProps {

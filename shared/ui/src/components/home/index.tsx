@@ -8,7 +8,7 @@ import {
   signal,
   windowSize,
   type JSX,
-} from "nsh"
+} from "nsgo"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"

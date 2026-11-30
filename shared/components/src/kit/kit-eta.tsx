@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```eta 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 出发时刻与各段耗时进围栏；**到达时刻由本组件按本机日历推算**。
 
-import { Text, View } from "nsh";
+import { Text, View } from "nsgo";
 import { T } from "./kit";
 import { SpotlightCard } from "./kit-spotlight";
 import { WIDGET_NUM, type WidgetSizeInput } from "./kit-widget";

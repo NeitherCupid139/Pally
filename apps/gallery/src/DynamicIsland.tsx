@@ -11,19 +11,19 @@ import {
 	effect,
 	reduceMotion,
 	signal,
-} from "nsh";
-import { color, space } from "../../../shared/components/src/kit/tokens";
-import { DemoBlock, StyledButton } from "../../../shared/components/src/kit/kit";
-import { Select, selectFlat } from "../../../shared/components/src/kit/kit-forms";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
-import Avatar from "../../../shared/ui/src/components/Avatar";
-import ContextMeter from "../../../shared/ui/src/components/ContextMeter";
-import { Spinner } from "../../../shared/ui/src/components/Spinner";
-import { DEFAULT_LOOK, type Look } from "../../../shared/ui/src/data";
-import { IM_PROVIDERS, type ImProviderId } from "../../../shared/ui/src/im-providers";
-import { STATUS } from "../../../shared/ui/src/theme";
-import type { UsageContextData } from "../../../shared/ui/src/bridge";
+} from "nsgo";
+import { color, space } from "../shared/components/src/kit/tokens";
+import { DemoBlock, StyledButton } from "../shared/components/src/kit/kit";
+import { Select, selectFlat } from "../shared/components/src/kit/kit-forms";
+import { Tabs } from "../shared/components/src/kit/kit-navigation";
+import { FOCUS_RING, MOTION_FEEDBACK } from "../shared/components/src/kit/motion";
+import Avatar from "../shared/ui/src/components/Avatar";
+import ContextMeter from "../shared/ui/src/components/ContextMeter";
+import { Spinner } from "../shared/ui/src/components/Spinner";
+import { DEFAULT_LOOK, type Look } from "../shared/ui/src/data";
+import { IM_PROVIDERS, type ImProviderId } from "../shared/ui/src/im-providers";
+import { STATUS } from "../shared/ui/src/theme";
+import type { UsageContextData } from "../shared/ui/src/bridge";
 
 export type IslandMode = "idle" | "working" | "offline" | "connecting";
 

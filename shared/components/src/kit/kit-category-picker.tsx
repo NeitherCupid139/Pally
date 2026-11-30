@@ -22,8 +22,8 @@ import {
 	type CanvasSize,
 	type ViewRef,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, StyledButton, T } from "./kit";
 import {
@@ -393,7 +393,7 @@ function CategoryCloud<T extends string = string>(props: {
 	return (
 		<View
 			focusable
-			onKeyDown={(event) => {
+			onKeyDown={(event: any) => {
 				if (event.key === "Enter" || event.key === " ") {
 					const id = activeId();
 					if (id) props.onSelect(id as T);
@@ -694,14 +694,14 @@ export function CategoryPicker<T extends string = string>(props: CategoryPickerP
 			</View>
 			<If when={presence.mounted()}>
 				<Overlay
-					anchor={anchor()}
+					anchor={anchor() as any}
 					placement="bottom"
 					align={alignCenter() ? "center" : "start"}
 					offset={0}
 					margin={8}
 					onPressOutside={close}
 					onCancel={close}
-					style={{ width: 360, maxWidth: "92%" }}
+					style={{ width: 360, maxWidth: "92%"  as any}}
 				>
 					<CategoryVeilSurface
 						options={props.options}

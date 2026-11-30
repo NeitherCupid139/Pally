@@ -1,9 +1,9 @@
 // 画廊里的 ChoiceCard（推荐 / 审批 / 提问卡）活示例。
 
-import { Text, View, signal } from "nsh";
-import { DemoBlock, T } from "../../../shared/components/src/kit/kit";
-import { space, text } from "../../../shared/components/src/kit/tokens";
-import { ChoiceCard } from "../../../shared/components/src/kit/kit-choice-card";
+import { Text, View, signal } from "nsgo";
+import { DemoBlock, T } from "../shared/components/src/kit/kit";
+import { space, text } from "../shared/components/src/kit/tokens";
+import { ChoiceCard } from "../shared/components/src/kit/kit-choice-card";
 
 export function ChoiceCardDemo() {
 	const recResult = signal<string | null>(null);

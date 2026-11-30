@@ -1,5 +1,5 @@
-import { Text, View, Image, signal, type JSX } from "nsh"
-import { Input } from "nsh/base"
+import { Text, View, Image, signal, type JSX } from "nsgo"
+import { Input } from "nsgo/base"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import { Tabs } from "../../../../components/src/kit/kit-navigation"
@@ -22,11 +22,11 @@ import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IM
 // 第 3 步内容（自 Onboarding.tsx 拆出，纯搬移）。
 
 export function StepL3(props: {
-  billingInterval: import("nsh").Signal<"monthly" | "yearly">
+  billingInterval: import("nsgo").Signal<"monthly" | "yearly">
   currentTier: () => SubscriptionTier
   desktop: boolean
-  lk: import("nsh").Signal<Look>
-  name: import("nsh").Signal<string>
+  lk: import("nsgo").Signal<Look>
+  name: import("nsgo").Signal<string>
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
   const { billingInterval, desktop, lk, name } = props
@@ -77,9 +77,9 @@ export function StepL3(props: {
 }
 
 export function StepR3(props: {
-  billingInterval: import("nsh").Signal<"monthly" | "yearly">
+  billingInterval: import("nsgo").Signal<"monthly" | "yearly">
   desktop: boolean
-  name: import("nsh").Signal<string>
+  name: import("nsgo").Signal<string>
   pickTier: (id: TierId) => void
   selectedTierId: () => TierId
   signedIn: () => boolean

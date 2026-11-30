@@ -1,6 +1,6 @@
 // onboarding/badge-card.tsx —— 登录方式素材与 3D 翻转工牌卡（自 Onboarding.tsx 拆出，纯搬移）。
 
-import { Text, View, Image, createAnimatedValue, signal, type JSX } from "nsh"
+import { Text, View, Image, createAnimatedValue, signal, type JSX } from "nsgo"
 import { brandSvg } from "../../asset-registry"
 import Avatar from "../Avatar"
 import { AppTile } from "../Avatar"

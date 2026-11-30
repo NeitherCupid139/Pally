@@ -2,13 +2,13 @@
 // 原生优先：宿主注册了 `PallySidebar`（macOS `NSVisualEffectView` 的 `.sidebar` 材质）；
 // 其它端用半透明填充 + 分隔线近似。
 
-import { View, type JSX } from "nsh"
+import { View, type JSX } from "nsgo"
 import { NativeSidebar, hasNative } from "./native"
 import { colors, layout, space } from "./tokens"
 
 export interface GlassSidebarProps {
   width?: number
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
   children: JSX.Element | JSX.Element[]
 }
 

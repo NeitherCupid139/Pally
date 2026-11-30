@@ -6,7 +6,7 @@
 // 宿主如组件画廊用 data: URL 注册，见 asset-registry.ts 头注）。App.tsx 顶部
 // 引一次本文件即生效。
 
-import type { ImageAsset } from "nsh"
+import type { ImageAsset } from "nsgo"
 import type { FaceId } from "../../components/src/kit/agent-face-portraits"
 import { setFaceImages } from "./asset-registry"
 

@@ -1,5 +1,5 @@
-import { Text, View, Image, signal, type JSX } from "nsh"
-import { Input } from "nsh/base"
+import { Text, View, Image, signal, type JSX } from "nsgo"
+import { Input } from "nsgo/base"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
@@ -14,7 +14,7 @@ import {
 } from "../../bridge"
 import { TIERS, type TierId, type SubscriptionTier, CHOICES } from "./tiers"
 import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IMPORT_SOURCES, importSource, type SignInProviderId } from "./badge-card"
-import type { Signal } from "nsh"
+import type { Signal } from "nsgo"
 
 // 第 1 步内容（自 Onboarding.tsx 拆出，纯搬移）。
 

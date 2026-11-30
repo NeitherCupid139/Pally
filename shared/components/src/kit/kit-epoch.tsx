@@ -4,7 +4,7 @@
 // ts 与单位进围栏，本地 / UTC / ISO 8601 与相对时间由本组件推算；
 // 点击下卡时区胶囊可在「本地 / UTC / ISO」间动态切换。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { SwapCard } from "./kit-swap";
 import type { WidgetSizeInput } from "./kit-widget";
 

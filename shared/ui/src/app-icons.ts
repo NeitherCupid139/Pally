@@ -3,7 +3,7 @@
 // asset-registry，组件一律经 `asset-registry.ts` 的 appIcon / brandSvg 读
 // （跨目录宿主如组件画廊用 data: URL 注册）。App.tsx 顶部引一次本文件即生效。
 
-import type { ImageAsset } from "nsh"
+import type { ImageAsset } from "nsgo"
 import type { AppId } from "./data"
 import { setAppIcons, setBrandSvgs } from "./asset-registry"
 

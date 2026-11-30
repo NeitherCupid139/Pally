@@ -1,4 +1,9 @@
-# apps/gallery —— 组件工作台（Figma 式，三标签）
+# apps/gallery —— 开发副本
+
+> 本目录是 [`apps/gallery`](../gallery/README.md) 与 `shared/ui` 的 **NSGo 开发副本**（ADR-0049）。
+> 真源仍在 NSGo 路径；这里只做界面验证，不连 CLI、不进生产包。
+> 迁移范围：六页画廊 + 主应用预览入口。原 README 的 NSGo 细节保留在下文供对照。
+
 
 回答四个问题：**有哪些组件？长什么样、交互手感如何？属性改一改是什么效果？整体架构长什么样？**
 
@@ -14,14 +19,14 @@
   nsh 打包器只随包 app 目录内的二进制资源（软链也被拒），画廊用生成脚本把
   shared/ui 的头像 / 角标 / 品牌标转成 **data: URL** 注册（引擎实测支持）——
   见 `shared/ui/src/asset-registry.ts` 头注与 `scripts/gen-ui-assets.mjs`。
-  能独立挂载的页面已接真组件（**卡片一览 / 引导 / 设置**，状态由画廊自备）；
-  其余待接——**会话 / 新建助理 / 工作面板**要主应用**会话管线**的 App 层状态
-  一起抽件；**任务**页只在手机档渲染（桌面端任务在工作面板），都不是资源问题。
+  六页（引导 / 设置 / 会话 / 任务 / 新建助理 / 工作面板）全部挂真组件；卡片一览属于「组件」标签；
+  会话 / 任务 / 新建助理 / 工作面板所需的 App 层状态由 [`src/page-state.ts`](src/page-state.ts)
+  在画廊侧自备，不反写 `shared/ui`。
 - **架构** —— 一张覆盖全部功能的 **Mermaid 流程图**（宿主壳 / 业务 UI / 套件 /
   Agent 运行时各环节），与另两标签同款三栏壳：左栏子系统清单、中间图、
   右栏点选子系统看「负责什么 / 不负责什么 / 关键文件」。
 
-标题栏本身走 NSH 的隐藏档：App 挂载时 `currentWindow().set({ titleBar: { style: "hidden", height: 40 } })`
+标题栏本身走 NSGo 的隐藏档：App 挂载时 `currentWindow().set({ titleBar: { style: "hidden", height: 40 } })`
 （`nsh.json` 需要 `windows` 能力），系统窗控钮由引擎画进自绘栏，栏背景
 `desktop={{ windowDrag: true }}` 拖动窗口、栏内按钮照常可点；隐藏不生效时
 （dev host 不支持 / 能力未授予）退化为普通页头条，标签照常工作。
@@ -90,8 +95,8 @@ nsh test gallery       # = cd apps/gallery && nsh test         无头测试（�
 
 `nsh test` 跑同目录的 `App.test.tsx`（11 项：工作台三栏首屏、图层点本体 → 单组件页、检查器分区（属性·大小·外观已撤）、跨组直达、卡片页三端档、缩放控件、图层筛选、工具切换、帧内活按钮交互、**页面标签**真组件活预览（卡片一览 / 引导已断言挂载）、**架构标签**总览与子系统详情；变体浮层靠 hover 打开，headless 模拟不了，不在此覆盖）。
 
-当前注册 `PallySFSymbol` 的是 **iOS 壳**（`apps/mobile/Pally/PallyGlassComponents.swift`，
-经 `PallyComponents.register`）；桌面壳（`apps/desktop/src/main.rs`）只注册数据桥
+当前注册 `PallySFSymbol` 的是 **iOS 壳**（`apps/host/Pally/PallyGlassComponents.swift`，
+经 `PallyComponents.register`）；桌面壳（`apps/host/src/main.rs`）只注册数据桥
 `PallyBridge`，所以 macOS 画廊里所有图标都走 lucide。
 
 ## 卡片三端档
@@ -208,9 +213,9 @@ CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form 等。
 
 画廊可以独立跑，也可以由宿主壳打开（bundle 编进二进制）：
 
-- **macOS**：`cd apps/desktop && cargo build && cargo run`，菜单栏「开发 → 组件画廊…」（⌥⌘G）。
+- **macOS**：`cd apps/host && cargo build && cargo run`，菜单栏「开发 → 组件画廊…」（⌥⌘G）。
   `build.rs` 会把 `nsh build apps/gallery` 的产物编进二进制——改了画廊 TSX 必须重新 `cargo build`。
-- **iOS**：`apps/mobile` 主界面右上角「组件」（`GalleryViewController`，经 `scripts/sync.sh`
+- **iOS**：`apps/host` 主界面右上角「组件」（`GalleryViewController`，经 `scripts/sync.sh`
   把 `bundle.js` 放进 `nsh-gallery/`）。
 
 宿主里能顺带验到**原生分流**：iOS 注册了 `PallyComponents`（玻璃组件 + `PallySFSymbol`
@@ -221,3 +226,20 @@ CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form 等。
 - 只做展示与交互，不连 `pally` CLI、零业务逻辑；
 - 组件清单来自 `src/nav.ts`（静态目录）；属性编辑只作用于画廊自己的演示状态，
   不回写任何套件文件——要改套件本体去 `shared/components/src/kit/`。
+- 并行开发副本见 [`apps/gallery`](README.md)：同一份 TSX 在 NSGo 上运行（ADR-0049）。
+
+## NSGo 运行与同步
+
+```bash
+cd apps/gallery
+go build ./...                                   # Go 宿主 + TSX bundle 静态检查
+go run .                                         # 组件 / 页面 / 架构画廊
+PALLY_NSGO_ENTRY=PallyApp.tsx go run .           # 主应用预览（AppView + 开发模拟桥）
+```
+
+- `PallyApp.tsx` 挂的是生产同一份 `AppView`；桥接用 `activateUiMockBridge`，不连 CLI、不碰密钥。
+- `stubs/nsgo-compat.ts` 补 NSGo v0.4.0 尚无等价物的 `shadersAvailable` / `localeSettings`；
+  `GlassSearchField` 的 `Input` 改指向 `nsgo/base`。这些垫片只在本目录，不回流 `shared/`。
+- 本目录的 `.tsx/.ts` 从 `apps/gallery` + `shared/` 复制后把 `nsh` 模块名改成 `nsgo`；
+  真源改动需手动同步过来，并跑 `go tool nsgo check`（TS 类型差异是已知存量，构建以 `go build` 为准）。
+- `PALLY_CAPTURE=/path/x.png` 可尝试窗口截图（依赖本机录屏权限，失败时不影响构建）。

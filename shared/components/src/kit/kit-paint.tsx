@@ -8,7 +8,7 @@
 // 桶数向上取整（整桶买）。每升涂布面积缺省 12 m²/L（市售乳胶漆通行值 10–14，
 // 取中位），遍数缺省 2（底漆 + 面漆的通行做法是 1 + 2，这里统一按 2 遍面漆）。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

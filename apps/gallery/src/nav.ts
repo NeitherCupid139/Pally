@@ -10,7 +10,7 @@
 //   - `section: "cards"`      — 信息卡片（双尺寸 small 300×300 / medium 600×300）
 // 卡片按业务场景细分为 12 个子类，所有卡片统一收口到 `section: "cards"`。
 
-import type { IconsName } from "../../../shared/components/src/Icons";
+import type { IconsName } from "../shared/components/src/Icons";
 
 export interface NavItem {
 	/** 唯一 id（也是页面 key）。 */

@@ -1,8 +1,8 @@
 // A2UIStudio —— A2UI (https://a2ui.org/) NSH 原生渲染器示例集。
 
-import { Text, View, signal, type JSX } from "nsh";
-import { T } from "../../../shared/components/src/kit/kit";
-import { A2UISurface, type A2UIUserAction } from "../../../shared/ui/src/a2ui";
+import { Text, View, signal, type JSX } from "nsgo";
+import { T } from "../shared/components/src/kit/kit";
+import { A2UISurface, type A2UIUserAction } from "../shared/ui/src/a2ui";
 
 const A2UI_WEATHER_JSONL = [
 	JSON.stringify({

@@ -1,7 +1,7 @@
 // 核心融合器物感 Agent 卡片（阳极银铝电量仪表 / 暖砂纸面印样盘 / 曜石黑叙事预算卡）：
 // 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { Icons } from "../Icons";
 import { WIDGET_NUM, type WidgetSize } from "./kit-widget";
 

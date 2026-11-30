@@ -17,16 +17,16 @@ import {
 	createAnimatedValue,
 	effect,
 	reduceMotion,
-	shadersAvailable,
 	signal,
 	type AnimatedValue,
 	type Easing,
 	type JSX,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Speech, type SpeechSession } from "nsh-extra";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { shadersAvailable } from "../../../../stubs/nsgo-compat";
+import { Speech, type SpeechSession } from "../../../../stubs/nsh-extra";
+import { Button } from "nsgo/base";
 import { Spinner, T } from "./kit";
 import { Icons } from "../Icons";
 

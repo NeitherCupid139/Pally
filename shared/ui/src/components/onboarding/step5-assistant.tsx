@@ -1,4 +1,4 @@
-import { Text, View } from "nsh"
+import { Text, View } from "nsgo"
 import type { AppId, Look } from "../../data"
 import type { SubscriptionTier } from "./tiers"
 import { FlippableBadgeCard } from "./badge-card"

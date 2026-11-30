@@ -2,8 +2,8 @@
 // 统一 Pally 纯白卡片外壳 + 顶栏标题与胶囊 + 中央极浅冷灰内陷内容槽（Well）+ 底部规则胶囊与操作按钮。
 // 支持条目点选复制与键盘漫游，零突兀大黑块或花哨背景。
 
-import { Canvas, Clipboard, Scroll, Text, View, colorScheme, signal, type CanvasRenderingContext2D } from "nsh";
-import { Button } from "nsh/base";
+import { Canvas, Clipboard, Scroll, Text, View, colorScheme, signal, type CanvasRenderingContext2D } from "nsgo";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";
@@ -398,7 +398,7 @@ export function VaultCard(props: VaultCardProps) {
 					) : variant === "kv" ? (
 						<View
 							focusable
-							onKeyDown={(e) => {
+							onKeyDown={(e: any) => {
 								if (e.key === "ArrowDown" || e.key === "Down") {
 									moveKv(1);
 									return;

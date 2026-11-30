@@ -27,8 +27,8 @@ import {
 	signal,
 	type JSX,
 	type ViewStyle,
-} from "nsh"
-import { Button } from "nsh/base"
+} from "nsgo"
+import { Button } from "nsgo/base"
 import { Icons } from "../Icons"
 import { DemoBlock, T } from "./kit"
 import { EASE_ARRIVAL, FOCUS_RING } from "./motion"

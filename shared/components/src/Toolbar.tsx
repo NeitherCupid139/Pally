@@ -4,8 +4,8 @@
 // （默认 78pt，与桌面壳 52pt 标题栏的目标一致）。真玻璃由 GlassSurface 提供；
 // 系统级 `NSToolbar` 仍由宿主壳持有，这里不重复实现窗口 chrome。
 
-import { Text, View, type JSX } from "nsh"
-import { isAvailable as desktopShell } from "nsh/desktop"
+import { Text, View, type JSX } from "nsgo"
+import { isAvailable as desktopShell } from "nsgo/desktop"
 import { GlassSurface } from "./GlassSurface"
 import { colors, font, layout, space } from "./tokens"
 

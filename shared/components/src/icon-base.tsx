@@ -12,8 +12,8 @@
 //
 // 两条路的尺寸 / 颜色由调用方给同一组值，换宿主不跳版。
 
-import { Canvas, Path2D, type CanvasRenderingContext2D, type ViewStyle } from "nsh";
-import { nativeComponent } from "nsh";
+import { Canvas, Path2D, type CanvasRenderingContext2D, type ViewStyle } from "nsgo";
+import { nativeComponent } from "nsgo";
 import { hasNative } from "./native";
 import { BRAND, type BrandName } from "./icons-brand";
 import { SF_SYMBOL } from "./sf-symbols";

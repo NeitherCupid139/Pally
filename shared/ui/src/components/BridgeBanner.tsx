@@ -8,7 +8,7 @@
 //
 // 纯展示：不判断 CLI 状态、不重试，只画 + 提供手动关闭。
 
-import { Text, View } from "nsh"
+import { Text, View } from "nsgo"
 import { bridgeStatus } from "../bridge"
 import { Icons } from "../../../components/src/Icons"
 import { StyledButton } from "../../../components/src/kit/kit"

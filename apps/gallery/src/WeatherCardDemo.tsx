@@ -3,9 +3,9 @@
 // 数据只放在画廊（开发用、不进生产路径）：`shared/components/src/kit/kit-weather.tsx`
 // 里的组件只负责渲染，数字由调用方给。
 
-import { View, signal } from "nsh";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
-import { WeatherCard, type WeatherCurrent, type WeatherDay } from "../../../shared/components/src/kit/kit-weather";
+import { View, signal } from "nsgo";
+import { Tabs } from "../shared/components/src/kit/kit-navigation";
+import { WeatherCard, type WeatherCurrent, type WeatherDay } from "../shared/components/src/kit/kit-weather";
 import { CardSizes } from "./card-size";
 
 /** 演示用的旧金山实况，仅作画廊演示。 */

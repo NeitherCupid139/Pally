@@ -4,9 +4,9 @@
 // - 直接铺开当前组件的全部形态（`DEMOS[id]`），不依赖右栏属性编辑；
 // - 卡片类、宽组件及移动端（402pt）按对应端宽排版，普通组件按内容自然居中。
 
-import { Text, View } from "nsh";
-import { color, space, text } from "../../../shared/components/src/kit/tokens";
-import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
+import { Text, View } from "nsgo";
+import { color, space, text } from "../shared/components/src/kit/tokens";
+import { ScrollShadow } from "../shared/components/src/kit/kit-controls";
 import { navItemOf, type Preview } from "./nav";
 import { DEMOS } from "./demos";
 import { cardSlotWidth, galleryDeviceSize, isCardPage } from "./card-size";

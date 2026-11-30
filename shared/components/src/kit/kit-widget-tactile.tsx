@@ -3,7 +3,7 @@
 // - NoiseCard:    工业安全琥珀色微颗粒材质 + 32-80 范围读数 + 47.8 dB 超大字阶 + 弧形模拟刻度尺与三角指针
 // - DecisionCard: 深黑硬件边框 + 弧形荧光绿 3D 滚筒视窗（Yes / No / Maybe 景深虚化）+ 高对比白胶囊 spin 按钮
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 
 // ============================================================================

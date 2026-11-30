@@ -1,7 +1,7 @@
 // 画廊里的 DocCard（Notion / 知识库文件夹文档卡）活示例：双尺寸 small / medium。
 
-import { View } from "nsh";
-import { DocCard } from "../../../shared/components/src/kit/kit-doc";
+import { View } from "nsgo";
+import { DocCard } from "../shared/components/src/kit/kit-doc";
 import { CardSizes } from "./card-size";
 
 export function DocCardDemo() {

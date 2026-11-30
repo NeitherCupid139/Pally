@@ -12,7 +12,7 @@
 //   2 深色周刻度：固定深色卡，天数 + 一条按周打点的刻度尺；
 //   3 间隔票：白色纸面、mono 与虚线，同小票 / 登机牌的票面语汇。
 
-import { Text, View, type TextStyle } from "nsh";
+import { Text, View, type TextStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

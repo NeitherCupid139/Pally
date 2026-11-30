@@ -4,7 +4,7 @@
 // 改动建议是模型自己的回答（生成型内容，同代码片段先例），组件只排版与滚动，
 // 不做语法高亮、不执行、不自动应用改动。
 
-import { Scroll, Text, View, colorScheme, type TextStyle } from "nsh";
+import { Scroll, Text, View, colorScheme, type TextStyle } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

@@ -25,8 +25,8 @@ import {
   type TaskResumeResult,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import { Image, Text, View, computed, createMotion, effect, keymap, platform, reduceMotion, signal, type JSX } from "nsh"
-import { Input as NshInput } from "nsh/base"
+import { Image, Text, View, computed, createMotion, effect, keymap, platform, reduceMotion, signal, type JSX } from "nsgo"
+import { Input as NshInput } from "nsgo/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { TEase, TDuration, createExitPresence, pageSlideSpec } from "../../../components/src/kit/motion"

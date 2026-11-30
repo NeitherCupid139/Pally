@@ -3,7 +3,7 @@
 // 数据由调用方给（任务结果里的 ```quote 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 纯生成型内容（同翻译先例）——文本就是模型的回答，没有取数、没有派生。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	isMediumWidget,

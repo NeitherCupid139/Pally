@@ -1,7 +1,8 @@
 // Layer 3 · GlassSearchField —— 玻璃搜索框。
 // 原生优先：宿主注册了 `PallySearchField`（`NSSearchField` / `UISearchTextField`）。
 
-import { Input, Text, View } from "nsh"
+import { Text, View } from "nsgo"
+import { Input } from "nsgo/base"
 import { GlassSurface } from "./GlassSurface"
 import { NativeSearchField, hasNative } from "./native"
 import { colors, font, radii, space } from "./tokens"
@@ -12,7 +13,7 @@ export interface GlassSearchFieldProps {
   label?: string
   onChange?: (text: string) => void
   onSubmit?: () => void
-  style?: import("nsh").ViewStyle
+  style?: import("nsgo").ViewStyle
 }
 
 export function GlassSearchField(props: GlassSearchFieldProps) {
@@ -40,7 +41,7 @@ export function GlassSearchField(props: GlassSearchFieldProps) {
         <Input
           value={props.value}
           placeholder={props.placeholder ?? "搜索"}
-          onChange={(text) => props.onChange?.(text)}
+          onChange={(text: any) => props.onChange?.(typeof text === "string" ? text : text.value)}
           onSubmit={() => props.onSubmit?.()}
           style={{ flex: 1, height: 36, fontSize: font.body, color: colors.label }}
         />
@@ -54,7 +55,7 @@ export function GlassSearchField(props: GlassSearchFieldProps) {
         value={props.value ?? ""}
         placeholder={props.placeholder ?? "搜索"}
         label={props.label ?? "搜索"}
-        onChange={(text) => props.onChange?.(text)}
+        onChange={(text: any) => props.onChange?.(typeof text === "string" ? text : text.value)}
         onSubmit={() => props.onSubmit?.()}
         style={{ height: 36, ...props.style }}
       />

@@ -22,7 +22,7 @@ import {
 	type CanvasRenderingContext2D,
 	type ImageAsset,
 	type JSX,
-} from "nsh";
+} from "nsgo";
 import { color } from "./tokens";
 import {
 	AGENT_EXPRESSIONS,

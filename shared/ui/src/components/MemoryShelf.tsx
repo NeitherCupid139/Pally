@@ -11,8 +11,8 @@ import {
   effect,
   reduceMotion,
   signal,
-} from "nsh"
-import { Button } from "nsh/base"
+} from "nsgo"
+import { Button } from "nsgo/base"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import JournalBook, { journalBookSize } from "./JournalBook"
 import { t } from "../i18n"

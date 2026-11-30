@@ -27,7 +27,7 @@ import {
 	type DimensionValue,
 	type JSX,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { StyledButton } from "./kit";
 
 // ---------------------------------------------------------------------------

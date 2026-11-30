@@ -8,7 +8,7 @@
 // 向上取整；箱数 = 片数 ÷ 每箱片数，向上取整。规格缺省 60×60 cm，
 // 损耗缺省 8%（切砖 / 边角 / 备用的通行值，异形铺法建议 10–15%）。
 
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme } from "nsgo";
 import { T } from "./kit";
 import {
 	WIDGET_NUM,

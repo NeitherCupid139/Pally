@@ -8,7 +8,7 @@
 // `colorScheme()`，所以同一份内联样式在主题切换后会跟着变。画廊顶栏的
 // 日/月按钮就是 `setColorScheme` 的唯一入口。
 
-import { colorScheme } from "nsh";
+import { colorScheme } from "nsgo";
 
 /** 浅色档：名字与 Fumadocs 的 CSS 变量一一对应。 */
 const LIGHT = {

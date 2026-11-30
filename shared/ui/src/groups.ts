@@ -2,7 +2,7 @@
 // 这里只做一次列表刷新 + 视图映射；成员、任务状态与权限判定仍由服务端给。
 // 左栏把群组当会话展示，主区复用 `AssistantGroupsPage` 的群聊界面。
 
-import { signal } from "nsh"
+import { signal } from "nsgo"
 import { collaboration, type CollaborationGroup } from "./bridge"
 import type { AssistantGroupsViewData, GroupView } from "./components/AssistantGroupsPage"
 import { uid } from "./lib"

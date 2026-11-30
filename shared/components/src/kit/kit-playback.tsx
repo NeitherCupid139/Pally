@@ -4,7 +4,7 @@
 // 总时长与倍速来自用户原话；**倍速后的耗时与省下多少不进围栏**——本组件在渲染时算，
 // 点击下卡倍速胶囊可在 1×–3× 之间动态切换。
 
-import { signal } from "nsh";
+import { signal } from "nsgo";
 import { SwapCard } from "./kit-swap";
 import type { WidgetSizeInput } from "./kit-widget";
 

@@ -1,7 +1,7 @@
 // 健康、效率与金融器物感 Agent 卡片（睡眠监测仪 / 屏幕时间遥测计 / 纸书陈列架 / 碳黑运动三环 / 荧光示波器行情仪）：
 // 一卡一材质、零流水线白底顶栏，支持 4×4 (small) 与 8×4 (medium) 双尺寸。
 
-import { Canvas, Text, View, signal, type JSX } from "nsh";
+import { Canvas, Text, View, signal, type JSX } from "nsgo";
 import { Icons } from "../Icons";
 import { WIDGET_NUM, WIDGET_SIZE, type WidgetSize } from "./kit-widget";
 

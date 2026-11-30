@@ -7,7 +7,7 @@
 // - 录音波形 40 根按相位错开的原生 keyframes（C-3：呼吸感，不是均匀脉动）。
 // - Composer 的「添加」菜单是画廊 KitPopover 等宽能力面板（C-8 已解除：点外部 / ESC 收起）。
 
-import { Input } from "nsh/base"
+import { Input } from "nsgo/base"
 import { t } from "../i18n"
 import {
   Image,
@@ -30,7 +30,7 @@ import {
   type ListRef,
   type Signal,
   type ViewRef,
-} from "nsh"
+} from "nsgo"
 import { APPS, APP_CATEGORIES, APP_CATEGORY, INITIAL_CONNECTIONS, mergedCardFence, panelApps, type AppId, type Bot, type Look, type Message } from "../data"
 import { KitPopover, StyledButton, T } from "../../../components/src/kit/kit"
 import { Alert } from "../../../components/src/kit/kit-feedback"
@@ -3910,7 +3910,7 @@ export default function Chat(props: {
       </If>
       <If when={!props.onboarding?.()}>
       <List
-        ref={(r) => scroller.set(r as ListRef | null)}
+        ref={(r) => scroller.set(r as unknown as ListRef | null)}
         each={streamRows()}
         keyExtractor={(r) => (r.kind === "msg" ? r.m.id : r.key)}
         estimatedItemSize={88}
@@ -4055,7 +4055,7 @@ export default function Chat(props: {
           bottom={() => Math.max(12, composerH() - 26)}
           inlineRight={() => !props.noBots?.() && composerBarW() >= 900}
           exiting={backToBottom.exiting}
-          onPress={() => scroller()?.scrollToEnd({ animated: true })}
+          onPress={() => scroller()?.scrollToEnd!({ animated: true })}
         />
       </If>
 

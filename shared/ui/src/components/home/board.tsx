@@ -1,6 +1,6 @@
 // home/board.tsx —— 主页看板三列（等待 / 进行中 / 今日完成）（自 Home.tsx 拆出，纯搬移）。
 
-import { Text, View, type JSX } from "nsh"
+import { Text, View, type JSX } from "nsgo"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import Avatar from "../Avatar"

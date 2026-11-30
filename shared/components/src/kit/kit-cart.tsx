@@ -4,7 +4,7 @@
 // 组件只渲染，不做结算、不改单。行金额 = `qty × price` 的显示算术；合计以调用方
 // 给的 `total` 为准（商家可能有满减 / 税费，不能由 UI 猜）。颜色走 kit 令牌。
 
-import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Scroll, Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

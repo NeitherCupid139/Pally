@@ -9,7 +9,7 @@
 // 围栏里的活动名必须命中内置表，否则整卡拒绝（同化学元素卡的先例：数据由本机出，
 // 模型无从编造）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

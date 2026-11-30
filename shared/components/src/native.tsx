@@ -4,8 +4,8 @@
 // 它 emit `ready`，负载是已注册组件名（对象或 JSON 字符串）。
 // 只有宿主真能画时才分流到原生；否则走 TSX 兜底（dev host / Web / 老系统）。
 
-import { signal } from "nsh";
-import { nativeComponent } from "nsh";
+import { signal } from "nsgo";
+import { nativeComponent } from "nsgo";
 
 export const nativeReady = signal(false);
 

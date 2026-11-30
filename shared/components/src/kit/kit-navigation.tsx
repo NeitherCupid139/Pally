@@ -19,9 +19,9 @@
 // `MenuBody` / `MenuEntry` 已导出（2026-10-27）：app 的菜单不再自绘——`shared/ui`
 // 的侧边栏 bot 菜单与 Composer「添加」菜单都直接复用它。
 
-import { Image, LayoutAnimation, Text, View, effect, reduceMotion, signal, type DimensionValue, type ImageAsset, type JSX, type ViewStyle, type ViewRef } from "nsh";
-import { createAnimatedValue, type Easing } from "nsh";
-import { Button } from "nsh/base";
+import { Image, LayoutAnimation, Text, View, effect, reduceMotion, signal, type DimensionValue, type ImageAsset, type JSX, type ViewStyle, type ViewRef } from "nsgo";
+import { createAnimatedValue, type Easing } from "nsgo";
+import { Button } from "nsgo/base";
 import { radius, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
@@ -644,7 +644,7 @@ function Tabs(props: {
 					role="tablist"
 					accessibilityLabel={props.label}
 					focusable
-					onKeyDown={(e) => {
+					onKeyDown={(e: any) => {
 						if (e.key === "ArrowRight" || e.key === "Right") moveTab(1);
 						else if (e.key === "ArrowLeft" || e.key === "Left") moveTab(-1);
 						else if (e.key === "Home" && props.tabs.length > 0) setActiveTab(0);
@@ -759,7 +759,7 @@ export function MenuBody(props: {
 		<View
 			role="menu"
 			focusable
-			onKeyDown={(e) => {
+			onKeyDown={(e: any) => {
 				if (e.key === "ArrowDown" || e.key === "Down") {
 					moveMenuFocus(1);
 					return;

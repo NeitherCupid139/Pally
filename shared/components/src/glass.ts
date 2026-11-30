@@ -4,7 +4,7 @@
 // 这里用 NSH 支持的 `backdrop-filter` + 渐变 + 内阴影做静态近似，
 // 不作为「原生材质」的替代承诺。
 
-import type { ViewStyle } from "nsh"
+import type { ViewStyle } from "nsgo"
 import { glassTokens, radii } from "./tokens"
 
 export type GlassVariant = "regular" | "clear" | "dark"

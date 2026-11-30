@@ -7,7 +7,7 @@
 import {
   View,
   type JSX,
-} from "nsh"
+} from "nsgo"
 import { ActionFan, type ActionFanAct, type ActionFanScrollSource, type ActionFanViewport } from "../../../components/src/kit/kit-action-node"
 import { type WidgetSize } from "../../../components/src/kit/kit-widget"
 

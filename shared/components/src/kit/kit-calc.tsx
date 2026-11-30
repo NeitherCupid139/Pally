@@ -5,7 +5,7 @@
 // 求值器是内置的白名单递归下降解析器（同 kit-regex「匹配由界面求值」先例）：
 // 只认四则运算、括号、百分号与 + - × ÷ ^ 的数学语义，任何越界输入整卡拒绝。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

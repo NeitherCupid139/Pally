@@ -17,7 +17,7 @@ import {
 	reduceMotion,
 	signal,
 	type CanvasRenderingContext2D,
-} from "nsh";
+} from "nsgo";
 import {
 	AGENT_FACE_EXPRESSIONS,
 	AGENT_FACE_INK,

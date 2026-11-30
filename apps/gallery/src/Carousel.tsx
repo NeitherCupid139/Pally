@@ -43,8 +43,8 @@
 
 import {
   Image, PanResponder, Text, View, createAnimatedValue, effect, reduceMotion, signal,
-} from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
+} from "nsgo";
+import { color } from "../shared/components/src/kit/tokens";
 /* [Pally] 「one spring, for everything that settles」在 Pally 的真源是
    `./ActionNode` 导出的 springOf / useSpring / clamp——同一份 lab/spring，
    数值逐值一致，这里不再抄第二份。 */

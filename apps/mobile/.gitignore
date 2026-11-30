@@ -1,9 +1,0 @@
-# 生成物（scripts/sync.sh + xcodegen generate 重建）
-Frameworks/
-Pally/nsh/
-Pally.xcodeproj
-DerivedData/
-build/
-Pally/Info.plist
-Pally/nsh-gallery/
-Pally/host-capabilities.json

@@ -5,7 +5,7 @@
 // - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
-import { computed, effect, reduceMotion, signal, Text, View, windowSize, type JSX, type ViewRef } from "nsh"
+import { computed, effect, reduceMotion, signal, Text, View, windowSize, type JSX, type ViewRef } from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
@@ -316,7 +316,7 @@ function Section(props: {
   /** 访问器而不是数值：组件体只跑一次，传值会冻在挂载那一刻（COMPAT C-28）。
       实测：任务页先于首个快照挂载时，计数一直显示 0。 */
   count: () => number
-  children: import("nsh").JSX.Element
+  children: import("nsgo").JSX.Element
 }) {
   const bodyRef = signal<ViewRef | null>(null)
   // 行增删 / 换桶后整段高度变化交给宿主布局动画，剩余卡片滑上去而不是瞬移。
@@ -325,7 +325,7 @@ function Section(props: {
     const count = props.count()
     if (count === lastCount) return
     lastCount = count
-    if (!reduceMotion()) bodyRef()?.animateLayout(SPRING_SNAPPY)
+    if (!reduceMotion()) bodyRef()?.animateLayout!(SPRING_SNAPPY)
   })
   return (
     <View style={{ marginTop: 28 }}>
@@ -494,7 +494,7 @@ export default function TasksPage(props: {
             of={[...liveTasks()].sort((a, b) => b.updated_at - a.updated_at)}
             key={(item: LiveTask) => item.id}
           >
-            {(item: import("nsh").Accessor<LiveTask>) => {
+            {(item: import("nsgo").Accessor<LiveTask>) => {
               // 审批行**当场读**：算进 const 就是挂载快照（COMPAT C-28）。
               const approval = () => liveApprovals().find((a) => a.task_id === item().id)
               const displayTitle = () => parseCliTaskTitle(item().title).text.trim() || t("tab.unnamedTask")
@@ -567,7 +567,7 @@ export default function TasksPage(props: {
             of={suggestionsMergeDigest() ? digestSuggestions() : liveSuggestions()}
             key={(g: LiveSuggestion) => (suggestionsMergeDigest() ? `src-${g.source}` : g.id)}
           >
-            {(g: import("nsh").Accessor<LiveSuggestion>) => {
+            {(g: import("nsgo").Accessor<LiveSuggestion>) => {
               // 卡片本身不可点（动作在「采纳 / 忽略」上）。**不要**给容器加
               // role/accessibilityLabel：iOS 上它会成为单一可访问元素，把两个
               // 按钮折叠掉，VoiceOver 用户点不到。
@@ -634,7 +634,7 @@ export default function TasksPage(props: {
       <If when={activeFedPeers().length > 0}>
         <Section title="共享给其他 Bot" count={() => activeFedPeers().length}>
           <Each of={activeFedPeers()} key={(p) => p.device_id}>
-            {(p: import("nsh").Accessor<import("../bridge").LiveFedPeer>) => {
+            {(p: import("nsgo").Accessor<import("../bridge").LiveFedPeer>) => {
               // 不要给容器加 accessibilityLabel：iOS 上它会把容器变成单一可访问
               // 元素，里面的「共享电影票」按钮随之不可达。
               const rules = () =>
@@ -684,7 +684,7 @@ export default function TasksPage(props: {
       <If when={liveFedInbox().length > 0}>
         <Section title="来自其他 Bot" count={() => liveFedInbox().length}>
           <Each of={liveFedInbox()} key={(f) => f.message_id}>
-            {(f: import("nsh").Accessor<import("../bridge").LiveFedEnvelope>) => {
+            {(f: import("nsgo").Accessor<import("../bridge").LiveFedEnvelope>) => {
               const fields = () =>
                 Object.entries(f().fields ?? {})
                   .map(([k, v]) => `${k}: ${String(v)}`)
@@ -738,7 +738,7 @@ export default function TasksPage(props: {
       <Section title={t("task.needsSection")} count={() => needs().length}>
         {needs().length ? (
           <Each of={needs()} key={(item: Task) => `${item.bot.id}-${item.title}`}>
-            {(item: import("nsh").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
+            {(item: import("nsgo").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
           </Each>
         ) : (
           <View
@@ -759,7 +759,7 @@ export default function TasksPage(props: {
       <If when={working().length > 0}>
         <Section title={t("task.workingSection")} count={() => working().length}>
           <Each of={working()} key={(item: Task) => `${item.bot.id}-${item.title}`}>
-            {(item: import("nsh").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
+            {(item: import("nsgo").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
           </Each>
         </Section>
       
@@ -767,7 +767,7 @@ export default function TasksPage(props: {
 
       <Section title={t("task.doneSection")} count={() => done().length}>
         <Each of={done()} key={(item: Task) => `${item.bot.id}-${item.title}`}>
-          {(item: import("nsh").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
+          {(item: import("nsgo").Accessor<Task>) => <EnterRow>{card(item())}</EnterRow>}
         </Each>
       </Section>
       </ScrollShadow>

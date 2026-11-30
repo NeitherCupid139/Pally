@@ -16,7 +16,7 @@ import {
 	reduceMotion,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
-} from "nsh";
+} from "nsgo";
 import { StyledButton } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";
 import { TEase } from "./motion";

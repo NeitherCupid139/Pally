@@ -14,7 +14,7 @@ import {
   View,
   type CanvasRenderingContext2D,
   type CanvasSize,
-} from "nsh"
+} from "nsgo"
 import { StyledButton } from "../../../components/src/kit/kit"
 import type { FaceId } from "../../../components/src/kit/agent-face-portraits"
 import { appIcon } from "../asset-registry"

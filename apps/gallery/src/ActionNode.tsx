@@ -17,15 +17,15 @@
 //
 
 
-import { Image, Text, View, effect, platform, reduceMotion, signal } from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
-import { ICONS } from "../../../shared/components/src/icons-data";
-import { createIcons } from "../../../shared/components/src/icon-base";
+import { Image, Text, View, effect, platform, reduceMotion, signal } from "nsgo";
+import { color } from "../shared/components/src/kit/tokens";
+import { ICONS } from "../shared/components/src/icons-data";
+import { createIcons } from "../shared/components/src/icon-base";
 /* 卡片与操作钮用套件件（人工指示 2026-11-11）：卡片 = Kit `Card`（default 档
    自带 1px 边框 + surface 影），扇形操作钮 = Kit `StyledButton`（md 档 36×36
    正好是本组件的 DOT，描边档 + override 给卡底色）。 */
-import { Card as KitCard } from "../../../shared/components/src/kit/kit-display";
-import { StyledButton } from "../../../shared/components/src/kit/kit";
+import { Card as KitCard } from "../shared/components/src/kit/kit-display";
+import { StyledButton } from "../shared/components/src/kit/kit";
 
 
 

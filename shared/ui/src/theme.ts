@@ -1,7 +1,7 @@
 // theme.ts —— 主 app 的设计令牌（字体走 `nsh.json`，样式走内联 `style`）。
 // 动效契约在 `shared/components/src/kit/motion.ts`（依赖方向见 COMPAT C-65）。
-import type { ViewStyle } from "nsh"
-import { signal } from "nsh"
+import type { ViewStyle } from "nsgo"
+import { signal } from "nsgo"
 import { MOTION_FEEDBACK } from "../../components/src/kit/motion"
 import { T } from "../../components/src/kit/kit"
 

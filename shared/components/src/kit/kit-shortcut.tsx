@@ -4,7 +4,7 @@
 // 按键与说明是生成型内容（模型知识 / 用户原话，同代码片段先例），组件只排版，
 // 不执行、不校验按键是否真实存在。
 
-import { Scroll, Text, View } from "nsh";
+import { Scroll, Text, View } from "nsgo";
 import { T, TShadow } from "./kit";
 import {
 	WIDGET_NUM,

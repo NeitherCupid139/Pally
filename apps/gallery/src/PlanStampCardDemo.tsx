@@ -1,13 +1,13 @@
 // 画廊里的 PlanStampCard 活示例：三档会员套餐卡（Free / Plus / Pro）并排展示 + 月付/年付切换与点击选中交互。
 
-import { Text, View, signal, windowSize } from "nsh";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
-import { T } from "../../../shared/components/src/kit/kit";
+import { Text, View, signal, windowSize } from "nsgo";
+import { Tabs } from "../shared/components/src/kit/kit-navigation";
+import { T } from "../shared/components/src/kit/kit";
 import {
 	PlanStampCard,
 	type PlanStampTier,
 	type PlanStampTierId,
-} from "../../../shared/components/src/kit/kit-plan-stamp";
+} from "../shared/components/src/kit/kit-plan-stamp";
 
 const DEMO_TIERS: PlanStampTier[] = [
 	{

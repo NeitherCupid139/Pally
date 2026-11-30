@@ -18,15 +18,15 @@ import {
 	createAnimatedValue,
 	effect,
 	reduceMotion,
-	shadersAvailable,
 	signal,
 	type AnimatedNode,
 	type AnimatedValue,
 	type JSX,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
-import { Button } from "nsh/base";
+} from "nsgo";
+import { shadersAvailable } from "../../../../stubs/nsgo-compat";
+import { Button } from "nsgo/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { AnimatedNumber } from "./kit-animated-number";
@@ -647,8 +647,8 @@ export function WeatherCard(props: {
 		const p = iconP[k];
 		const idleStyle: ViewStyle =
 			key === "sun"
-				? { rotate: sunSway, transform: [{ translateY: floatY }] }
-				: { transform: [{ translateY: floatY }] };
+				? ({ rotate: sunSway, transform: [{ translateY: floatY }] } as any)
+				: ({ transform: [{ translateY: floatY }] } as any);
 		return (
 			<View
 				style={{

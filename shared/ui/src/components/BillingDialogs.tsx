@@ -3,7 +3,7 @@
 // 职责：只做套餐展示 / 选档 / 跳转收银台触发与 CLI 用量展示，所有权益裁决与配额限制
 // 均由 apps/cli 与 apps/server 承担（ADR-0016）。
 
-import { Text, View, effect, signal, windowSize } from "nsh"
+import { Text, View, effect, signal, windowSize } from "nsgo"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { Badge } from "../../../components/src/kit/kit-display"
 import { Track } from "../../../components/src/kit/kit-feedback"

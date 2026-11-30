@@ -45,7 +45,7 @@ import {
 	type Signal,
 	type TextStyle,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 import { T } from "./kit";
 import { Tabs } from "./kit-navigation";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

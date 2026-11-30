@@ -8,8 +8,8 @@
 // 结果经宿主 `approvalDecision` 事件回填：成功关窗；失败留在窗内显示真实
 // 原因，不静默吞掉。审批在别处被决定 / 过期时（快照里消失）也随之关窗。
 
-import { Text, View, effect, signal } from "nsh"
-import { Input } from "nsh/base"
+import { Text, View, effect, signal } from "nsgo"
+import { Input } from "nsgo/base"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { approvalIntent } from "./trace-rows"

@@ -12,7 +12,7 @@ import {
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type ViewStyle,
-} from "nsh";
+} from "nsgo";
 
 export type SoftIconName =
 	| "assistant"

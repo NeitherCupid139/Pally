@@ -4,7 +4,7 @@
 // url 必须来自工具 / 搜索结果或用户原话（解析层校验 http(s) 形状），不编域名；
 // 组件只渲染、不取数。打开外链走 onOpen 回调（宿主侧有 scheme 白名单闸门）。
 
-import { Text, View, type ViewStyle } from "nsh";
+import { Text, View, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -1,7 +1,7 @@
 // 画廊浏览位置持久化：退出重开时恢复上一次查看的标签、条目与视图配置。
 // 使用 `nsh` 的 `Storage`（跨启动保留，异步读写）；读写异常静默回退默认态，不阻塞首屏。
 
-import { Storage } from "nsh";
+import { Storage } from "nsgo";
 import type { GalleryTab } from "./TitleBar";
 import type { Preview } from "./nav";
 import type { PageViewport } from "./screens";

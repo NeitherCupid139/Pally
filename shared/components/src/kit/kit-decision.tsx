@@ -4,7 +4,7 @@
 // 候选、权重与结论是模型自己的回答（生成型内容，同对比先例）；**占比不进围栏**
 // ——由本组件在渲染时按权重确定性归一，模型不写百分比（同统计图先例）。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle, type ViewStyle } from "nsgo";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { isMediumWidget, widgetFrameStyle, type WidgetSizeInput } from "./kit-widget";

@@ -1,7 +1,7 @@
 // A2UI Surface 宿主渲染组件：接收 JSONL / JSON A2UI 消息流，
 // 维护每个 Surface 的响应式 DataModel，并在 NSH 中原生渲染组件树。
 
-import { Text, View, type JSX } from "nsh";
+import { Text, View, type JSX } from "nsgo";
 import { T } from "../../../components/src/kit/kit";
 import { createA2UIRenderContext, renderA2UINode } from "./catalog";
 import { A2UIDataModel } from "./data-model";

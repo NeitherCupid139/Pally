@@ -11,7 +11,7 @@ import {
 	windowSize,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
-} from "nsh";
+} from "nsgo";
 import { Icons } from "../Icons";
 import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 

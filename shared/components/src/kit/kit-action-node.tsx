@@ -19,8 +19,8 @@
 // 4. 只留一个命中矩形（demo 原是两块拼的 L 形——卡面区域反正被 zIndex 1 的
 //    卡自己盖住，一块等价）。
 
-import { Overlay, View, createAnimatedValue, effect, platform, reduceMotion, signal, type JSX, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
+import { Overlay, View, createAnimatedValue, effect, platform, reduceMotion, signal, type JSX, type ViewRef } from "nsgo";
+import { Button } from "nsgo/base";
 import { FOCUS_RING, MOTION_FEEDBACK, TDuration, TEase, createExitPresence } from "./motion";
 import { Icons, type IconsName } from "../Icons";
 import { T } from "./kit";
@@ -540,7 +540,7 @@ export function ActionFan(props: {
 									opacity: op,
 									translate: [0, tyTop],
 									scale: sc,
-								}}
+								} as any}
 							>
 								{a.node(closeFan, (v) => internalPinned.set(v))}
 							</View>
@@ -587,7 +587,7 @@ export function ActionFan(props: {
 				/>
 				<If when={fanPresence.mounted() && !scrollHidden()}>
 					<Overlay
-						anchor={activeAnchor()}
+						anchor={activeAnchor() as any}
 						placement={atBottom() ? "top" : "bottom"}
 						align="start"
 						offset={-1}
@@ -624,7 +624,7 @@ export function ActionFan(props: {
 										translate: [tx, atBottom() ? tyBottom : tyTop],
 										scale: sc,
 										pointerEvents: on() ? "auto" : "none",
-									}}
+									} as any}
 								>
 									{a.node(closeFan, (v) => internalPinned.set(v))}
 								</View>
@@ -671,7 +671,7 @@ export function ActionFan(props: {
 							opacity: op,
 							translate: [tx, atBottom() ? tyBottom : tyTop],
 							scale: sc,
-						}}
+						} as any}
 					>
 						{a.node(closeFan, (v) => internalPinned.set(v))}
 					</View>
