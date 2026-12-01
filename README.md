@@ -9,11 +9,11 @@
 
 ## 一句话
 
-**`apps/backend` 是唯一的后端与业务层；`apps/host` 是生产 UI 宿主；`apps/server` 只做中转。**
+**`apps/cli` 是本地 Agent 与业务层；`apps/ui` 是桌面 UI 壳；`apps/server` 只做中转。**
 
 四条硬边界（详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §0）：
 
-1. **业务逻辑边界**：只存在于 `apps/backend`；UI 与 server 里出现业务判定即为越界。
+1. **业务逻辑边界**：只存在于 `apps/cli`；UI 与 server 里出现业务判定即为越界。
 2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 只通过宿主桥取数据。
 3. **本地与云边界**：模型 Key 与正文默认不出本机；上云只有必要元数据与加密帧。
 4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理。
@@ -27,8 +27,8 @@
 ```
 Pally/
 ├── apps/
-│   ├── backend/   ★ Go Agent Runtime（PiG）+ /api/* 契约 + 纯终端 CLI
-│   ├── host/      生产 UI 宿主（Go + TSX），PallyBridge 真桥
+│   ├── cli/       ★ 本地 Agent（PiG）+ /api/* 契约 + pally 终端入口
+│   ├── ui/        桌面 UI 壳（Go + TSX），PallyBridge 真桥
 │   ├── gallery/   组件画廊（开发用，不进生产包）
 │   └── server/    中转层：控制面 + Relay（TypeScript / Cloudflare Workers）
 ├── shared/
@@ -44,34 +44,20 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留全部决策历史�
 
 ## 快速开始
 
-### 终端
+统一入口由仓库根目录的 `nsgo run` 扩展提供；若本机还没有 `nsgo`：
 
 ```bash
-cd apps/backend
-PALLY_OFFLINE=1 go run ./cmd/pally run "帮我把这周的日程整理一下"
+go install github.com/nsgo-dev/nsgo/cmd/nsgo@v0.4.0
 ```
 
-无 UI、无网络、无 Relay 也能跑完整闭环。其他子命令：
+### 桌面端
 
 ```bash
-go run ./cmd/pally task list
-go run ./cmd/pally approval list
-go run ./cmd/pally audit
-go run ./cmd/pally policy test fs.read /tmp/a.txt
-go run ./cmd/pally port export ../old/pally.db snapshot.json
+# 一条命令：自动拉起本地 CLI + UI，退出时一起关闭
+nsgo run desktop
 ```
 
-完整用法见 [`apps/backend/README.md`](apps/backend/README.md)。
-
-### 后端 + UI
-
-```bash
-# 终端 A：Go 后端（只监听 loopback）
-cd apps/backend && PALLY_OFFLINE=1 go run .
-
-# 终端 B：生产 UI 宿主
-cd apps/host && go run .
-```
+构建结果按源内容缓存；空闲时只轮询轻量 cursor，状态变化时才重建整份 UI 快照。
 
 ### 中转（可选）
 
@@ -84,8 +70,8 @@ cd apps/server && bun install && bun run dev
 ## 校验
 
 ```bash
-cd apps/backend && gofmt -l . && go vet ./... && go test ./...
-cd ../host && go build ./... && go tool nsgo check .
+cd apps/cli && gofmt -l . && go vet ./... && go test ./...
+cd ../ui && go build ./... && go tool nsgo check .
 cd ../server && bun install --frozen-lockfile && bun run check
 ```
 

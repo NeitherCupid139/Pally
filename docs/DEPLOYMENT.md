@@ -15,34 +15,43 @@
 
 | 模式 | 入口 | 说明 |
 | --- | --- | --- |
-| 纯终端 | `apps/backend` 的 `cmd/pally` | 无 UI / 无网络 / 无 Relay 也能跑任务 |
-| 本机后端 + UI | `apps/backend` + `apps/host` | 后端只监听 loopback；宿主桥读 `ipc.json` |
-| 托管中转 | `apps/server` | 控制面（D1）+ Relay（Durable Objects）；后端不碰动钱端点 |
+| 纯终端 | `apps/cli` 的 `cmd/pally` | 无 UI / 无网络 / 无 Relay 也能跑任务 |
+| 本机 CLI + UI | `apps/cli` + `apps/ui` | CLI 只监听 loopback；UI 壳读 `ipc.json` |
+| 托管中转 | `apps/server` | 控制面（D1）+ Relay（Durable Objects）；CLI 不碰动钱端点 |
+| 统一启动 | `nsgo run desktop` | 自动管理本地 CLI 与 UI 壳，打开即用 |
 
 ---
 
 ## 2. 构建与运行
 
-### 后端
+### 统一入口（推荐）
 
 ```bash
-cd apps/backend
+nsgo run desktop                       # CLI + UI，一条命令
+```
+
+实现位于仓库根目录 `tools/run`：只做构建与进程编排，不含业务逻辑；默认离线，设置 `PALLY_MODEL` 后可走真实 provider。二进制按源内容缓存到 `<cache>/pally/run`（`PALLY_RUN_CACHE` 可覆盖）。宿主桥每 2s 只取 `/api/sync/latest`，变更或 10s 心跳时才推全量快照。
+
+### 本地 CLI
+
+```bash
+cd apps/cli
 go build ./...
-PALLY_OFFLINE=1 go run .                       # HTTP 后端
+PALLY_OFFLINE=1 go run .                       # 本地 CLI HTTP 服务
 PALLY_OFFLINE=1 go run ./cmd/pally run "你好"  # 终端 CLI
 ```
 
 发现文件写 `<data_dir>/ipc.json`（0600），默认数据目录 `~/.pally-go`。
 
-### 生产 UI 宿主
+### 桌面 UI 壳
 
 ```bash
-cd apps/host
+cd apps/ui
 go build ./...
 go run .
 ```
 
-宿主内嵌 TSX 与组件库，注册 `PallyBridge`；不连 mock，不经浏览器访问 loopback。
+UI 壳内嵌 TSX 与组件库，注册 `PallyBridge`；不连 mock，不经浏览器访问 loopback。
 
 ### 中转层
 
@@ -58,7 +67,7 @@ Relay 只转发加密帧，不存会话正文与模型 Key。
 
 ## 3. 升级
 
-- 后端 schema：`PRAGMA user_version` 只向前追加；不支持隐式降级。
+- CLI schema：`PRAGMA user_version` 只向前追加；不支持隐式降级。
 - 数据迁移：`pally port export/import` 可把旧库业务表合并到新库；密钥、`ipc.key`、session JSONL 不迁移。
 - UI：宿主与 `/api/*` 契约同步升级；不提供旧 `/v1/*` 兼容层。
 - 云侧：D1 / R2 / KV 绑定与密钥通过 Wrangler 管理；动钱端点只在 `apps/server`。
