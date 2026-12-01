@@ -21,7 +21,7 @@
 | 先做什么、做到什么算完成 | [`ROADMAP.md`](ROADMAP.md) |
 | 系统怎么分层、代码放哪 | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | 每端用什么技术 | [`TECH_STACK.md`](TECH_STACK.md) |
-| 运行时怎么实现、边界在哪 | [`apps/backend/README.md`](../apps/backend/README.md) |
+| 运行时怎么实现、边界在哪 | [`apps/cli/README.md`](../apps/cli/README.md) |
 | 旧 `rpi` 运行时 durable 能力评估（历史，已被 ADR-0046 取代） | [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
 | 数据怎么存、表结构是什么 | [`DATA_MODEL.md`](DATA_MODEL.md) |
 | CLI 与宿主桥的接口契约 | [`API_SPEC.md`](API_SPEC.md) |
@@ -67,7 +67,7 @@
 | `adr/README.md` | ADR 索引、编号规则与写作约定 | — |
 | `adr/ADR-000N-*.md` | 单个决策的背景、决策与后果 | 提出者 |
 
-各目录另有自己的 README（`apps/backend`、`apps/host`、`apps/host`、`apps/server`、`apps/gallery`、`shared/ui`、`shared/components`），
+各目录另有自己的 README（`apps/cli`、`apps/ui`、`apps/ui`、`apps/server`、`apps/gallery`、`shared/ui`、`shared/components`），
 记该目录的用法与边界；`shared/ui/COMPAT.md` 记其平台差异、已知取舍与 NSGo 写法约定。
 
 ---
@@ -105,7 +105,7 @@
 提交前本地只跑：
 
 ```bash
-cd apps/backend && go test ./...
+cd apps/cli && go test ./...
 ```
 
 其余门禁（fmt / clippy / Go vet / NSGo TSX / server 冒烟）由 CircleCI 自动执行，红绿以 CI 为准。

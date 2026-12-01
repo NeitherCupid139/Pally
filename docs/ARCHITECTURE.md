@@ -18,19 +18,19 @@
 
 ## 0. 系统全景
 
-> 一句话：**`apps/backend` 是唯一的后端与业务层；`apps/host` 是生产 UI 宿主；`apps/server` 只做中转。**
+> 一句话：**`apps/cli` 是本地 Agent 与业务层；`apps/ui` 是桌面 UI 壳；`apps/server` 只做中转。**
 
 ```mermaid
 flowchart TB
     subgraph SHOW["展示层（无业务逻辑）"]
         TSX["shared/ui TSX（页面与交互）"]
-        HOST["apps/host：Go 宿主 + PallyBridge"]
+        HOST["apps/ui：Go UI 壳 + PallyBridge"]
         TSX --> HOST
     end
 
     ADAPTER["平台能力：通知 / 文件 / 生物识别 / Keychain"]
 
-    subgraph CORE["★ apps/backend —— Go Agent Runtime（PiG）★"]
+    subgraph CORE["★ apps/cli —— Go Agent Runtime（PiG）★"]
         C1["Runtime API · Task Scheduler · Event Store"]
         C2["Agent Loop（PiG）· Model Gateway · Tool Registry"]
         C3["Policy Engine · Approval Svc · Connector Host"]
@@ -52,7 +52,7 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本�
 
 **四条硬边界**：
 
-1. **业务逻辑边界**：只存在 `apps/backend`。
+1. **业务逻辑边界**：只存在 `apps/cli`。
 2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 只经宿主桥取数据。
 3. **本地与云边界**：模型 Key 与正文默认不出本机。
 4. **可信与不可信边界**：对方 Bot 内容与下发模块一律按不可信输入处理。
@@ -65,8 +65,8 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本�
 
 | 目录 | 本质 | 说明 |
 | --- | --- | --- |
-| `apps/backend` | Go Agent Runtime（PiG） | 唯一业务层：`/api/*`、任务状态机、策略、审批、工具闸门、幂等、存储、设备、Relay/E2E、联邦、MCP、A2UI、定时、终端 CLI |
-| `apps/host` | 生产 UI 宿主 | Go 宿主 + TSX，注册 `PallyBridge`；零业务逻辑 |
+| `apps/cli` | Go Agent Runtime（PiG） | 唯一业务层：`/api/*`、任务状态机、策略、审批、工具闸门、幂等、存储、设备、Relay/E2E、联邦、MCP、A2UI、定时、终端 CLI |
+| `apps/ui` | 桌面 UI 壳 | Go 宿主 + TSX，注册 `PallyBridge`；零业务逻辑 |
 | `apps/gallery` | 组件画廊 | 开发用，不进生产包 |
 | `shared/ui` / `shared/components` | TSX 真源 | 页面、交互与组件库；零业务逻辑 |
 | `apps/server` | 中转 | 控制面 + Relay；不做业务决策 |
@@ -74,8 +74,8 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本�
 ```
 Pally/
 ├── apps/
-│   ├── backend/   Go 后端 + /api/* + cmd/pally
-│   ├── host/      生产 UI 宿主
+│   ├── cli/       本地 Agent + /api/* + cmd/pally
+│   ├── ui/        桌面 UI 壳
 │   ├── gallery/   组件画廊（开发用）
 │   └── server/    中转层
 ├── shared/
@@ -100,8 +100,8 @@ Pally/
 
 | 平台 | 嵌入入口 | 本仓库现状 |
 | --- | --- | --- |
-| iOS | `NshAppView`（`NativeShell.xcframework`） | `apps/host` 已接入（iOS 15+） |
-| 桌面 macOS | `AppView`（AppKit） | `apps/host` 已接入（macOS 14+） |
+| iOS | `NshAppView`（`NativeShell.xcframework`） | `apps/ui` 已接入（iOS 15+） |
+| 桌面 macOS | `AppView`（AppKit） | `apps/ui` 已接入（macOS 14+） |
 | Android | `NshView`（`nsh.aar`，API 28+） | 壳未建 |
 | 桌面 Windows / Linux | `AppView`（Win32 / GTK4） | 壳未建 |
 | Web | `createPlayer` | 未接入 |
@@ -120,21 +120,21 @@ Pally/
 ### 2.1.1 宿主 grant 清单（当前授予项）
 
 模块被授予的能力的**单一真源**是 `shared/host-capabilities.json`（macOS 由
-`apps/host/src/main.rs` 以 `parse_capabilities(GRANTED)` 作为 `Policy.granted` 装入；
-iOS 由 `apps/host/scripts/sync.sh` 拷同一份进应用资源）。当前内容：
+`apps/ui/src/main.rs` 以 `parse_capabilities(GRANTED)` 作为 `Policy.granted` 装入；
+iOS 由 `apps/ui/scripts/sync.sh` 拷同一份进应用资源）。当前内容：
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | `clipboard` | `true` | 允许剪贴板读写 |
 | `network.hosts` | `["images.unsplash.com", "tile.openstreetmap.org"]` | 显式主机白名单（地图底图瓦片，ADR-0022）；**不含** loopback |
 
-**明确未授予的高危项**（缺省即拒绝，`apps/host/src/main.rs` 的 `grant_tests` 逐项断言）：
+**明确未授予的高危项**（缺省即拒绝，`apps/ui/src/main.rs` 的 `grant_tests` 逐项断言）：
 `webview`、`statusBar`、`openUrl`、`keychain`、`fs`、`process`；网络白名单不得含
 `127.0.0.1` / `localhost` / `::1`。
 
 后果（源码级）：`nsh-core` 的 `Access::each` 取「声明 ∩ 授予」，未授予的 scheme 会被
 `deny` → `access_denied`。`shared/ui` 已移除 `openUrl` 声明，外链改走宿主
-`openExternal` 命令：`apps/host/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`，
+`openExternal` 命令：`apps/ui/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`，
 不把 `openUrl` 能力授予模块（ADR-0007）。
 
 `webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
@@ -188,14 +188,14 @@ iOS 由 `apps/host/scripts/sync.sh` 拷同一份进应用资源）。当前内�
 安全基线是**能力边界，不是沙箱**：页面可见与可发出的内容就是它的全部边界，产品文案不得称其为沙箱。
 移动端要先把产物落到应用沙盒再交给 WebView；缺这条文件通道时不提供 Craft 入口。
 
-> **代码现状**：`apps/backend/src/craft/` 与 `apps/host/src/craft.rs` 仍是改造前的 TSX 链路
+> **代码现状**：`apps/cli/src/craft/` 与 `apps/ui/src/craft.rs` 仍是改造前的 TSX 链路
 > （`nsh-bundler` → `build/bundle.js`，宿主 `AppView::load` 原地加载）。按 ADR-0037 改成网页产物
 > 尚未开工；`nsh-bundler` 依赖与相关脚本随那次改造清理。
 
 ### 2.4 Typed Client API
 
 - 单一契约来源，类型由 Go 侧生成（对应 `shared/ui/` 的 TS 声明）。
-- 契约版本 `CONTRACT_VERSION = 4`（`apps/backend/src/api/mod.rs`）**只增不改**：加法变更在同版本内追加端点；
+- 契约版本 `CONTRACT_VERSION = 4`（`apps/cli/src/api/mod.rs`）**只增不改**：加法变更在同版本内追加端点；
   **不兼容变更必须升主版本**。任何变更都要同步两端类型、更新契约快照，并在 `API_SPEC.md` 留痕。
 
 ### 2.4.1 宿主桥（PallyBridge，v1）
@@ -212,7 +212,7 @@ iOS 由 `apps/host/scripts/sync.sh` 拷同一份进应用资源）。当前内�
 二次认证」意图，风险与放行仍由 CLI 独断。
 
 > **实现口径**：`PallyBridge` 是数据桥（0×0 隐形视图，只转发 CLI 快照与意图），
-> 字段与命令形状按 `API_SPEC.md` §9 的契约。桌面壳只注册它（`apps/host/src/bridge.rs`）；
+> 字段与命令形状按 `API_SPEC.md` §9 的契约。桌面壳只注册它（`apps/ui/src/bridge.rs`）；
 > iOS 壳另注册 Layer 3 玻璃组件（`PallyComponents` 与 prominent 玻璃按钮，`PallyGlassComponents.swift`）。
 > 其余界面 100% 是 TSX + `shared/components` 的 Kit；未注册的原生元素由 TSX 自绘（`hasNative(...)` 探测为 false）。
 
@@ -227,7 +227,7 @@ biometrics     · keychain       · deepLink    · updater
 
 - 这些能力**不经 NSGo 沙箱**，由宿主原生代码直接提供。
 - 密钥等高风险界面用宿主原生组件渲染，不走 TSX 模块：
-  macOS `apps/host/src/panels.rs`（NSAlert 流）、iOS `SecretsViewController`。
+  macOS `apps/ui/src/panels.rs`（NSAlert 流）、iOS `SecretsViewController`。
   审批的确认交互按 ADR-0035 走应用内 Kit 弹窗（模块提交意图，CLI 做风险与哈希复核）；
   桌面菜单「审批…」与 iOS 首页「审批」入口仍是原生面板（R3 原生二次认证）。
 - 平台能力缺失时必须**显式降级**，不允许静默失败。
@@ -236,7 +236,7 @@ biometrics     · keychain       · deepLink    · updater
 
 ---
 
-## 3. `pally` CLI（Go Agent Runtime，`apps/backend`）
+## 3. `pally` CLI（Go Agent Runtime，`apps/cli`）
 
 > 这是**仓库的主体**。其他目录都是它的前端或中转。
 > 它必须能在无 UI、无网络、无 Relay 的情况下独立跑完一个任务。
@@ -340,7 +340,7 @@ biometrics     · keychain       · deepLink    · updater
   `device.heartbeat` 只要求普通鉴权。TSX 模块的可达性由宿主
   `grantCapabilities` 保证（无 loopback 网络），这道头是纵深防御。
 - 权限中心是 UI 分节（宿主设置桥的 `permissions.*` 操作别名，不是独立 HTTP API），只从 CLI 的设备列表、最小 Federation 规则视图与现存连接器快照读取状态；撤销仍调用原生专用 API。诊断由 CLI 查询持久化 / 运行态事实并把底层异常映射成固定状态文案，宿主只转发请求、UI 只展示结果与用户主动选择的恢复动作；复制报告不得包含凭据或消息内容。未持久化的策略 `Grant` 不得在 UI 伪装成可撤销授权。
-- 任何契约变更：升版本或加法追加 → 同步两端类型 → 更新契约快照（由 `apps/backend/internal/` 的类型与契约测试锁定）与 `API_SPEC.md`。
+- 任何契约变更：升版本或加法追加 → 同步两端类型 → 更新契约快照（由 `apps/cli/internal/` 的类型与契约测试锁定）与 `API_SPEC.md`。
 
 ---
 
@@ -356,7 +356,7 @@ biometrics     · keychain       · deepLink    · updater
 | 连接票据 | 短期票据，用于建立数据面连接 | 长期凭证 |
 
 > **两条路径并存**：`apps/server` 的控制面（D1：`devices` / `kv` 表，设备注册 + `POST /v1/auth/ticket`
-> 票据签发）已实现并部署到 Cloudflare（Worker `pally-server` + D1 `pally-control`，见 `DEPLOYMENT.md` §5）；`apps/backend` 的 `device/` 模块承载**本地**最小控制面（`pally device …` +
+> 票据签发）已实现并部署到 Cloudflare（Worker `pally-server` + D1 `pally-control`，见 `DEPLOYMENT.md` §5）；`apps/cli` 的 `device/` 模块承载**本地**最小控制面（`pally device …` +
 > `POST /v1/auth/ticket`），与 server 契约同形。本地路径不经过 server：
 > Relay / server 完全不可用时 CLI 本地闭环不降级。
 
@@ -383,7 +383,7 @@ biometrics     · keychain       · deepLink    · updater
 ```mermaid
 flowchart TB
     U(["User"])
-    subgraph CLI["apps/backend —— Go Agent Runtime"]
+    subgraph CLI["apps/cli —— Go Agent Runtime"]
         API["Runtime API"]
         LOOP["Agent Loop"]
         MG["Model Gateway"]

@@ -26,10 +26,10 @@
 
 **用量来源**：本机 `usage_records`——每次模型调用一行：
 `provider`、`model`、`input_tokens` / `output_tokens` / `cache_read` / `cache_write` /
-`total_tokens`、`cost_usd`。落库点在 `apps/backend/src/runtime/mod.rs` 的 `LoopEvent::Usage` 分支；
+`total_tokens`、`cost_usd`。落库点在 `apps/cli/src/runtime/mod.rs` 的 `LoopEvent::Usage` 分支；
 只存数字与模型标识，不落提示词与回复正文。
 
-`cost_usd` 取 octet `TurnFinished.turn_cost.total`（微美元 → USD）（`apps/backend/src/loop/mod.rs` 的 `LoopEvent::Usage`）：
+`cost_usd` 取 octet `TurnFinished.turn_cost.total`（微美元 → USD）（`apps/cli/src/loop/mod.rs` 的 `LoopEvent::Usage`）：
 anthropic 与 openai-compatible provider 在流末按模型自带价目表重算，faux 恒为 `0`。
 它只用于 `pally usage` 展示，**不参与** `pally cost model` 的估算——后者只认下面这份
 用户配置的单价，避免替 provider 承诺价格。
@@ -42,7 +42,7 @@ anthropic 与 openai-compatible provider 在流末按模型自带价目表重算
 "anthropic/claude-3-5-sonnet-latest" = { input = 3.0, output = 15.0 }   # USD / 百万 tokens
 ```
 
-键形如 `provider/model`，值单位是 USD / 百万 tokens。价目表解析顺序（`apps/backend/src/cli/commands/cost.rs` 的 `load_prices`）：
+键形如 `provider/model`，值单位是 USD / 百万 tokens。价目表解析顺序（`apps/cli/src/cli/commands/cost.rs` 的 `load_prices`）：
 
 1. 环境变量 `PALLY_PRICING_JSON`（同名键的 JSON 对象，优先级最高）；
 2. 配置文件 `[pricing]` 段：路径取 `PALLY_CONFIG`，未设时用 `~/.pally/config.toml`——**不读 `--data-dir` 下的 `config.toml`**（`pally cost` 与 `pally serve` 的配置来源因此可能不同）。

@@ -63,6 +63,6 @@ tmp/
 # 只在工作区恰好是仓库根时命中——产物是构建生成的，不入库。
 /craft/
 
-# 生产 UI 宿主与画廊构建产物
-apps/host/host
+# 桌面 UI 壳与画廊构建产物
+apps/ui/host
 apps/gallery/gallery

@@ -175,7 +175,7 @@
 
 ---
 
-## 4. Go Agent Runtime（`pally` CLI，`apps/backend`）
+## 4. Go Agent Runtime（`pally` CLI，`apps/cli`）
 
 > **本仓库的核心就是这一块。** `desktop` / `mobile` / `web` 只是它的展示壳，`server` 只是中转。
 > 验收基线：`pally` CLI 在**纯终端、无 UI、无网络、无 Relay** 的条件下能独立跑完一个完整任务。
@@ -209,7 +209,7 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 - **`octet`**：只用作 Agent Loop / Provider / 会话持久化的底座；
   `ToolExecutor`、`TaskStore`、`PolicyEngine`、`ApprovalService`、内建工具 **必须自研**。→ ADR-0046
 - **唯一 LLM 边界是 `octet-ai` 的 `AiClient`**：provider、测试替身（`FauxProvider`）与录制 transcript 可互换；不引入第二套模型抽象。
-- 判定标准：`octet-*` 只出现在 `apps/backend/src/loop/`，换运行时只重写这一层（ADR-0046）。
+- 判定标准：`octet-*` 只出现在 `apps/cli/src/loop/`，换运行时只重写这一层（ADR-0046）。
 - **不自研重建的**：agent loop 的硬不变量（工具结果按调用顺序 emit、每轮恰好一次 `TurnFinished`、
   截断的 tool call 不留悬挂结果）与 crash-resumable session 由 `octet` 保证。
 

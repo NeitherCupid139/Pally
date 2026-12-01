@@ -58,7 +58,7 @@
 
 ### 3.1 单实例任务调度
 
-`apps/backend` 是**全仓唯一拥有业务逻辑的地方**（`ADR-0002`、`apps/backend/README.md`）。就本主题而言，它提供**单实例、单进程内的任务调度**：
+`apps/cli` 是**全仓唯一拥有业务逻辑的地方**（`ADR-0002`、`apps/cli/README.md`）。就本主题而言，它提供**单实例、单进程内的任务调度**：
 
 - `src/runtime/`：任务状态机与编排。状态机不可跳过 `waiting_approval`（`PRD.md` §4.4、NFR-REL-2）；`interrupted` 任务不自动重放副作用。
 - `src/store/`：SQLite 持久化 `tasks` / `task_events` / `approvals` / `pending_exec` / `idempotency`，带 `user_version` 版本化迁移。
@@ -69,7 +69,7 @@
 
 ### 3.2 授权数据结构的现状
 
-`apps/backend/src/policy/mod.rs` 定义了 `Grant`（与 `PRD.md` §5.1 对齐），字段为：
+`apps/cli/src/policy/mod.rs` 定义了 `Grant`（与 `PRD.md` §5.1 对齐），字段为：
 
 `subject`、`action`、`resource`、`scope`、`recipient`、`expires_at`、`mode`（`once` / `always` / `rule`）、`revocable`、`policy_version`。
 
@@ -94,7 +94,7 @@
 
 ### 3.4 项目（个人工作区，ADR-0034）
 
-§2(a) 的「单机多任务」在实现上一直是一列**平坦的任务**：跨任务的共享信息只有全局的长期记忆与技能。**项目**补上的是**作用域**这一层，判定与数据全在 `apps/backend`（`projects` / `project_docs` 表，v26）：
+§2(a) 的「单机多任务」在实现上一直是一列**平坦的任务**：跨任务的共享信息只有全局的长期记忆与技能。**项目**补上的是**作用域**这一层，判定与数据全在 `apps/cli`（`projects` / `project_docs` 表，v26）：
 
 - **归属**：任务创建时钉扎 `tasks.project_id`——显式 `project`（id / 名字 / 唯一片段，写错即失败）→ 工作目录所属项目（`root_dir` 前缀匹配，最具体者胜出，两侧同一种路径规范化）→ 无归属。**确定性**，不看模型、不看任务内容。
 - **共享上下文**：`project_docs`（同标题覆盖）注入项目内每个**执行任务**的提示词（与 `skills::enabled_prompt` 同路：只拼提示词，不授予工具、不改策略）。人经 `pally project doc`，模型经任务级工具 `project_note`（动作 `project.write`，R1，普通走 `Executor` 全管线）。前台 Chat Agent（ADR-0040）不注入它。
@@ -164,7 +164,7 @@
 
 [ADR-0009](adr/ADR-0009-dag-scheduling-ownership.md) 定案：
 
-- **Scheduler 拥有「何时可跑」**：`apps/backend/src/runtime/` 是**唯一**读取 `task_deps` 做准入判定的地方。
+- **Scheduler 拥有「何时可跑」**：`apps/cli/src/runtime/` 是**唯一**读取 `task_deps` 做准入判定的地方。
 - **Loop 拥有「跑什么」**：`loop/` 模块**不得**引用依赖表、不得查询父任务状态（ADR-0006 边界不被污染）。
 - 不采用「模型决定下一个跑哪个子任务」——编排是确定性依赖闭包，必须可复现、可审计。
 
@@ -173,7 +173,7 @@
 - 编排不得绕过既有铁律：模型产出**意图与参数**，风险判定仍由 Policy Engine 独立完成（`ARCHITECTURE.md` §3.2）。
 - 编排引入的每一次工具调用仍受 §3.2 的分级与审批约束；`waiting_approval` 闸门不可被编排逻辑跳过（NFR-REL-2）。
   DAG 依赖满足只解除「等上游」的排队阻塞，**不解除审批闸门**；批量完成也不降低风险等级。
-- 风险等级与任务状态由 `apps/backend` 决定，不由模型决定。
+- 风险等级与任务状态由 `apps/cli` 决定，不由模型决定。
 
 ### 6.4 明确不做
 

@@ -11,8 +11,8 @@
 
 | 用途 | 依赖 | 版本 / 说明 |
 | --- | --- | --- |
-| 后端与终端 CLI | Go | 以 `apps/backend/go.mod` 的 `toolchain` 为准 |
-| UI 宿主 | Go + `github.com/nsgo-dev/nsgo` | `apps/host/go.mod` 锁 v0.4.0 |
+| 本地 CLI 与终端入口 | Go | 以 `apps/cli/go.mod` 的 `toolchain` 为准 |
+| UI 壳 | Go + `github.com/nsgo-dev/nsgo` | `apps/ui/go.mod` 锁 v0.4.0 |
 | 中转层 | Bun + Cloudflare `wrangler` | `apps/server/package.json` 锁版本 |
 
 ---
@@ -20,8 +20,8 @@
 ## 2. 仓库布局
 
 ```
-apps/backend   Go Agent Runtime（PiG）+ /api/* + 终端 CLI —— 唯一业务逻辑层
-apps/host      生产 UI 宿主（Go + TSX）—— 零业务逻辑
+apps/cli   Go Agent Runtime（PiG）+ /api/* + 终端 CLI —— 唯一业务逻辑层
+apps/ui      桌面 UI 壳（Go + TSX）—— 零业务逻辑
 apps/gallery   组件画廊（开发用，不进生产包）
 apps/server    控制面 + Relay（TypeScript / Cloudflare Workers）—— 仅中转
 shared/ui      主应用 TSX 真源 —— 页面与交互，零业务逻辑
@@ -29,7 +29,7 @@ shared/components  组件库与 Kit
 docs/          文档中心
 ```
 
-判断落点：任何「该不该执行 / 风险多高 / 任务处于什么状态」的判断都属于 `apps/backend`；
+判断落点：任何「该不该执行 / 风险多高 / 任务处于什么状态」的判断都属于 `apps/cli`；
 UI 只展示事实与收集决定，server 只转发。
 
 ---
@@ -45,8 +45,8 @@ UI 只展示事实与收集决定，server 只转发。
 用 Conventional Commits，可选 scope：
 
 ```
-feat(backend): 任务 DAG 补失败传播
-fix(host): 审批后刷新快照
+feat(cli): 任务 DAG 补失败传播
+fix(ui): 审批后刷新快照
 docs: 同步 API_SPEC 的端点契约
 ```
 
@@ -56,10 +56,10 @@ docs: 同步 API_SPEC 的端点契约
 
 ```bash
 # 本地快速反馈
-cd apps/backend && go test ./...
+cd apps/cli && go test ./...
 
-# 宿主（改动 UI 时）
-cd apps/host && go build ./... && go tool nsgo check .
+# UI 壳（改动 UI 时）
+cd apps/ui && go build ./... && go tool nsgo check .
 
 # 中转（改动 server 时）
 cd apps/server && bun run check && ./scripts/smoke-local.sh

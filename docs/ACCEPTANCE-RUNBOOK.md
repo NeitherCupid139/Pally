@@ -14,8 +14,8 @@
 ## 1. 前置
 
 ```bash
-cd apps/backend && go test ./...
-cd ../host && go build ./... && go tool nsgo check .
+cd apps/cli && go test ./...
+cd ../ui && go build ./... && go tool nsgo check .
 ```
 
 CI 通过是前置，不替代下面的真机验收。
@@ -28,7 +28,7 @@ CI 通过是前置，不替代下面的真机验收。
 | --- | --- | --- |
 | 离线闭环 | `PALLY_OFFLINE=1 go run ./cmd/pally run "整理日程"` | 无 Key / 无网络能跑完并能在 `audit` 看到事件链 |
 | 审批闸门 | 让任务触发 R2 / R3 工具 | 停在 `waiting_approval`；参数变更或过期后拒绝执行 |
-| 宿主桥 | 启动后端 + `apps/host`，建任务、发消息、审批 | 快照更新、命令生效、无浏览器直连 loopback |
+| 宿主桥 | 启动后端 + `apps/ui`，建任务、发消息、审批 | 快照更新、命令生效、无浏览器直连 loopback |
 | 设备配对 | 在宿主原生配对界面扫码绑定 | 设备列表出现且撤销即时生效 |
 | 通知与权限 | macOS / iOS 真机触发通知与定位授权 | 系统弹框由宿主触发；拒绝后不重复弹框 |
 | 第三方邮箱 | Gmail / Outlook 设备码或 IMAP 登录 | 真读收件箱摘要才算连接成功；凭据只在 Keychain |

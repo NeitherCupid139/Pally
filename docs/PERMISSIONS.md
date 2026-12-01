@@ -9,10 +9,10 @@
 | 下游 | `AGENT_RUNTIME.md`（执行路径）、`API_SPEC.md`（接口形状与头矩阵）、`DATA_MODEL.md`（落库与事件）、`TESTING.md`（用例族） |
 
 > 本文回答四个问题：**谁能做什么、要不要人批、批的是哪一次、撤销后什么时候生效**。
-> 需求口径以 `PRD.md` §5 与 §8 为准；实现口径以 `apps/backend/src/` 为准。两者不一致时以代码为准，并在正文标注。
+> 需求口径以 `PRD.md` §5 与 §8 为准；实现口径以 `apps/cli/src/` 为准。两者不一致时以代码为准，并在正文标注。
 >
-> **迁移期有两套实现**（ADR-0050）：Go 版在 `apps/backend/src/{policy,approval,tools}`；
-> Go 版在 `apps/backend/internal/{policy,approval,gate,tools}`，语义与本文一致（分级表、上调规则、
+> **迁移期有两套实现**（ADR-0050）：Go 版在 `apps/cli/src/{policy,approval,tools}`；
+> Go 版在 `apps/cli/internal/{policy,approval,gate,tools}`，语义与本文一致（分级表、上调规则、
 > 边界直拒、绑定四元组、幂等决定、过期清扫、工具准入与幂等记账），判定**均不由模型或 UI 决定**。
 > Go 版的工具集默认开启，每个调用都经闸门与记账。
 >
@@ -579,9 +579,9 @@ tool_started.params_hash
 | T-10 | 同任务跨步骤相同参数 | 不应把两次合法调用折叠成一次 | **成立**：每次工具调用 `bump_step_seq`，幂等键 `task:step:params_hash` 按步骤区分 | `ID-2` |
 | T-11 | 密钥明文外泄（接口/日志/落盘） | 永不回明文 | 成立：`secret.status` 只回 `configured/length/backend`；Keychain（或显式内存降级）；日志脱敏 | `NFR-PRIV-1` |
 | T-12 | 未授权跨用户外发 | **已消除**：跨用户共享不在产品范围内（ADR-0005） | 不再有对端与外发通道；助理间共享的两条硬线见 §9 | — |
-| T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（`/` 开头的 UDS 路径起 0600 socket 转发到 loopback TCP）；`--bind` 覆盖后 `serve` 再校验一次。`api::server::rate_limit` 给每个 token 1s/120 次固定窗口 | `apps/backend/src/config.rs`、`cli/commands/serve.rs`、`api/server.rs` |
-| T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0018）。模块无 `webview` 能力（§8.3） | `apps/host/src/preview.rs`、`apps/host/Pally/PreviewViewController.swift` |
-| T-15 | 桌面通知泄露正文 / 密钥 | 通知只含状态、动作名与任务标题；不落 prompt、模型回复、邮件正文、参数 | **成立**：`notify.rs` 只从快照取 title/state/action；`notifications` 表只存短句与 ref_id（NFR-PRIV-1） | `apps/host/src/notify.rs`、`apps/backend/src/proactive.rs` |
+| T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（`/` 开头的 UDS 路径起 0600 socket 转发到 loopback TCP）；`--bind` 覆盖后 `serve` 再校验一次。`api::server::rate_limit` 给每个 token 1s/120 次固定窗口 | `apps/cli/src/config.rs`、`cli/commands/serve.rs`、`api/server.rs` |
+| T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0018）。模块无 `webview` 能力（§8.3） | `apps/ui/src/preview.rs`、`apps/ui/Pally/PreviewViewController.swift` |
+| T-15 | 桌面通知泄露正文 / 密钥 | 通知只含状态、动作名与任务标题；不落 prompt、模型回复、邮件正文、参数 | **成立**：`notify.rs` 只从快照取 title/state/action；`notifications` 表只存短句与 ref_id（NFR-PRIV-1） | `apps/ui/src/notify.rs`、`apps/cli/src/proactive.rs` |
 
 补充说明：
 

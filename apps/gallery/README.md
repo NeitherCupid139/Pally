@@ -95,8 +95,8 @@ nsh test gallery       # = cd apps/gallery && nsh test         无头测试（�
 
 `nsh test` 跑同目录的 `App.test.tsx`（11 项：工作台三栏首屏、图层点本体 → 单组件页、检查器分区（属性·大小·外观已撤）、跨组直达、卡片页三端档、缩放控件、图层筛选、工具切换、帧内活按钮交互、**页面标签**真组件活预览（卡片一览 / 引导已断言挂载）、**架构标签**总览与子系统详情；变体浮层靠 hover 打开，headless 模拟不了，不在此覆盖）。
 
-当前注册 `PallySFSymbol` 的是 **iOS 壳**（`apps/host/Pally/PallyGlassComponents.swift`，
-经 `PallyComponents.register`）；桌面壳（`apps/host/src/main.rs`）只注册数据桥
+当前注册 `PallySFSymbol` 的是 **iOS 壳**（`apps/ui/Pally/PallyGlassComponents.swift`，
+经 `PallyComponents.register`）；桌面壳（`apps/ui/src/main.rs`）只注册数据桥
 `PallyBridge`，所以 macOS 画廊里所有图标都走 lucide。
 
 ## 卡片三端档
@@ -213,9 +213,9 @@ CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form 等。
 
 画廊可以独立跑，也可以由宿主壳打开（bundle 编进二进制）：
 
-- **macOS**：`cd apps/host && cargo build && cargo run`，菜单栏「开发 → 组件画廊…」（⌥⌘G）。
+- **macOS**：`cd apps/ui && cargo build && cargo run`，菜单栏「开发 → 组件画廊…」（⌥⌘G）。
   `build.rs` 会把 `nsh build apps/gallery` 的产物编进二进制——改了画廊 TSX 必须重新 `cargo build`。
-- **iOS**：`apps/host` 主界面右上角「组件」（`GalleryViewController`，经 `scripts/sync.sh`
+- **iOS**：`apps/ui` 主界面右上角「组件」（`GalleryViewController`，经 `scripts/sync.sh`
   把 `bundle.js` 放进 `nsh-gallery/`）。
 
 宿主里能顺带验到**原生分流**：iOS 注册了 `PallyComponents`（玻璃组件 + `PallySFSymbol`

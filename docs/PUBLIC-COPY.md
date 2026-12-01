@@ -31,19 +31,19 @@
 
 > Pally 是一个**以你自己的机器为宿主的个人 Agent**：任务状态、审批、审计、密钥都在本机，跨端只是访问入口。
 
-**为真的依据**：`apps/backend` 是唯一业务层（`ADR-0002`）；模型 Key 走 OS Keychain（`apps/backend/src/secret/mod.rs`）；审计事件落本地 SQLite；本地 IPC 只监听 loopback（`127.0.0.1`，`apps/backend/src/config.rs` 的 `validate()` 拒绝 `0.0.0.0` / `[::]`）。
+**为真的依据**：`apps/cli` 是唯一业务层（`ADR-0002`）；模型 Key 走 OS Keychain（`apps/cli/src/secret/mod.rs`）；审计事件落本地 SQLite；本地 IPC 只监听 loopback（`127.0.0.1`，`apps/cli/src/config.rs` 的 `validate()` 拒绝 `0.0.0.0` / `[::]`）。
 
 ### 2.2 数据与控制
 
 > 模型 API Key 存在系统钥匙串里，不进日志、不进导出文件；任务正文可以导出、可以迁移，也可以随时断开。
 
-**为真的依据**：`apps/backend/src/secret/mod.rs`（Keychain）+ 日志脱敏（`apps/backend/src/logging.rs`，写出前统一过 `secret::redact`）；`pally port export` 导出 17 张业务表，明确排除模型 Key、实例密钥 `ipc.key`、联邦私钥 `federation.json` 与 `sessions/` 的会话 JSONL（`apps/backend/src/cli/commands/port.rs`）。
+**为真的依据**：`apps/cli/src/secret/mod.rs`（Keychain）+ 日志脱敏（`apps/cli/src/logging.rs`，写出前统一过 `secret::redact`）；`pally port export` 导出 17 张业务表，明确排除模型 Key、实例密钥 `ipc.key`、联邦私钥 `federation.json` 与 `sessions/` 的会话 JSONL（`apps/cli/src/cli/commands/port.rs`）。
 
 ### 2.3 高风险动作
 
 > 高风险操作必须**先获批再执行**：风险等级由策略引擎按确定性规则判定，与模型说了什么无关；批准过的动作、参数与结果都可以在审计里回查。
 
-**为真的依据**：Policy Engine R0–R3（[`PERMISSIONS.md`](PERMISSIONS.md)）；`waiting_approval` 闸门不可跳过（NFR-REL-2）；审批绑定 `action + resource + normalized_parameters_hash + expiry`，参数一变即失效（`apps/backend/src/approval/mod.rs`）。
+**为真的依据**：Policy Engine R0–R3（[`PERMISSIONS.md`](PERMISSIONS.md)）；`waiting_approval` 闸门不可跳过（NFR-REL-2）；审批绑定 `action + resource + normalized_parameters_hash + expiry`，参数一变即失效（`apps/cli/src/approval/mod.rs`）。
 
 ### 2.4 跨 Bot 共享
 

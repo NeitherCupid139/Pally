@@ -15,8 +15,8 @@
 
 | 端 | 目录 | 语言 | 关键依赖 | 产物 |
 | --- | --- | --- | --- | --- |
-| 后端 / 运行时 | `apps/backend` | Go 1.27 | `github.com/MichaelKinsy/PiG` v0.9.0、`net/http` | `pally` 服务 + `cmd/pally` CLI |
-| 生产 UI 宿主 | `apps/host` | Go + TSX | `github.com/nsgo-dev/nsgo` v0.4.0 | 原生宿主二进制 |
+| 本地 CLI / 运行时 | `apps/cli` | Go 1.27 | `github.com/MichaelKinsy/PiG` v0.9.0、`net/http` | `pally` 服务 + `cmd/pally` 入口 |
+| 桌面 UI 壳 | `apps/ui` | Go + TSX | `github.com/nsgo-dev/nsgo` v0.4.0 | 原生宿主二进制 |
 | 组件画廊 | `apps/gallery` | Go + TSX | 同上 | 开发用二进制 |
 | 中转层 | `apps/server` | TypeScript | Hono + Workers + Durable Objects | Worker |
 | 共享 UI | `shared/ui` | TSX | 宿主元素与模块 API；禁 react/react-dom | TSX 真源 |
@@ -24,7 +24,7 @@
 
 ---
 
-## 1. 后端（`apps/backend`）
+## 1. 本地 CLI（`apps/cli`）
 
 | 项 | 选型 |
 | --- | --- |
@@ -43,7 +43,7 @@
 
 ---
 
-## 2. 生产 UI 宿主（`apps/host`）
+## 2. 桌面 UI 壳（`apps/ui`）
 
 Go 宿主用 `github.com/nsgo-dev/nsgo` 跑 TSX，注册 `PallyBridge` 原生组件。TSX 真源在 `shared/ui`，宿主内嵌自己的一份拷贝用于构建。桥只读 `ipc.json` 并轮询 `/api/*`，模块不直连 loopback。
 
@@ -51,14 +51,14 @@ Go 宿主用 `github.com/nsgo-dev/nsgo` 跑 TSX，注册 `PallyBridge` 原生组
 
 ## 3. 中转层（`apps/server`）
 
-TypeScript + Hono + Cloudflare Workers；D1 承载账户 / 设备 / 权益，Durable Objects 转发加密帧。支付走 Dodo 托管收银台，后端不碰动钱端点。
+TypeScript + Hono + Cloudflare Workers；D1 承载账户 / 设备 / 权益，Durable Objects 转发加密帧。支付走 Dodo 托管收银台，CLI 不碰动钱端点。
 
 ---
 
 ## 4. 校验
 
 ```bash
-cd apps/backend && go vet ./... && go test ./...
-cd ../host && go build ./... && go tool nsgo check .
+cd apps/cli && go vet ./... && go test ./...
+cd ../ui && go build ./... && go tool nsgo check .
 cd ../server && bun run check
 ```

@@ -149,12 +149,12 @@ import {
 
 **当前注册情况**：
 
-- **iOS**：`apps/host/Pally/PallyGlassComponents.swift` 经 `PallyComponents.register`
+- **iOS**：`apps/ui/Pally/PallyGlassComponents.swift` 经 `PallyComponents.register`
   注册上表全部组件与探针（UIKit：`UIVisualEffectView` / `UIButton.Configuration` /
   `UISegmentedControl` / `UISearchTextField` / SF Symbol）；主窗口另有
   `PallyProminentGlassButton`（`ProminentGlassButtonComponent.swift`，模块侧当前无引用）。
   iOS 没有侧栏，`PallySidebar` 不注册，`GlassSidebar` 自动走 TSX。
-- **macOS 桌面壳**：`apps/host/src/main.rs` 的 `native_components()` 只注册数据桥
+- **macOS 桌面壳**：`apps/ui/src/main.rs` 的 `native_components()` 只注册数据桥
   `PallyBridge`，玻璃 / 开关 / 搜索框 / SF Symbol 都不注册——本文档里模块侧的玻璃组件在
   桌面端一律走 TSX 近似。仓库里已没有 `src/chrome.rs` / `src/glass.rs`。
 - **其它端**：`backdrop-filter` + 渐变 + 内阴影的静态近似。

@@ -7,7 +7,7 @@
 ## 1. 终端
 
 ```bash
-cd apps/backend
+cd apps/cli
 
 # 离线跑一轮任务（不联网、不需要 Key）
 PALLY_OFFLINE=1 go run ./cmd/pally run "帮我把这周的日程整理一下"
@@ -28,17 +28,17 @@ go run ./cmd/pally port import snapshot.json
 
 ---
 
-## 2. 后端 + UI
+## 2. CLI + UI
 
 ```bash
 # 终端 A
-cd apps/backend && PALLY_OFFLINE=1 go run .
+cd apps/cli && PALLY_OFFLINE=1 go run .
 
 # 终端 B
-cd ../host && go run .
+cd ../ui && go run .
 ```
 
-后端只监听 loopback；UI 经 `PallyBridge` 读 `ipc.json` 并调用 `/api/*`。
+CLI 只监听 loopback；UI 经 `PallyBridge` 读 `ipc.json` 并调用 `/api/*`。
 
 ---
 
@@ -55,6 +55,6 @@ bun run dev
 ## 4. 校验
 
 ```bash
-cd apps/backend && go test ./...
-cd ../host && go build ./... && go tool nsgo check .
+cd apps/cli && go test ./...
+cd ../ui && go build ./... && go tool nsgo check .
 ```

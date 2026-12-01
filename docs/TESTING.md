@@ -15,11 +15,11 @@
 
 | 层 | 内容 | 落点 |
 | --- | --- | --- |
-| 存储 / 状态机 | SQLite 迁移、任务状态转移、事件 seq、幂等记账 | `apps/backend/internal/store` |
-| 策略 / 审批 / 闸门 | R0–R3、参数哈希、过期、in-flight 等待、`BeforeToolCall` | `apps/backend/internal/{policy,approval,gate}` |
-| 工具 / 运行时 | 文件工具、bash、Kit、健康 / 定位 / 消费、MCP 适配 | `apps/backend/internal/tools`、`mcpruntime` |
-| 契约 / 端到端 | `/api/*` 端点、任务闭环、A2UI 流、设备 / 联邦 / Relay | `apps/backend` 测试与终端冒烟 |
-| UI | 宿主构建、TSX 类型检查、桥快照与命令 | `apps/host` |
+| 存储 / 状态机 | SQLite 迁移、任务状态转移、事件 seq、幂等记账 | `apps/cli/internal/store` |
+| 策略 / 审批 / 闸门 | R0–R3、参数哈希、过期、in-flight 等待、`BeforeToolCall` | `apps/cli/internal/{policy,approval,gate}` |
+| 工具 / 运行时 | 文件工具、bash、Kit、健康 / 定位 / 消费、MCP 适配 | `apps/cli/internal/tools`、`mcpruntime` |
+| 契约 / 端到端 | `/api/*` 端点、任务闭环、A2UI 流、设备 / 联邦 / Relay | `apps/cli` 测试与终端冒烟 |
+| UI | 宿主构建、TSX 类型检查、桥快照与命令 | `apps/ui` |
 
 本项目不引入单元测试与端到端测试框架作为交付门禁；验证主线是**本地快速反馈 + CI 全量门禁 + 纯终端实测**。
 
@@ -30,13 +30,13 @@
 提交前只跑一条：
 
 ```bash
-cd apps/backend && go test ./...
+cd apps/cli && go test ./...
 ```
 
 改动 UI 时另跑：
 
 ```bash
-cd apps/host && go build ./... && go tool nsgo check .
+cd apps/ui && go build ./... && go tool nsgo check .
 ```
 
 ---
@@ -45,9 +45,9 @@ cd apps/host && go build ./... && go tool nsgo check .
 
 `.circleci/config.yml` 在 macOS 执行环境顺序执行：
 
-1. Go 后端：`gofmt` / `go vet` / `go test ./...`
+1. 本地 CLI：`gofmt` / `go vet` / `go test ./...`
 2. 终端 CLI 冒烟：离线跑一次 `run` 与 `task list`
-3. 生产 UI 宿主：`go build` + `nsgo check`
+3. 桌面 UI 壳：`go build` + `nsgo check`
 4. 中转层：Bun 类型检查 + 本机冒烟
 
 红绿以 CI 为准；本地不重复跑整串。
@@ -57,7 +57,7 @@ cd apps/host && go build ./... && go tool nsgo check .
 ## 4. 纯终端实测
 
 ```bash
-cd apps/backend
+cd apps/cli
 PALLY_OFFLINE=1 go run ./cmd/pally run "帮我把这周的日程整理一下"
 go run ./cmd/pally task list
 go run ./cmd/pally audit
