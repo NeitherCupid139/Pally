@@ -47,12 +47,10 @@
 | 模型档案（`/api/model/profiles*`） | 已实现（密钥仍留 OS Keychain） |
 | 模型导入扫描（`/api/model/import/*`） | 已实现（pi / OpenCode / Codex；只建档案） |
 | 记忆迁移（`/api/memory/migrate`） | 已实现 |
-| 设备注册表与短期票据（`/api/device/*`、`/api/auth/ticket`） | 已实现（只存 secret 哈希；票据 HMAC 签出） |
 | 助理群组与协作事件（`/api/collab/*`） | 已实现（群组/消息/任务/事件/上下文预览） |
 | 本机连接器（`/api/connectors`） | 已实现（Apple 三件经 AppleScript 真读；Gmail/Outlook 走 OAuth 设备码或 IMAP 密码，真读邮箱才算连上） |
 | 演示录制（`/api/teach/*`） | 已实现（工具顺序 → 技能草稿） |
 | 账户会话与登录（`/api/account/*`，Keychain + 回环回调） | 已实现（需 `PALLY_ACCOUNT_URL`） |
-| 联邦读写（peers / inbox / rules / send / deliver） | 已实现（白名单字段、签名、X25519+AES-GCM 信封、投递证明、防重放） |
 | 工作面板资源（`/api/resources`） | 已实现（只读事实） |
 | 产物清单（`/api/deliverables`） | 已实现（只列工作区内被引用的文件） |
 | 通知 feed（`/api/notifications/*`） | 已实现（待读 + ack） |
@@ -69,7 +67,6 @@
 | 定时任务执行（`/api/schedules*`） | 已实现（`robfig/cron/v3` 解析 + 后台 ticker） |
 | A2UI 流（`/api/chat/send/stream` / `streams/{id}`） | 已实现（A2UI 围栏 → 有序帧 → SSE 增量回补） |
 | MCP 运行时（`/api/mcp/*`） | 已实现（官方 `modelcontextprotocol/go-sdk`；stdio / Streamable HTTP，工具穿闸门） |
-| Relay 出站与帧加密 | 已实现（HTTP 桥接 + WS 桥接，HKDF + AES-256-GCM，`a256gcm` / `a256gcm-frames`） |
 | 任务编排 | 已实现（steer / continue / resume / abandon / dependency / graph / session clear） |
 | 健康、定位、消费工具 | 已实现（按需摄取端点 + `health_*` / `location_current` / `spend_*` 工具） |
 | 项目看板与归档 | 已实现（board / assign / archive） |
@@ -121,8 +118,6 @@ PALLY_MODEL=github-copilot/gpt-4o-mini go run .
 | `POST /api/chat/send/stream`；`GET /api/chat/streams/{id}?after_seq=` | A2UI 流：启动与增量帧回补 |
 | `POST /api/tasks/{id}/steer` / `continue` / `resume` / `abandon` / `session/clear` | 任务编排与恢复 |
 | `POST /api/tasks/deps` / `schedule`；`GET /api/tasks/graph` | DAG 边、准入与失败传播 |
-| `POST /api/device/{register,revoke,heartbeat,pubkey,pair/start}`；`GET /api/device/list`；`POST /api/auth/ticket` | 设备控制面 |
-| `GET /api/federation/{peers,inbox,rules}`；`POST /api/federation/{peer/add,rule/add,rule/revoke,send,deliver}` | 联邦读写 |
 | `POST /api/connector/remote/start` / `remote/poll`；`POST /api/connector/connect`（gmail/outlook） | 第三方邮箱 OAuth 设备码 / IMAP 密码连接 |
 | `POST /api/connector/health/sync`；`GET /api/connector/location/pending`；`POST /api/connector/location/fix` | 原生数据摄取（需 `x-pally-native: 1`） |
 | `POST /api/mcp/test` | 列出某个 MCP server 的工具 |
@@ -166,7 +161,7 @@ go test ./...            # 存储 / 状态机 / 策略 / 审批 / 闸门的用�
 
 ## 下一步（按依赖顺序）
 
-1. **UI 桥收尾**：`apps/ui` 已接任务、审批、对话、设置、模型、连接器、IM、联邦读面等命令；剩余少数原生专用命令（设备配对弹窗、计费）按平台能力实现。
+1. **桌面门面收尾**：`apps/ui` 已接任务、审批、Slack 会话与搜索；后续按需求补能力。
 
 工具与幂等记账已经落地：`read` / `write` / `edit` / `grep` / `find` / `ls` 来自 PiG 的内建实现
 （`coding.Create*ToolDefinition`），`bash` 是 Pally 的薄壳；每个调用都经闸门（策略/审批）→

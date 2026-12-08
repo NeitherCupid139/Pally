@@ -5,7 +5,6 @@
 | 文档编号 | PALLY-API-SPEC |
 | 状态 | 生效（契约 `/api/*`；旧 `/v1/*` 已退役，见 ADR-0050） |
 | 负责 | 本地 CLI API 的**线级契约**：传输与发现、鉴权、`/api/*` 逐端点、请求/响应字段、错误码 |
-| 不负责 | ① 类型定义本身——唯一真源在 `apps/cli/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay 数据面线协议（见 [`PROTOCOL.md`](PROTOCOL.md)）；④ 各端宿主壳的原生界面实现 |
 | 上游 | `PRD.md` §3.4、§6.3；`ARCHITECTURE.md` §2.4、§2.4.1、§4；ADR-0050 |
 | 下游 | `apps/cli/cmd/pally`（终端入口）、`apps/server`（云端控制面与数据面） |
 
@@ -22,7 +21,6 @@
 | | 内容 |
 | --- | --- |
 | **负责** | 本地 CLI API 的线级契约：传输与发现、鉴权、`/api/*` 逐端点、请求/响应字段、错误码。 |
-| **不负责** | ① 类型定义本身——唯一真源在 `apps/cli/`；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay 数据面线协议（见 [`PROTOCOL.md`](PROTOCOL.md)）；④ 各端宿主壳的原生界面实现。 |
 
 **契约与实现的关系**：契约的**唯一真源在 `apps/cli/`**；桌面门面的 DTO 由业务层导出，不得手写。本文是它的**规范说明**，不是第二真源——两者冲突时以源码为准。
 
@@ -76,7 +74,6 @@
 
 - 鉴权失败统一返回 `401 {"code":"unauthorized"}`，**不区分**缺头 / 错 token。
 - 审计只记「身份类别」，不落凭据。
-- 设备票据与账户登录（`auth.*` / `account.*`）尚未移植到本地 CLI，见 §7。
 
 ---
 
@@ -123,14 +120,12 @@
 | `GET /api/model/profiles` / `POST /api/model/profiles/save` | 是 | 模型档案清单与保存（不含密钥） |
 | `GET /api/model/import/scan` / `POST /api/model/import/apply` | 是 | 扫描 pi / OpenCode / Codex 的模型配置并建档案（密钥仍在来源工具） |
 | `POST /api/memory/migrate` | 是 | 旧共享记忆迁到指定助理 |
-| `GET /api/permissions/devices` / `rules` | 是 | 设备与授权规则（当前为空清单） |
 | `GET/POST /api/collab/groups*` | 是 | 助理群组：列表/读取/创建/发消息/建任务/改状态 |
 | `GET /api/collab/events?after=` | 是 | 协作事件流（按 sequence 增量） |
 | `POST /api/collab/context/preview` | 是 | 上下文预览（收窄动作、只读条目、5 分钟有效） |
 | `POST /api/collab/groups/{id}/assignments/delegate` | 是 | 委派子任务（父任务与成员校验） |
 | `GET /api/connectors` / `POST /api/connector/{connect,disconnect}` | 是 | 本机连接器（Apple Mail/Calendar/Reminders 经 AppleScript 真读一次判定；Gmail/Outlook 未移植） |
 | `POST /api/teach/{start,stop}` | 是 | 演示录制：记工具顺序，生成技能草稿（不含参数） |
-| `GET /api/account/session` / `POST /api/account/logout` | 是 | 账户会话（Keychain 读） |
 | `POST /api/account/login/{start,cancel}` | 是 | 浏览器登录（回环回调 + 一次性令牌换会话；需 `PALLY_ACCOUNT_URL`） |
 | `GET /api/resources` | 是 | 工作面板只读事实（模型 / 工具 / 存储 / 工作区） |
 | `GET /api/deliverables` | 是 | 成功任务回复里引用的产物文件（限工作区内） |
@@ -145,16 +140,12 @@
 | `GET /api/audit?id=` | 是 | 任务事件审计流（同 `/api/tasks/{id}/events`） |
 | `GET/POST /api/projects*` | 是 | 项目（个人工作区）与共享文档 |
 | `GET /api/suggestions` / `POST /api/suggestions/decide` | 是 | 主动建议清单与采纳/忽略 |
-| `GET /api/federation/peers` / `inbox` / `rules` | 是 | 联邦读面：对端、规则、收到的信封 |
-| `POST /api/federation/{peer/add,rule/add,rule/revoke,send,deliver,share,inbox/read}` | 是 | 联邦写面：白名单字段、签名、X25519+AES-GCM 信封、投递证明、防重放 |
 | `GET /api/im/status` / `chats` / `messages` | 是 | IM 状态与收发（六个平台已移植） |
 | `POST /api/im/{connect,disconnect,send,bind}` | 是 | 连接（真取一次 token 判定）/ 断开 / 发送 / 绑定助理 |
 | `POST /api/im/scan/{start,poll,verify,cancel}` | 是 | 微信扫码登录（二维码 → 数字验证码 → connected） |
 | — | — | 已连接的六个平台起轮询 / 长连接监听：新消息进缓存，绑定助理时自动回复（同一条聊天管线） |
 | `POST /api/tasks/{id}/steer` / `continue` / `resume` / `abandon` / `session/clear` | 是 | 任务编排与人工恢复 |
 | `POST /api/tasks/deps` / `schedule`；`GET /api/tasks/graph?id=` | 是 | DAG 边、准入判定与失败传播 |
-| `POST /api/device/{register,revoke,heartbeat,pubkey,pair/start}`；`GET /api/device/list` | 是 | 设备注册表（只存 secret 哈希） |
-| `POST /api/auth/ticket` | 是 | 短期 HMAC 连接票据（`tk1.<payload>.<sig>`） |
 | `POST /api/connector/remote/start` / `remote/poll`；`POST /api/connector/connect`（gmail/outlook） | 是 | 第三方邮箱 OAuth 设备码 / IMAP 密码连接，真读邮箱才算连上 |
 | `POST /api/connector/health/sync`；`GET /api/connector/location/pending`；`POST /api/connector/location/fix` | 是 + 原生头 | 按需健康 / 定位摄取 |
 | `POST /api/mcp/test` | 是 | 连接 MCP server 并返回工具清单 |

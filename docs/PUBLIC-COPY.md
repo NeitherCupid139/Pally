@@ -45,11 +45,9 @@
 
 **为真的依据**：Policy Engine R0–R3（[`PERMISSIONS.md`](PERMISSIONS.md)）；`waiting_approval` 闸门不可跳过（NFR-REL-2）；审批绑定 `action + resource + normalized_parameters_hash + expiry`，参数一变即失效（`apps/cli/internal/approval/approval.go`）。
 
-### 2.4 跨 Bot 共享
 
 > 与另一个 Agent 共享信息时，**默认不分享**：对方必须在白名单字段上被显式授权，授权可以设期限、可以随时撤销，撤销即时生效。每次共享都留审计记录。
 
-**为真的依据**：`federation::authorize_share`（无许可无规则即拒）+ `federation_permits` / `federation_rules`；出站共享写系统审计便签（不含字段值）；撤销后 `federation_peer_key` 返回空、新信封一律拒绝。
 
 ### 2.5 删除的边界（必须原样出现）
 
@@ -57,7 +55,6 @@
 
 **为真的依据**：`MULTI_AGENT.md` §4.5。**这段不得省略、不得改写为「撤回即删除」。**
 
-**表述边界**：撤回授权与停止共享都有对应的 CLI 路径（`pally fed rule revoke` / `pally fed peer revoke` / `pally device revoke`）；
 本机数据没有按任务删除或整库擦除的 API（`PRD.md` §10「数据边界」），只能停掉 `pally` 后自行处置数据目录。
 因此「删除本机数据」不得改写成「一键删除」或「按任务删除」。
 
@@ -68,12 +65,9 @@
 | 禁止表述 | 为什么 | 正确说法 |
 | --- | --- | --- |
 | 「撤回即删除」/「一键彻底删除对方数据」 | 无法执行，属虚假承诺 | §2.5 原文 |
-| 「无限中继」/「无限任务」 | 有 FUP 与配额（`PRD.md` §2.2） | 「按公平使用策略提供」 |
 | 「每月 $20 起」或其他**当作已定价格**的表述 | 定价**未验证**（`PRD.md` §2.2 当前口径） | 「定价未验证／仍在评估中」 |
 | 任何**单用户月成本数字** | 未验（`COST-MODEL.md` §4） | 「成本模型可复算，实测数据待真实账单」 |
-| 「毫秒级响应」/具体延迟数字 | 本地模拟数据不可外推为生产 | 「本地实测见 `COST-MODEL.md` §3，生产数据待真云」 |
-| 「支持 iOS / Android / Windows / Linux / Web」 | 只有 macOS 与 iOS 有壳；其余明确「不支持」 | 「目前支持 macOS 与 iOS；其余端见 `MATRIX.md` §1」 |
-| 「端到端加密（所有场景）」 | E2E 覆盖 Federation 信封与 Relay 帧体；**本地 IPC 不是 E2E** | 「跨 Bot 共享与中继链路为端到端加密」 |
+| 「支持多端」 | 当前只交付 macOS 桌面壳 | 「目前支持 macOS；其余端未接」 |
 | 「AI 自动执行高风险操作」 | 与审批闸门相反 | §2.3 原文 |
 | 「离线可用」单独出现 | 离线指 `--offline`（faux provider），不是「无网也能用真模型」 | 「支持离线冒烟验证（`--offline`）」 |
 | 「已完成全部路线图」 | 路线图仍有进行中项 | 「见 `ROADMAP.md` 状态列」 |

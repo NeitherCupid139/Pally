@@ -15,9 +15,8 @@
 
 | 模式 | 入口 | 说明 |
 | --- | --- | --- |
-| 纯终端 | `apps/cli` 的 `cmd/pally` | 无 UI / 无网络 / 无 Relay 也能跑任务 |
+| 纯终端 | `apps/cli` 的 `cmd/pally` | 无 UI / 无网络也能跑任务 |
 | 单二进制桌面壳 | `apps/ui` | MyGo 原生 UI 与 `apps/cli` 业务同进程；无回环 API |
-| 托管中转 | `apps/server` | 控制面（D1）+ Relay（Durable Objects）；CLI 不碰动钱端点 |
 | 统一启动 | `go tool run desktop` | 编译并启动单二进制桌面壳 |
 
 ---
@@ -53,27 +52,14 @@ go run .
 
 桌面壳用 MyGo 原生控件，同进程调用业务门面；不读 `ipc.json`，不经浏览器访问 loopback。
 
-### 中转层
-
-```bash
-cd apps/server
-bun install --frozen-lockfile
-bun run dev
-```
-
-Relay 只转发加密帧，不存会话正文与模型 Key。
-
----
-
 ## 3. 升级
 
 - CLI schema：单一初始 schema，`PRAGMA user_version = 1`；旧布局的数据库直接替换重建，不做历史迁移。
 - 数据：没有跨版本迁移通道；旧布局的数据不保留。
 - UI：宿主与 `/api/*` 契约同步升级；不提供旧 `/api/*` 兼容层。
-- 云侧：D1 / R2 / KV 绑定与密钥通过 Wrangler 管理；动钱端点只在 `apps/server`。
 
 ---
 
 ## 4. 人工验收
 
-签名包、设备配对、支付联调、通知与窗口观感按 `docs/ACCEPTANCE-RUNBOOK.md` 执行；CI 通过不等于真机验收通过。
+通知与窗口观感按人工验收执行；CI 通过不等于真机验收通过。

@@ -20,16 +20,16 @@ NSGo 特指 [nsgo.dev](https://nsgo.dev/) 的 Native Shell（Go 实现）。当�
 | [ADR-0001](ADR-0001-byom-byok.md) | 分别定义 BYOM 与 BYOK | 已采纳 | `PRD.md` §0、§2.1；`COST-MODEL.md` |
 | [ADR-0002](ADR-0002-backend-runtime-boundary.md) | `apps/backend` 是唯一 Agent 业务运行时 | 已采纳 | `PRD.md` §0、§4；`ARCHITECTURE.md` §0–§3；ADR-0050 |
 | [ADR-0003](ADR-0003-nsgo-cross-platform-ui.md) | UI 使用 NSGo，不自建跨端框架 | 已采纳 | `ARCHITECTURE.md` §2；ADR-0007；ADR-0038；ADR-0049 |
-| [ADR-0004](ADR-0004-relay-control-data-plane.md) | Relay 控制面与数据面分离，数据面可替换 | 已采纳 | `PRD.md` §6；`ARCHITECTURE.md` §5；ADR-0013 |
+| [ADR-0004](ADR-0004-relay-control-data-plane.md) | Relay 控制面与数据面分离，数据面可替换 | 已被 ADR-0053 取代 | `PRD.md` §6；`ARCHITECTURE.md` §5；ADR-0013 |
 | [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 助理之间共享本人上下文，不做跨用户共享与逐字段授权 | 已采纳 | `PRD.md` §5、§7；`PERMISSIONS.md`；`MULTI_AGENT.md` §2 |
 | [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 复用 PiG Agent Loop，业务状态与权限由 Pally 持有 | 已被 ADR-0046 取代，经 ADR-0050 恢复同类分工 | `AGENT_RUNTIME.md`；ADR-0002、ADR-0050 |
 | [ADR-0007](ADR-0007-first-party-module-packaging.md) | 首方 NSGo 模块内嵌；第三方模块使用签名包 | 已采纳 | `ARCHITECTURE.md` §2；`DEPLOYMENT.md` §9；ADR-0003 |
 | [ADR-0009](ADR-0009-dag-scheduling-ownership.md) | Scheduler 判定 DAG 何时可运行，Loop 决定如何执行 | 已采纳 | `ARCHITECTURE.md` ARCH-Q5；`MULTI_AGENT.md` §6；ADR-0002、ADR-0006 |
 | [ADR-0012](ADR-0012-mcp-external-tools.md) | MCP 外部工具经统一执行与授权管线接入 | 已采纳 | `AGENT_RUNTIME.md` §7.6；`PERMISSIONS.md` §4；`API_SPEC.md` §4 |
-| [ADR-0013](ADR-0013-relay-wire-protocol.md) | Relay 使用反向隧道帧与逐设备隔离 | 已采纳 | `PROTOCOL.md`；ADR-0004 |
-| [ADR-0015](ADR-0015-account-login-better-auth.md) | 账户身份与会话由服务端统一管理 | 已采纳 | `API_SPEC.md` §3；`DATA_MODEL.md` §3；ADR-0017 |
-| [ADR-0016](ADR-0016-closed-source-dodo-payments.md) | 仓库闭源，支付通道采用 Dodo Payments | 已采纳 | `ROADMAP.md` P1.7 / P1.8 / P1.11；`PERMISSIONS.md` |
-| [ADR-0017](ADR-0017-direct-oauth-loopback.md) | OAuth 直接授权，通过本机回环接收一次性令牌 | 已采纳 | `API_SPEC.md` §3.4；`DEPLOYMENT.md` §5；ADR-0015 |
+| [ADR-0013](ADR-0013-relay-wire-protocol.md) | Relay 使用反向隧道帧与逐设备隔离 | 已被 ADR-0053 取代 | `PROTOCOL.md`；ADR-0004 |
+| [ADR-0015](ADR-0015-account-login-better-auth.md) | 账户身份与会话由服务端统一管理 | 已被 ADR-0053 取代 | `API_SPEC.md` §3；`DATA_MODEL.md` §3；ADR-0017 |
+| [ADR-0016](ADR-0016-closed-source-dodo-payments.md) | 仓库闭源，支付通道采用 Dodo Payments | 已被 ADR-0053 取代 | `ROADMAP.md` P1.7 / P1.8 / P1.11；`PERMISSIONS.md` |
+| [ADR-0017](ADR-0017-direct-oauth-loopback.md) | OAuth 直接授权，通过本机回环接收一次性令牌 | 已被 ADR-0053 取代 | `API_SPEC.md` §3.4；`DEPLOYMENT.md` §5；ADR-0015 |
 | [ADR-0018](ADR-0018-host-side-artifact-preview.md) | 产物预览与富媒体只由宿主渲染，模块永不持有浏览器内核 | 已采纳 | `ARCHITECTURE.md` §2、§7；`API_SPEC.md` §6、§9；ADR-0022、ADR-0037 |
 | [ADR-0022](ADR-0022-rich-card-fences.md) | 富数据以结构化围栏表达，真实数据由后端确定性补全 | 已采纳 | `AGENT_RUNTIME.md` §6.5；`shared/ui` 的围栏解析；ADR-0018 |
 | [ADR-0024](ADR-0024-cloud-asr-providers.md) | 语音识别使用平台原生能力 | 已采纳 | `AGENT_RUNTIME.md` §6.6；`API_SPEC.md` §9 |
@@ -53,6 +53,8 @@ NSGo 特指 [nsgo.dev](https://nsgo.dev/) 的 Native Shell（Go 实现）。当�
 | [ADR-0050](ADR-0050-pig-go-backend.md) | Agent 运行时换成 PiG，后端改写为 Go，逐步移除 Rust 与 NSH | 已采纳 | ADR-0002；ADR-0006；ADR-0046；`ARCHITECTURE.md`；`TECH_STACK.md` |
 | [ADR-0051](ADR-0051-mygo-slack-agent-client.md) | 产品收敛为 Slack 客户端与 Agent 协作台，UI 与业务同进制单二进制 | 已采纳 | ADR-0049；ADR-0050；`ARCHITECTURE.md`；`TECH_STACK.md` |
 | [ADR-0052](ADR-0052-pkce-and-slack-task-policy.md) | 桌面用户身份走 PKCE，Slack 来源任务使用 Ask 策略基线 | 已采纳 | ADR-0005；ADR-0051；`ARCHITECTURE.md`；`PERMISSIONS.md` |
+
+| [ADR-0053](ADR-0053-local-only-no-relay.md) | 产品改为纯本地，移除中转、设备注册与跨 Bot 投递 | 已采纳 | ADR-0002；ADR-0051；`ARCHITECTURE.md`；`DEPLOYMENT.md` |
 
 ### 不再复用的编号
 

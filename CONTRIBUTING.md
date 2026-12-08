@@ -13,7 +13,6 @@
 | --- | --- | --- |
 | 本地 CLI 与终端入口 | Go | 以 `apps/cli/go.mod` 的 `toolchain` 为准 |
 | 桌面壳 | Go + `github.com/egoist/mygo` | `apps/ui/go.mod` 锁版本 |
-| 中转层 | Bun + Cloudflare `wrangler` | `apps/server/package.json` 锁版本 |
 
 ---
 
@@ -22,12 +21,11 @@
 ```
 apps/cli   Go Agent Runtime（PiG）+ /api/* + 终端 CLI —— 唯一业务逻辑层
 apps/ui       MyGo 桌面壳（Slack + Agent 面板）—— 零业务逻辑
-apps/server    控制面 + Relay（TypeScript / Cloudflare Workers）—— 仅中转
 docs/          文档中心
 ```
 
 判断落点：任何「该不该执行 / 风险多高 / 任务处于什么状态」的判断都属于 `apps/cli`；
-UI 只展示事实与收集决定，server 只转发。
+UI 只展示事实与收集决定。
 
 ---
 
@@ -58,8 +56,6 @@ cd apps/cli && go test ./...
 # UI 壳（改动 UI 时）
 cd apps/ui && go build ./...
 
-# 中转（改动 server 时）
-cd apps/server && bun run check && ./scripts/smoke-local.sh
 ```
 
 CI 门禁以 `.circleci/config.yml` 为准；红绿以 CI 为最终判据。

@@ -5,8 +5,6 @@ build/
 target/
 target-*/
 *.log
-.wrangler/
-worker-configuration.d.ts
 
 # 前端缓存
 .vite/
@@ -26,8 +24,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
-.dev.vars
-.dev.vars.*
 *.pem
 *.secret
 keys/

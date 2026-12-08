@@ -46,28 +46,17 @@
 
 | 实体 | 定义来源 | 落地 | 状态 |
 | --- | --- | --- | --- |
-| `User` | PRD §7.1 / ADR-0015 | 本机不建表（owner token + `Device` 承载本机身份）；账户身份在 `apps/server` 的 D1 `user` 表（Better Auth） | 服务端 D1 已实现；本机仍无 `User` 表 |
-| `Device` | PRD §7.1 / `apps/cli/internal/device/device.go` | `devices` 表（只存 `device_secret` 哈希，另存心跳时间与 Ed25519 公钥） | 本地 SQLite 已实现 |
 | `AgentInstance` | PRD §7.1 | **无表**。实例密钥落 `data_dir/ipc.key`（0600），主 token 为进程内 `instance_token` | 无表 |
 | `Conversation` / `Message` | PRD §7.1 | **不落 SQLite**；落 session JSONL（见 §6） | 已实现（非 SQLite 落盘） |
 | `Task` / `TaskEvent` | PRD §7.1 / `apps/cli/internal/store/store.go` | `tasks` + `task_events` | 本地 SQLite 已实现 |
 | `Tool` / `Connector` | PRD §7.1 / `apps/cli/internal/tools/` | **无表**。工具在 `Registry` 内存注册；`connectors/` 目录未建，连接器能力由 `tools/`（mail / reminders / calendar）承担 | 部分实现；`Connector` 无表 |
 | `ApprovalRequest` | PRD §4.5 / `apps/cli/internal/approval/approval.go` | `approvals` + `pending_exec` | 本地 SQLite 已实现 |
 | `Policy` / `Grant` | PRD §5.1 / `apps/cli/internal/policy/policy.go` | **无表**。`Engine::permissive_local()` 内存态，`grants` 默认空；`Grant` 结构与匹配逻辑已实现但未持久化 | 部分实现；持久化规则见 `PERMISSIONS.md` |
-| `SharedEvent` | PRD §5.4 | **无表**；跨 Bot 共享的落地形态是信封 + `federation_inbox`（见 §3.13） | 已实现（信封与收件箱，非 `SharedEvent` 表） |
 | `AuditRecord` | PRD §7.1 | **未单独建表**；审计视图 `EventView` 复用 `task_events` | 已实现（复用事件表） |
-| `federation_peers` | 跨 Bot 身份 | 对端 Ed25519 签名公钥 + X25519 加密公钥 + 撤销时间 | `pally fed peer`；撤销后立即不可验签 |
-| `federation_permits` | 跨 Bot 授权 | 一次性短时许可（peer + fields + expires_at + consumed_at） | `pally fed permit`；消费后不可复用 |
-| `federation_rules` | 跨 Bot 授权 | 持续规则（peer + scope + mode + expires_at + revoked_at） | `pally fed rule`；撤销即时生效 |
-| `federation_receipts` | 跨 Bot 回执 | 投递确认（`message_id` 唯一，幂等） | `pally fed receipt/acks` |
-| `federation_seen` | 跨 Bot 防重放 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
 | `HealthSample` | P1.12「心情 ← HRV」+ 心率 / 睡眠同一管线 | `health_samples`（只存数字：`(metric, recorded_at)` 主键 + 按指标的数值 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后按指标经 `POST /api/connector/health/sync`（原生专用）推送；同指标同时间戳幂等覆盖；厂商 CSV 走 `health_import` 进同一张表 |
 | `SpendRecord` | P1.12「消费」 | `spend_records`（金额 + 分类/备注 + 消费/记账时间） | 用户在会话里发账单，模型提取后经 `spend_log` 工具记账；无系统数据源，不碰支付通道 |
-| `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
-| `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/api/federation/send` 落队 |
 | `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /api/usage` 聚合 |
 | `Project` | ADR-0034（个人工作区） | `projects` + `project_docs`；`tasks.project_id` 指回项目 | 任务的作用域与共享上下文（同标题覆盖的文档，注入项目内每个任务的提示词）；本地单用户，无成员 / 无权限字段 |
-| `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015 / ADR-0017（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份（OAuth 会话 + 一次性令牌）；`deviceCode` 表随设备码流程停用而保留（不再写入）；**不含**订阅 / 配额 / 计费字段 |
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
 > （见 `apps/cli/main.go` 的审计事件视图）。这是有意的复用，不是遗漏。
@@ -100,7 +89,6 @@
 ### 3.0b 本地 CLI（`apps/cli`）schema
 
 本地 CLI 使用数据目录 `~/.pally`，`PRAGMA user_version = 1`：schema 只有一份，旧布局的数据库被替换重建。
-新增表：`task_deps(parent_id, child_id, kind, created_at)`、`devices`（只存 secret 哈希、公钥、心跳）、`sync_cursors`、`seen_sources`、`federation_outbox` / `federation_receipts` / `federation_permits`、`health_samples(metric, recorded_at)`、`spend_records`、`location_requests`。`tasks` 补齐 `bot_id` / `work_dir` / `model_profile` / `project_id`；审批表由 `internal/approval` 在同库创建，字段与 Go 对齐。
 另有 `a2ui_sessions` / `a2ui_streams` / `a2ui_stream_frames` / `a2ui_surfaces` / `a2ui_pending_functions` / `a2ui_start_requests`。第三方邮箱账号元数据落 `<data_dir>/remote-connectors.json`（不含令牌），凭据只进具名 Keychain 条目 `connector:<provider>:<email>`。
 没有跨版本导出 / 导入通道；旧布局的数据不保留。
 
@@ -239,22 +227,17 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 前缀 `unknown:` 与真实幂等键（以 UUID 开头）不会冲突；随 §7.2 的保留清理一起按
 `created_at` 删除。
 
-### 3.6 `devices`
 
-来源：`apps/cli/internal/store/store.go` 的 `schema`。结构体见 `apps/cli/internal/device/device.go` 的 `Record`。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
 | `id` | `TEXT` | **PK** | 设备 id，形如 `dev_<uuid-v7-simple>` |
 | `name` | `TEXT` | `NOT NULL` | 设备名 |
-| `secret_hash` | `TEXT` | `NOT NULL` | `device_secret` 的 SHA-256 hex（**明文不落库**） |
 | `created_at` | `INTEGER` | `NOT NULL` | epoch 毫秒 |
 | `revoked_at` | `INTEGER` | 可空 | 撤销时刻；`NULL` = 有效 |
 | `last_seen` | `INTEGER` | 可空 | 最近活跃时刻（换票 / 用票成功 / 显式心跳），设备在线判定依据 |
-| `device_pubkey` | `TEXT` | 可空 | 设备 Ed25519 公钥（hex），Federation 验签地基；注册/轮换时设置 |
 
 索引：仅主键。撤销即时生效（票据校验时查此表），重复撤销幂等（`WHERE revoked_at IS NULL` 不覆盖时间戳）；
-`last_seen` / `device_pubkey` 的更新同样带 `revoked_at IS NULL` 守卫。
 票据本身**无状态、不落表**：格式 `tk1.<b64url(payload)>.<b64url(hmac)>`，`payload={"d","e","n"}`，
 `e` 为 **epoch 秒**过期；有效期见 `runtime::TICKET_TTL_SECS = 900`（约 15 分钟）。
 
@@ -264,23 +247,18 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
   → `tasks.id`；`pending_exec.approval_id` → `approvals.id`；
   `task_deps.parent_id` / `task_deps.child_id` → `tasks.id`；
   `tasks.model_profile` / 指派关系里的 profile id → `model_profiles.id`（解析失败显式报错，不级联）。
-- 联邦各表的 `peer` / `sender` / `device_id` 列存对端 `device_id`，但**不要求该对端已登记**
-  （`federation_permits` / `federation_outbox` 允许先签发后登记；只有收信验签时要求公钥存在且未撤销）。
 - **DDL 中未声明任何 `FOREIGN KEY`**：即使 `PRAGMA foreign_keys = ON` 已开启，当前也没有 FK 生效。
   关联由应用层维护，删除任务不会级联清理子表。
 - 除主键（隐含 UNIQUE）与 `NOT NULL` 外，**没有 `CHECK`、没有额外 `UNIQUE`**；默认值仅三处：
   `tasks.seq` / `tasks.step_seq`（`DEFAULT 0`）与 `suggestions.status`（`DEFAULT 'pending'`）。
 - 行级 `schema_version` 列：**仅 `task_events` 有**；其余表的版本只在 `PRAGMA user_version`。
 - 固定伪任务：`Store::append_system_note` 会在 `tasks` 里 `INSERT OR IGNORE` 一行 `id = 'system'`
-  （标题「系统事件」、状态 `succeeded`），供无任务归属的审计便签（主动流水线、联邦出站共享）复用事件表。
 
 ### 3.8 环境变量与秘密的落点（不属于业务表）
 
-- 模型 API Key、`DeviceKey`、`RelayTicket` → OS Keychain（`github.com/zalando/go-keyring`，service `dev.pally.runtime`）；
   不可用时**显式降级**为进程内内存并告警，**绝不静默写明文文件**。
   各模型 Profile 的 Key 是具名条目 `model-api-key:<profile_id>`（`Store::open_named`，连接器凭据同机制）。
 - 实例密钥 → `data_dir/ipc.key`（0600）。
-- 联邦身份（Ed25519 + X25519 私钥）→ `data_dir/federation.json`（0600）。
 - 模型选择（`model_provider` / `model_id` / `model_base_url`）→ `data_dir/config.toml`。密钥不入该文件。
 
 ### 3.9 `task_deps`
@@ -368,40 +346,31 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 按 `provider + model` 分组，输出 `calls` / `input` / `output` / `cache_read` / `cache_write` / `total` / `cost_usd`，
 由 `pally usage --days N` 与 `GET /api/usage?days=N` 暴露。
 
-### 3.13 Federation 七表
 
 来源：`apps/cli/internal/store/store.go` 的 `schema`。
 字段区一律按**不可信输入**处理（§4.3、`MULTI_AGENT.md` §4.3）。
 
-`federation_peers`：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
-| `device_id` | `TEXT` | **PK** | 对端设备 id（`dev_<32 hex>`） |
 | `public_key_b64` | `TEXT` | `NOT NULL` | 对端 Ed25519 验签公钥（base64，32 字节，登记时校验长度） |
 | `added_at` | `INTEGER` | `NOT NULL` | 登记时刻，epoch 毫秒 |
-| `revoked_at` | `INTEGER` | 可空 | 撤销时刻；`NULL` = 有效。撤销后 `federation_peer_key` 返回 `None` |
 | `enc_key_b64` | `TEXT` | 可空 | 对端 X25519 加密公钥；为空 = 出站走明文并明确提示 |
 
-`federation_seen`（防重放）：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
 | `message_id` | `TEXT` | **PK** | 已见信封 id；插入失败即重放 |
 | `seen_at` | `INTEGER` | `NOT NULL` | 登记时刻，epoch 毫秒 |
 
-`federation_inbox`（收件箱）：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
 | `message_id` | `TEXT` | **PK** | 信封 id |
-| `sender` | `TEXT` | `NOT NULL` | 发送方 device_id |
 | `received_at` | `INTEGER` | `NOT NULL` | 接收时刻，epoch 毫秒 |
 | `expires_at` | `INTEGER` | `NOT NULL` | 信封过期时刻（发送侧声明，上限 24h） |
 | `fields` | `TEXT` | `NOT NULL` | 白名单字段的 JSON（原样存储，不映射内部类型） |
-| `read_at` | `INTEGER` | 可空 | 已处置时刻（`mark_federation_read`）；不删行 |
 
-`federation_outbox`（出站队列）：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -409,9 +378,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `peer` | `TEXT` | `NOT NULL` | 目标对端 |
 | `envelope` | `TEXT` | `NOT NULL` | 完整信封 JSON（含密文载荷） |
 | `queued_at` | `INTEGER` | `NOT NULL` | 入队时刻，epoch 毫秒 |
-| `sent_at` | `INTEGER` | 可空 | 送达时刻；`NULL` = 待发（`pending_federation_envelopes` 按入队顺序取出未发项，当前无调用方） |
 
-`federation_receipts`（双边回执）：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -420,7 +387,6 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `received_at` | `INTEGER` | `NOT NULL` | 回执声明收到时刻，epoch 毫秒 |
 | `recorded_at` | `INTEGER` | `NOT NULL` | 本机记录时刻，epoch 毫秒 |
 
-`federation_permits`（一次性短时许可）：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -435,7 +401,6 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?field)`，
 返回受影响行数 > 0 才算授权成功。
 
-`federation_rules`（持续规则）：
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -445,7 +410,6 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 | `mode` | `TEXT` | `NOT NULL` | `once` / `recurring`；CLI 建的规则写 `recurring` |
 | `created_at` | `INTEGER` | `NOT NULL` | 建立时刻，epoch 毫秒 |
 | `expires_at` | `INTEGER` | `NOT NULL` | **必填**：有期限（`pally fed rule add` 上限 7 天） |
-| `revoked_at` | `INTEGER` | 可空 | 撤销时刻；`revoke_federation_rule` 即时生效且幂等 |
 
 无许可也无规则覆盖 = 拒绝出站（**默认不分享**）。撤销只写 `revoked_at`，不删行。
 
@@ -664,7 +628,6 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 | --- | --- | --- |
 | 落点 | `<data_dir>/sessions/<task_id>.jsonl` | `<data_dir>/pally.db` |
 | 实现 | octet `Session`（JSONL；Pally transcript 侧车 `<task>.transcript.jsonl`） | `store/` 自研 SQL |
-| 内容 | 对话与执行的**连续记录**（每帧一行） | 任务状态、事件、审批、幂等、设备、用量、联邦 |
 | 角色 | **崩溃恢复单位**（从最后提交帧恢复，撕裂尾帧修复，不重放整轮） | **授权判定依据**（可回溯到授权与参数） |
 | 关联 | 由 `tasks.session_id` 指向（当前等于 `task.id`） | 逻辑外键 `task_id` → `tasks.id` |
 
@@ -694,8 +657,6 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
   `idempotency`（存工具输出全文，是增长最快的表）。其余表不清理。
 - `approvals`：无保留期、不物理删行（过期只写 `status = expired`）。
 - `pending_exec`：无保留期清理；行在审批被批准或拒绝处理后由 `delete_pending_exec` 删除。
-- `devices` 用**软撤销**（写 `revoked_at`），不物理删行。
-- `federation_inbox` 的「已读」是**状态标记**（写 `read_at`），不删行；撤销联邦规则/对端同理只写 `revoked_at`。
 - 目前**没有**「按任务删除」或「整库擦除」的 API。
 
 ### 7.3 导出 / 迁移
@@ -703,25 +664,8 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 本地 CLI **没有**跨版本导出 / 导入通道：schema 只有一份，旧布局的数据库被替换重建，
 数据不跨版本迁移。
 
-按 `NFR-PRIV-1`，以下内容不出本机：模型 Key、实例密钥 `ipc.key`、联邦身份私钥、
 `sessions/` 的会话正文。`config.toml`（非密钥配置）与 `mcp.json`（MCP server 配置）
 是本机配置，复制与否由用户决定。
-
-### 7.4 托管 D1 映射（未实现）
-
-`ARCHITECTURE.md` §3.5 给出的本地/托管对应关系，**托管侧当前未实现**。存储统一为 SQLite 方言
-（ADR-0039）：云端用 Cloudflare D1，不引入 PostgreSQL。映射方向如下（仅方向，非承诺）：
-
-| 数据 | 本地（当前） | 托管（未实现） |
-| --- | --- | --- |
-| 任务 / 事件 / 审计 | SQLite（`tasks`/`task_events`） | D1（SQLite 方言） |
-| 会话正文 | 本地 JSONL，默认不上云 | 可选上云（按用户开关） |
-| 密钥 | OS Keychain | 托管 Secret 后端 |
-| 设备 / 票据 | SQLite `devices` + 无状态票据 | 云端控制面（现有 D1：`apps/server/migrations/`） |
-| Schema | 手写 SQL + `user_version` | 同（版本化迁移向前兼容） |
-
-> 托管映射的字段级对照另文给出；本文不臆造托管表结构。D1 的容量、写入速率与租户隔离策略属未验指标，
-> 实测前不写数字（`COST-MODEL.md` §4、`ROADMAP.md` P1.7 / P1.8）。
 
 ---
 
@@ -731,10 +675,6 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 - `apps/cli/internal/tasks/service.go` —— `Task`、状态集合、合法转移表、事件写入
 - `apps/cli/internal/approval/approval.go` —— `Request`、状态、`ttl_for`、`SweepExpired`
 - `apps/cli/internal/policy/policy.go` —— `Risk`、`Action`（`parameters_hash`）、`Grant`、`Engine`
-- `apps/cli/internal/device/device.go` —— `Record`、票据签发/校验、实例密钥
-- `apps/cli/internal/federation/federation.go` —— `Identity`、`Envelope`、白名单与大小上限、`Receive`
 - `apps/cli/internal/store/live_data.go` —— 健康 / 位置 / 消费等外部数据落点
 - `apps/cli/internal/tools/ledger.go` —— 幂等键与「结果未知」标记
 - `apps/cli/internal/schedules/runner.go` —— 定时任务的到期判定与执行
-- `apps/cli/internal/account/account.go` —— 账户会话与模型 Key 的 Keychain 落点
-- `apps/cli/main.go` —— `/api/*` 端点、事件视图（审计复用 `task_events`）、游标与联邦端点

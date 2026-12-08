@@ -9,14 +9,13 @@
 
 ## 1. 一句话记住仓库结构
 
-**`apps/cli` 是本地 Agent 与业务层（Go + PiG）；`apps/ui` 是桌面 UI 壳；`apps/server` 只是中转。**
+**`apps/cli` 是本地 Agent 与业务层（Go + PiG）；`apps/ui` 是 MyGo 桌面壳；无中转服务。**
 Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 
 | 目录 | 本质 | 允许写什么 |
 | --- | --- | --- |
-| `apps/cli` | Go Agent Runtime（内嵌 PiG） | 任务状态机、策略、审批、工具、存储、IPC、设备、Relay、MCP、定时、A2UI、终端入口 |
+| `apps/cli` | Go Agent Runtime（内嵌 PiG） | 任务状态机、策略、审批、工具、存储、IPC、MCP、定时、A2UI、终端入口 |
 | `apps/ui` | 桌面 UI 壳（MyGo） | 原生 `ui` 控件 + 三栏工作台；同进程调用 `app` 门面；零业务逻辑 |
-| `apps/server` | 中转 | 身份、设备、票据、加密帧转发、限额；不做业务决策 |
 
 ---
 
@@ -26,12 +25,12 @@ Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 2. **PiG 的 API 只允许出现在运行时适配层**；其他模块不得直接依赖 PiG 的包。
 3. **桌面 UI 禁止** DOM API、`localStorage` 与浏览器专有对象；只用 MyGo 原生控件与门面 API。
 4. **风险判定与任务状态由 `apps/cli` 决定**，不由模型、不由 UI。放行执行点在 PiG 的 `BeforeToolCall` 钩子（`internal/gate`）。
-5. **高危接口不直接下发**：`grant.*` / `device.*` / `secret.*` / `model.import.apply` 只由宿主原生界面发起；审批决定由应用内 Kit 弹窗采集，风险与放行仍由 CLI 独断。
+5. **高危接口不直接下发**：`secret.*` / `model.import.apply` 只由宿主原生界面发起；审批决定由桌面壳采集，风险与放行仍由 CLI 独断。
 6. **本地 API 默认只监听 loopback**。
 7. **模型 Key 与正文默认不出本机**；日志与持久化不落密钥与正文。
 8. **未实测的性能 / 成本 / 并发 / 开通时间不得写成承诺值**。
 9. **生态复用优先**：成熟开源已有的能力（MCP、cron、IMAP、CLI 框架等）优先接入，自身只保留薄粘合层。
-10. **CLI 永不碰动钱端点**：计费 / 订阅 / 权益落在 `apps/server`，CLI 只消费权益做配额判定。
+10. **产品不含计费与订阅端点**：成本口径只作内部核算，不写成承诺值。
 11. **产品级插件挂点已下线**（ADR-0014）；能力扩展只走 MCP。
 
 ---
@@ -67,7 +66,7 @@ Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 cd apps/cli && go test ./...
 ```
 
-CI 门禁（`.circleci/config.yml`）跑 Go fmt/vet/test、MyGo 壳 build、server 类型与冒烟；红绿以 CI 为准。
+CI 门禁（`.circleci/config.yml`）跑 Go fmt/vet/test 与 MyGo 壳 build；红绿以 CI 为准。
 
 ---
 
@@ -87,7 +86,7 @@ docs: 同步新契约端点
 
 ## 7. 不该做的事
 
-- 不要把业务逻辑下沉到 `apps/server` 或 UI。
+- 不要把业务逻辑下沉到 UI。
 - 不要为「通过测试」而删除或弱化状态机、策略、审批相关代码。
 - 不要引入未论证过的新框架或第二套运行时。
 - 不要提交密钥、`.env`、证书、签名产物。

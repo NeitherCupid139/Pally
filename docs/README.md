@@ -25,7 +25,6 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 | 旧 `rpi` 运行时 durable 能力评估（历史，已被 ADR-0046 取代） | [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
 | 数据怎么存、表结构是什么 | [`DATA_MODEL.md`](DATA_MODEL.md) |
 | 终端 CLI 的线级契约 | [`API_SPEC.md`](API_SPEC.md) |
-| 数据面线路协议 | [`PROTOCOL.md`](PROTOCOL.md) |
 | 权限、风险分级与审批细则 | [`PERMISSIONS.md`](PERMISSIONS.md) |
 | 多任务、助理间共享与多 Agent 编排 | [`MULTI_AGENT.md`](MULTI_AGENT.md) |
 | 怎么测、门禁是什么 | [`TESTING.md`](TESTING.md) |
@@ -55,19 +54,18 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 | `RPI_DURABLE_EVALUATION.md` | 历史：`rpi-harness` durable 接入评估（ADR-0046 已取代该运行时）；不承载架构决策 | 技术 |
 | `DATA_MODEL.md` | 核心实体、本地 SQLite 表结构、事件 schema、迁移规则 | 技术 |
 | `API_SPEC.md` | 终端 CLI 的 `/api/*` 逐端点契约、鉴权与错误码 | 技术 |
-| `PROTOCOL.md` | 数据面线路协议：帧参考、close 语义、限额、错误码 | 技术 |
 | `PERMISSIONS.md` | 授权字段、R0–R3 判定与上调、审批绑定、撤销语义 | 技术 + 产品 |
 | `MULTI_AGENT.md` | 单机多任务 / 助理间共享 / 多 Agent 编排的范围与边界 | 产品 + 技术 |
 | `TESTING.md` | 测试分层、关键用例、静态门禁、跨端验收 | 技术 |
-| `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移、签名下发 | 技术 |
+| `DEPLOYMENT.md` | 运行模式、构建打包、升级与迁移 | 技术 |
 | `MATRIX.md` | 跨端验收矩阵：六端 × 交付面的逐项结论 | 技术 |
 | `PUBLIC-COPY.md` | 对外文案口径、禁语清单与发布前核对表 | 产品 |
 | `ACCEPTANCE-RUNBOOK.md` | 剩余人工验收的执行手册 | 技术 + 产品 |
-| `COST-MODEL.md` | 单用户成本口径：成本构成、模型成本算式、中转层实测、缺口 | 产品 + 技术 |
+| `COST-MODEL.md` | 单用户成本口径：成本构成与模型成本算式 | 产品 + 技术 |
 | `adr/README.md` | ADR 索引、编号规则与写作约定 | — |
 | `adr/ADR-000N-*.md` | 单个决策的背景、决策与后果 | 提出者 |
 
-各目录另有自己的 README（`apps/cli`、`apps/ui`、`apps/server`），记该目录的用法与边界。
+各目录另有自己的 README（`apps/cli`、`apps/ui`），记该目录的用法与边界。
 
 ---
 
@@ -107,6 +105,6 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 cd apps/cli && go test ./...
 ```
 
-其余门禁（Go vet / MyGo build / server 冒烟）由 CircleCI 自动执行，红绿以 CI 为准。
+其余门禁（Go vet / MyGo build）由 CircleCI 自动执行，红绿以 CI 为准。
 
 文档本身无自动校验；链接与代码事实靠提交前人工核对。

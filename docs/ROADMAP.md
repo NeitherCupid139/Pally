@@ -21,12 +21,11 @@
 | 阶段 | 主题 | 主战场 | 状态 | 关键风险 |
 | --- | --- | --- | --- | --- |
 | P0 | 核心业务层：**CLI 单独跑通闭环** | `apps/cli` | 已完成 | 任务状态机与审批完整性（§1.2 退出标准全部勾选） |
-| P1 | 展示层接入 + 托管与主动服务 | `apps/cli` + 壳 + `apps/server` | 进行中 | 单用户成本未验证；Managed 灰度与真实账单未收口 |
-| P2 | 跨 Bot 事件共享 | `apps/cli` + `apps/server` | 已完成 | 授权语义与不可撤回的数据（§3.2 退出标准全部勾选） |
+| P1 | 展示层接入 + 主动服务 | `apps/cli` + 桌面壳 | 进行中 | 单用户成本未验证 |
 | P3 | 高级协作与优化 | 待定 | 进行中 | 复杂度与收益不匹配；P3.3 需第二网络环境，P3.5 / P3.6 暂缓 |
 
-> **排序铁律**：先 CLI，后 UI，最后 server。每一项必须在 `apps/cli` 里能单独验证，才允许接展示层。
-> UI 与 server 永不成为某个能力的唯一实现处。
+> **排序铁律**：先 CLI，后 UI。每一项必须在 `apps/cli` 里能单独验证，才允许接展示层。
+> UI 永不成为某个能力的唯一实现处。
 
 **贯穿原则**（每阶段都适用，不单独排期）：
 
@@ -67,11 +66,10 @@
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | 已完成 | 首方模块随包内置，不走签名下载；两端同一份最小 grant（`shared/ui/nsh.json` 的 `capabilities`：网络仅放行 `images.unsplash.com` / `tile.openstreetmap.org`、`clipboard` 授给模块，无 loopback / 无 `webview` / 无 `statusBar`） |
 | P0.11 | 高风险界面：审批确认 / 密钥设置 | 已完成 | 2026-11-11 按 ADR-0035 调整：审批决定改由应用内 Kit 审批弹窗采集（`ApprovalDialog`，R3 在窗内采集二次认证），模块只发 `decideApproval { id, approved, secondFactor? }` 意图、宿主转发 `/api/approval/decide`，风险 / 放行 / 哈希复核 / 状态转移仍在 CLI；密钥设置、`grant.*` / `device.*` 仍只由宿主原生界面发起 |
 
-**C. 中转层（`apps/server`，无业务决策）**
+**C. 本地配置**
 
 | 编号 | 交付物 | 状态 | 验收方式 |
 | --- | --- | --- | --- |
-| P0.12 | 最小控制面：设备注册 + 连接票据（仅用于把壳接回 CLI） | 已完成 | Relay 不可用时 CLI 本地仍可跑：CLI 本地承载 `devices` 表、短期 HMAC 票据（900 秒、撤销即时生效）与 `POST /api/auth/ticket`；`apps/server` 提供同形端点（D1 承载，见 P1.1） |
 | P0.13 | 模型配置一键导入：Onboarding 独立步骤导入本机 pi / OpenCode / Codex 配置的模型 | 已完成 | `pally model scan/use` 终端可验证；导入后任务免重启换模型（密钥直写 Keychain，结果不含密钥） |
 
 **D. 平台控件（Kit 组件）**：原生顶栏控件、桌面弹窗与发送键统一由 Kit 组件承担，不另立宿主原生控件路径（`shared/ui/COMPAT.md` C-12 / C-29 / C-32 / C-33）。
@@ -86,15 +84,13 @@
 - [x] 审批绑定 `action + resource + normalized_parameters_hash + expiry`：参数变化即失效、过期即标记。
 - [x] NFR-SEC-2（审批完整性）、NFR-REL-2（任务一致性）跑通专项用例：`approval/mod.rs` 5 项 + `runtime/task.rs` 6 项 + `store` 4 项。
 
-**展示/中转层**
+**展示层**
 
 - [x] 卸载所有 UI 后 CLI 能力不降级（`cargo tree -p pally` 的 nsh-\* 依赖数为 0）。
-- [x] 断开 server 后 CLI 本地闭环不降级（未配置 `PALLY_RELAY_URL` 时端到端可跑；`serve` 的本地路径不经过 `apps/server`）。
 - [x] 本地 API 仅监听 loopback（拒绝 `0.0.0.0`/`[::]`，所有冒烟在 `127.0.0.1` 绑定）。
 
 ### 1.3 不在 P0 范围
 
-Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**（P0 只跑首方随包模块）。
 
 ---
 
@@ -106,22 +102,17 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 | 编号 | 交付物 | 状态 | 验收方式 |
 | --- | --- | --- | --- |
-| P1.1 | 控制面：Auth/Account、Device 注册、设备公钥、心跳、连接票据 | 已完成 | 设备可注册、换票、心跳、设置公钥与撤销，撤销即时生效：CLI 与云端同形（register/list/revoke/auth.ticket + `device/heartbeat` + `device/pubkey`），云端 `owner_id` 从 Better Auth 会话绑定并隔离，旧无主行不自动认领；`device.pair/start` 为移动端创建 5 分钟一次性加密邀请，iOS 只经原生界面导入且凭据写 ThisDeviceOnly Keychain；`last_seen` 注册即置、换票与显式心跳刷新（`PRD.md` §6.1），公钥为 64 hex Ed25519；账户登录按 ADR-0015 接入 Better Auth（OAuth + RFC 8628 设备授权码，token 只进 Keychain） |
-| P1.2 | 数据面 Relay：出站长连接、加密帧转发、限额、短期凭证 | 已完成 | Relay 不存模型 Key、默认不存会话内容、只见密文：帧协议与 close 语义按 `ADR-0013`（`apps/server/src/tunnel.ts` 的 TunnelDO，每设备一个 SQLite-backed DO + WebSocket Hibernation），CLI 出站端 `relay_agent.rs` 退避重连并转发本进程 loopback IPC；E2E 为 HKDF 根换票下发 + AES-256-GCM 帧体，iOS Relay 请求体与设备票据也端到端加密；限流走 256 在途 + 24 MiB 帧上限（不做主动停读） |
-| P1.3 | 连接恢复：`last_acked_seq` 续传 + 退避重连 | 已完成 | 断线重连不丢不重（NFR-REL-1）：`sync_cursors` 表按客户端隔离且跨重启持久，`GET /api/sync/events` 按全局 `position` 续传，`POST /api/sync/ack` 只前进（回退 409 `cursor_regressed`、越界 409 `cursor_ahead`、同值重放幂等），Relay 在 agent 重连后重放未响应在途请求 |
+| P1.3 | 本地事件续传 | 已完成 | `sync_cursors` 表按客户端隔离且跨重启持久，`GET /api/sync/latest` 返回最新位置；本地状态不依赖任何网络服务 |
 | P1.4 | 主动流水线：Source → Normalize → Deduplicate → Classify → Policy → Suggest → Audit → Notify | 已完成 | 外部事件不能直接触发 R2/R3 工具：流水线（`apps/cli/internal/store/store.go`）只把建议写入 `suggestions` 表并记审计，`accept` 才走 `runtime::create_task`，R2+ 照常停审批闸门；Source 可注入（Reminders / Calendar / `mail_watch` 白名单未读邮件），建议卡走 `suggest/list` + `suggest/decide` |
 | P1.5 | 免打扰、分级、摘要合并、频率上限 | 已完成 | `[proactive]` 配置项均生效且可验证：`enabled`（默认关）、`poll_interval_secs`、`quiet_hours`（跨午夜窗口，窗口内累积不投递）、`max_notifications_per_hour`（超限记录）、`merge_digest`（同 source 合并为摘要卡）；建议带 Policy 分级与 reason |
 | P1.6 | 跨端验收矩阵（iOS / Android / macOS / Windows / Linux / Web，ADR-0038） | 已完成 | 逐交付面 × 六端每格有结论（通过 / 已知差异 / 不支持），见 `MATRIX.md`；未接入端给出接入前提 |
 | P1.7 | 成本基线：单用户月成本实测（NFR-COST-1）+ 定价复核 | 进行中 | 成本表可复算、定价不早于成本：`usage_records` 每次模型调用一条（只存数字不落正文），`pally usage --days N` 与 `GET /api/usage?days=N` 按模型聚合，`pally cost model` 用真实记账 × 用户配置单价；余项为真实 provider 账单、真云 Worker/DO/D1 账单与托管形态开销（三项缺口未补，NFR-COST-1 未验收，定价仍为商业假设） |
-| P1.8 | 托管部署（Self-hosted 指南 + Managed 灰度） | 进行中 | Self-hosted 步骤见 `DEPLOYMENT.md` §5；计费链路已接（Dodo 托管收银台 + webhook 权益 + CLI 配额闸门，ADR-0016），真实支付联调待商户凭据；余项为 Managed 灰度（托管形态，产品决策） |
 | P1.9 | 签名下发：`.nshpkg` 发布链（keygen → certify → publish → revoke）+ 设备端验签 | 进行中 | 可下发一个非关键界面并成功吊销：发布链 `nsh keygen` → `certify` → `publish` → `verify` → `revoke` → 验签报 `revoked`；设备端 macOS `packages.rs` / iOS `TrustedPackages.swift` 接线，离线吊销状态（序列号 + 最高 build）持久化且序列回退即拒；余项为真机装包与吊销演练 |
 | P1.10 | 沙箱限额分级（按屏类型设 `Limits` / `NshLimits`） | 已完成 | 按屏类型分档：macOS 主 app 768 MB / 400k 节点、画廊 512 MB / 600k 节点（`apps/ui/main.go`）；iOS 主 app 384 MB / 400k、画廊 256 MB / 600k + 3s 调用预算（`HomeViewController` / `GalleryViewController`）。超限由 NSGo 引擎按自身语义终止或报错，壳不做降级猜测；档位有单测护栏（`tiers_are_ordered_and_sane`）；限额只影响沙箱资源，不参与业务判定。任务侧另有 `max_steps`（默认 24）与 `task_timeout_secs`（默认 900）上限，超限由运行时把任务转 `failed` / `timed_out` |
-| P1.11 | 插件边界（ADR-0014）已下线；仓库转闭源见 ADR-0016 | 已下线 | 「开源核心零收费代码」约束撤销，商业代码直接进主仓；**插件挂点已随 ADR-0014 下线**（不再提供用量汇 / 准入 / 工具 / Source / `/api/x/<id>` 端点 / `pally x <id>` / 生命周期 / 功能开关），能力扩展只走 `rpi` 生态扩展与 MCP；`src/plugin/` 代码待清理。原记录），`API_VERSION` 不等即启动失败、`config.toml` `[plugins] disabled` 生效、`GET /api/plugins` 只影响展示；不变量见 `PERMISSIONS.md` §13。支付通道定 **Dodo Payments**：`apps/server/src/billing.ts`（checkout 跳转 / Standard Webhooks 验签 / entitlements）+ D1 `billing_orders`/`billing_entitlements`（按邮箱对齐账户）；CLI 不碰动钱端点。**余项**：Dodo 商户账户与 Payment Link 创建、`wrangler secret put DODO_WEBHOOK_SECRET`、真实支付联调（人工） |
 | P1.12 | 外围连接器：天气 / 健康 / 音乐 / 便签 / 相册 / 消费 / 心情的真实数据源 | 进行中（天气 / 照片 / 音乐 / 备忘录 / 提醒 / 日历 / 心情←HRV / 静息心率 / 睡眠 / 消费已落） | 2026-11-05 按人工指示定形「**按需取**」：内建工具只在用户让助理查时发起一次只读读取，无后台轮询、无首页卡数据源（卡仍不展示，C-70）。已落：照片 / 音乐 / 备忘录连接器读、`photos_recent` / `music_now_playing` / `notes_list`（Apple 连接器，AppleScript 方案与 mail/calendar 同族，映射 `connector.read`=R1 自动放行留审计；照片只取元数据文件名+库总数——Photos 接口逐项访问实测 ~0.6–0.9 秒/项且 `whose date` 报 -1700，已如实取舍）、`mood_check`（心情 ← HRV：iOS 壳 `HealthSync` 经 HealthKit 授权读取近 30 天 SDNN、每小时节流推 `POST /api/connector/health/sync`（原生专用）入 `health_samples`（v16）；工具对照个人基线给三档参考并强制免责声明——HRV 不是情绪测量；consent-first，只在设置开「Apple 健康」才请求授权）。实测：迁移实库副本/全新库两态收敛 v16、端点校验（越界值 / 缺原生头拒收）、7 条样本入库 → 工具给出真实基线分析。`spend_log` / `spend_summary`（消费，2026-11-05 追加）：账本内容全部来自**用户在会话里发的账单**（产品拍板「用户发账单」），模型提取后记账——`spend_records`（v17）、`spend.log`/`spend.read`=R1；金额限 `(0, 1e6]`、日期 `YYYY-MM-DD` 解析失败如实报错；实测真记账 → 汇总（分类小计/最大单笔）与两条拒绝路径。健康摄取口语义=「苹果健康聚合」而非 Apple 专属（2026-11-05 人工点拨）：佳明/Polar/Zepp 等经各自官方 App 的「同步到苹果健康」开关即进现有管线（零代码），`health_samples` 表本身来源无关；各厂商直连（Garmin Connect API 是合作制、第三方非官方库不稳）不做，等真需求。非苹果来源的第二条摄取路已落：`health_import`（CSV 文件导入，路径限 work_dir、`health.write`=R1，策略对 work_dir 外路径另抬 R2）——用户把佳明/华米等导出的 CSV 丢给助理即入库。**静息心率 / 睡眠已扩进同一管线（2026-11-06）**：`health_samples` v18 重建为主键 `(metric, recorded_at)` + 通用 `value` 列（存量行归属 `hrv_sdnn`），端点 `health/sync` 收 `metric` 并按指标校验范围（`resting_hr` 20–250 bpm、`sleep_minutes` 1–1440 分钟，缺省仍兼容旧壳的 HRV 推送），iOS 壳三类指标各推一次——睡眠把分期样本归并成会话（相邻睡着段间隔 ≤2 小时视为同一晚、只数睡着段、时间戳取会话结束），新增 `heart_rate_check` / `sleep_check` 两工具（`connector.read`=R1，与 `mood_check` 同口径对照个人基线给参考），`health_import` 加 `metric` 参数进同一张表。**提醒 / 日历按需读 + 受控写（2026-11-10）**：`reminders_list` / `calendar_today`（`connector.read`=R1）+ `reminder_add`（`connector.write`）/ `calendar_add`（`calendar.write`，R2 逐次审批、`retryable=false` 走 G-3）——BASE_RULES 的两个连接器写槽位首次有工具使用；全部过 `ConnectorGate`（设置里没连接就拿不到工具），写参数 ISO 8601 解析失败如实报错，目标列表/日历缺省取第一个并在结果回显实际写入目标，AppleScript 日期用 `current date` 逐分量赋值避开 locale 解析。**余项**：FIT 文件解析（fitparser 0.12 能解 HRV 消息，但 RR 间隔无独立时间戳、需按文件内 timestamp 消息重建绝对时间——待拿到真实厂商导出文件再对齐）；播放控制类动作（如切歌）属写操作另议 |
 | P1.13 | 每个助理独立模型（模型 Profile） | 已完成（待人工验收） | 对话页助理卡片里可查看与切换该助理用的模型：`model_profiles` 表（v19，id 复用导入候选 id）+ Key 按档案进 Keychain 具名条目 `model-api-key:<profile_id>`（`Store::open_named`，连接器凭据同机制）；指派存壳侧 Bot（`pally.bots` 的 `model` 字段），任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 钉扎到 `tasks.model_profile`，`run_task` / `continue_task`（含排队消息递归续跑）按它解析——profile 不存在或缺 Key 显式失败不回落；`GET /api/model/profiles`（需鉴权不含密钥）；`model.import.apply` 总是建档，`set_default` 缺省 `true` 保持引导流程原行为、`false` 只建档不动全局。未指派任务走全局默认，解析路径与历史零差异。iOS 桥已透传 `modelProfiles`；余项：手动 BYOK 建档未做（只从本机导入配置建档） |
 | P1.14 | 天气走结构化消息（ADR-0018 / ADR-0022） | 已完成（行为口径见 ADR-0022） | 判据：模型在回答末尾只写请求形状的 `weather` 围栏（`{"city","days"}`），CLI 在结果落库前用 Open-Meteo 确定性补全成完整 `WeatherView`（本机城市表兜底地理编码，ADR-0021）；模块解析为正文 + `kind:"weather"` 消息（ready 态、带 `data`），由首方 `WeatherCard` 渲染。**仍无专用天气工具 / `/api/weather` 端点 / 桥命令**（ADR-0020 D1 有效）；模型不生成任何 UI 程序。取不到就如实说明，不补数 |
 | P1.15 | 产物预览（ADR-0018） | 已完成（两端运行行为待验收） | 判据：任务交付的 `.html` / `.htm` 文件在「资源」页可点 → 发 `previewArtifact { path }` → 宿主原生 WKWebView 打开（macOS 独立窗口、iOS 模态）。宿主校验四件：绝对路径 canonicalize 后落在 `GET /api/resources` 的 `data.storage.work_dir` 内、普通文件、扩展名 `.html`/`.htm`、≤ 20 MiB；失败只记日志。载入只授予该文件所在目录读权限，`WKNavigationDelegate` 拒绝一切非 `file:` 导航；预览页与 CLI / NSGo 沙箱隔离。`shared/ui/nsh.json` 不改，模块仍无 `webview` |
-| P1.16 | 本地 dev server 预览（ADR-0018） | 已完成（两端运行行为待验收） | 判据：任务最终回复给出回环 dev server URL → `GET /api/deliverables` 的 `dev_servers` 列出 → 「资源」页点开 → 发 `previewArtifact { url }` → 宿主原生 WKWebView 载入。URL 闸门两端同构：`http` + 字面回环地址 `127.0.0.1` / `[::1]` + 显式端口（1–65535）、无 userinfo；导航只放行同 origin。dev server 由 agent 经 bash 启动，CLI 不托管进程；模块仍无 `webview` 能力，预览页不携带 token |
 | P1.17 | 会话富卡片（ADR-0022） | 已完成（待人工验收） | 判据：任务结果里的 `map` / `stock` / `event` / `calendar` / `boarding` / `receipt` / `heart` / `focus` 围栏被 UI 严格解析为 `kind:"card"` 消息并渲染对应套件组件。地图（OSM Nominatim）与股市（Yahoo Finance chart）由 CLI 在落库前确定性补全，失败如实说明；日程 / 活动 / 登机牌 / 小票 / 心率只认真实来源，专注只带分钟数。地图底图瓦片放行 `tile.openstreetmap.org`；无新增工具 / 端点 / 桥命令 |
 
 | P1.18 | Bot 头像换手绘 2D 动物（ADR-0027） | 已完成（待人工验收） | 判据：`Look` 仍为 `{ entity, color }`，头像由 `avatars/species.ts`（29 只参数化物种表）+ `avatars/painter.tsx`（Canvas 2D 正脸手绘：圆形底板氛围色混入、耳朵 / 物种特征 / 点眼瞳孔微朝右 / 鼻嘴腮红）绘制；眨眼与思考浮动走 AnimatedValue 原生通道，只在侧栏与聊天 typing 行启用，消息流静态。3D 烘焙管线（bake 脚本 + vendor + data.ts ≈2.2MB）整体删除；EntityPicker / 画廊 OwAvatar 条目 / Look 迁移语义不变。验证：`nsh check ui` / `nsh check gallery` 通过；观感逐只人工过目（物种表纯数据、一行级微调） |
@@ -196,60 +187,28 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.82 | 准入执行点随 octet 准入管线 + Pally Kit + 原生委派（ADR-0047） | 已完成（待人工验收） | 判据：①**权威翻转**——loop 路径退役 `GuardedRunner`，每 run 注册 `engine::PolicyHook`（octet `ToolCallHook::before_tool_call`：`policy::Engine` 确定性判定 → in-flight 审批等待；Err 即 octet 原生拒绝）；审批改 in-flight 等待（`ApprovalService::wait_decided`：Notify + 兜底复检；批准同 run 续跑、拒绝转 `rejected` 并中止 run、过期回 `running`），重启时 `waiting_approval` → `interrupted` 而审批行保留（同绑定未决复用）；记账拆 `Executor::execute_admitted`（loop 与直调同源），直调路径（`exec_tool` / `execute_pending_approval`）语义不变；`ToolOutcome.terminate` / `ActiveCalls` 退役。②**Pally Kit**（`loop/kit.rs`）：`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` 与内建同管线（`agent.state` R1 自动放行留审计）；状态落 `agent_todos` / `agent_goals`（v36，只追加）；规划模式 = hook 共享标志拦截非只读工具；ask 走进程内 `AskHub`（问题不落盘）+ `GET /api/ask/pending` / `POST /api/ask/answer`（契约追加，快照 fixture 同步）+ 桌面 / iOS `askAnswer` 命令与快照 `asks` 段 + shared/ui 提问卡（choices 字符串数组新形状）。③**原生委派**：`enable_v2_delegation`（`[delegation] enabled`，目录 `<data_dir>/delegation`）+ `ParentModelResolver`（子代理 = 父任务模型）；六协作工具映射 `agent.delegate`（R2）/ `agent.state`（R1）；`DelegationUpdated` 按 revision 去重落 Note。④AGENT_RULES 恢复任务推进 / 提问 / 委派指引（新工具名）。文档：ADR-0047 新开（ADR-0046 决策 2 标注被修正）、AGENT_RUNTIME §2.4/§4/§5/§7、PERMISSIONS（`agent.state` / `agent.delegate` 复活 + T-01）、TECH_STACK §1、AGENTS.md 铁律 4、COMPAT C-112/C-125 回归口径。验证：cli 260（228 单测含 kit 6 + e2e 7 含 loop 路径 in-flight 批准 / 拒绝两新测试 + contract_api 20 含 ask 端点往返）+ desktop 33 + shared/ui 50 + gallery 11 全绿（2026-11-19）；iOS 编译与真实模型下的委派 / 提问 / 规划链路留人工 |
 | P1.83 | 侧栏底部入口换五枚贴纸位图 + Tab 配色互换 | 已完成（待人工验收） | 判据：面板底部入口（工作台 / 任务 / 记忆 / 应用 / 通讯）五个 tab 全部走位图贴纸——源贴纸图去阴影后按白边紧裁转无损 WebP（`shared/ui/src/assets/ui/tab-*.webp`，带 alpha），`ui-icons.ts` 注册 `tab-home / tab-tasks / tab-memory / tab-apps / tab-comms`，`SidePanel` 的 `tabImageIcons` 五位全接（未注册仍回落图标字体；`task-clipboard` 保留——画廊 `ui-assets.gen.ts` 仍引用）；配色与原档互换（2026-11-22 人工指示）：kit `Tabs` 新增浅色档 `barColor` / `pillColor` 覆盖，底部入口传白轨道 `#FFFFFF` + 灰胶囊 `T.defaultBg`。验证：shared/ui `nsh check` 绿；`nsh test` 68/70——2 项失败均为 `_visual.smoke`（1 项截图需 `--target` 真平台、headless 恒不可跑，1 项卡引导页「跳过」、并发引导改动所致），与本批无关；「右侧工作面板是一页工作台 + 底部入口，子页可进可回」专项通过。webp 观感与灰胶囊对比度留人工 |
 | P1.84 | 负一屏默认清空（去掉看板与三卡） | 已完成（待人工验收） | 判据：左栏负一屏不再默认放任务看板（等待处理 / 进行中 / 今日完成）与日历 / 提醒事项 / 邮件卡（2026-11-22 人工指示：一开始就是空的）。根因：`parseLayout` 旧迁移把 ≤5 槽的存量布局（含用户清空的 `[]`）一律弹回默认布局，随后又被持久化——存档里的空布局被覆盖成看板 + 三卡。处置：`DEFAULT_LAYOUT` 清空，`LAYOUT_KEY` 升 `bots.home.widgets.v2` 弃用被污染的 v1 存量（v1 键保留在重置清理名单），`parseLayout` 收敛为纯校验（空数组合法、坏数据回默认 = 空）；清空后主页不再画「主页还是空的，加几个组件开始吧」引导与添加钮，加组件走「自定义主页」入口。验证：shared/ui `nsh check` 绿；`nsh test` 68/70（2 项失败仍是 `_visual.smoke` 的并发引导改动与真平台依赖，与本批无关）；空屏观感留人工 |
-| P1.85 | 阶段一止血批：换机漏表 / Relay 挂起 / 预览泄漏 / iOS 幂等撞键 / IPC 连接池 | 已完成（待人工验收） | 判据（「全面性能优化实施指南」阶段一，2026-11-23 人工立目标）：①`export_data` 硬编码 19→53 表补全（souls / memories / chat_messages / model_profiles / agents / agent_todos / agent_goals / collab_\* / a2ui_\* / runs 等——此前换机导出静默漏掉核心个人资产），新增 `export_covers_all_schema_tables` 单测对照 sqlite_master 防再漏（只放行 sqlite 内部表与 FTS 虚表 / shadow 表），DATA_MODEL §7.3 同步。②Relay `tunnel.ts::dropTunnels` 的空 timer 换 `DISCONNECT_GRACE_MS = 15s` 真宽限：期内重连重放（P1.3 不变），过期 `headResolve(502)` 释放客户端与 DO 内存，已回头的流直接断流（半截响应无法重放）；`authorizeDevice` 改 `crypto.subtle.verify` 常量时间验签（原 `===` 比较 hex MAC 有时序侧信道）。③桌面 `preview.rs` 关窗回收：`OpenPreview` 加 token，`windowWillClose:`（照 pip.rs 的 delegate 模式）停加载 + 摘导航 delegate + 摘 `PREVIEWS` 条目——关掉的预览窗不再常驻 WebContent 进程内存。④iOS `chatIdempotencyKey` 与桌面桥同口径（requestId 优先、缺省哈希 + 毫秒时间戳——连续发「好的」「继续」不再撞键被吞）+ 失败补发 `chatSendError`（此前只 NSLog，三点动画干等看门狗 15s）。⑤桌面 `ipc.rs` JSON 请求改 `ureq` 进程级 Keep-Alive 连接池（原每请求 `TcpStream::connect` + `Connection: close`），传输失败用一次性连接重试一次再走 Relay 回退（池连接被重启断掉 ≠ 本机下线）。验证：`cargo test --workspace` 全绿（cli 263 含新增防漏表单测 / 桌面 39 / 契约 20 / e2e 7）+ server `bun run check` + `cargo fmt` 过；预览关窗内存回落、iOS 真机发送失败重试链路留人工 |
 | P1.86 | 助理头像整包换成 open-bot-avatar 官方 7 款（1:1，Canvas 平铺）；脸拆成独立组件 | 已完成（待人工验收） | 判据：①**整包迁移**——上游 `examples.ts` 的 7 款定义（controller / barbell / mug / lightbulb / chat / sprout / watering-can）原样 vendored 到 `oba/examples.ts`（MIT）；`agent-head-characters.ts` 只留这 7 款 + 旧版 13 款 id 的回退表（存量 bot 不必迁移）。②**画法照上游**——`spec.flat` 造型用原生 Canvas 平铺：`fill(Path2D(官方 body.path), "evenodd")` 填主色 + 两颗墨色药丸眼，不跑体积切片推演（切片透视会把轮廓揉成方块，形状就不再是官方那张脸），也没有投影 / 高光 / 渐变 / 挤压微动。③**脸独立成组件**——`agent-face-eyes.tsx` 按上游 `eyes.ts` / `render.ts` 1:1 实现眼型（药丸 / 开心弧 / 等待细缝按 `{ arc, slit }` 逐点混合）、睁眼高度（眨眼 + 眯眼）与视线（`gazeRange` 行程内平移），六状态 + happy 心情，切换 420ms 形变；`<AgentFaceEyes>` 不牵渲染管线、按 1.75 倍眼距取景可单独平铺；贴纸多边形模块 `agent-face-stickers.ts` 删除。④**开销**——不再编译体积（原来 13 造型 ≈97 ms / 5.1 万轮廓点 / 410 KB 路径串），平铺造型每款只缓存一条 Path2D + 眼睛倍数 + 视线行程。实测（`nsh test --target macos --fps` 开画廊 AgentFace 页）：首屏 JS 峰值 1802→65 ms，内存 126.7→109.9 MB，JS 堆 24.3→17.3 MB。验证：`nsh check`（gallery / ui）通过、`nsh build gallery` 通过（3.1 MB js / 9.7 MB bytecode）；`nsh test --target macos` 截图与上游官方 `renderAvatarSvg` 逐款比对（手柄双侧握把 / 杠铃片 / 杯耳 / 壶嘴均在位）；画廊无头与 ui 的既有失败经 stash 基线复现，非本次引入 |
 
 ### 2.2 退出标准
 
 - [ ] 本地 / Self-hosted / Managed 三种模式下同一任务行为一致：Local 与 Self-hosted 行为一致（策略判定、审批闸门、执行结果与审计语义相同；Self-hosted 经公网隧道复核）；**Managed 未实测**（需托管形态 + 计费环境），该项未过。
 - [x] 主动服务在无用户授权时只产出「建议」，不执行副作用动作（流水线只写 `suggestions`，`accept` 才建任务且仍过策略引擎；`enabled=false` 时零产出）。
-- [ ] 单用户月成本实测完成，定价文档与实测口径一致（算式可复算、中转层本地实测已交付；真实账单三项缺口未补，单用户月成本数字不出，定价与「无限中继」类表述禁止对外）。
 - [x] 六端矩阵逐项有结论（通过 / 已知差异 / 不支持），见 `MATRIX.md`。
 - [x] 签名下发闭环：能发布、能验证、能吊销；离线吊销过期策略已定义（序列回退与根不符一律拒绝）。
 - [x] 可下发模块无法调用 `approval.*` / `grant.*` / `device.*`：模块 grant 无 loopback 网络、缺 `x-pally-native` 头的请求返回 `native_only`、契约标注三重防线。
 
 ### 2.3 明确不做
 
-「无限中继」「无限任务」类表述；未测成本的对外报价承诺。
 
 ---
 
-## 3. P2 — 跨 Bot 事件共享（Federation）
-
-**目标**：在两个可信 Bot 之间安全共享**单个事件的部分字段**，全程可撤销、可审计。
-
-### 3.1 交付物
-
-| 编号 | 交付物 | 状态 | 验收方式 |
-| --- | --- | --- | --- |
-| P2.1 | Federation 身份：可验证身份 + 设备密钥（轮换/撤销） | 已完成 | 撤销后旧密钥不可再验签：Ed25519 身份（`federation.json` 0600，密钥可轮换、旧 key_id 退役）+ 对端公钥表（`federation_peers`，撤销即时不可验签），`fed identity` / `fed rotate` / `fed peer add` / `revoke` / `list` |
-| P2.2 | 端到端加密通道 + 消息信封（`message_id`/`sender`/`recipient`/`created_at`/`expires_at`/`schema_version`/防重放） | 已完成 | 重放被拒、篡改信封「签名不符」：信封规范化 JSON 签名、过期即拒（TTL 上限 24h 夹取）、`federation_seen` 唯一约束防重放（先验签再登记）；出站默认加密（临时 X25519 ECDH + HKDF `pally-fed-v1` → AES-256-GCM，AAD 绑定信封头，密文在签名覆盖内），明文信封仅在对端未登记加密公钥时使用；跨端投递走 Relay 隧道并以投递证明鉴权（不共享 IPC token） |
-| P2.3 | 字段白名单 + 大小校验 + 对方内容按不可信输入处理 | 已完成 | 恶意载荷不影响本地状态机：白名单 8 字段（title/start/end/location/notes/attendees/ticket_code/url），单字段 4 KiB、字段区 16 KiB、数组 ≤64、禁 null 与嵌套；字段只存 `serde_json::Value`，无路径把载荷变成工具调用 |
-| P2.4 | 一次性短时许可 + 双边回执 | 已完成 | 许可与回执侧端到端可用：`federation_permits`（`pally fed permit issue --to --field --ttl`；`pally fed send --permit` 授权并**原子消费**，复用/过期/字段不匹配一律拒绝）+ 双边回执（收件自动签 `Receipt`、发送方 `pally fed receipt` 验签记 `federation_receipts`）+ 任务页「来自其他 Bot」预览段（已读只标记、不删数据）。界面预览卡已接（2026-11-05）：「共享…」打开预览卡——逐字段编辑（白名单 8 项、表单从空开始）+ 实时预览实际将发送的字段 + 确认才发 `fedShare`，结果含 `skipped_fields` 如实回显；未覆盖字段落入 `skipped_fields` 不发出（`ADR-0005`、`API_SPEC.md` §6.3） |
-| P2.5 | 持续规则：范围有限、可撤销、有期限（`mode`/`scope`/`expires_at`） | 已完成 | 撤销即时生效：`federation_rules`（peer + scope + `mode=recurring` + `expires_at` 必填 + `revoked_at`），`authorize_share` 逐字段判授权且**默认不分享**，scope 外 / 过期 / 已撤销即拒；`fed rule add` / `revoke` / `list` |
-| P2.6 | 共享审计（双边）与用户可查的共享清单 | 已完成 | 每条共享可定位到授权记录：出站写审计（含 message_id / 对端 / 字段数 / 授权来源 permit id 或 rule id，不含字段值）；收件自动签 `Receipt`（只声明收到、不回传字段），发送方 `fed receipt` 验签后记 `federation_receipts`；共享清单 = `fed outbox`（待回执/已确认）+ `fed inbox` 两侧 |
-| P2.7 | 数据删除的诚实边界说明（已合法接收的数据无法保证远程物理删除） | 已完成 | 产品文案与文档一致：`MULTI_AGENT.md` §4.5 与 `pally fed` 帮助文本、`ADR-0005` 后果段一致；`PUBLIC-COPY.md` 给出 5 段可复用表述 + 禁语清单 + 发布前核对表 |
-
-### 3.2 退出标准
-
-- [x] 默认不分享：未显式授权时不会产生任何出站共享（`authorize_share` 无许可且无覆盖规则即拒；出站入口无授权直接失败）。
-- [x] 每次共享只传白名单必要字段，无整包转发（加密信封的明文区为空，密文只有字段区）。
-- [x] 一次性许可过期/撤销后不可重放（原子消费 `UPDATE … WHERE consumed_at IS NULL AND expires_at > now`；信封层另有 `federation_seen` 防重放）。
-- [x] 不传远程执行权限：信封只有字段数据，没有工具名 / 调用位。
-- [x] Persona 不参与安全判定（判定输入只有 action + resource + parameters + now + grants）。
-
----
-
-## 4. P3 — 高级协作与优化
+## 3. P3 — 高级协作与优化
 
 **目标**：在 P0–P2 已验证的前提下，才投入的复杂度。
 
 | 编号 | 候选能力 | 状态 | 进入前提 / 验收方式 |
 | --- | --- | --- | --- |
-| P3.1 | 持续规则编排（多条件、多接收方） | 已完成 | 判据：多接收方 × 字段的授权矩阵可查（`federation::orchestrate` / `pally fed orchestrate`），批量发送只发被授权字段（`federation::share_to_many` / `pally fed send-many`），ACK 分组可复算（`federation::aggregate_acks` / `pally fed acks`）；授权判定全部在 CLI（`federation::authorize_share`），界面只读 `federation/inbox` 与 `federation/peers` 快照 |
 | P3.2 | 多 Bot DAG 协同 | 已完成 | 判据：DAG 准入归 Scheduler（`ADR-0009`），`run_task` 准入闸门拦住依赖未满足的任务，失败传播确定性（failed/timed_out → failed，cancelled → cancelled，interrupted 不传播，不自动重试），**编排不跳过审批闸门**；依赖边由 `pally task dep` 建立并拒绝自依赖与环 |
-| P3.3 | 直连/打洞实验（P2P 优先） | 进行中 | 判据：`pally relay probe` 给出 loopback 基线与隧道往返 P50/P95，`pally relay nat` 给出 NAT 映射分类（只测映射行为、不测过滤行为），真实网络数据不与本地模拟混用；未收口项为第二网络 NAT 分类与两端真实互连成功率（需另一网络环境） |
-| P3.4 | Go Relay 迁移评估 | 已取消（迁移门槛随 ADR-0010 下线，改按实测成本与性能再议） | 原判据：`pally relay assess` 按 C1–C4 逐条给出「已满足 / 未触发 / 缺数据」，缺数据不给臆测结论；当前读数 C1 缺数据（真云账单未实测）、C2–C4 未触发，结论为「不动，继续用 Workers/DO」；**延迟不是判据**（迁 Go 省的是费用与控制权）。C1 复评需真实 provider 与真云 Relay 账单跑满两个计费月 |
 | P3.5 | 好友 Bot / 关系 Persona | 已冻结（暂缓） | 先做可信的本地 Agent，再做社交网络 |
 | P3.6 | 多人协同 | 已冻结（暂缓） | 同上 |
 
@@ -257,7 +216,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 ---
 
-## 5. 冻结门槛
+## 4. 冻结门槛
 
 > 冻结条件（`PRD.md` §10 末尾）：**七个边界全部有结论 + NFR 关键项（SEC / REL / COST）完成验收 → 升 `1.0.0`**。
 > 本节只做「结论在哪、验收到哪」的对照；结论原文不在此复述，一律指向所在文档。
@@ -268,11 +227,8 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 | 边界 | 结论所在 | 状态 |
 | --- | --- | --- |
-| 数据边界 | 本机优先与分级（`DATA_MODEL.md` §7；保留期 `retention_days` 默认 30，§7.2）；Relay 不落盘、只见密文（`ADR-0013`、P1.2 E2E）；导出/迁移（P1.8）；删除的诚实边界（P2.7、`PUBLIC-COPY.md`） | 有结论 |
 | 授权边界 | `PERMISSIONS.md`：R0–R3 分级、审批绑定 `action + resource + params_hash + expiry`、撤销即时生效；跨 Bot 用一次性许可 / 持续规则（P2.4 / P2.5） | 有结论 |
-| 身份边界 | 设备公钥与轮换/撤销（P1.1）、联邦身份 `rotate/retire` 与对端撤销即不可验签（P2.1）、Persona 不参与安全判定（§3.2） | 有结论（多账户体系待需求，单用户自托管下 owner 即账户，不构成缺口） |
 | 失败边界 | 幂等键 `task:step:params_hash` + 结果未知不盲目重放 + 冷启动 `interrupted` 需显式决断（P0.4、§1.2；`PERMISSIONS.md` 威胁清单） | 有结论 |
-| 成本边界 | `COST-MODEL.md`：算式可复算、中转层本地实测；**真实 provider 账单 / 真云 Relay 账单 / 托管开销三项缺口**（P1.7） | **无结论** |
 | 适配边界 | `MATRIX.md` 六端逐格结论（P1.6）+ 版本锁定（`TECH_STACK.md` §7） | 有结论 |
 | 责任边界 | 企业 / 跨境 / 日志保留 / 删除 / 第三方条款下的安全责任划分——尚无成文结论（仅 `ADR-0001` 提及一句），也未排期 | **无结论** |
 
@@ -280,15 +236,11 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 | 编号 | 证据所在 | 状态 |
 | --- | --- | --- |
-| NFR-SEC-1 权限隔离 | work_dir 越界即拒、模块 grant 无 loopback / 高危接口（§2.2）、审批只影响绑定任务、联邦信封不传远程执行权限（§3.2）、落盘 0600 / 0700（`DEPLOYMENT.md` §6） | 已验收 |
 | NFR-SEC-2 审批完整性 | §1.2 第 5 条（`approval` 5 项专项用例） | 已验收 |
-| NFR-REL-1 断线恢复 | P1.3：位置型游标续传 + 409 回退 / 越界 + Relay 在途重放 | 已验收 |
 | NFR-REL-2 任务一致性 | §1.2 第 5 条（状态机 6 项 + store 4 项） | 已验收 |
-| NFR-PRIV-1 数据最小化 | 日志脱敏四层规则、`usage_records` 只存数字、联邦只传白名单字段（§3.2） | 已验收 |
 | NFR-COST-1 单用户月成本 | P1.7 / §2.2 第 4 条 | **未验收**（关键项） |
 | NFR-UX-1 跨端一致性 | `MATRIX.md`（P1.6） | 已验收 |
 | （已删除）跨版本可迁移 | — | 不再提供跨版本导出 / 导入：schema 单一，旧布局直接替换 |
-| NFR-PERF-1 性能 | 延迟项有定义环境下的 P50/P95（中转层本地 372 req/s、P50 2.4 / P95 3.4 ms；隧道本地模拟附加 2.56 ms、真云经代理 P50 769 ms）。进程 RSS 已实测（2026-11-05，测法见 `TESTING.md` §3.3；本机 Apple Silicon / macOS 26 / debug 构建 / faux provider，2s 采样）：`pally serve` 空闲 P50=P95≈13.7 MB（n=45）、3 个 faux 任务在跑 P50=P95≈19.1 MB（n=40）、桌面壳空闲 ≈175 MB（n=30，档位上限 768 MB） | 部分（非关键项；真实 provider 负载与 release 构建未测） |
 
 **C. 冻结前剩余阻塞**（按 A / B 两表汇总）
 
@@ -302,6 +254,5 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | --- | --- | --- |
 | P1.8 Managed 灰度 | 托管形态 + 计费（§2.2 第 1 条「Managed 未实测」） | 产品决策 |
 | P1.9 真机装包与吊销演练 | 同一代码路径已在模拟器脚本化（`apps/ui/scripts/drill-signing.sh`），真机留人工 | 人工验收 |
-| P1.11 余项 | Dodo 商户账户 / Payment Link / secrets 配置与真实支付联调（ADR-0016）；真实上报端点 | 商业版发布前提 |
 | P3.3 第二网络 NAT 分类 + 两端互连 | 需另一网络环境 | 实验项 |
 | P1.1 多账户体系 | 待需求（单用户自托管下 owner 即账户） | 待需求 |

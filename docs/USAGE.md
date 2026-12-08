@@ -38,17 +38,7 @@ cd ../ui && go run .
 
 ---
 
-## 3. 中转
-
-```bash
-cd apps/server
-bun install --frozen-lockfile
-bun run dev
-```
-
----
-
-## 4. 校验
+## 3. 校验
 
 ```bash
 cd apps/cli && go test ./...

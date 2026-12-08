@@ -9,11 +9,11 @@
 
 ## 一句话
 
-**`apps/ui` 是 MyGo 单二进制桌面壳；`apps/cli` 是同进程业务层；`apps/server` 只做中转。**
+**`apps/ui` 是 MyGo 单二进制桌面壳；`apps/cli` 是同进程业务层；无中转服务。**
 
 四条硬边界（详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §0）：
 
-1. **业务逻辑边界**：只存在于 `apps/cli`；UI 与 server 里出现业务判定即为越界。
+1. **业务逻辑边界**：只存在于 `apps/cli`；UI 里出现业务判定即为越界。
 2. **UI 与业务边界**：UI 只经公开门面调用业务；不判定风险，不导入业务内部包。
 3. **本地与云边界**：模型 Key 与正文默认不出本机；上云只有必要元数据与加密帧。
 4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理。
@@ -28,8 +28,7 @@
 Pally/
 ├── apps/
 │   ├── cli/       ★ 业务层（PiG）+ app 门面 + /api/* + pally 终端入口
-│   ├── ui/        MyGo 桌面壳（单二进制：Slack + Agent 面板）
-│   └── server/    中转层：控制面 + Relay（TypeScript / Cloudflare Workers）
+│   └── ui/        MyGo 桌面壳（单二进制：Slack + Agent 面板）
 └── docs/          文档中心（入口 docs/README.md）
 ```
 
@@ -58,12 +57,6 @@ cd apps/ui && go tool mygo build
 首次打开在侧栏填 `xoxp-` 用户 token；实时事件另填 Bot 的 `xoxb-` 与 `xapp-` token。
 业务在同一进程内运行，不再需要另起 CLI 服务。
 
-### 中转（可选）
-
-```bash
-cd apps/server && bun install && bun run dev
-```
-
 ---
 
 ## 校验
@@ -71,7 +64,6 @@ cd apps/server && bun install && bun run dev
 ```bash
 cd apps/cli && gofmt -l . && go vet ./... && go test ./...
 cd ../ui && go build ./...
-cd ../server && bun install --frozen-lockfile && bun run check
 ```
 
 CI 门禁以 `.circleci/config.yml` 为准。

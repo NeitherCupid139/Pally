@@ -17,7 +17,6 @@
 | --- | --- | --- | --- | --- |
 | 业务层 / 本地 CLI | `apps/cli` | Go 1.27 | `github.com/MichaelKinsy/PiG` v0.9.0、`net/http`、公开门面 `app/` | `pally` 服务 + `cmd/pally` 入口 |
 | 桌面 UI 壳 | `apps/ui` | Go | `github.com/egoist/mygo` v1.0.0-beta.6 | 单二进制 + 打包应用 |
-| 中转层 | `apps/server` | TypeScript | Hono + Workers + Durable Objects | Worker |
 
 ---
 
@@ -35,7 +34,6 @@
 | 工具 | PiG 文件工具 + Pally bash / Kit / 健康 / 定位 / 消费；全部穿闸门与幂等记账 |
 | MCP | `github.com/modelcontextprotocol/go-sdk` v1.8.0（官方 SDK），stdio / Streamable HTTP |
 | 定时 | `github.com/robfig/cron/v3` v3.0.1 |
-| Relay / E2E | `github.com/gorilla/websocket`；HKDF-SHA256 + AES-256-GCM；重连用 `github.com/cenkalti/backoff/v5` |
 | 第三方邮箱 | `github.com/emersion/go-imap` + `github.com/emersion/go-sasl`；OAuth 设备码 + IMAP 真读 |
 | IM 收发 | Telegram `github.com/go-telegram/bot`，Slack `github.com/slack-go/slack`（用户态 Web API + Bot Socket Mode），飞书/Lark `github.com/larksuite/oapi-sdk-go/v3`，钉钉 `github.com/open-dingtalk/dingtalk-stream-sdk-go`，微信 `github.com/go-sdk/weclawbot` |
 | Slack 用户授权 | PKCE `S256` + 回环回调 + `oauth.v2.access`；refresh token 自动续期（ADR-0052） |
@@ -55,16 +53,9 @@ go tool mygo dev     # 开发
 go tool mygo build   # 打包应用与 dmg
 ```
 
-## 3. 中转层（`apps/server`）
-
-TypeScript + Hono + Cloudflare Workers；D1 承载账户 / 设备 / 权益，Durable Objects 转发加密帧。支付走 Dodo 托管收银台，CLI 不碰动钱端点。
-
----
-
 ## 4. 校验
 
 ```bash
 cd apps/cli && go vet ./... && go test ./...
 cd ../ui && go build ./...
-cd ../server && bun run check
 ```

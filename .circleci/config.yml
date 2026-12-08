@@ -20,25 +20,15 @@ commands:
             export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
             go version
 
-  install-bun:
-    steps:
-      - run:
-          name: 安装 Bun
-          command: |
-            set -e
-            curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
-            echo 'export PATH="$HOME/.bun/bin:$PATH"' >> "$BASH_ENV"
-
 jobs:
   gate:
     executor: macos
     steps:
       - checkout
       - install-go
-      - install-bun
       - restore_cache:
           keys:
-            - go-v1-{{ checksum "apps/cli/go.sum" }}-{{ checksum "apps/ui/go.sum" }}
+            - go-v1-{{ checksum "apps/cli/go.sum" }}
             - go-v1-
       - run:
           name: 本地 CLI检查
@@ -64,16 +54,8 @@ jobs:
             cd apps/ui
             go build ./...
             go vet ./...
-      - run:
-          name: 中转层类型检查与冒烟
-          command: |
-            set -e
-            cd apps/server
-            bun install --frozen-lockfile
-            bun run check
-            ./scripts/smoke-local.sh
       - save_cache:
-          key: go-v1-{{ checksum "apps/cli/go.sum" }}-{{ checksum "apps/ui/go.sum" }}
+          key: go-v1-{{ checksum "apps/cli/go.sum" }}
           paths:
             - ~/go/pkg/mod
 

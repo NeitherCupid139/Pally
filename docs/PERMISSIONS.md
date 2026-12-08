@@ -27,7 +27,6 @@
 | 风险等级 R0–R3 的定义、默认处理与动态上调规则 | 组件结构与调用关系（[`ARCHITECTURE.md`](ARCHITECTURE.md)） |
 | 审批绑定、参数哈希、过期与二次认证的完整性要求 | 接口字段、错误码、`x-pally-native` 头矩阵（[`API_SPEC.md`](API_SPEC.md)） |
 | 幂等键与重试的**权限含义**（防重复副作用） | 表结构、事件 schema（[`DATA_MODEL.md`](DATA_MODEL.md)） |
-| 撤销语义：授权、设备、票据、密钥、模块 | 执行器内部顺序（[`AGENT_RUNTIME.md` §7](AGENT_RUNTIME.md)） |
 | 原生专用接口的**权限边界**（谁可以决定） | 测试用例族与门禁（[`TESTING.md` §5](TESTING.md)） |
 | 助理间共享的范围与两条硬线 | 桌面壳的任务与审批面板（ADR-0051） |
 | 审计可回溯口径（`NFR-SEC-2`） | 交付排期（[`ROADMAP.md`](ROADMAP.md)） |
@@ -63,7 +62,6 @@
 | `subject` | `String` | 授权主体 | 本机为 owner（单用户） | **只记录**：`matches` / `evaluate` 都不读它 |
 | `action` | `String` | 动作类别 | 如 `fs.read`、`net.share`、`key.rotate`；`*` = 任意 | 精确相等或 `*`；**不做前缀匹配** |
 | `resource` | `String` | 资源标识 | 路径、URL、接收方、日历 id；`*` = 任意 | 精确相等、`*`，或目标以 `{grant.resource}:` 开头（冒号分段前缀） |
-| `scope` | `String` | 授权范围 | 如字段白名单 `ticket:title,time`；`*` = 不限制 | R2 自动放行只要求 `scope != "*"`；**scope 内容不参与校验** |
 | `recipient` | `Option<String>` | 接收方（助理间共享不使用） | 保留未用 | **只记录**：不参与 `matches` |
 | `expires_at` | `i64` | 到期时间 | UNIX epoch **毫秒**；`<= 0` 表示无到期 | `now >= expires_at` 即过期；过期授权在查找阶段被过滤 |
 | `mode` | `String` | 授权形态 | `once` / `always` / `rule` | 只有 `rule` 能让 R2 自动放行；`once` **没有用后即焚逻辑** |
@@ -169,12 +167,9 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `web.fetch` | R2 | 外部网络动作（`webfetch`）：插件宿主下线后暂无内建工具产出该动作，MCP 侧走 `mcp.call`；逐次确认 |
 | `agent.delegate` | R2 | 子代理委派（ADR-0047，octet 原生 V2 协作运行时）：`spawn_agent` / `followup_task` / `send_message` / `interrupt_agent`——子代理可继续执行任意工具，逐次确认 |
 | `net.share` | R2 | 对外共享 |
-| `federation.send` | R2 | **已下线**（跨用户共享移除，ADR-0005） |
 | `calendar.write` | R2 | 写日历 |
 | `mail.send` | R2 | 发信 |
-| `key.` / `device.` / `approval.` / `grant.` | R3 | 密钥、设备、审批、授权本身 |
 | `payment.` | R3 | 支付 |
-| `federation.grant` | R3 | **已下线**（同上） |
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
@@ -391,23 +386,13 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | --- | --- | --- | --- |
 | 桌面 Slack 用户授权 | 应用内「断开」清除钥匙串凭据 | 下次 API 调用即失效 | PKCE 授权，scope 与轮换状态在桌面壳可见（ADR-0052） |
 | 持续授权（策略层 `Grant`） | 无接口；`Engine.grants` 仅内存且默认空 | — | **无持久化、无可撤销对象**（§3.3） |
-| 跨 Bot 持续规则 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
-| 跨 Bot 一次性许可 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
-| 对端公钥 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
-| 设备 | `POST /api/device/revoke`、权限中心设备列表或 `pally device revoke` → `devices.revoked_at` | **即时**：后续每次鉴权都查表，`active()` 为假即拒 | 已实现；重复撤销幂等，不改时间戳；`device_secret` 明文无法恢复 |
-| 连接票据 | 无独立撤销；靠撤销设备 | 该设备后续请求立即失败 | 票据是无状态 HMAC（`tk1.`，TTL 900 秒）；校验时查 `devices` |
 | 审批 | 到期（`expires_at`）；无「撤回已批准」接口 | `decide` 过期即置 `expired`；`execute_approved` 执行前再复核，过期不执行并把审批行置 `expired` | 已实现（决定侧 + 执行侧） |
 | 模型密钥 | `POST /api/secret/clear`（原生专用） | 立即删除 Keychain 条目（或内存降级槽位） | 已实现；不经 Policy/Approval，原生界面人工操作即确认 |
-| 已下发 TSX 模块 | 签名吊销列表（`revocations.nshrevoke`）+ 序列回退保护 | 设备端下次校验 | 设备端验签与离线吊销已实现：吊销清单随包内置、已接受序列号与各 app 最高 build 持久化，序列回退即拒；信任根默认空数组（不信任任何下发包）；验签失败或无包回退随包内置模块。发布链（`nsh keygen` → `certify` → `publish` → `verify` → `revoke`）可用，设备端演练在模拟器跑通；真机演练仍为人工步骤 |
 
-权限中心仅展示真实持久化的连接器与已配对设备，操作仍委托现有撤销端点。策略层 `Grant` 没有持久化存储或撤销入口，因此不伪装成可管理授权；连接器凭据也不在界面或报告中显示。
 
 撤销的竞态语义（必须按此理解「即时生效」）：
 
-- 鉴权在**每个请求入口**做一次（`api::server` 的鉴权提取器）。设备被撤销后，**后续请求**立刻失败；
   已经通过鉴权、正在执行中的那一次动作**不会被打断**。
-- 已签发的票据不需要逐个拉黑：校验时查设备表，撤销设备等价于让该设备所有票据失效。
-- 票据是 bearer 凭据：在 900 秒有效期内被复制即可重放，系统**没有 nonce 去重表**（无状态设计）。
   收敛手段是短 TTL + 可撤销，而不是「一票一用」。
 
 ---
@@ -426,18 +411,14 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | --- | --- | --- | --- |
 | `approval.decide` | 「批准」本身是边界，伪造即越权 | **不经过** Policy（它消费 Policy 的结论）；R3 还要求二次认证存在 | `NativeOnly` |
 | `secret.set` / `secret.clear` | 写入/删除模型 Key | 不生成审批请求；原生界面的人工操作即确认 | `NativeOnly` |
-| `device.register` / `list` / `revoke` / `pubkey` | 设备身份与票据；撤销即时生效 | 不经过 Policy | `NativeOnly` |
 | `model.import.scan` / `apply` | 读取他工具配置中的密钥并写入 Keychain | 不经过 Policy | `NativeOnly`（`scan` 同样强制） |
 | `import.scan` / `apply` | 读取他 agent 的技能与 MCP 配置（含密钥），写本机技能软连接 / `mcp.json` | 不经过 Policy | `NativeOnly`（`scan` 同样强制；扫描结果不含密钥值） |
 | `model.profiles` | 读自己实例的模型建档（全局默认 + 各助理可指派的清单） | 不经过 Policy | 仅会话鉴权，**不要求**原生头（均不含密钥） |
 | `notifications.settings` | 读写审批 / 任务通知开关与免打扰窗口（改的是本机通知行为） | 不经过 Policy：只写 `config.toml [proactive]` 的四个通知键，不涉及审批、密钥或执行 | `NativeOnly`（读与写都强制） |
 | `browser.status` / `browser.sessions` | agent-browser 观察面只读事实（ADR-0029：装没装、活跃会话、最新帧路径） | 不经过 Policy（浏览器**操作**走 agent-browser MCP server，`mcp.call` R2 逐次审批）；帧只落本机 `data_dir`，不进日志与审计正文 | 仅会话鉴权，**不要求**原生头 |
 | `desktop.status` / `desktop.sessions` | agent-desktop 观察面只读事实（ADR-0029：装没装、macOS 辅助功能/屏幕录制权限、活跃目标与最新帧路径） | 不经过 Policy（桌面**操作**走 agent-desktop MCP server，`mcp.call` R2 逐次审批）；目标来自 MCP 客户层瞬时通报不落盘；帧只落本机 `data_dir` | 仅会话鉴权，**不要求**原生头 |
-| `federation.*` | 跨用户共享与投递 | **已下线**（ADR-0005）：不再对外共享，端点随代码清理移除 | — |
 | `craft.bundle` | 回的是**要交给宿主 WebView 打开的页面产物**（模型现写的网页）；给了模块等于给了它一段可执行的第二身份 | 不经过 Policy：打开与否、能力边界全在宿主（ADR-0037） | `NativeOnly` |
 | `connector.location.pending` / `connector.location.fix` | 位置只可能由**宿主原生**取（ADR-0043 + ADR-0044）：`pending` 暴露「有工具在等定位」，`fix` 收宿主的坐标或失败码——模块拿到它等于拿到取位通道，且能伪造坐标 | 不经过 Policy：是否取位由工具请求 + 系统授权决定，用户可在设置里显式关闭总开关（`location_current` 工具本身走 `location.read` R1 审计） | `NativeOnly` |
-| `approval.list` / `secret.status` / `device.heartbeat` | 只读：审批元数据、密钥「是否配置 + 长度 + 后端」 | 不改变任何状态 | 仅会话鉴权，**不要求**原生头 |
-| `federation.deliver` | **已下线**（ADR-0005） | — | — |
 
 `grant.*` 在契约里同属高危（`ARCHITECTURE.md` §4.1、§2.3），但**不新增该端点族**：
 助理间共享不产生授权对象（§9），授权仍只有审批与策略层 `Grant` 两条入口。
@@ -460,14 +441,11 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 范围与结论来自 [`ADR-0005`](adr/ADR-0005-cross-bot-sharing-defaults.md)；本文件只写权限侧的落地口径。
 
-- **范围**：同一用户的多个助理之间，通过同一实例的数据面读取；不跨用户，不对外发送。
 - **不设授权闸门**：没有字段白名单、一次性许可、持续规则、对端公钥与信封加密。数据不出这个用户，因此不在这一层另设授权。
 - **两条硬线**（缺任一条即视为实现缺陷）：
-  1. 不共享密钥与凭据：模型 Key、会话 token、设备私钥、连接器凭据不进入共享面。
   2. 共享不构成委派：助理不能凭共享内容向对方下达并自动执行指令；执行一律经各自任务的风险分级与审批闸门。
 - **风险分级不受影响**：R0–R3 仍由 `Policy Engine` 判定（§4），共享不改变任何风险规则，也不构成绕过审批的理由。
 - **审计**：共享读写按调用方对应的工具动作留审计（动作名与参数指纹），不落被共享的正文。
-- 若将来要恢复跨用户共享，必须新开 ADR 并重新引入身份、加密、授权与撤销机制；不得沿用本文的「无需授权」结论。
 
 ---
 
@@ -524,12 +502,9 @@ tool_started.params_hash
 | T-04 | 审批过期后仍执行 | 过期即拒绝 | **成立**：决定时置 `expired`；`execute_approved` 执行前再复核 `is_expired`，跨越过期点的延迟执行被拒并把审批行置 `expired`（批准后过期 → 任务 `failed`、未执行、Note 落审计） | `AP-2` |
 | T-05 | 过期后重新发起同一动作 | 应创建新审批 | **成立**：`find_pending_approval` 只复用未过期（或 `expires_at = 0`）的 pending，过期后重提请新建一条 | `AP-3` |
 | T-06 | 沙箱模块伪造 `x-pally-native` | 模块不可达、不可决定 | 真正边界是能力授予（无 loopback 网络）；头只是兜底。若误授网络，伪造头即可绕过 | `PRD.md` §3.4 |
-| T-07 | 设备撤销与在途请求竞态 | 撤销后后续请求立即失败 | 成立：每次鉴权查表；已在执行的动作不中断 | `PI-3` |
-| T-08 | 连接票据被复制重放 | 泄露窗口有限、可撤销 | 900 秒内可重放（bearer），无 nonce 去重；靠短 TTL + `device revoke` 收敛 | `API_SPEC.md` §3.3 |
 | T-09 | 「结果未知」时自动重试 | 不盲目重放，转查询/人工 | **成立**：工具 runner 返回 `Err`（传输失败 / 取消 / 崩溃）视为**结果未知**——不记幂等结果，但审计闭合（`tool_finished ok=false` + Note）；工具声明**不可重试**（`ToolSpec.retryable = false`：`mail_*`、全部 MCP 外挂）时落 `unknown:` 标记，**下一次同参调用**在 `Executor::execute` 被升级为人工确认（审批闸门，风险 ≥ R2），批准后才执行；拿到已知结果即清标记。声明可重试的工具（内建 fs / bash / echo）照常放行。重启仍不自动重放、人工 `resume` 不变 | `ID-3` |
 | T-10 | 同任务跨步骤相同参数 | 不应把两次合法调用折叠成一次 | **成立**：每次工具调用 `bump_step_seq`，幂等键 `task:step:params_hash` 按步骤区分 | `ID-2` |
 | T-11 | 密钥明文外泄（接口/日志/落盘） | 永不回明文 | 成立：`secret.status` 只回 `configured/length/backend`；Keychain（或显式内存降级）；日志脱敏 | `NFR-PRIV-1` |
-| T-12 | 未授权跨用户外发 | **已消除**：跨用户共享不在产品范围内（ADR-0005） | 不再有对端与外发通道；助理间共享的两条硬线见 §9 | — |
 | T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：本地 API 只监听 loopback；`PALLY_BIND` 覆盖后再校验一次。请求侧有固定窗口限流 | `apps/cli/main.go` |
 | T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0018）。模块无 `webview` 能力（§8.3） | `apps/ui/main.go` |
 | T-15 | 桌面通知泄露正文 / 密钥 | 通知只含状态、动作名与任务标题；不落 prompt、模型回复、邮件正文、参数 | **成立**：通知只从快照取 title/state/action；`notifications` 表只存短句与 ref_id（NFR-PRIV-1） | `apps/ui/main.go`、`apps/cli/internal/store/store.go` |
@@ -556,9 +531,7 @@ tool_started.params_hash
 | 3 | 二次认证只判「是否提供」，不校验内容、不落库 | 因子可信度完全落在宿主原生路径；服务端不能声称已完成因子校验 | `api::server::approval_decide` |
 | 4 | `policy_evaluated` 不含 `action` / `resource` 明文 | 审计靠 `grant_id` 定位授权身份、靠 `reason` 看命中原因；要对应到具体动作/资源只能靠同一任务的 `tool_started.params_hash` | `runtime::task::EventKind::PolicyEvaluated` |
 | 5 | 过期审批清理只在 `Runtime::open` 触发，`approval.list` 不触发 | 列表可能短暂显示「已过期但仍是 pending」；对它做决定会立刻转 `expired`，不会放行 | `approval::Service::sweep_expired`；`api::server::approval_list` |
-| 6 | **已下线**：批量共享路径随跨用户共享移除（ADR-0005） | — | — |
 | 7 | 本机 API 限流只按 `x-pally-token` 分桶 | 绑定已是 loopback 白名单（`127.0.0.0/8` / `::1` / `localhost`），非 loopback 地址与域名直接拒绝；`api::server::rate_limit` 给每个 token 1 秒 120 次的固定窗口（缺省 token 的探测共用一个桶，429 `rate_limited`），只约束本机进程的请求频率，不改鉴权与策略结论 | `config::Config::validate_bind`；`api::server::rate_limit` |
-| 8 | **已下线**：跨用户信封加密随跨用户共享移除（ADR-0005） | — | — |
 | 9 | **已下线**：出站共享已移除（ADR-0005）；助理间共享不产生对外动作 | — | — |
 
 排期与验收以 [`ROADMAP.md`](ROADMAP.md) 与 [`TESTING.md`](TESTING.md) 为准，本文不承诺完成时间。
