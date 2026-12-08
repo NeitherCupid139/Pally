@@ -47,17 +47,6 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
-func dataDir(env []string) string {
-	if dir := envValue(env, "PALLY_DATA_DIR"); dir != "" {
-		return dir
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ".pally-go"
-	}
-	return filepath.Join(home, ".pally-go")
-}
-
 func withEnv(env []string, key, value string) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, entry := range env {

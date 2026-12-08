@@ -21,7 +21,7 @@ type builder struct {
 
 func (b builder) build(dir, out string, targets ...string) error {
 	root := b.runner.root
-	key, err := buildKey(filepath.Join(root, dir), targets, embeddedSources(root, dir)...)
+	key, err := buildKey(filepath.Join(root, dir), targets)
 	if err != nil {
 		key = ""
 	}
@@ -82,18 +82,6 @@ func buildKey(dir string, targets []string, extraDirs ...string) (string, error)
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// embeddedSources lists the true sources copied into an app's embed tree.
-// A change there must invalidate that app's cached binary.
-func embeddedSources(root, dir string) []string {
-	if dir != "apps/ui" {
-		return nil
-	}
-	return []string{
-		filepath.Join(root, "shared", "ui"),
-		filepath.Join(root, "shared", "components"),
-	}
 }
 
 func walkSource(dir string, h io.Writer) error {

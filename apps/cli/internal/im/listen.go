@@ -1,3 +1,8 @@
+// [INPUT]: 依赖 im.Manager 的凭据文件、slack-go/slack 的 Socket Mode 客户端
+// [OUTPUT]: 提供 StartListeners 与 StartProvider，驱动各平台入站长连接
+// [POS]: apps/cli/internal/im 的实时入口；只把入站文本交给 hook，不执行工具
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
 package im
 
 // Polling listeners: Feishu/Lark (chat + message REST) and Telegram (getUpdates
@@ -92,6 +97,29 @@ func (m *Manager) StartListeners(parent context.Context) {
 	if needDingtalk {
 		m.group.Go(func() error { m.dingtalkStreamLoop(ctx); return nil })
 	}
+}
+
+// StartProvider starts one provider after its credentials were added. It is
+// idempotent and only handles Socket Mode, which is what the desktop client
+// connects at runtime; the other providers start with StartListeners.
+func (m *Manager) StartProvider(provider Provider) {
+	if provider != Slack {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.group == nil || m.slackPolling {
+		return
+	}
+	f, err := m.load()
+	if err != nil {
+		return
+	}
+	if _, ok := f.Providers[string(Slack)]; !ok {
+		return
+	}
+	m.slackPolling = true
+	m.group.Go(func() error { m.slackSocketLoop(m.ctx); return nil })
 }
 
 func waitContext(ctx context.Context, d time.Duration) bool {

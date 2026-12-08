@@ -49,7 +49,7 @@ func standardStreams() streams {
 func run(ctx context.Context, args []string, s streams) error {
 	if len(args) == 0 || args[0] != "desktop" {
 		usage(s.errOut)
-		return errors.New("expected: nsgo run desktop")
+		return errors.New("expected: go tool run desktop")
 	}
 	if len(args) != 1 {
 		return errors.New("desktop takes no arguments")
@@ -62,5 +62,5 @@ func run(ctx context.Context, args []string, s streams) error {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: nsgo run desktop")
+	fmt.Fprintln(w, "usage: go tool run desktop")
 }

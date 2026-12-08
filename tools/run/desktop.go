@@ -14,23 +14,16 @@ func (r runner) desktop(ctx context.Context) error {
 	defer os.RemoveAll(tmp)
 
 	b := builder{runner: r}
-	cliBin := filepath.Join(tmp, exe("pally-cli"))
 	uiBin := filepath.Join(tmp, exe("pally-ui"))
-	if err := b.build("apps/cli", cliBin, "."); err != nil {
-		return err
-	}
 	if err := b.build("apps/ui", uiBin, "."); err != nil {
 		return err
 	}
 
-	dataDir := dataDir(r.env)
-	cli, err := cliSupervisor{runner: r, bin: cliBin, dataDir: dataDir}.ensure(ctx)
-	if err != nil {
-		return err
+	env := r.env
+	if envValue(env, "PALLY_MODEL") == "" && envValue(env, "PALLY_OFFLINE") == "" {
+		env = withEnv(env, "PALLY_OFFLINE", "1")
 	}
-	defer cli.stop()
-
-	ui, err := startManaged(r.command(uiBin, r.env))
+	ui, err := startManaged(r.command(uiBin, env))
 	if err != nil {
 		return err
 	}

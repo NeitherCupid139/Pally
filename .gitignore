@@ -66,3 +66,7 @@ tmp/
 # 桌面 UI 壳与画廊构建产物
 apps/ui/host
 apps/gallery/gallery
+
+# Go 构建默认产物（与本仓库同名模块）
+/run
+apps/ui/ui
