@@ -23,6 +23,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
+
 	"github.com/gorilla/websocket"
 	"golang.org/x/crypto/hkdf"
 )
@@ -53,7 +55,12 @@ func New(cfg Config) *Agent {
 
 // Run keeps one relay connection alive until ctx is cancelled.
 func (a *Agent) Run(ctx context.Context) {
-	delay := time.Second
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = time.Second
+	bo.MaxInterval = 30 * time.Second
+	bo.RandomizationFactor = 0.2
+	bo.Reset()
+
 	for {
 		if ctx.Err() != nil {
 			return
@@ -63,17 +70,15 @@ func (a *Agent) Run(ctx context.Context) {
 			return
 		}
 		if err != nil {
-			log.Printf("relay: %v (retry in %s)", err, delay)
+			log.Printf("relay: %v (reconnecting)", err)
 		} else {
-			delay = time.Second
+			bo.Reset()
 		}
+		delay := bo.NextBackOff()
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
-		}
-		if delay < 30*time.Second {
-			delay *= 2
 		}
 	}
 }

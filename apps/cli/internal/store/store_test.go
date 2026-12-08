@@ -1,8 +1,11 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 func openTemp(t *testing.T) *Store {
@@ -170,8 +173,8 @@ func TestMigrationIsIdempotentAndVersioned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if version != int64(len(migrations)) {
-		t.Fatalf("version = %d, want %d", version, len(migrations))
+	if version != 1 {
+		t.Fatalf("version = %d, want 1", version)
 	}
 	_ = first.Close()
 
@@ -184,5 +187,36 @@ func TestMigrationIsIdempotentAndVersioned(t *testing.T) {
 	version2, _ := second.SchemaVersion()
 	if version2 != version {
 		t.Fatalf("version after reopen = %d, want %d", version2, version)
+	}
+}
+
+func TestOlderDatabaseIsReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pally.db")
+	// A database from an older layout carries a version the store no longer
+	// knows; it is replaced instead of upgraded.
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := db.Exec("CREATE TABLE tasks (id TEXT PRIMARY KEY)"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := db.Exec("PRAGMA user_version = 7"); err != nil {
+		t.Fatalf("version: %v", err)
+	}
+	db.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+	var name string
+	if err := st.DB().QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").Scan(&name); err != nil {
+		t.Fatalf("tasks table: %v", err)
+	}
+	version, _ := st.SchemaVersion()
+	if version != 1 {
+		t.Fatalf("version = %d, want 1", version)
 	}
 }

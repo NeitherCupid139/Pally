@@ -44,7 +44,7 @@ func New(opts Options) (*Backend, error) {
 		if err != nil {
 			return nil, err
 		}
-		opts.DataDir = filepath.Join(home, ".pally-go")
+		opts.DataDir = filepath.Join(home, ".pally")
 	}
 	if opts.WorkDir == "" {
 		opts.WorkDir, _ = os.Getwd()

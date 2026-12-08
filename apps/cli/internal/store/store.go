@@ -13,13 +13,13 @@
 package store
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,10 +200,9 @@ type Store struct {
 // (skills.json / mcp.json). It is the database file's parent directory.
 func (s *Store) dataDir() string { return filepath.Dir(s.path) }
 
-// migrations are append-only. The version is the position (1-based).
-var migrations = []string{
-	// v1: tasks and their event log.
-	`
+// schema is the single initial schema. The store keeps no historical
+// migrations: a database from an older layout is replaced, not upgraded.
+const schema = `
 	CREATE TABLE IF NOT EXISTS tasks (
 		id            TEXT PRIMARY KEY,
 		title         TEXT NOT NULL,
@@ -227,18 +226,7 @@ var migrations = []string{
 		created_at     INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS idx_events_task_seq ON task_events(task_id, seq);
-	`,
-	// v2: the task's produced output. Appended as its own migration (never by
-	// editing the v1 statement): a database past v1 would otherwise miss the
-	// column.
-	`
 	ALTER TABLE tasks ADD COLUMN result TEXT;
-	`,
-	// v3: durable runs, steps and idempotency (DATA_MODEL §Run/Step，Rust 版 v30 的同构
-	// 最小子集). A step is prepared before dispatch, dispatched while running;
-	// an unknown result of a non-retryable action goes uncertain and blocks the
-	// run. The idempotency table stores confirmed results keyed by the step key.
-	`
 	CREATE TABLE IF NOT EXISTS runs (
 		id            TEXT PRIMARY KEY,
 		task_id       TEXT NOT NULL,
@@ -267,11 +255,6 @@ var migrations = []string{
 		result     TEXT NOT NULL,
 		created_at INTEGER NOT NULL
 	);
-	`,
-	// v4: assistant souls and per-call usage (Rust 版 souls / usage_records 的同构子集).
-	// A soul is one bot's persona draft; usage rows carry only numbers, never
-	// prompt or reply text (NFR-PRIV-1).
-	`
 	CREATE TABLE IF NOT EXISTS souls (
 		bot_id     TEXT PRIMARY KEY,
 		content    TEXT NOT NULL,
@@ -292,10 +275,6 @@ var migrations = []string{
 	);
 	CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_records(created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_usage_task_created ON usage_records(task_id, created_at DESC);
-	`,
-	// v5: memories, schedules, agent registration and a small prefs store
-	// (Rust 版 memories / scheduled_tasks / agents / 通知设置的子集).
-	`
 	CREATE TABLE IF NOT EXISTS memories (
 		id              TEXT PRIMARY KEY,
 		content         TEXT NOT NULL,
@@ -341,14 +320,7 @@ var migrations = []string{
 		created_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS idx_chat_bot ON chat_messages(bot_id, seq);
-	`,
-	// v6: per-assistant workspace binding (Rust 版 agents.work_dir 的同构列).
-	`
 	ALTER TABLE agents ADD COLUMN work_dir TEXT;
-	`,
-	// v7: model profiles (Rust 版 model_profiles 的同构表). Keys stay in the
-	// OS keychain and are not part of this table.
-	`
 	CREATE TABLE IF NOT EXISTS model_profiles (
 		id             TEXT PRIMARY KEY,
 		provider       TEXT NOT NULL,
@@ -358,10 +330,6 @@ var migrations = []string{
 		context_window INTEGER,
 		created_at     INTEGER NOT NULL
 	);
-	`,
-	// v8: collaboration groups, messages, assignments and events (Rust 版
-	// collab_* 的同构子集；预览与附件暂不移植).
-	`
 	CREATE TABLE IF NOT EXISTS collab_groups (
 		id              TEXT PRIMARY KEY,
 		owner_user_id   TEXT NOT NULL,
@@ -427,10 +395,6 @@ var migrations = []string{
 		expires_at             INTEGER NOT NULL,
 		created_at             INTEGER NOT NULL
 	);
-	`,
-	// v9: federation read surface (peers / rules / inbox). Delivery and the
-	// encrypted outbox are not ported; these tables back the read-only views.
-	`
 	CREATE TABLE IF NOT EXISTS federation_peers (
 		device_id      TEXT PRIMARY KEY,
 		public_key_b64 TEXT NOT NULL,
@@ -459,9 +423,6 @@ var migrations = []string{
 		message_id TEXT PRIMARY KEY,
 		seen_at    INTEGER NOT NULL
 	);
-	`,
-	// v10: projects (personal workspace) and proactive suggestions.
-	`
 	CREATE TABLE IF NOT EXISTS projects (
 		id          TEXT PRIMARY KEY,
 		name        TEXT NOT NULL,
@@ -521,11 +482,6 @@ var migrations = []string{
 		updated_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS idx_agent_goals_task ON agent_goals(task_id, status);
-	`,
-	// v11: Rust task columns and DAG dependencies (ADR-0009). A task remembers
-	// the assistant, workspace and model profile it was created with; a dep is
-	// an edge parent → child with fanout/join semantics.
-	`
 	ALTER TABLE tasks ADD COLUMN bot_id TEXT;
 	ALTER TABLE tasks ADD COLUMN work_dir TEXT;
 	ALTER TABLE tasks ADD COLUMN model_profile TEXT;
@@ -538,9 +494,6 @@ var migrations = []string{
 		PRIMARY KEY (parent_id, child_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_task_deps_child ON task_deps(child_id);
-	`,
-	// v12: control-plane and sync tables ported from the Rust store.
-	`
 	CREATE TABLE IF NOT EXISTS devices (
 		id           TEXT PRIMARY KEY,
 		name         TEXT NOT NULL,
@@ -579,9 +532,6 @@ var migrations = []string{
 		expires_at INTEGER NOT NULL,
 		created_at INTEGER NOT NULL
 	);
-	`,
-	// v13: on-demand health, location and spend data (Rust v18/v17 parity).
-	`
 	CREATE TABLE IF NOT EXISTS health_samples (
 		metric      TEXT NOT NULL,
 		recorded_at INTEGER NOT NULL,
@@ -611,9 +561,6 @@ var migrations = []string{
 		created_at  INTEGER NOT NULL,
 		resolved_at INTEGER
 	);
-	`,
-	// v14: A2UI stream state (task-scoped sessions and ordered frames).
-	`
 	CREATE TABLE IF NOT EXISTS a2ui_sessions (
 		session_id TEXT PRIMARY KEY,
 		bot_id     TEXT NOT NULL,
@@ -673,8 +620,7 @@ var migrations = []string{
 		updated_at   INTEGER NOT NULL,
 		PRIMARY KEY (bot_id, request_id)
 	);
-	`,
-}
+`
 
 // Open opens (or creates) the database at path and applies the migrations.
 func Open(path string) (*Store, error) {
@@ -713,7 +659,9 @@ func (s *Store) Path() string { return s.path }
 // store keeps its write serialization through the same single connection.
 func (s *Store) DB() *sql.DB { return s.db }
 
-// migrate applies the unapplied migration scripts and records the version.
+// migrate creates the schema in a fresh database. A database written by an
+// older layout is replaced: the store keeps no historical migrations, so a
+// mismatched file is deleted and recreated.
 func (s *Store) migrate() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -721,16 +669,39 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&current); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
 	}
-	for i, script := range migrations {
-		version := int64(i) + 1
-		if current >= version {
-			continue
+	if current != 0 {
+		if err := s.reset(); err != nil {
+			return err
 		}
-		if _, err := s.db.Exec(script); err != nil {
-			return fmt.Errorf("migration v%d: %w", version, err)
+	}
+	if _, err := s.db.Exec(schema); err != nil {
+		return fmt.Errorf("create schema: %w", err)
+	}
+	if _, err := s.db.Exec("PRAGMA user_version = 1"); err != nil {
+		return fmt.Errorf("set user_version: %w", err)
+	}
+	return nil
+}
+
+// reset drops every table so the fresh schema can be created.
+func (s *Store) reset() error {
+	rows, err := s.db.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+	if err != nil {
+		return fmt.Errorf("list tables: %w", err)
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
 		}
-		if _, err := s.db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
-			return fmt.Errorf("set user_version %d: %w", version, err)
+		tables = append(tables, name)
+	}
+	rows.Close()
+	for _, table := range tables {
+		if _, err := s.db.Exec("DROP TABLE IF EXISTS " + table); err != nil {
+			return fmt.Errorf("drop %s: %w", table, err)
 		}
 	}
 	return nil
@@ -3083,33 +3054,15 @@ func nullString(v string) any {
 
 func nowMS() int64 { return time.Now().UnixMilli() }
 
-// newID returns a time-ordered id: the same shape as the Rust side's UUIDv7
-// string, without pulling in a uuid dependency.
+// newID returns a time-ordered UUIDv7 string from the uuid library.
 func newID() string {
-	now := time.Now()
-	var buf [16]byte
-	ms := now.UnixMilli()
-	buf[0] = byte(ms >> 40)
-	buf[1] = byte(ms >> 32)
-	buf[2] = byte(ms >> 24)
-	buf[3] = byte(ms >> 16)
-	buf[4] = byte(ms >> 8)
-	buf[5] = byte(ms)
-	if _, err := rand.Read(buf[6:]); err != nil {
-		// A weak random tail only weakens the id's uniqueness, never its
-		// ordering; a failure here must not take the write path down.
-		for i := 6; i < len(buf); i++ {
-			buf[i] = byte(now.Nanosecond() >> (8 * (i - 6)))
-		}
+	id, err := uuid.NewV7()
+	if err != nil {
+		// rand.Reader failure is catastrophic; keep the write path alive with a
+		// random v4 rather than a hand-rolled v7.
+		return uuid.NewString()
 	}
-	// Version 7 in the high nibble, variant in the two high bits.
-	buf[6] = (buf[6] & 0x0f) | 0x70
-	buf[8] = (buf[8] & 0x3f) | 0x80
-	return hex.EncodeToString(buf[:8]) + "-" +
-		hex.EncodeToString(buf[8:10]) + "-" +
-		hex.EncodeToString(buf[10:12]) + "-" +
-		hex.EncodeToString(buf[12:14]) + "-" +
-		hex.EncodeToString(buf[14:])
+	return id.String()
 }
 
 // NewID exposes the id generator for callers that need one before writing.

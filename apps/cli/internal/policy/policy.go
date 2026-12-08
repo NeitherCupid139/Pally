@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -99,38 +98,14 @@ func (a Action) Binding() string {
 	return a.Action + "|" + a.Resource + "|" + a.ParametersHash()
 }
 
-// CanonicalJSON marshals with object keys recursively sorted.
+// CanonicalJSON marshals with object keys recursively sorted. encoding/json
+// already emits map keys in sorted order, recursively.
 func CanonicalJSON(v any) string {
-	sorted := sortValue(v)
-	out, err := json.Marshal(sorted)
+	out, err := json.Marshal(v)
 	if err != nil {
 		return "null"
 	}
 	return string(out)
-}
-
-func sortValue(v any) any {
-	switch value := v.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(value))
-		for k := range value {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		out := make(map[string]any, len(value))
-		for _, k := range keys {
-			out[k] = sortValue(value[k])
-		}
-		return out
-	case []any:
-		out := make([]any, len(value))
-		for i, item := range value {
-			out[i] = sortValue(item)
-		}
-		return out
-	default:
-		return v
-	}
 }
 
 // Grant is one authorization. The fields match PRD §5.1.

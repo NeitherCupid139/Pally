@@ -15,8 +15,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os/exec"
-	"sort"
+
+	"github.com/google/uuid"
+	"github.com/zalando/go-keyring"
 	"strings"
 
 	"golang.org/x/crypto/hkdf"
@@ -146,37 +147,14 @@ func VerifySignature(publicB64 string, data []byte, sigB64 string) error {
 	return nil
 }
 
-// canonical renders JSON with recursively sorted keys (signature and AAD input).
+// canonical renders JSON for signature and AAD input. encoding/json already
+// emits map keys in sorted order, recursively.
 func canonical(v any) string {
-	out, err := json.Marshal(sortValue(v))
+	out, err := json.Marshal(v)
 	if err != nil {
 		return "null"
 	}
 	return string(out)
-}
-
-func sortValue(v any) any {
-	switch value := v.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(value))
-		for k := range value {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		sorted := make(map[string]any, len(value))
-		for _, k := range keys {
-			sorted[k] = sortValue(value[k])
-		}
-		return sorted
-	case []any:
-		out := make([]any, len(value))
-		for i, item := range value {
-			out[i] = sortValue(item)
-		}
-		return out
-	default:
-		return v
-	}
 }
 
 func headerOf(env Envelope) map[string]any {
@@ -426,9 +404,11 @@ func (a Attestation) Verify(messageID, recipient, senderPublicB64 string) error 
 
 // newID returns a random message id.
 func newID() string {
-	var buf [16]byte
-	_, _ = rand.Read(buf[:])
-	return "fed-" + hex.EncodeToString(buf[:])
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return "fed-" + hex.EncodeToString(make([]byte, 16))
+	}
+	return "fed-" + strings.ReplaceAll(id.String(), "-", "")
 }
 
 // ---------------------------------------------------------------------------
@@ -443,11 +423,10 @@ const (
 // LoadOrCreateIdentity reads the device identity from the keychain, creating
 // one on first use.
 func LoadOrCreateIdentity(deviceID string, nowMS int64) (Identity, error) {
-	out, err := exec.Command("security", "find-generic-password",
-		"-s", keychainService, "-a", identityAccount, "-w").Output()
+	out, err := keyring.Get(keychainService, identityAccount)
 	if err == nil {
 		var id Identity
-		if json.Unmarshal([]byte(strings.TrimSpace(string(out))), &id) == nil && id.Secret != "" {
+		if json.Unmarshal([]byte(strings.TrimSpace(out)), &id) == nil && id.Secret != "" {
 			if id.EncSecret == "" {
 				enc, genErr := Generate(id.DeviceID, id.CreatedAt)
 				if genErr == nil {
@@ -462,7 +441,6 @@ func LoadOrCreateIdentity(deviceID string, nowMS int64) (Identity, error) {
 		return Identity{}, err
 	}
 	blob, _ := json.Marshal(id)
-	_ = exec.Command("security", "add-generic-password", "-U",
-		"-s", keychainService, "-a", identityAccount, "-w", string(blob)).Run()
+	_ = keyring.Set(keychainService, identityAccount, string(blob))
 	return id, nil
 }

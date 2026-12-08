@@ -37,12 +37,12 @@ func root() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.PersistentFlags().StringVar(&dataDir, "data-dir", "", "data directory (default ~/.pally-go)")
+	cmd.PersistentFlags().StringVar(&dataDir, "data-dir", "", "data directory (default ~/.pally)")
 	cmd.PersistentFlags().StringVar(&workDir, "work-dir", "", "workspace root")
 	cmd.PersistentFlags().StringVar(&modelID, "model", "", "model id")
 	cmd.PersistentFlags().BoolVar(&offline, "offline", false, "deterministic faux provider")
 
-	cmd.AddCommand(runCmd(), taskCmd(), approvalCmd(), auditCmd(), policyCmd(), portCmd())
+	cmd.AddCommand(runCmd(), taskCmd(), approvalCmd(), auditCmd(), policyCmd())
 	return cmd
 }
 
@@ -250,29 +250,6 @@ func policyCmd() *cobra.Command {
 			return printJSON(decision)
 		},
 	}
-}
-
-func portCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "port", Short: "Export or import portable backend data"}
-	cmd.AddCommand(
-		&cobra.Command{Use: "export <source.db> <out.json>", Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, args []string) error {
-			return local.Export(args[0], args[1])
-		}},
-		&cobra.Command{Use: "import <in.json>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-			b, done, err := open()
-			if err != nil {
-				return err
-			}
-			defer done()
-			n, err := local.Import(b.Store.DB(), args[0])
-			if err != nil {
-				return err
-			}
-			fmt.Printf("imported %d rows\n", n)
-			return nil
-		}},
-	)
-	return cmd
 }
 
 func joinArgs(args []string) string {

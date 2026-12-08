@@ -72,7 +72,7 @@ func loadConfig() (config, error) {
 		}
 		// A separate data dir while the Rust backend still owns ~/.pally;
 		// it becomes ~/.pally when the Rust backend is deleted (ADR-0050).
-		dataDir = filepath.Join(home, ".pally-go")
+		dataDir = filepath.Join(home, ".pally")
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return config{}, err

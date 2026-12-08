@@ -16,15 +16,18 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
+
+	"github.com/zalando/go-keyring"
 	"path/filepath"
-	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/go-telegram/bot"
+	"github.com/slack-go/slack"
 	"pally/cli/internal/im/wechat"
 )
 
@@ -221,19 +224,17 @@ func secretAccount(provider Provider, appID string) string {
 
 // readSecret reads the app secret from the keychain.
 func readSecret(provider Provider, appID string) (string, bool) {
-	out, err := exec.Command("security", "find-generic-password",
-		"-s", "dev.pally.runtime", "-a", secretAccount(provider, appID), "-w").Output()
+	out, err := keyring.Get("dev.pally.runtime", secretAccount(provider, appID))
 	if err != nil {
 		return "", false
 	}
-	value := strings.TrimSpace(string(out))
+	value := strings.TrimSpace(out)
 	return value, value != ""
 }
 
 // writeSecret stores the app secret in the keychain.
 func writeSecret(provider Provider, appID, secret string) error {
-	if err := exec.Command("security", "add-generic-password", "-U",
-		"-s", "dev.pally.runtime", "-a", secretAccount(provider, appID), "-w", secret).Run(); err != nil {
+	if err := keyring.Set("dev.pally.runtime", secretAccount(provider, appID), secret); err != nil {
 		return fmt.Errorf("写入 Keychain 失败：%w", err)
 	}
 	return nil
@@ -406,8 +407,7 @@ func (m *Manager) Disconnect(provider Provider) (map[string]any, error) {
 		return nil, err
 	}
 	if account, ok := f.Providers[string(provider)]; ok {
-		_ = exec.Command("security", "delete-generic-password",
-			"-s", "dev.pally.runtime", "-a", secretAccount(provider, account.AppID)).Run()
+		_ = keyring.Delete("dev.pally.runtime", secretAccount(provider, account.AppID))
 		delete(f.Providers, string(provider))
 	}
 	delete(f.Bindings, string(provider))
@@ -485,228 +485,24 @@ func (m *Manager) Send(provider Provider, chatID, text string) (map[string]any, 
 }
 
 // ---------------------------------------------------------------------------
-// Feishu / Lark REST
+// Telegram Bot API (go-telegram/bot)
 // ---------------------------------------------------------------------------
 
-func feishuBase(provider Provider, domain string) string {
-	if provider == Lark || domain == "lark" {
-		return "https://open.larksuite.com"
-	}
-	return "https://open.feishu.cn"
-}
-
-func (m *Manager) feishuToken(provider Provider, domain, appID, appSecret string) (string, error) {
-	body, _ := json.Marshal(map[string]string{"app_id": appID, "app_secret": appSecret})
-	req, err := http.NewRequest("POST",
-		feishuBase(provider, domain)+"/open-apis/auth/v3/tenant_access_token/internal",
-		bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := m.http.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("请求飞书失败：%w", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	var out struct {
-		Code   int    `json:"code"`
-		Msg    string `json:"msg"`
-		Token  string `json:"tenant_access_token"`
-		Expire int    `json:"expire"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", fmt.Errorf("解析飞书响应失败：%w", err)
-	}
-	if out.Code != 0 || out.Token == "" {
-		return "", fmt.Errorf("飞书鉴权失败（%d）：%s", out.Code, out.Msg)
-	}
-	return out.Token, nil
-}
-
-// feishuCall performs an authenticated call.
-func (m *Manager) feishuCall(provider Provider, method, path string, body any) (map[string]any, error) {
-	m.mu.Lock()
-	f, err := m.load()
-	account, ok := f.Providers[string(provider)]
-	m.mu.Unlock()
-	if err != nil || !ok {
-		return nil, fmt.Errorf("%s未连接：先在通讯页填写 App ID / Secret", provider.Label())
-	}
-	secret, hasSecret := readSecret(provider, account.AppID)
-	if !hasSecret {
-		return nil, fmt.Errorf("%s 的凭据不在本机", provider.Label())
-	}
-	token, err := m.feishuToken(provider, account.Domain, account.AppID, secret)
-	if err != nil {
-		return nil, err
-	}
-	var reader io.Reader
-	if body != nil {
-		raw, _ := json.Marshal(body)
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, feishuBase(provider, account.Domain)+path, reader)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := m.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("请求飞书失败：%w", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("解析飞书响应失败：%w", err)
-	}
-	if code, _ := out["code"].(float64); code != 0 {
-		msg, _ := out["msg"].(string)
-		return nil, fmt.Errorf("飞书接口失败（%.0f）：%s", code, msg)
-	}
-	return out, nil
-}
-
-func (m *Manager) feishuChats(provider Provider) (map[string]any, error) {
-	out, err := m.feishuCall(provider, "GET", "/open-apis/im/v1/chats?page_size=50", nil)
-	if err != nil {
-		return nil, err
-	}
-	chats := []Chat{}
-	data, _ := out["data"].(map[string]any)
-	items, _ := data["items"].([]any)
-	for _, raw := range items {
-		item, _ := raw.(map[string]any)
-		chatID, _ := item["chat_id"].(string)
-		if chatID == "" {
-			continue
-		}
-		name, _ := item["name"].(string)
-		desc, _ := item["description"].(string)
-		mode, _ := item["chat_mode"].(string)
-		typ, _ := item["chat_type"].(string)
-		external, _ := item["external"].(bool)
-		chats = append(chats, Chat{
-			ChatID: chatID, Name: name, Description: desc,
-			ChatMode: mode, ChatType: typ, External: external,
-		})
-	}
-	hasMore, _ := data["has_more"].(bool)
-	return map[string]any{"chats": chats, "has_more": hasMore}, nil
-}
-
-func (m *Manager) feishuMessages(provider Provider, chatID string) (map[string]any, error) {
-	out, err := m.feishuCall(provider, "GET",
-		"/open-apis/im/v1/messages?container_id_type=chat&container_id="+chatID+"&page_size=50&sort_type=ByCreateTimeDesc", nil)
-	if err != nil {
-		return nil, err
-	}
-	data, _ := out["data"].(map[string]any)
-	items, _ := data["items"].([]any)
-	messages := []Message{}
-	for _, raw := range items {
-		item, _ := raw.(map[string]any)
-		if msg, ok := normalizeFeishuMessage(item, chatID); ok {
-			messages = append(messages, msg)
-		}
-	}
-	// Newest first from the API; the UI reads oldest → newest.
-	sort.SliceStable(messages, func(i, j int) bool { return messages[i].CreatedAt < messages[j].CreatedAt })
-	hasMore, _ := data["has_more"].(bool)
-	return map[string]any{"messages": messages, "has_more": hasMore}, nil
-}
-
-func normalizeFeishuMessage(item map[string]any, chatID string) (Message, bool) {
-	messageID, _ := item["message_id"].(string)
-	if messageID == "" {
-		return Message{}, false
-	}
-	msgType, _ := item["msg_type"].(string)
-	body, _ := item["body"].(map[string]any)
-	content, _ := body["content"].(string)
-	text := ""
-	switch msgType {
-	case "text":
-		var parsed map[string]any
-		if json.Unmarshal([]byte(content), &parsed) == nil {
-			text, _ = parsed["text"].(string)
-		}
-	default:
-		text = "[" + msgType + "]"
-	}
-	sender, _ := item["sender"].(map[string]any)
-	senderID, _ := sender["id"].(string)
-	senderType, _ := sender["sender_type"].(string)
-	created, _ := item["create_time"].(string)
-	var createdAt int64
-	if created != "" {
-		var ms int64
-		fmt.Sscanf(created, "%d", &ms)
-		createdAt = ms
-	}
-	return Message{
-		MessageID: messageID, ChatID: chatID, Sender: senderID,
-		SenderType: senderType, Outgoing: senderType == "app",
-		MsgType: msgType, Text: text, CreatedAt: createdAt,
-	}, true
-}
-
-func (m *Manager) feishuSend(provider Provider, chatID, text string) (map[string]any, error) {
-	content, _ := json.Marshal(map[string]string{"text": text})
-	out, err := m.feishuCall(provider, "POST", "/open-apis/im/v1/messages?receive_id_type=chat_id", map[string]any{
-		"receive_id": chatID, "msg_type": "text", "content": string(content),
-	})
-	if err != nil {
-		return nil, err
-	}
-	data, _ := out["data"].(map[string]any)
-	messageID, _ := data["message_id"].(string)
-	return map[string]any{"message_id": messageID, "chat_id": chatID}, nil
-}
-
-// ---------------------------------------------------------------------------
-// Telegram Bot API
-// ---------------------------------------------------------------------------
-
-func (m *Manager) telegramCall(token, method string, body any) (map[string]any, error) {
-	var reader io.Reader
-	if body != nil {
-		raw, _ := json.Marshal(body)
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest("POST", "https://api.telegram.org/bot"+token+"/"+method, reader)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := m.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("请求 Telegram 失败：%w", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("解析 Telegram 响应失败：%w", err)
-	}
-	if ok, _ := out["ok"].(bool); !ok {
-		desc, _ := out["description"].(string)
-		return nil, fmt.Errorf("Telegram 接口失败：%s", desc)
-	}
-	return out, nil
+func (m *Manager) telegramBot(token string, opts ...bot.Option) (*bot.Bot, error) {
+	base := []bot.Option{bot.WithHTTPClient(20*time.Second, m.http)}
+	return bot.New(token, append(base, opts...)...)
 }
 
 func (m *Manager) telegramGetMe(token string) (string, error) {
-	out, err := m.telegramCall(token, "getMe", nil)
+	b, err := m.telegramBot(token)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Telegram 接口失败：%w", err)
 	}
-	result, _ := out["result"].(map[string]any)
-	username, _ := result["username"].(string)
-	return username, nil
+	me, err := b.GetMe(context.Background())
+	if err != nil {
+		return "", fmt.Errorf("Telegram 接口失败：%w", err)
+	}
+	return me.Username, nil
 }
 
 func (m *Manager) telegramSend(chatID, text string) (map[string]any, error) {
@@ -721,53 +517,32 @@ func (m *Manager) telegramSend(chatID, text string) (map[string]any, error) {
 	if !hasSecret {
 		return nil, fmt.Errorf("Telegram 的凭据不在本机")
 	}
-	out, err := m.telegramCall(token, "sendMessage", map[string]any{
-		"chat_id": chatID, "text": text,
-	})
+	b, err := m.telegramBot(token, bot.WithSkipGetMe())
 	if err != nil {
 		return nil, err
 	}
-	result, _ := out["result"].(map[string]any)
-	messageID, _ := result["message_id"].(float64)
-	return map[string]any{"message_id": fmt.Sprintf("%.0f", messageID), "chat_id": chatID}, nil
+	sent, err := b.SendMessage(context.Background(), &bot.SendMessageParams{ChatID: chatID, Text: text})
+	if err != nil {
+		return nil, fmt.Errorf("Telegram 接口失败：%w", err)
+	}
+	return map[string]any{"message_id": strconv.Itoa(sent.ID), "chat_id": chatID}, nil
 }
 
 // ---------------------------------------------------------------------------
-// Slack Web API (auth.test / chat.postMessage)
+// Slack Web API (slack-go/slack)
 // ---------------------------------------------------------------------------
 
-func (m *Manager) slackWebAPI(token, method string, body any) (map[string]any, error) {
-	raw, _ := json.Marshal(body)
-	req, err := http.NewRequest("POST", "https://slack.com/api/"+method, bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := m.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("请求 Slack 失败：%w", err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("解析 Slack 响应失败：%w", err)
-	}
-	if ok, _ := out["ok"].(bool); !ok {
-		errMsg, _ := out["error"].(string)
-		return nil, fmt.Errorf("Slack 接口失败：%s", errMsg)
-	}
-	return out, nil
+func (m *Manager) slackAPI(botToken string) *slack.Client {
+	return slack.New(botToken, slack.OptionHTTPClient(m.http))
 }
 
 func (m *Manager) slackAuthTest(botToken string) (string, error) {
-	out, err := m.slackWebAPI(botToken, "auth.test", map[string]any{})
+	resp, err := m.slackAPI(botToken).AuthTestContext(context.Background())
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Slack 接口失败：%w", err)
 	}
-	team, _ := out["team_id"].(string)
-	if strings.TrimSpace(team) == "" {
+	team := strings.TrimSpace(resp.TeamID)
+	if team == "" {
 		return "", fmt.Errorf("Slack auth.test 响应缺少 team_id")
 	}
 	return team, nil
@@ -785,19 +560,14 @@ func (m *Manager) slackSend(chatID, text string) (map[string]any, error) {
 	if !hasSecret {
 		return nil, fmt.Errorf("Slack 凭据不在 Keychain 中，请重新连接")
 	}
-	var tokens struct {
-		Bot string `json:"bot"`
-	}
-	if json.Unmarshal([]byte(blob), &tokens) != nil || tokens.Bot == "" {
-		return nil, fmt.Errorf("Slack 凭据缓存不合法，请重新连接")
-	}
-	out, err := m.slackWebAPI(tokens.Bot, "chat.postMessage", map[string]any{
-		"channel": chatID, "text": text,
-	})
+	botToken, _, err := slackTokens(blob)
 	if err != nil {
 		return nil, err
 	}
-	ts, _ := out["ts"].(string)
+	_, ts, err := m.slackAPI(botToken).PostMessageContext(context.Background(), chatID, slack.MsgOptionText(text, false))
+	if err != nil {
+		return nil, fmt.Errorf("Slack 接口失败：%w", err)
+	}
 	return map[string]any{"message_id": ts, "chat_id": chatID}, nil
 }
 
@@ -952,7 +722,7 @@ func (m *Manager) dingtalkSend(chatID, text string) (map[string]any, error) {
 		}
 	}
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", "https://api.dingtalk.com"+path, bytesReader(raw))
+	req, _ := http.NewRequest("POST", "https://api.dingtalk.com"+path, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-acs-dingtalk-access-token", token)
 	resp, err := m.http.Do(req)

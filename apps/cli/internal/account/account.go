@@ -7,15 +7,16 @@
 package account
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"os/exec"
-	"strconv"
+	"net/url"
+
+	"github.com/google/uuid"
+	"github.com/zalando/go-keyring"
 	"strings"
 	"time"
 )
@@ -55,15 +56,13 @@ func (s Session) Summary() map[string]any {
 
 // Stored reads the keychain entry; a missing entry means "not signed in".
 func Stored() (*Session, error) {
-	out, err := exec.Command("security", "find-generic-password",
-		"-s", service, "-a", accountSessionKey, "-w").Output()
+	raw, err := keyring.Get(service, accountSessionKey)
 	if err != nil {
-		// The keychain reports "not found" as a non-zero exit; treat any
-		// failure as "no session" rather than blocking the settings page.
+		// Treat any keychain failure as "no session" rather than blocking settings.
 		return nil, nil
 	}
 	var s Session
-	if err := json.Unmarshal([]byte(strings.TrimSpace(string(out))), &s); err != nil {
+	if json.Unmarshal([]byte(strings.TrimSpace(raw)), &s) != nil {
 		return nil, nil
 	}
 	return &s, nil
@@ -71,8 +70,7 @@ func Stored() (*Session, error) {
 
 // Clear removes the stored session.
 func Clear() error {
-	_ = exec.Command("security", "delete-generic-password",
-		"-s", service, "-a", accountSessionKey).Run()
+	_ = keyring.Delete(service, accountSessionKey)
 	return nil
 }
 
@@ -80,12 +78,11 @@ func Clear() error {
 // returning it. The value lives in the OS keychain (service dev.pally.runtime,
 // account model-api-key), the same entry the Rust backend used.
 func SecretStatus() map[string]any {
-	out, err := exec.Command("security", "find-generic-password",
-		"-s", service, "-a", "model-api-key", "-w").Output()
+	out, err := keyring.Get(service, "model-api-key")
 	if err != nil {
 		return map[string]any{"configured": false, "length": nil, "backend": "keychain"}
 	}
-	length := len(strings.TrimSpace(string(out)))
+	length := len(strings.TrimSpace(out))
 	return map[string]any{"configured": length > 0, "length": length, "backend": "keychain"}
 }
 
@@ -95,8 +92,7 @@ func SetModelKey(value string) error {
 	if value == "" {
 		return fmt.Errorf("API Key 不能为空")
 	}
-	if err := exec.Command("security", "add-generic-password", "-U",
-		"-s", service, "-a", "model-api-key", "-w", value).Run(); err != nil {
+	if err := keyring.Set(service, "model-api-key", value); err != nil {
 		return fmt.Errorf("写入 Keychain 失败：%w", err)
 	}
 	return nil
@@ -109,8 +105,7 @@ func SetNamedKey(name, value string) error {
 	if name == "" || value == "" {
 		return fmt.Errorf("key 名称与值不能为空")
 	}
-	if err := exec.Command("security", "add-generic-password", "-U",
-		"-s", service, "-a", name, "-w", value).Run(); err != nil {
+	if err := keyring.Set(service, name, value); err != nil {
 		return fmt.Errorf("写入 Keychain 失败：%w", err)
 	}
 	return nil
@@ -118,25 +113,22 @@ func SetNamedKey(name, value string) error {
 
 // GetNamedKey reads a named keychain entry.
 func GetNamedKey(name string) (string, error) {
-	out, err := exec.Command("security", "find-generic-password",
-		"-s", service, "-a", name, "-w").Output()
+	out, err := keyring.Get(service, name)
 	if err != nil {
 		return "", fmt.Errorf("读取 Keychain 失败：%w", err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(out), nil
 }
 
 // ClearNamedKey removes a named keychain entry.
 func ClearNamedKey(name string) error {
-	_ = exec.Command("security", "delete-generic-password",
-		"-s", service, "-a", name).Run()
+	_ = keyring.Delete(service, name)
 	return nil
 }
 
 // ClearModelKey removes the model API key from the keychain.
 func ClearModelKey() error {
-	_ = exec.Command("security", "delete-generic-password",
-		"-s", service, "-a", "model-api-key").Run()
+	_ = keyring.Delete(service, "model-api-key")
 	return nil
 }
 
@@ -159,7 +151,7 @@ func LoginStart(baseURL, provider string) (loginURL string, wait func() (*Sessio
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	state := randomState()
-	url := fmt.Sprintf("%s/desktop/login?provider=%s&port=%d&state=%s",
+	loginURL = fmt.Sprintf("%s/desktop/login?provider=%s&port=%d&state=%s",
 		strings.TrimRight(baseURL, "/"), provider, port, state)
 	cancelCh := make(chan struct{})
 	waitFn := func() (*Session, error) {
@@ -172,23 +164,15 @@ func LoginStart(baseURL, provider string) (loginURL string, wait func() (*Sessio
 			}
 			if conn, err := listener.(*net.TCPListener).Accept(); err == nil {
 				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-				buf := make([]byte, 8192)
-				n, _ := conn.Read(buf)
-				req := string(buf[:n])
-				path := ""
-				if lines := strings.Split(req, "\n"); len(lines) > 0 {
-					if parts := strings.Fields(lines[0]); len(parts) > 1 {
-						path = parts[1]
-					}
-				}
-				if _, query, found := strings.Cut(path, "/callback?"); found {
-					params := parseQuery(query)
-					if params["state"] != state {
+				req, err := http.ReadRequest(bufio.NewReader(conn))
+				if err == nil && req.URL.Path == "/callback" {
+					params, _ := url.ParseQuery(req.URL.RawQuery)
+					if params.Get("state") != state {
 						respondHTML(conn, 400, "state 不匹配，已拒绝")
 						conn.Close()
 						continue
 					}
-					token := params["token"]
+					token := params.Get("token")
 					if token == "" {
 						respondHTML(conn, 400, "缺少一次性令牌")
 						conn.Close()
@@ -223,7 +207,7 @@ func LoginStart(baseURL, provider string) (loginURL string, wait func() (*Sessio
 		}
 		_ = listener.Close()
 	}
-	return url, waitFn, cancelFn, nil
+	return loginURL, waitFn, cancelFn, nil
 }
 
 func validProvider(p string) bool {
@@ -239,39 +223,11 @@ func validProvider(p string) bool {
 }
 
 func randomState() string {
-	var buf [16]byte
-	_, _ = rand.Read(buf[:])
-	return hex.EncodeToString(buf[:])
-}
-
-func parseQuery(query string) map[string]string {
-	out := map[string]string{}
-	for _, pair := range strings.Split(query, "&") {
-		if k, v, ok := strings.Cut(pair, "="); ok {
-			out[pctDecode(k)] = pctDecode(v)
-		}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return ""
 	}
-	return out
-}
-
-func pctDecode(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		switch {
-		case s[i] == '%' && i+2 < len(s):
-			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
-				b.WriteByte(byte(v))
-				i += 2
-				continue
-			}
-			b.WriteByte(s[i])
-		case s[i] == '+':
-			b.WriteByte(' ')
-		default:
-			b.WriteByte(s[i])
-		}
-	}
-	return b.String()
+	return id.String()
 }
 
 func respondHTML(conn net.Conn, status int, message string) {
@@ -342,8 +298,7 @@ func saveSession(s *Session, token string) error {
 	if err != nil {
 		return err
 	}
-	if err := exec.Command("security", "add-generic-password", "-U",
-		"-s", service, "-a", accountSessionKey, "-w", string(blob)).Run(); err != nil {
+	if err := keyring.Set(service, accountSessionKey, string(blob)); err != nil {
 		return fmt.Errorf("写入 Keychain 失败：%w", err)
 	}
 	return nil

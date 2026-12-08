@@ -9,12 +9,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -231,11 +235,14 @@ func (m *Manager) feishuPollOnce(provider Provider, appID string, cursors map[st
 	*first = false
 }
 
-// telegramPollLoop uses getUpdates long polling (25s window).
+// telegramPollLoop drives Telegram's getUpdates loop through go-telegram/bot.
+// The library owns the long-poll and delivery guarantees; Pally keeps its own
+// cursor, conversation cache and auto-reply hook.
 func (m *Manager) telegramPollLoop(ctx context.Context, appID string) {
 	offset := m.loadCursors(Telegram, appID)["offset"]
 	first := offset == 0
 	pause := func() bool { return waitContext(ctx, 5*time.Second) }
+
 	for {
 		if ctx.Err() != nil {
 			return
@@ -257,35 +264,21 @@ func (m *Manager) telegramPollLoop(ctx context.Context, appID string) {
 			}
 			continue
 		}
-		out, err := m.telegramCall(token, "getUpdates", map[string]any{
-			"offset": offset, "timeout": 25,
-		})
-		if err != nil {
-			if !pause() {
+
+		handler := func(_ context.Context, _ *bot.Bot, update *models.Update) {
+			if update.ID <= 0 {
 				return
 			}
-			continue
-		}
-		updates, _ := out["result"].([]any)
-		for _, raw := range updates {
-			update, _ := raw.(map[string]any)
-			if id, ok := update["update_id"].(float64); ok {
-				offset = int64(id) + 1
+			offset = update.ID + 1
+			m.saveCursors(Telegram, appID, map[string]int64{"offset": offset})
+			msg := update.Message
+			if msg == nil {
+				return
 			}
-			message, _ := update["message"].(map[string]any)
-			if message == nil {
-				continue
-			}
-			chat, _ := message["chat"].(map[string]any)
-			chatID := ""
-			if id, ok := chat["id"].(float64); ok {
-				chatID = fmt.Sprintf("%.0f", id)
-			}
-			text, _ := message["text"].(string)
-			if chatID == "" {
-				continue
-			}
-			// Cache the conversation (Telegram has no list API).
+			chatID := strconv.FormatInt(msg.Chat.ID, 10)
+			text := msg.Text
+
+			// Telegram has no list API; cache the conversation from each update.
 			c := m.cache(Telegram)
 			c.mu.Lock()
 			found := false
@@ -295,23 +288,20 @@ func (m *Manager) telegramPollLoop(ctx context.Context, appID string) {
 				}
 			}
 			if !found {
-				name, _ := chat["title"].(string)
+				name := msg.Chat.Title
 				if name == "" {
-					name, _ = chat["username"].(string)
+					name = msg.Chat.Username
 				}
 				if name == "" {
-					name, _ = chat["first_name"].(string)
+					name = msg.Chat.FirstName
 				}
-				chatType, _ := chat["type"].(string)
+				chatType := string(msg.Chat.Type)
 				c.chats = append(c.chats, Chat{
 					ChatID: chatID, Name: name, ChatMode: chatType,
 					ChatType: chatType, Cached: true,
 				})
 			}
-			msgID := ""
-			if id, ok := message["message_id"].(float64); ok {
-				msgID = fmt.Sprintf("%.0f", id)
-			}
+			msgID := strconv.Itoa(msg.ID)
 			if !c.seen[msgID] {
 				c.seen[msgID] = true
 				c.byChat[chatID] = append(c.byChat[chatID], Message{
@@ -320,12 +310,32 @@ func (m *Manager) telegramPollLoop(ctx context.Context, appID string) {
 				})
 			}
 			c.mu.Unlock()
+
 			if !first && strings.TrimSpace(text) != "" {
 				m.deliver(Telegram, chatID, text)
 			}
+			first = false
 		}
-		m.saveCursors(Telegram, appID, map[string]int64{"offset": offset})
-		first = false
+
+		pollClient := &http.Client{Timeout: 35 * time.Second}
+		b, err := bot.New(token,
+			bot.WithHTTPClient(30*time.Second, pollClient),
+			bot.WithInitialOffset(offset),
+			bot.WithDefaultHandler(handler),
+		)
+		if err != nil {
+			if !pause() {
+				return
+			}
+			continue
+		}
+		b.Start(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if !pause() {
+			return
+		}
 	}
 }
 

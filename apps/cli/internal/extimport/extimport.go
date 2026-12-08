@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/tailscale/hujson"
 )
 
 // Candidate is one migratable extension.
@@ -68,26 +70,17 @@ func validName(name string) bool {
 		!strings.ContainsAny(name, "/\\\x00")
 }
 
-// stripJSONC drops whole-line // comments (OpenCode's config is JSONC).
-func stripJSONC(text string) string {
-	var b strings.Builder
-	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "//") {
-			continue
-		}
-		b.WriteString(line)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
 func readJSON(path string) map[string]any {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
+	standard, err := hujson.Standardize(data)
+	if err != nil {
+		return nil
+	}
 	var v map[string]any
-	if json.Unmarshal([]byte(stripJSONC(string(data))), &v) != nil {
+	if json.Unmarshal(standard, &v) != nil {
 		return nil
 	}
 	return v

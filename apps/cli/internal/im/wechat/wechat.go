@@ -1,36 +1,22 @@
-// Package wechat speaks the WeChat ClawBot iLink protocol: QR login, getupdates
-// long polling, sendmessage. It is the official plugin channel (BOT_TYPE=3);
-// no unofficial bridge is used.
+// Package wechat speaks the WeChat ClawBot iLink protocol through the
+// go-sdk/weclawbot SDK: QR login, getUpdates long polling, sendmessage.
+// Pally keeps its own phase state, message cache and keychain hand-off.
 package wechat
 
 import (
-	"bytes"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/binary"
-	"encoding/json"
+	"context"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/go-sdk/weclawbot"
 )
 
 const (
-	DefaultBaseURL  = "https://ilinkai.weixin.qq.com"
-	botType         = "3"
-	qrPath          = "/ilink/bot/get_bot_qrcode"
-	qrStatusPath    = "/ilink/bot/get_qrcode_status"
-	getUpdatesPath  = "/ilink/bot/getupdates"
-	sendMessagePath = "/ilink/bot/sendmessage"
-	notifyStartPath = "/ilink/bot/msg/notifystart"
-
 	channelVersion = "2.4.10"
-	clientVersion  = (2 << 16) | (4 << 8) | 10
 	botAgent       = "OpenClaw"
 
 	longPollTimeoutSecs = 40
@@ -43,7 +29,8 @@ const (
 	itemVideo = 5
 
 	msgTypeUser = 1
-	staleToken  = -14
+
+	maxQRRefresh = 3
 )
 
 // Phase is the QR login phase.
@@ -89,15 +76,16 @@ type Session struct {
 	chats    []Chat
 	messages map[string][]Message
 	seen     map[string]bool
-	context  map[string]string // chat_id → context_token
+	context  map[string]string
 	syncBuf  string
+	sdk      *weclawbot.Client
 	stopOnce sync.Once
 	done     chan struct{}
 }
 
-// Client owns the HTTP client and the session.
+// Client owns the SDK client and the session.
 type Client struct {
-	http    *http.Client
+	sdk     *weclawbot.Client
 	dataDir string
 	mu      sync.Mutex
 	session *Session
@@ -108,7 +96,12 @@ type Client struct {
 // New builds a client rooted at a data directory.
 func New(dataDir string) *Client {
 	return &Client{
-		http:    &http.Client{Timeout: apiTimeoutSecs * time.Second},
+		sdk: weclawbot.New(
+			weclawbot.WithChannelVersion(channelVersion),
+			weclawbot.WithBotAgent(botAgent),
+			weclawbot.WithTimeout(apiTimeoutSecs*time.Second),
+			weclawbot.WithLongPollTimeout(longPollTimeoutSecs*time.Second),
+		),
 		dataDir: dataDir,
 	}
 }
@@ -126,54 +119,16 @@ func (c *Client) saveSyncBuf(appID, buf string) {
 	_ = os.WriteFile(c.syncBufPath(appID), []byte(buf), 0o600)
 }
 
-func randomUIN() string {
-	var buf [4]byte
-	_, _ = rand.Read(buf[:])
-	n := binary.BigEndian.Uint32(buf[:])
-	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%d", n)))
-}
-
-func clientID() string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return "pally-wechat-" + base64.RawURLEncoding.EncodeToString(buf[:])
-}
-
-func baseInfo() map[string]any {
-	return map[string]any{"channel_version": channelVersion, "bot_agent": botAgent}
-}
-
-// apiPost performs an iLink POST.
-func (c *Client) apiPost(base, path, token string, body any, timeout time.Duration) (map[string]any, error) {
-	raw, _ := json.Marshal(body)
-	req, err := http.NewRequest("POST", base+path, bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("AuthorizationType", "ilink_bot_token")
-	req.Header.Set("X-WECHAT-UIN", randomUIN())
-	req.Header.Set("iLink-App-Id", "bot")
-	req.Header.Set("iLink-App-ClientVersion", fmt.Sprintf("%d", clientVersion))
-	if strings.TrimSpace(token) != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("微信 iLink 请求失败（%s）：%w", path, err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("微信 iLink 返回了非 JSON 响应（HTTP %d）：%w", resp.StatusCode, err)
-	}
-	if resp.StatusCode >= 400 {
-		msg, _ := out["errmsg"].(string)
-		return nil, fmt.Errorf("微信 iLink 请求失败（HTTP %d）：%s", resp.StatusCode, msg)
-	}
-	return out, nil
+func sessionContext(s *Session) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-s.cancel:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
 }
 
 // ---------------------------------------------------------------------------
@@ -251,109 +206,94 @@ func (c *Client) CancelScan() {
 	}
 }
 
-func (c *Client) refreshQR(s *Session) (string, error) {
-	out, err := c.apiPost(DefaultBaseURL, qrPath+"?bot_type="+botType, "",
-		map[string]any{"local_token_list": []any{}}, apiTimeoutSecs*time.Second)
-	if err != nil {
-		return "", err
-	}
-	qrcode, _ := out["qrcode"].(string)
-	qrURL, _ := out["qrcode_img_content"].(string)
-	if qrcode == "" {
-		return "", fmt.Errorf("微信登录响应缺少 qrcode")
-	}
-	if qrURL == "" {
-		return "", fmt.Errorf("微信登录响应缺少 qrcode_img_content")
-	}
-	s.setPhase(Phase{Kind: "qr_ready", QRURL: qrURL, ExpireIn: 300})
-	return qrcode, nil
-}
-
 func (c *Client) runLogin(s *Session) {
 	defer close(s.done)
-	base := DefaultBaseURL
-	qrcode, err := c.refreshQR(s)
+	ctx, cancel := sessionContext(s)
+	defer cancel()
+
+	qr, err := c.sdk.GetQRCode(ctx, weclawbot.GetQRCodeRequest{})
 	if err != nil {
-		s.setPhase(Phase{Kind: "failed", Message: err.Error()})
+		if ctx.Err() == nil {
+			s.setPhase(Phase{Kind: "failed", Message: err.Error()})
+		}
 		return
 	}
-	deadline := time.Now().Add(300 * time.Second)
+	s.setPhase(Phase{Kind: "qr_ready", QRURL: qr.QRCodeImageContent, ExpireIn: 300})
+
+	base := ""
 	pendingVerify := ""
 	refreshes := 0
 	for {
 		select {
 		case <-s.cancel:
 			return
-		default:
-		}
-		if time.Now().After(deadline) {
-			s.setPhase(Phase{Kind: "failed", Message: "登录超时，请重新发起"})
-			return
-		}
-		select {
 		case code := <-s.verify:
 			pendingVerify = code
 		default:
 		}
-		statusURL := base + qrStatusPath + "?qrcode=" + url.QueryEscape(qrcode)
-		if pendingVerify != "" {
-			statusURL += "&verify_code=" + url.QueryEscape(pendingVerify)
-		}
-		req, _ := http.NewRequest("GET", statusURL, nil)
-		req.Header.Set("iLink-App-Id", "bot")
-		req.Header.Set("iLink-App-ClientVersion", fmt.Sprintf("%d", clientVersion))
-		resp, err := (&http.Client{Timeout: longPollTimeoutSecs * time.Second}).Do(req)
+
+		status, err := c.sdk.GetQRCodeStatus(ctx, weclawbot.GetQRCodeStatusRequest{
+			QRCode:     qr.QRCode,
+			VerifyCode: pendingVerify,
+			BaseURL:    base,
+		})
 		if err != nil {
-			time.Sleep(time.Second)
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-s.cancel:
+				return
+			case <-time.After(time.Second):
+			}
 			continue
 		}
-		data, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		var out map[string]any
-		if json.Unmarshal(data, &out) != nil {
-			time.Sleep(time.Second)
-			continue
-		}
-		switch status, _ := out["status"].(string); status {
-		case "wait", "scaned", "":
-		case "need_verifycode":
+
+		switch status.Status {
+		case weclawbot.QRCodeStatusWait, weclawbot.QRCodeStatusScanned:
+		case weclawbot.QRCodeStatusNeedVerifyCode:
 			s.setPhase(Phase{Kind: "need_verifycode", QRURL: s.currentPhase().QRURL})
-		case "expired", "verify_code_blocked":
-			if status == "verify_code_blocked" {
+		case weclawbot.QRCodeStatusExpired, weclawbot.QRCodeStatusVerifyCodeBlocked:
+			if status.Status == weclawbot.QRCodeStatusVerifyCodeBlocked {
 				pendingVerify = ""
 			}
 			refreshes++
-			if refreshes > 3 {
+			if refreshes > maxQRRefresh {
 				s.setPhase(Phase{Kind: "failed", Message: "二维码多次失效，连接流程已停止"})
 				return
 			}
-			qrcode, err = c.refreshQR(s)
+			qr, err = c.sdk.GetQRCode(ctx, weclawbot.GetQRCodeRequest{})
 			if err != nil {
-				s.setPhase(Phase{Kind: "failed", Message: err.Error()})
+				if ctx.Err() == nil {
+					s.setPhase(Phase{Kind: "failed", Message: err.Error()})
+				}
 				return
 			}
-		case "binded_redirect":
+			s.setPhase(Phase{Kind: "qr_ready", QRURL: qr.QRCodeImageContent, ExpireIn: 300})
+		case weclawbot.QRCodeStatusBoundRedirect:
 			s.setPhase(Phase{Kind: "failed", Message: "这个微信已绑定到其他助手的机器人：先在手机微信里解绑再回来扫码"})
 			return
-		case "scaned_but_redirect":
-			if host, _ := out["redirect_host"].(string); host != "" {
-				base = "https://" + host
+		case weclawbot.QRCodeStatusScannedRedirect:
+			if next, err := status.RedirectBaseURL(); err == nil {
+				base = next
 			}
-		case "confirmed":
-			token, _ := out["bot_token"].(string)
-			botID, _ := out["ilink_bot_id"].(string)
-			if token == "" || botID == "" {
-				s.setPhase(Phase{Kind: "failed", Message: "微信登录响应缺少 bot_token / ilink_bot_id"})
-				return
-			}
+		case weclawbot.QRCodeStatusConfirmed:
 			s.mu.Lock()
-			s.Token = token
-			s.AppID = botID
-			s.BaseURL = DefaultBaseURL
-			if baseURL, _ := out["baseurl"].(string); baseURL != "" {
-				s.BaseURL = baseURL
+			s.Token = status.BotToken
+			s.AppID = status.BotID
+			s.BaseURL = status.BaseURL
+			if s.BaseURL == "" {
+				s.BaseURL = weclawbotDefaultBaseURL
 			}
-			s.syncBuf = c.loadSyncBuf(botID)
+			s.sdk = weclawbot.New(
+				weclawbot.WithToken(s.Token),
+				weclawbot.WithBaseURL(s.BaseURL),
+				weclawbot.WithChannelVersion(channelVersion),
+				weclawbot.WithBotAgent(botAgent),
+				weclawbot.WithTimeout(apiTimeoutSecs*time.Second),
+				weclawbot.WithLongPollTimeout(longPollTimeoutSecs*time.Second),
+			)
+			s.syncBuf = c.loadSyncBuf(s.AppID)
 			s.mu.Unlock()
 			s.setPhase(Phase{Kind: "connected"})
 			go c.monitor(s)
@@ -362,75 +302,77 @@ func (c *Client) runLogin(s *Session) {
 	}
 }
 
+const weclawbotDefaultBaseURL = "https://ilinkai.weixin.qq.com"
+
 // ---------------------------------------------------------------------------
 // Long-polling monitor
 // ---------------------------------------------------------------------------
 
 func (c *Client) monitor(s *Session) {
-	base := s.BaseURL
-	token := s.Token
-	appID := s.AppID
-	_, _ = c.apiPost(base, notifyStartPath, token,
-		map[string]any{"base_info": baseInfo()}, apiTimeoutSecs*time.Second)
-	pollTimeout := longPollTimeoutSecs
-	failures := 0
+	ctx, cancel := sessionContext(s)
+	defer cancel()
+
+	s.mu.Lock()
+	api := s.sdk
+	buf := s.syncBuf
+	s.mu.Unlock()
+	var timeout time.Duration
+
 	for {
-		select {
-		case <-s.cancel:
+		if ctx.Err() != nil {
 			return
-		default:
 		}
-		s.mu.Lock()
-		buf := s.syncBuf
-		s.mu.Unlock()
-		out, err := c.apiPost(base, getUpdatesPath, token, map[string]any{
-			"get_updates_buf": buf,
-			"base_info":       baseInfo(),
-		}, time.Duration(pollTimeout+5)*time.Second)
+		updates, err := api.GetUpdates(ctx, weclawbot.GetUpdatesRequest{Cursor: buf, Timeout: timeout})
 		if err != nil {
-			failures++
-			delay := 2
-			if failures >= 3 {
-				failures = 0
-				delay = 30
+			if ctx.Err() != nil {
+				return
 			}
-			time.Sleep(time.Duration(delay) * time.Second)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 			continue
 		}
-		ret, _ := out["ret"].(float64)
-		errcode, _ := out["errcode"].(float64)
-		if int64(ret) != 0 || int64(errcode) != 0 {
-			if int64(ret) == staleToken || int64(errcode) == staleToken {
-				time.Sleep(60 * time.Second)
-				continue
-			}
-			failures++
-			delay := 2
-			if failures >= 3 {
-				failures = 0
-				delay = 30
-			}
-			time.Sleep(time.Duration(delay) * time.Second)
-			continue
-		}
-		failures = 0
-		if ms, ok := out["longpolling_timeout_ms"].(float64); ok && ms > 0 && ms <= 60000 {
-			pollTimeout = int(ms / 1000)
-		}
-		if next, _ := out["get_updates_buf"].(string); next != "" && next != buf {
-			c.saveSyncBuf(appID, next)
+		if next := updates.NextCursor(buf); next != buf {
+			buf = next
+			c.saveSyncBuf(s.AppID, buf)
 			s.mu.Lock()
-			s.syncBuf = next
+			s.syncBuf = buf
 			s.mu.Unlock()
 		}
-		if list, ok := out["msgs"].([]any); ok {
-			for _, raw := range list {
-				full, _ := raw.(map[string]any)
-				if msg, ok := c.cacheMessage(s, full); ok && c.OnInbound != nil {
-					c.OnInbound(msg.ChatID, msg.Text)
-				}
+		if next := updates.LongPollingTimeout(); next > 0 {
+			timeout = next
+		}
+		for _, msg := range updates.Messages {
+			full := sdkMessageMap(msg)
+			if item, ok := c.cacheMessage(s, full); ok && c.OnInbound != nil {
+				c.OnInbound(item.ChatID, item.Text)
 			}
 		}
+	}
+}
+
+func sdkMessageMap(msg weclawbot.Message) map[string]any {
+	items := make([]any, 0, len(msg.Items))
+	for _, item := range msg.Items {
+		entry := map[string]any{"type": float64(item.Type)}
+		if item.Text != nil {
+			entry["text_item"] = map[string]any{"text": item.Text.Text}
+		}
+		items = append(items, entry)
+	}
+	typeID := float64(0)
+	if msg.Type == weclawbot.MessageTypeUser {
+		typeID = msgTypeUser
+	}
+	return map[string]any{
+		"message_type":   typeID,
+		"from_user_id":   msg.FromUserID,
+		"message_id":     string(msg.MessageID),
+		"context_token":  msg.ContextToken,
+		"item_list":      items,
+		"create_time_ms": float64(msg.CreateTimeMS),
 	}
 }
 
@@ -571,7 +513,7 @@ func (c *Client) Messages(chatID string) []Message {
 	return append([]Message{}, s.messages[chatID]...)
 }
 
-// Send posts a text message.
+// Send posts a text message through the SDK.
 func (c *Client) Send(chatID, text string) (map[string]any, error) {
 	c.mu.Lock()
 	s := c.session
@@ -580,28 +522,18 @@ func (c *Client) Send(chatID, text string) (map[string]any, error) {
 		return nil, fmt.Errorf("微信未连接：先在通讯页扫码连接")
 	}
 	s.mu.Lock()
-	base, token, contextToken := s.BaseURL, s.Token, s.context[chatID]
+	api, contextToken := s.sdk, s.context[chatID]
 	s.mu.Unlock()
-	req := map[string]any{
-		"msg": map[string]any{
-			"from_user_id": "", "to_user_id": chatID, "client_id": clientID(),
-			"message_type": 2, "message_state": 2,
-			"item_list":     []any{map[string]any{"type": itemText, "text_item": map[string]any{"text": text}}},
-			"context_token": contextToken,
-		},
-		"base_info": baseInfo(),
+	if api == nil {
+		return nil, fmt.Errorf("微信未连接：先在通讯页扫码连接")
 	}
-	out, err := c.apiPost(base, sendMessagePath, token, req, apiTimeoutSecs*time.Second)
+	sent, err := api.SendText(context.Background(), weclawbot.SendTextRequest{
+		ToUserID:     chatID,
+		Text:         text,
+		ContextToken: contextToken,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("微信发送失败：%w", err)
 	}
-	if ret := int64Of(out["ret"]); ret != 0 {
-		errmsg, _ := out["errmsg"].(string)
-		return nil, fmt.Errorf("微信发送失败（ret %d）：%s", ret, errmsg)
-	}
-	messageID := ""
-	if n, ok := out["message_id"].(float64); ok {
-		messageID = fmt.Sprintf("%.0f", n)
-	}
-	return map[string]any{"message_id": messageID, "chat_id": chatID}, nil
+	return map[string]any{"message_id": string(sent.MessageID), "chat_id": chatID}, nil
 }
