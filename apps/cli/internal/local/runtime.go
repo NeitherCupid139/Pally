@@ -35,6 +35,10 @@ type Options struct {
 	ModelID  string
 	Offline  bool
 	Contract string
+	// Strict asks for every R1 action. The desktop client uses it because
+	// Slack text is untrusted input; the terminal keeps the permissive local
+	// baseline.
+	Strict bool
 }
 
 // New opens a headless local CLI. Close must be called by the caller.
@@ -98,6 +102,9 @@ func New(opts Options) (*Backend, error) {
 		return nil, err
 	}
 	eng := policy.PermissiveLocal()
+	if opts.Strict {
+		eng = policy.NewEngine(nil)
+	}
 	eng.WorkDir = opts.WorkDir
 	_, _ = ap.SweepExpired(policy.NowMS())
 	svc := tasks.New(st, rt, model, eng, ap, opts.WorkDir)

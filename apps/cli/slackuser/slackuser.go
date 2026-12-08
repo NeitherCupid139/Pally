@@ -12,9 +12,12 @@ package slackuser
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/slack-go/slack"
 	"github.com/zalando/go-keyring"
@@ -25,29 +28,52 @@ const (
 	account = "slack-user"
 )
 
-// SaveToken validates and stores a user token in the OS keychain.
-func SaveToken(token string) error {
-	token = strings.TrimSpace(token)
-	if !strings.HasPrefix(token, "xoxp-") {
+// SaveCredentials stores the OAuth credentials in the OS keychain.
+func SaveCredentials(creds Credentials) error {
+	creds.AccessToken = strings.TrimSpace(creds.AccessToken)
+	if !strings.HasPrefix(creds.AccessToken, "xoxp-") {
 		return fmt.Errorf("用户 token 必须以 xoxp- 开头")
 	}
-	if err := keyring.Set(service, account, token); err != nil {
+	blob, err := json.Marshal(creds)
+	if err != nil {
+		return err
+	}
+	if err := keyring.Set(service, account, string(blob)); err != nil {
 		return fmt.Errorf("写入 Keychain 失败：%w", err)
 	}
 	return nil
 }
 
-// Token reads the stored user token. The second result is false when absent.
-func Token() (string, bool) {
+// LoadCredentials reads the stored credentials. A plain xoxp token written by
+// earlier versions is still accepted.
+func LoadCredentials() (Credentials, bool) {
 	out, err := keyring.Get(service, account)
 	if err != nil {
-		return "", false
+		return Credentials{}, false
 	}
 	out = strings.TrimSpace(out)
-	return out, out != ""
+	if strings.HasPrefix(out, "xoxp-") {
+		return Credentials{AccessToken: out}, true
+	}
+	var creds Credentials
+	if json.Unmarshal([]byte(out), &creds) != nil || !strings.HasPrefix(creds.AccessToken, "xoxp-") {
+		return Credentials{}, false
+	}
+	return creds, true
 }
 
-// DeleteToken removes the stored user token.
+// SaveToken stores a manually pasted user token.
+func SaveToken(token string) error {
+	return SaveCredentials(Credentials{AccessToken: token})
+}
+
+// Token reads the stored access token.
+func Token() (string, bool) {
+	creds, ok := LoadCredentials()
+	return creds.AccessToken, ok
+}
+
+// DeleteToken removes the stored credentials.
 func DeleteToken() error {
 	if err := keyring.Delete(service, account); err != nil {
 		return fmt.Errorf("删除 Keychain 凭据失败：%w", err)
@@ -68,11 +94,13 @@ type Channel struct {
 
 // Message is one message rendered by the desktop client.
 type Message struct {
-	TS       string
-	User     string
-	Text     string
-	ThreadTS string
-	Replies  int
+	TS          string
+	User        string
+	Text        string
+	ThreadTS    string
+	Replies     int
+	ChannelID   string
+	ChannelName string
 }
 
 // Identity describes the token owner and workspace.
@@ -85,17 +113,56 @@ type Identity struct {
 
 // Client calls the Slack Web API as the user.
 type Client struct {
-	api *slack.Client
+	mu    sync.Mutex
+	creds Credentials
+	api   *slack.Client
 }
 
-// New builds a client from a user token.
+// New builds a client from a manually pasted user token.
 func New(token string) *Client {
-	return &Client{api: slack.New(token)}
+	return NewFromCredentials(Credentials{AccessToken: token})
+}
+
+// NewFromCredentials builds a client that can refresh rotating tokens.
+func NewFromCredentials(creds Credentials) *Client {
+	return &Client{creds: creds, api: slack.New(creds.AccessToken)}
+}
+
+// Credentials returns a copy of the current credentials.
+func (c *Client) Credentials() Credentials {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.creds
+}
+
+// client refreshes an expired rotating token before the next API call.
+func (c *Client) client(ctx context.Context) (*slack.Client, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.creds.ExpiresAt > 0 && time.Now().UnixMilli() >= c.creds.ExpiresAt {
+		if c.creds.RefreshToken == "" {
+			return nil, fmt.Errorf("Slack 用户 token 已过期，请重新授权")
+		}
+		next, err := Refresh(ctx, c.creds)
+		if err != nil {
+			return nil, err
+		}
+		if err := SaveCredentials(next); err != nil {
+			return nil, err
+		}
+		c.creds = next
+		c.api = slack.New(next.AccessToken)
+	}
+	return c.api, nil
 }
 
 // Identity verifies the token and returns its owner.
 func (c *Client) Identity(ctx context.Context) (Identity, error) {
-	resp, err := c.api.AuthTestContext(ctx)
+	api, err := c.client(ctx)
+	if err != nil {
+		return Identity{}, err
+	}
+	resp, err := api.AuthTestContext(ctx)
 	if err != nil {
 		return Identity{}, fmt.Errorf("Slack 用户身份校验失败：%w", err)
 	}
@@ -110,10 +177,14 @@ func (c *Client) Identity(ctx context.Context) (Identity, error) {
 // Channels lists the conversations the user is in. It reads at most five
 // pages so a large workspace cannot stall the UI on first open.
 func (c *Client) Channels(ctx context.Context) ([]Channel, error) {
+	api, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []Channel
 	cursor := ""
 	for page := 0; page < 5; page++ {
-		resp, next, err := c.api.GetConversationsContext(ctx, &slack.GetConversationsParameters{
+		resp, next, err := api.GetConversationsContext(ctx, &slack.GetConversationsParameters{
 			Cursor:          cursor,
 			ExcludeArchived: true,
 			Limit:           200,
@@ -162,7 +233,11 @@ func (c *Client) Channels(ctx context.Context) ([]Channel, error) {
 
 // History reads the newest messages of one conversation in chronological order.
 func (c *Client) History(ctx context.Context, channelID string) ([]Message, error) {
-	resp, err := c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
+	api, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
 		ChannelID: channelID,
 		Limit:     80,
 	})
@@ -171,7 +246,7 @@ func (c *Client) History(ctx context.Context, channelID string) ([]Message, erro
 	}
 	out := make([]Message, 0, len(resp.Messages))
 	for i := len(resp.Messages) - 1; i >= 0; i-- {
-		if m := convert(resp.Messages[i].Msg); m != nil {
+		if m := convert(resp.Messages[i].Msg, channelID); m != nil {
 			out = append(out, *m)
 		}
 	}
@@ -180,7 +255,11 @@ func (c *Client) History(ctx context.Context, channelID string) ([]Message, erro
 
 // Thread reads one message thread in chronological order.
 func (c *Client) Thread(ctx context.Context, channelID, threadTS string) ([]Message, error) {
-	msgs, _, _, err := c.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
+	api, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	msgs, _, _, err := api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
 		ChannelID: channelID,
 		Timestamp: threadTS,
 		Limit:     100,
@@ -190,7 +269,7 @@ func (c *Client) Thread(ctx context.Context, channelID, threadTS string) ([]Mess
 	}
 	out := make([]Message, 0, len(msgs))
 	for _, m := range msgs {
-		if v := convert(m.Msg); v != nil {
+		if v := convert(m.Msg, channelID); v != nil {
 			out = append(out, *v)
 		}
 	}
@@ -199,20 +278,51 @@ func (c *Client) Thread(ctx context.Context, channelID, threadTS string) ([]Mess
 
 // Post sends a message as the user, optionally into a thread.
 func (c *Client) Post(ctx context.Context, channelID, text, threadTS string) (string, error) {
+	api, err := c.client(ctx)
+	if err != nil {
+		return "", err
+	}
 	opts := []slack.MsgOption{slack.MsgOptionText(text, false)}
 	if threadTS != "" {
 		opts = append(opts, slack.MsgOptionTS(threadTS))
 	}
-	_, ts, err := c.api.PostMessageContext(ctx, channelID, opts...)
+	_, ts, err := api.PostMessageContext(ctx, channelID, opts...)
 	if err != nil {
 		return "", fmt.Errorf("发送 Slack 消息失败：%w", err)
 	}
 	return ts, nil
 }
 
+// Search returns messages matching a workspace query under the user identity.
+func (c *Client) Search(ctx context.Context, query string) ([]Message, error) {
+	api, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	params := slack.NewSearchParameters()
+	params.Count = 30
+	hits, _, err := api.SearchContext(ctx, query, params)
+	if err != nil {
+		return nil, fmt.Errorf("搜索 Slack 失败：%w", err)
+	}
+	out := make([]Message, 0, len(hits.Matches))
+	for _, hit := range hits.Matches {
+		out = append(out, Message{
+			TS: hit.Timestamp, User: hit.User, Text: hit.Text,
+			ThreadTS: hit.Timestamp, ChannelID: hit.Channel.ID,
+			ChannelName: hit.Channel.Name,
+		})
+	}
+	return out, nil
+}
+
 // UserNames maps user IDs to display names for the message list.
 func (c *Client) UserNames(ctx context.Context) (map[string]string, error) {
-	users, err := c.api.GetUsersContext(ctx)
+	api, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := api.GetUsersContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("读取 Slack 用户失败：%w", err)
 	}
@@ -230,7 +340,7 @@ func (c *Client) UserNames(ctx context.Context) (map[string]string, error) {
 	return out, nil
 }
 
-func convert(m slack.Msg) *Message {
+func convert(m slack.Msg, channelID string) *Message {
 	if m.Text == "" || m.Hidden || m.SubType == "message_deleted" {
 		return nil
 	}
@@ -240,6 +350,6 @@ func convert(m slack.Msg) *Message {
 	}
 	return &Message{
 		TS: m.Timestamp, User: m.User, Text: m.Text,
-		ThreadTS: thread, Replies: m.ReplyCount,
+		ThreadTS: thread, Replies: m.ReplyCount, ChannelID: channelID,
 	}
 }

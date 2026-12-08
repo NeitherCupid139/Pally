@@ -7,6 +7,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"pally/cli/internal/approval"
 	"pally/cli/internal/store"
@@ -22,6 +24,12 @@ type Task struct {
 	Result    string
 	LastError string
 	UpdatedAt int64
+}
+
+// TaskSource binds a task to the Slack conversation that produced it.
+type TaskSource struct {
+	ChannelID string
+	ThreadTS  string
 }
 
 // TaskEvent is one event of a running task.
@@ -59,9 +67,20 @@ func (a *App) ListTasks(limit int) ([]Task, error) {
 // RunTask creates a task from a prompt and drives it to a terminal state.
 // Slack text is ordinary user input; policy and approval still decide tools.
 func (a *App) RunTask(ctx context.Context, prompt string, onEvent func(TaskEvent)) (Task, error) {
+	return a.RunTaskWithSource(ctx, prompt, TaskSource{}, onEvent)
+}
+
+// RunTaskWithSource also records where the prompt came from so approval
+// decisions can be posted back to that Slack thread.
+func (a *App) RunTaskWithSource(ctx context.Context, prompt string, source TaskSource, onEvent func(TaskEvent)) (Task, error) {
 	created, err := a.backend.Tasks.Create(prompt, "")
 	if err != nil {
 		return Task{}, err
+	}
+	if source.ChannelID != "" {
+		a.mu.Lock()
+		a.sources[created.ID] = source
+		a.mu.Unlock()
 	}
 	observer := func(ev tasks.Event) {
 		if onEvent == nil {
@@ -99,13 +118,37 @@ func (a *App) PendingApprovals() ([]Approval, error) {
 // exact parameters the policy evaluated.
 func (a *App) Approve(id, paramsHash string) error {
 	_, err := a.backend.Tasks.ApproveAndResume(id, paramsHash)
+	if err == nil {
+		a.notifyDecision(id, "已批准")
+	}
 	return err
 }
 
 // Deny rejects a pending action.
 func (a *App) Deny(id, reason string) error {
 	_, err := a.backend.Tasks.RejectApproval(id, reason)
+	if err == nil {
+		a.notifyDecision(id, "已拒绝")
+	}
 	return err
+}
+
+// notifyDecision posts the decision back to the originating Slack thread.
+// The reply is separate from the approval itself: a failed post never undoes
+// a decision already recorded by the business layer.
+func (a *App) notifyDecision(taskID, verdict string) {
+	a.mu.Lock()
+	source, ok := a.sources[taskID]
+	a.mu.Unlock()
+	client := a.Slack()
+	if !ok || client == nil || source.ChannelID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, _ = client.Post(ctx, source.ChannelID, fmt.Sprintf("Pally 审批：%s（任务 %s）", verdict, taskID), source.ThreadTS)
+	}()
 }
 
 func taskDTO(row store.Task) Task {

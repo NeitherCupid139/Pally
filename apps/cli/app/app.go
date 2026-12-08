@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"pally/cli/internal/im"
 	"pally/cli/internal/local"
@@ -26,6 +28,7 @@ type Options struct {
 	WorkDir string
 	ModelID string
 	Offline bool
+	Strict  bool
 }
 
 // App owns the business services for one desktop process.
@@ -35,6 +38,8 @@ type App struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	slack   *slackuser.Client
+	mu      sync.Mutex
+	sources map[string]TaskSource
 }
 
 // Open starts the business layer. Close must be called by the caller.
@@ -51,7 +56,7 @@ func Open(opts Options) (*App, error) {
 	}
 	backend, err := local.New(local.Options{
 		DataDir: opts.DataDir, WorkDir: opts.WorkDir,
-		ModelID: opts.ModelID, Offline: opts.Offline,
+		ModelID: opts.ModelID, Offline: opts.Offline, Strict: opts.Strict,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("启动业务层失败：%w", err)
@@ -63,7 +68,7 @@ func Open(opts Options) (*App, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ims.StartListeners(ctx)
-	a := &App{backend: backend, ims: ims, ctx: ctx, cancel: cancel}
+	a := &App{backend: backend, ims: ims, ctx: ctx, cancel: cancel, sources: map[string]TaskSource{}}
 	if token, ok := slackuser.Token(); ok {
 		a.slack = slackuser.New(token)
 	}
@@ -84,6 +89,14 @@ func (a *App) Close() {
 // Slack returns the user-identity client, or nil when no token is stored.
 func (a *App) Slack() *slackuser.Client { return a.slack }
 
+// SlackCredentials returns the current user scopes and token expiry.
+func (a *App) SlackCredentials() slackuser.Credentials {
+	if a.slack == nil {
+		return slackuser.Credentials{}
+	}
+	return a.slack.Credentials()
+}
+
 // ConnectSlackUser validates and stores a user token, then builds the client.
 func (a *App) ConnectSlackUser(ctx context.Context, token string) (slackuser.Identity, error) {
 	client := slackuser.New(token)
@@ -98,7 +111,31 @@ func (a *App) ConnectSlackUser(ctx context.Context, token string) (slackuser.Ide
 	return identity, nil
 }
 
-// DisconnectSlackUser drops the stored user token from memory and keychain.
+// StartSlackOAuth opens a PKCE flow for a public Slack client.
+func (a *App) StartSlackOAuth(clientID, redirectURL string) (*slackuser.Flow, error) {
+	cfg := slackuser.OAuthConfig{ClientID: strings.TrimSpace(clientID), RedirectURL: redirectURL}
+	return slackuser.StartFlow(cfg)
+}
+
+// FinishSlackOAuth waits for the browser callback and stores the credentials.
+func (a *App) FinishSlackOAuth(ctx context.Context, flow *slackuser.Flow) (slackuser.Identity, error) {
+	creds, err := flow.Wait(ctx)
+	if err != nil {
+		return slackuser.Identity{}, err
+	}
+	client := slackuser.NewFromCredentials(creds)
+	identity, err := client.Identity(ctx)
+	if err != nil {
+		return slackuser.Identity{}, err
+	}
+	if err := slackuser.SaveCredentials(creds); err != nil {
+		return slackuser.Identity{}, err
+	}
+	a.slack = client
+	return identity, nil
+}
+
+// DisconnectSlackUser drops the stored credentials from memory and keychain.
 func (a *App) DisconnectSlackUser() error {
 	a.slack = nil
 	return slackuser.DeleteToken()

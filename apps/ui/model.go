@@ -23,50 +23,61 @@ type model struct {
 	app *cliapp.App
 	c   *ui.Context
 
-	status    *ui.Signal[string]
-	connected *ui.Signal[bool]
-	identity  *ui.Signal[string]
-	realtime  *ui.Signal[string]
-	channels  *ui.Signal[[]slackuser.Channel]
-	selected  *ui.Signal[string]
-	messages  *ui.Signal[[]slackuser.Message]
-	picked    *ui.Signal[slackuser.Message]
-	thread    *ui.Signal[string]
-	users     *ui.Signal[map[string]string]
-	draft     *ui.Signal[string]
-	userToken *ui.Signal[string]
-	botToken  *ui.Signal[string]
-	appToken  *ui.Signal[string]
-	tasks     *ui.Signal[[]cliapp.Task]
-	approvals *ui.Signal[[]cliapp.Approval]
-	agentIn   *ui.Signal[string]
-	agentLog  *ui.Signal[string]
+	status      *ui.Signal[string]
+	connected   *ui.Signal[bool]
+	identity    *ui.Signal[string]
+	scope       *ui.Signal[string]
+	clientID    *ui.Signal[string]
+	redirectURL *ui.Signal[string]
+	realtime    *ui.Signal[string]
+	channels    *ui.Signal[[]slackuser.Channel]
+	selected    *ui.Signal[string]
+	messages    *ui.Signal[[]slackuser.Message]
+	results     *ui.Signal[[]slackuser.Message]
+	searchQ     *ui.Signal[string]
+	picked      *ui.Signal[slackuser.Message]
+	thread      *ui.Signal[string]
+	users       *ui.Signal[map[string]string]
+	draft       *ui.Signal[string]
+	userToken   *ui.Signal[string]
+	botToken    *ui.Signal[string]
+	appToken    *ui.Signal[string]
+	tasks       *ui.Signal[[]cliapp.Task]
+	approvals   *ui.Signal[[]cliapp.Approval]
+	agentIn     *ui.Signal[string]
+	agentLog    *ui.Signal[string]
 }
 
 func newModel(a *cliapp.App) *model {
 	m := &model{
-		app:       a,
-		status:    ui.NewSignal("准备就绪"),
-		connected: ui.NewSignal(false),
-		identity:  ui.NewSignal("未连接 Slack 用户身份"),
-		realtime:  ui.NewSignal("Bot 实时事件：等待连接"),
-		channels:  ui.NewSignalFunc([]slackuser.Channel(nil), nil),
-		selected:  ui.NewSignal(""),
-		messages:  ui.NewSignalFunc([]slackuser.Message(nil), nil),
-		picked:    ui.NewSignal(slackuser.Message{}),
-		thread:    ui.NewSignal(""),
-		users:     ui.NewSignalFunc(map[string]string(nil), nil),
-		draft:     ui.NewSignal(""),
-		userToken: ui.NewSignal(""),
-		botToken:  ui.NewSignal(""),
-		appToken:  ui.NewSignal(""),
-		tasks:     ui.NewSignalFunc([]cliapp.Task(nil), nil),
-		approvals: ui.NewSignalFunc([]cliapp.Approval(nil), nil),
-		agentIn:   ui.NewSignal(""),
-		agentLog:  ui.NewSignal("等待任务"),
+		app:         a,
+		status:      ui.NewSignal("准备就绪"),
+		connected:   ui.NewSignal(false),
+		identity:    ui.NewSignal("未连接 Slack 用户身份"),
+		scope:       ui.NewSignal("无 scope 信息"),
+		clientID:    ui.NewSignal(""),
+		redirectURL: ui.NewSignal(slackuser.DefaultRedirect),
+		realtime:    ui.NewSignal("Bot 实时事件：等待连接"),
+		channels:    ui.NewSignalFunc([]slackuser.Channel(nil), nil),
+		selected:    ui.NewSignal(""),
+		messages:    ui.NewSignalFunc([]slackuser.Message(nil), nil),
+		results:     ui.NewSignalFunc([]slackuser.Message(nil), nil),
+		searchQ:     ui.NewSignal(""),
+		picked:      ui.NewSignal(slackuser.Message{}),
+		thread:      ui.NewSignal(""),
+		users:       ui.NewSignalFunc(map[string]string(nil), nil),
+		draft:       ui.NewSignal(""),
+		userToken:   ui.NewSignal(""),
+		botToken:    ui.NewSignal(""),
+		appToken:    ui.NewSignal(""),
+		tasks:       ui.NewSignalFunc([]cliapp.Task(nil), nil),
+		approvals:   ui.NewSignalFunc([]cliapp.Approval(nil), nil),
+		agentIn:     ui.NewSignal(""),
+		agentLog:    ui.NewSignal("等待任务"),
 	}
 	if m.app.Slack() != nil {
 		m.connected.Set(true)
+		m.scope.Set(scopeText(m.app.SlackCredentials()))
 	}
 	a.OnSlackInbound(func(chatID, text string) {
 		m.post(func() {
@@ -180,6 +191,52 @@ func (m *model) refreshMessages() {
 	})
 }
 
+func (m *model) searchMessages() {
+	query := strings.TrimSpace(m.searchQ.Peek())
+	if query == "" || m.app.Slack() == nil {
+		return
+	}
+	m.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rows, err := m.app.Slack().Search(ctx, query)
+		if err != nil {
+			m.post(func() { m.status.Set(err.Error()) })
+			return
+		}
+		m.post(func() {
+			m.results.Set(rows)
+			m.status.Set(fmt.Sprintf("搜索到 %d 条消息", len(rows)))
+		})
+	})
+}
+
+func (m *model) clearSearch() {
+	m.post(func() { m.results.Set(nil) })
+}
+
+func (m *model) openResult(msg slackuser.Message) {
+	m.post(func() {
+		found := false
+		for _, ch := range m.channels.Peek() {
+			if ch.ID == msg.ChannelID {
+				found = true
+				break
+			}
+		}
+		if !found && msg.ChannelID != "" {
+			m.channels.Update(func(chans []slackuser.Channel) []slackuser.Channel {
+				return append(chans, slackuser.Channel{ID: msg.ChannelID, Name: msg.ChannelName, Kind: "channel"})
+			})
+		}
+		m.selected.Set(msg.ChannelID)
+		m.thread.Set("")
+		m.picked.Set(msg)
+		m.results.Set(nil)
+	})
+	m.refreshMessages()
+}
+
 func (m *model) sendMessage() {
 	text := strings.TrimSpace(m.draft.Peek())
 	if text == "" || m.app.Slack() == nil || m.selected.Peek() == "" {
@@ -201,6 +258,37 @@ func (m *model) sendMessage() {
 	})
 }
 
+func (m *model) connectOAuth() {
+	flow, err := m.app.StartSlackOAuth(m.clientID.Peek(), m.redirectURL.Peek())
+	if err != nil {
+		m.post(func() { m.status.Set(err.Error()) })
+		return
+	}
+	m.post(func() { m.status.Set("浏览器已打开，等待 Slack 授权…") })
+	if err := openBrowser(flow.URL); err != nil {
+		flow.Close()
+		m.post(func() { m.status.Set("打开浏览器失败：" + err.Error()) })
+		return
+	}
+	m.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		id, err := m.app.FinishSlackOAuth(ctx, flow)
+		if err != nil {
+			m.post(func() { m.status.Set(err.Error()) })
+			return
+		}
+		m.post(func() {
+			m.clientID.Set("")
+			m.connected.Set(true)
+			m.identity.Set(fmt.Sprintf("%s · %s（%s）", id.Team, id.UserName, id.UserID))
+			m.scope.Set(scopeText(m.app.SlackCredentials()))
+			m.status.Set("Slack PKCE 授权完成")
+		})
+		m.refreshAll()
+	})
+}
+
 func (m *model) connectUser(token string) {
 	m.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -214,6 +302,7 @@ func (m *model) connectUser(token string) {
 			m.userToken.Set("")
 			m.connected.Set(true)
 			m.identity.Set(fmt.Sprintf("%s · %s（%s）", id.Team, id.UserName, id.UserID))
+			m.scope.Set(scopeText(m.app.SlackCredentials()))
 			m.status.Set("Slack 用户身份已连接")
 		})
 		m.refreshAll()
@@ -229,6 +318,7 @@ func (m *model) disconnectUser() {
 		m.post(func() {
 			m.connected.Set(false)
 			m.identity.Set("未连接 Slack 用户身份")
+			m.scope.Set("无 scope 信息")
 			m.channels.Set(nil)
 			m.messages.Set(nil)
 			m.status.Set("Slack 用户身份已断开")
@@ -289,7 +379,12 @@ func (m *model) sendToAgent() {
 		m.agentLog.Set("任务执行中…")
 	})
 	m.run(func() {
-		task, err := m.app.RunTask(context.Background(), prompt, func(ev cliapp.TaskEvent) {
+		source := cliapp.TaskSource{}
+		if picked.ChannelID != "" {
+			source.ChannelID = picked.ChannelID
+			source.ThreadTS = picked.ThreadTS
+		}
+		task, err := m.app.RunTaskWithSource(context.Background(), prompt, source, func(ev cliapp.TaskEvent) {
 			m.post(func() {
 				if ev.Text != "" {
 					m.agentLog.Set(m.agentLog.Peek() + "\n" + ev.Text)
@@ -342,6 +437,16 @@ func (m *model) userName(id string) string {
 	return id
 }
 
+func scopeText(creds slackuser.Credentials) string {
+	if creds.Scope == "" {
+		return "手填 token：scope 未知"
+	}
+	if creds.ExpiresAt > 0 {
+		return creds.Scope + " · 自动刷新"
+	}
+	return creds.Scope
+}
+
 func truncate(s string, n int) string {
 	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
 	if len(s) > n {
@@ -357,6 +462,7 @@ func openModel() (*model, error) {
 		DataDir: os.Getenv("PALLY_DATA_DIR"),
 		ModelID: modelID,
 		Offline: os.Getenv("PALLY_OFFLINE") == "1" || modelID == "",
+		Strict:  true,
 	})
 	if err != nil {
 		return nil, err

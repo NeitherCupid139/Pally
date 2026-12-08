@@ -45,10 +45,20 @@ func sidebar(m *model) {
 		ui.Text(m.realtime).Style(muted)
 
 		ui.Show(m.connected, func() {
+			ui.Text(m.scope).Style(muted)
 			ui.PrimaryButton("刷新会话").OnClick(m.refreshChannels)
 		}, func() {
-			ui.TextInput(m.userToken).Placeholder("xoxp-…").Label("用户 token").Style(field)
-			ui.PrimaryButton("连接用户身份").OnClick(func() { m.connectUser(m.userToken.Peek()) })
+			ui.TextInput(m.clientID).Placeholder("Slack Client ID").Label("Client ID").Style(field)
+			ui.TextInput(m.redirectURL).Placeholder("回调地址").Label("Redirect URL").Style(field)
+			ui.PrimaryButton("浏览器授权 (PKCE)").OnClick(m.connectOAuth)
+			ui.TextInput(m.userToken).Placeholder("或手填 xoxp-…").Label("手动 token").Style(field)
+			ui.Button("连接手动 token").OnClick(func() { m.connectUser(m.userToken.Peek()) })
+		})
+
+		ui.TextInput(m.searchQ).Placeholder("搜索 Slack 消息").OnSubmit(m.searchMessages).Style(field)
+		ui.Row().Style(rowStyle).Children(func() {
+			ui.Button("搜索").OnClick(m.searchMessages)
+			ui.Button("清除结果").OnClick(m.clearSearch)
 		})
 
 		ui.Text("会话").Style(s.Of(strong, muted))
@@ -86,21 +96,40 @@ func conversation(m *model) {
 			})
 		})
 
-		ui.ScrollView().Style(s.Grow(1)).Children(func() {
-			ui.For(m.messages, func(msg slackuser.Message) string { return msg.TS }, func(msg slackuser.Message) {
-				ui.Row().Style(rowStyle).OnClick(func() { m.picked.Set(msg) }).Children(func() {
-					ui.Text(func() string {
-						return m.userName(msg.User) + "：" + truncate(msg.Text, 240)
-					}).Style(s.Grow(1))
-					if msg.Replies > 0 {
-						ui.Button("线程").OnClick(func() { m.openThread(msg.ThreadTS) })
-					}
+		ui.Show(func() bool { return len(m.results.Get()) > 0 }, func() {
+			ui.Row().Style(rowStyle).Children(func() {
+				ui.Text("搜索结果").Style(muted)
+				ui.Button("返回会话").OnClick(m.clearSearch)
+			})
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.For(m.results, func(msg slackuser.Message) string { return msg.ChannelID + msg.TS }, func(msg slackuser.Message) {
+					ui.Row().Style(rowStyle).OnClick(func() { m.openResult(msg) }).Children(func() {
+						ui.Text("#" + msg.ChannelName + " · " + m.userName(msg.User) + "：" + truncate(msg.Text, 200)).Style(s.Grow(1))
+					})
+				})
+			})
+		}, func() {
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.For(m.messages, func(msg slackuser.Message) string { return msg.TS }, func(msg slackuser.Message) {
+					ui.Row().Style(rowStyle).OnClick(func() { m.picked.Set(msg) }).Children(func() {
+						ui.Text(func() string {
+							return m.userName(msg.User) + "：" + truncate(msg.Text, 240)
+						}).Style(s.Grow(1))
+						if msg.Replies > 0 {
+							ui.Button("线程").OnClick(func() { m.openThread(msg.ThreadTS) })
+						}
+					})
 				})
 			})
 		})
 
 		ui.Row().Style(rowStyle).Children(func() {
-			ui.TextInput(m.draft).Placeholder("以你的身份发消息").OnSubmit(m.sendMessage).Style(s.Grow(1))
+			ui.TextInput(m.draft).Placeholder(func() string {
+				if m.thread.Get() != "" {
+					return "回复线程"
+				}
+				return "以你的身份发消息"
+			}).OnSubmit(m.sendMessage).Style(s.Grow(1))
 			ui.PrimaryButton("发送").OnClick(m.sendMessage)
 		})
 		ui.Text(m.status).Style(muted)
