@@ -16,12 +16,12 @@
 | 交付面 | 桌面（macOS / Windows / Linux） | 移动（iOS / Android） | Web |
 | --- | --- | --- | --- |
 | 本地 CLI / 终端 CLI | 支持 | 支持（同进程后端不依赖 UI） | 不支持 |
-| 桌面 UI 壳 | macOS 可构建运行；Windows / Linux 目标待真机验收 | 目标模板存在，真机待验收 | 目标模板存在，未接入生产 |
+| 桌面 UI 壳 | macOS 可构建运行；Windows / Linux 未接 | 未接 | 未接 |
 | 策略 / 审批 / 审计 | 支持（后端统一） | 支持（桥转发） | 不支持 |
 | 设备配对 / 原生安全 | 宿主原生界面 | 宿主原生界面 | 不支持 |
 | Relay 回退 | 支持 | 支持 | 不支持 |
 
-NSGo 宿主 `apps/ui` 的构建目标含 `macos_arm64` / `windows_x64` / `ios_simulator` / `android_arm64` / `web`；除 macOS 外均需按验收手册在目标设备实测，不把“能编译”写成“已通过”。
+MyGo 桌面壳当前交付 macOS 单二进制；其他端未接，不把“能编译”写成“已通过”。
 
 ---
 

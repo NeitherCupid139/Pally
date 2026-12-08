@@ -19,7 +19,7 @@
 | 策略 / 审批 / 闸门 | R0–R3、参数哈希、过期、in-flight 等待、`BeforeToolCall` | `apps/cli/internal/{policy,approval,gate}` |
 | 工具 / 运行时 | 文件工具、bash、Kit、健康 / 定位 / 消费、MCP 适配 | `apps/cli/internal/tools`、`mcpruntime` |
 | 契约 / 端到端 | `/api/*` 端点、任务闭环、A2UI 流、设备 / 联邦 / Relay | `apps/cli` 测试与终端冒烟 |
-| UI | 宿主构建、TSX 类型检查、桥快照与命令 | `apps/ui` |
+| UI | MyGo 构建与门面调用 | `apps/ui` |
 
 本项目不引入单元测试与端到端测试框架作为交付门禁；验证主线是**本地快速反馈 + CI 全量门禁 + 纯终端实测**。
 
@@ -47,7 +47,7 @@ cd apps/ui && go build ./...
 
 1. 本地 CLI：`gofmt` / `go vet` / `go test ./...`
 2. 终端 CLI 冒烟：离线跑一次 `run` 与 `task list`
-3. 桌面 UI 壳：`go build` + `nsgo check`
+3. 桌面 UI 壳：`go build`
 4. 中转层：Bun 类型检查 + 本机冒烟
 
 红绿以 CI 为准；本地不重复跑整串。

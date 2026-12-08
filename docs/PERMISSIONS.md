@@ -29,7 +29,7 @@
 | 幂等键与重试的**权限含义**（防重复副作用） | 表结构、事件 schema（[`DATA_MODEL.md`](DATA_MODEL.md)） |
 | 撤销语义：授权、设备、票据、密钥、模块 | 执行器内部顺序（[`AGENT_RUNTIME.md` §7](AGENT_RUNTIME.md)） |
 | 原生专用接口的**权限边界**（谁可以决定） | 测试用例族与门禁（[`TESTING.md` §5](TESTING.md)） |
-| 助理间共享的范围与两条硬线 | UI 交互细节（`shared/ui/`、`shared/ui/COMPAT.md`） |
+| 助理间共享的范围与两条硬线 | 桌面壳的任务与审批面板（ADR-0051） |
 | 审计可回溯口径（`NFR-SEC-2`） | 交付排期（[`ROADMAP.md`](ROADMAP.md)） |
 
 ---
@@ -389,6 +389,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 | 对象 | 撤销方式 | 生效时点 | 现状与落点 |
 | --- | --- | --- | --- |
+| 桌面 Slack 用户授权 | 应用内「断开」清除钥匙串凭据 | 下次 API 调用即失效 | PKCE 授权，scope 与轮换状态在桌面壳可见（ADR-0052） |
 | 持续授权（策略层 `Grant`） | 无接口；`Engine.grants` 仅内存且默认空 | — | **无持久化、无可撤销对象**（§3.3） |
 | 跨 Bot 持续规则 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
 | 跨 Bot 一次性许可 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
@@ -415,10 +416,9 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 ### 8.1 为什么必须原生
 
-`PRD.md` §3.3 / §3.4 与 `ARCHITECTURE.md` §2.3 的硬约束：**密钥、支付等高风险界面由宿主原生组件
-渲染，不以可下发模块的形式交付**。可下发模块即运行在 NSGo（[Native Shell](https://nsgo.dev/)）沙箱里的 TSX 模块。
-审批的**确认交互**是 2026-11-11 的例外（ADR-0035）：由应用内 Kit 弹窗采集决定，但风险分级、放行、
-哈希复核与状态转移仍只在 CLI——模块提交的是意图，不是裁决。
+高风险界面只在应用内呈现，界面提交的是意图，不是裁决。风险分级、放行、哈希复核与
+状态转移只在业务层（`apps/cli`）。桌面壳用 MyGo 原生控件采集审批决定；终端路径保留
+`x-pally-native` 头作为纵深防御（ADR-0035）。
 
 权限含义（不是接口字段说明；头矩阵的唯一出处是 [`API_SPEC.md` §5](API_SPEC.md)）：
 
@@ -446,61 +446,13 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 `model.import.*` 与 `import.*` 的 `scan` 与 `apply` 都要求原生头（读其他工具配置属敏感读）；
 `model.profiles` 是只读例外——读的是自己实例的建档而非他人配置，仅会话鉴权，响应均不含密钥。
 
-### 8.2 三层边界（由强到弱）
+### 8.2 当前边界
 
-1. **宿主能力授予（真正的边界）**：`grantCapabilities` 不给 TSX 模块 loopback 网络能力，模块
-   **根本连不到**本端口（`shared/ui/nsh.json` 的网络仅 `images.unsplash.com` 与
-   `tile.openstreetmap.org`（地图底图，ADR-0022）；
-   `ARCHITECTURE.md` §2.4.1 的桥只转发数据与意图）。
-2. **进程与文件边界**：IPC 只监听 loopback；每个请求要 `x-pally-token`（owner token 或有效设备票据）；
-   发现文件 `ipc.json` 权限 0600；模块在 QuickJS 沙箱里没有文件系统能力。
-3. **`x-pally-native: 1`（纵深防御）**：缺失或值不是字符串 `"1"` → `403 native_only`。
-
-**为什么头不是唯一边界**：它没有签名、没有绑定设备或进程，任何能发本地 HTTP 的进程都可以伪造。
-它只能防「误调用/误放开」，不能防「模块已经拿到网络能力」。因此：
-
-- 不能把 `x-pally-native` 当作授权凭证，也不能用它替代能力授予。
-- 鉴权先于头校验（`Authed` → `NativeOnly`），未鉴权请求得到的是 `401`，不会因缺头泄露接口存在性。
-- 凭据类型只决定「能否调用 IPC」，不决定「能否做决定」：宿主原生代码（含已配对设备上的原生壳）
-  可以带原生头；沙箱模块两者都拿不到。
-
-### 8.3 产物预览的权限边界（ADR-0018 / ADR-0018）
-
-预览是**宿主原生行为**，不是模块能力：模块只发宿主桥命令 `previewArtifact`（参数 `{ path }` 或
-`{ url }`，互斥），不读文件、不做路径校验、也不获得 `webview`。文件模式的权限结论由四道宿主侧
-校验决定（顺序即实现顺序）：
-
-| # | 校验 | 拒绝后的效果 |
-| --- | --- | --- |
-| 1 | 路径必须是绝对路径，canonicalize 后**严格落在** `work_dir` 内（`work_dir` 取自 `GET /api/resources` 的 `data.storage.work_dir`） | 只记宿主日志，模块无 UI 反馈 |
-| 2 | 必须是**普通文件**（不是目录 / 管道 / 符号链接绕过） | 同上 |
-| 3 | 扩展名只允许 `.html` / `.htm`（大小写不敏感） | 同上 |
-| 4 | 文件大小 ≤ 20 MiB（20 × 1024 × 1024 字节） | 同上 |
-
-URL 模式（`{ url }`，本地 dev server；ADR-0018）：
-
-| # | 校验 | 拒绝后的效果 |
-| --- | --- | --- |
-| 1 | 可解析的 URL，scheme 恰为 `http`（不收 `https` / `file:` / 自定义 scheme） | 只记宿主日志，模块无 UI 反馈 |
-| 2 | host 恰为字面回环地址 `127.0.0.1` 或 `[::1]`（拒 `localhost` / `0.0.0.0` / 局域网地址 / 域名） | 同上 |
-| 3 | 显式端口 1–65535、无 userinfo（`user:pass@`） | 同上 |
-
-URL 模式载入用 `load(NSURLRequest)`，不放宽目录读权限；导航只放行与目标 origin 完全一致的请求。
-
-渲染侧边界：
-
-- 文件模式载入用 `loadFileURL:allowingReadAccessToURL:`，读权限**只授予该文件所在目录**（不是 `work_dir` 根）。
-- 文件模式：`WKNavigationDelegate` 拒绝一切非 `file:` 导航（`http` / `https` / `about` / `data` /
-  自定义 scheme 一律取消）；URL 模式只放行与目标 origin 完全一致的 `http` 导航；
-  不给新窗口（`createWebViewWith` 返回 `nil`）。
-- 预览页 JS 启用，但跑在 WKWebView 自己的进程与数据存储里：**没有** `x-pally-token`，读不到
-  `<data_dir>/ipc.json`；文件模式预览页不访问 loopback；dev server 模式页面由回环服务提供，但仍不
-  持有任何 CLI 凭据、不以已鉴权身份访问 loopback API（ADR-0018）。
-- `shared/ui/nsh.json` 不含 `webview`；模块因此拿不到浏览器能力。
-  预览能力只存在于宿主原生路径，不进入 NSGo 能力授予面。
-
-**这与「高风险界面不进 TSX 沙箱」同源**：预览展示的是任务产物（不可信 HTML），由宿主在沙箱外
-用系统 WebView 打开，路径与导航都由宿主把关；模块无法借它发起任何 IPC 或读到密钥。
+1. **桌面路径**：UI 与业务同进程，只调用 `apps/cli/app` 门面；没有 loopback、模块沙箱与
+   `x-pally-native` 头。R1 也需确认，Slack 来源任务使用 Ask 基线（ADR-0052）。
+2. **终端路径**：IPC 只监听 loopback；每个请求要 `x-pally-token`；发现文件 `ipc.json` 权限 0600。
+3. **`x-pally-native: 1`**：只对终端 `/api/*` 的原生专用接口生效；缺失或值不是字符串 `"1"`
+   返回 `403 native_only`。鉴权先于头校验，未鉴权请求得到 `401`。
 
 ---
 

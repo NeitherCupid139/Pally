@@ -64,9 +64,7 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本�
 | 目录 | 本质 | 说明 |
 | --- | --- | --- |
 | `apps/cli` | Go Agent Runtime（PiG） | 唯一业务层：`/api/*`、任务状态机、策略、审批、工具闸门、幂等、存储、设备、Relay/E2E、联邦、MCP、A2UI、定时、终端 CLI |
-| `apps/ui` | 桌面 UI 壳 | MyGo 原生 `ui` 控件，同进程调用 `pally/cli/app`；零业务逻辑；旧 TSX 源待清理 |
-| `apps/gallery` | 组件画廊 | 开发用，不进生产包 |
-| `shared/ui` / `shared/components` | TSX 源码 | 迁移期保留；不再进入生产桌面包 |
+| `apps/ui` | 桌面 UI 壳 | MyGo 原生 `ui` 控件，同进程调用 `pally/cli/app`；零业务逻辑 |
 | `apps/server` | 中转 | 控制面 + Relay；不做业务决策 |
 
 ```
@@ -74,11 +72,7 @@ Pally/
 ├── apps/
 │   ├── cli/       业务层 + app 门面 + /api/* + cmd/pally
 │   ├── ui/        MyGo 桌面壳（单二进制）
-│   ├── gallery/   组件画廊（开发用）
 │   └── server/    中转层
-├── shared/
-│   ├── ui/        TSX 真源
-│   └── components/ 组件库
 └── docs/
     ├── README.md 文档中心
     ├── PRD.md 需求
@@ -219,9 +213,8 @@ Pally/
   `device.register|list|revoke|pubkey` / `model.import.scan|apply` / `suggest.decide` /
   `federation.send|share|mark-read|rules|rule/revoke` / `diagnostics.run`
   只接受带 `x-pally-native: 1` 头的请求（缺头返回 `native_only`）；`secret.status` 与
-  `device.heartbeat` 只要求普通鉴权。TSX 模块的可达性由宿主
-  `grantCapabilities` 保证（无 loopback 网络），这道头是纵深防御。
-- 权限中心是 UI 分节（宿主设置桥的 `permissions.*` 操作别名，不是独立 HTTP API），只从 CLI 的设备列表、最小 Federation 规则视图与现存连接器快照读取状态；撤销仍调用原生专用 API。诊断由 CLI 查询持久化 / 运行态事实并把底层异常映射成固定状态文案，宿主只转发请求、UI 只展示结果与用户主动选择的恢复动作；复制报告不得包含凭据或消息内容。未持久化的策略 `Grant` 不得在 UI 伪装成可撤销授权。
+  `device.heartbeat` 只要求普通鉴权。桌面壳不再走 `/api/*`，这道头只约束终端路径。
+- 权限中心只从 CLI 的设备列表、最小 Federation 规则视图与现存连接器快照读取状态；撤销仍走 CLI。诊断由 CLI 查询持久化与运行态事实映射成固定状态文案；复制报告不得包含凭据或消息内容。未持久化的策略 `Grant` 不得在 UI 伪装成可撤销授权。
 - 任何契约变更：升版本或加法追加 → 同步两端类型 → 更新契约快照（由 `apps/cli/internal/` 的类型与契约测试锁定）与 `API_SPEC.md`。
 
 ---

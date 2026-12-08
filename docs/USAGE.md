@@ -34,7 +34,7 @@ cd apps/cli && PALLY_OFFLINE=1 go run .
 cd ../ui && go run .
 ```
 
-CLI 只监听 loopback；UI 经 `PallyBridge` 读 `ipc.json` 并调用 `/api/*`。
+桌面壳与业务同进程，不经回环 API；终端 CLI 只监听 loopback。
 
 ---
 

@@ -29,11 +29,7 @@ Pally/
 ├── apps/
 │   ├── cli/       ★ 业务层（PiG）+ app 门面 + /api/* + pally 终端入口
 │   ├── ui/        MyGo 桌面壳（单二进制：Slack + Agent 面板）
-│   ├── gallery/   组件画廊（开发用，不进生产包）
 │   └── server/    中转层：控制面 + Relay（TypeScript / Cloudflare Workers）
-├── shared/
-│   ├── ui/        迁移期保留的 TSX 源码（不进生产包）
-│   └── components/ 迁移期保留的组件库
 └── docs/          文档中心（入口 docs/README.md）
 ```
 

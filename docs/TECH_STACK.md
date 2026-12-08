@@ -17,10 +17,7 @@
 | --- | --- | --- | --- | --- |
 | 业务层 / 本地 CLI | `apps/cli` | Go 1.27 | `github.com/MichaelKinsy/PiG` v0.9.0、`net/http`、公开门面 `app/` | `pally` 服务 + `cmd/pally` 入口 |
 | 桌面 UI 壳 | `apps/ui` | Go | `github.com/egoist/mygo` v1.0.0-beta.6 | 单二进制 + 打包应用 |
-| 组件画廊 | `apps/gallery` | Go + TSX | 同上 | 开发用二进制 |
 | 中转层 | `apps/server` | TypeScript | Hono + Workers + Durable Objects | Worker |
-| 共享 UI | `shared/ui` | TSX | 迁移期源码，不进生产包 | 保留源码 |
-| 组件库 | `shared/components` | TSX | 迁移期源码，不进生产包 | 保留源码 |
 
 ---
 
@@ -41,6 +38,7 @@
 | Relay / E2E | `github.com/gorilla/websocket`；HKDF-SHA256 + AES-256-GCM；重连用 `github.com/cenkalti/backoff/v5` |
 | 第三方邮箱 | `github.com/emersion/go-imap` + `github.com/emersion/go-sasl`；OAuth 设备码 + IMAP 真读 |
 | IM 收发 | Telegram `github.com/go-telegram/bot`，Slack `github.com/slack-go/slack`（用户态 Web API + Bot Socket Mode），飞书/Lark `github.com/larksuite/oapi-sdk-go/v3`，钉钉 `github.com/open-dingtalk/dingtalk-stream-sdk-go`，微信 `github.com/go-sdk/weclawbot` |
+| Slack 用户授权 | PKCE `S256` + 回环回调 + `oauth.v2.access`；refresh token 自动续期（ADR-0052） |
 | 配置导入 | `github.com/tailscale/hujson` 解析 JSONC（注释与尾逗号） |
 | CLI | `github.com/spf13/cobra`；子命令与后端共用业务服务 |
 

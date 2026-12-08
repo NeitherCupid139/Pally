@@ -12,7 +12,7 @@
 | 用途 | 依赖 | 版本 / 说明 |
 | --- | --- | --- |
 | 本地 CLI 与终端入口 | Go | 以 `apps/cli/go.mod` 的 `toolchain` 为准 |
-| UI 壳 | Go + `github.com/nsgo-dev/nsgo` | `apps/ui/go.mod` 锁 v0.4.0 |
+| 桌面壳 | Go + `github.com/egoist/mygo` | `apps/ui/go.mod` 锁版本 |
 | 中转层 | Bun + Cloudflare `wrangler` | `apps/server/package.json` 锁版本 |
 
 ---
@@ -21,11 +21,8 @@
 
 ```
 apps/cli   Go Agent Runtime（PiG）+ /api/* + 终端 CLI —— 唯一业务逻辑层
-apps/ui      桌面 UI 壳（Go + TSX）—— 零业务逻辑
-apps/gallery   组件画廊（开发用，不进生产包）
+apps/ui       MyGo 桌面壳（Slack + Agent 面板）—— 零业务逻辑
 apps/server    控制面 + Relay（TypeScript / Cloudflare Workers）—— 仅中转
-shared/ui      主应用 TSX 真源 —— 页面与交互，零业务逻辑
-shared/components  组件库与 Kit
 docs/          文档中心
 ```
 
@@ -59,7 +56,7 @@ docs: 同步 API_SPEC 的端点契约
 cd apps/cli && go test ./...
 
 # UI 壳（改动 UI 时）
-cd apps/ui && go build ./... && go tool nsgo check .
+cd apps/ui && go build ./...
 
 # 中转（改动 server 时）
 cd apps/server && bun run check && ./scripts/smoke-local.sh

@@ -15,9 +15,7 @@ Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 | 目录 | 本质 | 允许写什么 |
 | --- | --- | --- |
 | `apps/cli` | Go Agent Runtime（内嵌 PiG） | 任务状态机、策略、审批、工具、存储、IPC、设备、Relay、MCP、定时、A2UI、终端入口 |
-| `apps/ui` | 桌面 UI 壳（Go + TSX） | 嵌入 view、平台能力、PallyBridge；零业务逻辑 |
-| `apps/gallery` | 开发画廊 | 组件预览；不进生产包 |
-| `shared/ui` / `shared/components` | TSX 真源 | 页面与交互、组件；零业务逻辑 |
+| `apps/ui` | 桌面 UI 壳（MyGo） | 原生 `ui` 控件 + 三栏工作台；同进程调用 `app` 门面；零业务逻辑 |
 | `apps/server` | 中转 | 身份、设备、票据、加密帧转发、限额；不做业务决策 |
 
 ---
@@ -26,7 +24,7 @@ Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 
 1. **业务逻辑只允许写在 `apps/cli`**。UI 出现「判断该不该执行 / 算风险等级 / 改任务状态」即为越界。
 2. **PiG 的 API 只允许出现在运行时适配层**；其他模块不得直接依赖 PiG 的包。
-3. **`shared/ui` 禁止** `react` / `react-dom` / DOM API / `localStorage` / 浏览器专有对象；只用宿主元素与模块 API。
+3. **桌面 UI 禁止** DOM API、`localStorage` 与浏览器专有对象；只用 MyGo 原生控件与门面 API。
 4. **风险判定与任务状态由 `apps/cli` 决定**，不由模型、不由 UI。放行执行点在 PiG 的 `BeforeToolCall` 钩子（`internal/gate`）。
 5. **高危接口不直接下发**：`grant.*` / `device.*` / `secret.*` / `model.import.apply` 只由宿主原生界面发起；审批决定由应用内 Kit 弹窗采集，风险与放行仍由 CLI 独断。
 6. **本地 API 默认只监听 loopback**。
@@ -41,7 +39,7 @@ Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 ## 3. 改代码时的落点
 
 - 新增/改动行为：先在 `apps/cli` 的纯终端路径验证（`go run ./cmd/pally ...`），再考虑接 UI。
-- 新增契约端点：真源在 `apps/cli/internal/` 与 API 层；`shared/ui` 的类型由它导出，不得手写。
+- 新增契约端点：真源在 `apps/cli/internal/` 与 API 层；桌面门面 DTO 由业务层导出，不得手写。
 - 新增工具：走统一执行管线（策略闸门 + 幂等记账 + 审计）。
 - 有副作用的调用必须带稳定幂等键。
 - 新增存储字段/表：带 `schema_version`，迁移只向前兼容。
@@ -69,7 +67,7 @@ Rust 后端与 NSH 宿主已删除（ADR-0050），ADR 保留决策历史。
 cd apps/cli && go test ./...
 ```
 
-CI 门禁（`.circleci/config.yml`）跑 Go fmt/vet/test、UI 壳 build + `nsgo check`、server 类型与冒烟；红绿以 CI 为准。
+CI 门禁（`.circleci/config.yml`）跑 Go fmt/vet/test、MyGo 壳 build、server 类型与冒烟；红绿以 CI 为准。
 
 ---
 
@@ -79,7 +77,7 @@ CI 门禁（`.circleci/config.yml`）跑 Go fmt/vet/test、UI 壳 build + `nsgo 
 
 ```
 feat(cli): 补任务 DAG 准入
-fix(ui): 桥快照在审批后刷新
+fix(ui): 审批后刷新任务列表
 docs: 同步新契约端点
 ```
 

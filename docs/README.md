@@ -24,7 +24,7 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 | 运行时怎么实现、边界在哪 | [`apps/cli/README.md`](../apps/cli/README.md) |
 | 旧 `rpi` 运行时 durable 能力评估（历史，已被 ADR-0046 取代） | [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
 | 数据怎么存、表结构是什么 | [`DATA_MODEL.md`](DATA_MODEL.md) |
-| CLI 与宿主桥的接口契约 | [`API_SPEC.md`](API_SPEC.md) |
+| 终端 CLI 的线级契约 | [`API_SPEC.md`](API_SPEC.md) |
 | 数据面线路协议 | [`PROTOCOL.md`](PROTOCOL.md) |
 | 权限、风险分级与审批细则 | [`PERMISSIONS.md`](PERMISSIONS.md) |
 | 多任务、助理间共享与多 Agent 编排 | [`MULTI_AGENT.md`](MULTI_AGENT.md) |
@@ -36,9 +36,9 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 | 剩余人工验收怎么执行 | [`ACCEPTANCE-RUNBOOK.md`](ACCEPTANCE-RUNBOOK.md) |
 | 为什么这样设计 | [`adr/README.md`](adr/README.md) |
 | 哪个目录才是核心 | [`adr/ADR-0002`](adr/ADR-0002-backend-runtime-boundary.md) |
-| UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsgo-cross-platform-ui.md)（UI 运行时从 NSGo 迁到 NSGo）；画廊与主应用迁移见 [`adr/ADR-0049`](adr/ADR-0049-nsgo-dev-gallery-migration.md)；运行时换 PiG、后端换 Go 见 [`adr/ADR-0050`](adr/ADR-0050-pig-go-backend.md) |
+| UI 技术是什么 | [`adr/ADR-0051`](adr/ADR-0051-mygo-slack-agent-client.md)；运行时换 PiG、后端换 Go 见 [`adr/ADR-0050`](adr/ADR-0050-pig-go-backend.md) |
+| Slack 授权与任务策略 | [`adr/ADR-0052`](adr/ADR-0052-pkce-and-slack-task-policy.md) |
 | 产物预览 / 富数据围栏为什么这么做 | [`adr/ADR-0018`](adr/ADR-0018-host-side-artifact-preview.md)、[`adr/ADR-0022`](adr/ADR-0022-rich-card-fences.md) |
-| 模型现写的小应用（Craft）怎么加载、能碰到什么 | [`adr/ADR-0037`](adr/ADR-0037-craft-in-place-nsh-apps.md)；[`ARCHITECTURE.md` §2.3.1](ARCHITECTURE.md) |
 | 登录 / 账户为什么这样接 | [`adr/ADR-0015`](adr/ADR-0015-account-login-better-auth.md) |
 
 ---
@@ -54,7 +54,7 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 | `TECH_STACK.md` | 逐端技术选型（语言/框架/库/产物/版本锁定） | 技术 |
 | `RPI_DURABLE_EVALUATION.md` | 历史：`rpi-harness` durable 接入评估（ADR-0046 已取代该运行时）；不承载架构决策 | 技术 |
 | `DATA_MODEL.md` | 核心实体、本地 SQLite 表结构、事件 schema、迁移规则 | 技术 |
-| `API_SPEC.md` | Typed Client API 逐端点契约、鉴权、错误码、宿主桥 | 技术 |
+| `API_SPEC.md` | 终端 CLI 的 `/api/*` 逐端点契约、鉴权与错误码 | 技术 |
 | `PROTOCOL.md` | 数据面线路协议：帧参考、close 语义、限额、错误码 | 技术 |
 | `PERMISSIONS.md` | 授权字段、R0–R3 判定与上调、审批绑定、撤销语义 | 技术 + 产品 |
 | `MULTI_AGENT.md` | 单机多任务 / 助理间共享 / 多 Agent 编排的范围与边界 | 产品 + 技术 |
@@ -67,15 +67,14 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 | `adr/README.md` | ADR 索引、编号规则与写作约定 | — |
 | `adr/ADR-000N-*.md` | 单个决策的背景、决策与后果 | 提出者 |
 
-各目录另有自己的 README（`apps/cli`、`apps/ui`、`apps/ui`、`apps/server`、`apps/gallery`、`shared/ui`、`shared/components`），
-记该目录的用法与边界；`shared/ui/COMPAT.md` 记其平台差异、已知取舍与 NSGo 写法约定。
+各目录另有自己的 README（`apps/cli`、`apps/ui`、`apps/server`），记该目录的用法与边界。
 
 ---
 
 ## 3. 写作约定
 
 - 中文为主，技术名词保留英文原文（如 `pally` CLI、`waiting_approval`、`BYOK`、`nshpkg`）。
-- **NSGo 固定指 [nsgo.dev](https://nsgo.dev/) 的 Native Shell（Go 实现）**；首次出现必须给链接，不用作泛称。迁移期 NSGo（[nsgo.dev](https://nsgo.dev/)）仍存在于生产 UI，迁完即删（ADR-0050）。
+- **MyGo 固定指 [mygo.run](https://mygo.run/) 的 Go 桌面框架**；首次出现必须给链接，不用作泛称。
 - 需求项编号 `PRD-x.y`；非功能项编号 `NFR-<类别>-<序号>`；交付物编号 `P<阶段>.<序号>`；决策 `ADR-000N`。
 - **决策不写进正文**：取舍理由写 ADR，正文只放结论与链接。
 - **一张图 / 一张表只在一处出现**，其余位置给链接，避免两处漂移。
@@ -108,6 +107,6 @@ Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.m
 cd apps/cli && go test ./...
 ```
 
-其余门禁（fmt / clippy / Go vet / NSGo TSX / server 冒烟）由 CircleCI 自动执行，红绿以 CI 为准。
+其余门禁（Go vet / MyGo build / server 冒烟）由 CircleCI 自动执行，红绿以 CI 为准。
 
 文档本身无自动校验；链接与代码事实靠提交前人工核对。

@@ -110,7 +110,7 @@ loopback 基线 P50 0.21 ms / P95 3.03 ms，经 Relay 隧道 P50 2.77 ms / P95 9
   1. **真实 provider 账单**：用真实 provider Key 跑满一个计费周期（≥30 天）并导出账单；
   2. **真云 Relay 账单**：同期从 Cloudflare 侧导出 Worker/D1/DO 的用量与费用；
   3. **托管形态开销**：托管方的存储、出站带宽与推送成本。
-- 定价（`PRD.md` §2.2）**未验证**：引导页当前展示四档 **Free(US$0) / Go(US$5) / Plus(US$15) / Max(US$40)**（`shared/ui/src/components/onboarding/tiers.ts`，年付按十个月计价），这是**引导页展示值、未经验证、不是承诺**；本文不改变其状态。
+- 定价（`PRD.md` §2.2）**未验证**：引导页当前展示四档 **Free(US$0) / Go(US$5) / Plus(US$15) / Max(US$40)**（年付按十个月计价），这是**未经验证的历史展示值、不是承诺**；本文不改变其状态。
 
 三项之外，算式本身还有一处覆盖缺口：`cache_read` / `cache_write` 已记账但不进
 `pally cost model` 的估算，缓存计费模型补齐前，估算值对高缓存命中的用量偏低。

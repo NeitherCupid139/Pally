@@ -51,7 +51,7 @@ go build ./...
 go run .
 ```
 
-UI 壳内嵌 TSX 与组件库，注册 `PallyBridge`；不连 mock，不经浏览器访问 loopback。
+桌面壳用 MyGo 原生控件，同进程调用业务门面；不读 `ipc.json`，不经浏览器访问 loopback。
 
 ### 中转层
 
