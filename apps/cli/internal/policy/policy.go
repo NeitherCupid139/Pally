@@ -202,7 +202,6 @@ var baseRules = []struct {
 	{"calendar.write", R2},
 	{"mail.send", R2},
 	{"key.", R3},
-	{"device.", R3},
 	{"approval.", R3},
 	{"grant.", R3},
 	{"payment.", R3},

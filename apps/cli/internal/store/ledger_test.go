@@ -524,28 +524,6 @@ func TestToolCallsSinceFiltersByTime(t *testing.T) {
 	}
 }
 
-func TestFederationReadSurface(t *testing.T) {
-	st := newTestStore(t)
-	peers, _ := st.FedPeers()
-	if len(peers) != 0 {
-		t.Fatalf("peers = %+v", peers)
-	}
-	rules, _ := st.FedRules()
-	if len(rules) != 0 {
-		t.Fatalf("rules = %+v", rules)
-	}
-	inbox, _ := st.FedInbox(10)
-	if len(inbox) != 0 {
-		t.Fatalf("inbox = %+v", inbox)
-	}
-	if ok, _ := st.FedMarkRead("nope"); ok {
-		t.Fatal("unknown message must miss")
-	}
-	if ok, _ := st.FedRevokeRule("nope"); ok {
-		t.Fatal("unknown rule must miss")
-	}
-}
-
 func TestProjectLifecycle(t *testing.T) {
 	st := newTestStore(t)
 	p, err := st.ProjectCreate("Pally", "/tmp/pally")

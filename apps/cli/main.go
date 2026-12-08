@@ -35,14 +35,11 @@ import (
 	"pally/cli/internal/connectors"
 	"pally/cli/internal/craft"
 	"pally/cli/internal/deliverables"
-	"pally/cli/internal/device"
 	"pally/cli/internal/extimport"
-	"pally/cli/internal/federation"
 	"pally/cli/internal/im"
 	"pally/cli/internal/mcpruntime"
 	"pally/cli/internal/model"
 	"pally/cli/internal/policy"
-	"pally/cli/internal/relay"
 	"pally/cli/internal/remote"
 	"pally/cli/internal/schedules"
 	"pally/cli/internal/store"
@@ -54,13 +51,12 @@ import (
 const contractID = "pally/v2"
 
 type config struct {
-	dataDir  string
-	bind     string
-	modelID  string
-	token    string
-	offline  bool
-	workDir  string
-	relayURL string
+	dataDir string
+	bind    string
+	modelID string
+	token   string
+	offline bool
+	workDir string
 }
 
 func loadConfig() (config, error) {
@@ -101,13 +97,12 @@ func loadConfig() (config, error) {
 		workDir, _ = os.Getwd()
 	}
 	return config{
-		dataDir:  dataDir,
-		bind:     bind,
-		modelID:  modelID,
-		token:    token,
-		offline:  os.Getenv("PALLY_OFFLINE") == "1",
-		workDir:  workDir,
-		relayURL: strings.TrimSpace(os.Getenv("PALLY_RELAY_URL")),
+		dataDir: dataDir,
+		bind:    bind,
+		modelID: modelID,
+		token:   token,
+		offline: os.Getenv("PALLY_OFFLINE") == "1",
+		workDir: workDir,
 	}, nil
 }
 
@@ -155,13 +150,8 @@ type runtime struct {
 	teachMu sync.Mutex
 	teachAt int64 // 0 = not recording
 
-	loginMu     sync.Mutex
-	loginCancel func()
-	devMu       sync.Mutex
-	devKey      []byte
-	pairing     device.Pairing
-	mu          sync.RWMutex
-	sessions    map[string]*session
+	mu       sync.RWMutex
+	sessions map[string]*session
 }
 
 func newRuntime(cfg config) (*runtime, error) {
@@ -275,14 +265,6 @@ func newRuntime(cfg config) (*runtime, error) {
 		return nil, fmt.Errorf("open connectors: %w", err)
 	}
 	r.store = st
-	devKey, err := device.LoadOrCreateInstanceKey(cfg.dataDir)
-	if err != nil {
-		_ = rt.Close()
-		_ = st.Close()
-		svcs.Close()
-		return nil, fmt.Errorf("load device key: %w", err)
-	}
-	r.devKey = devKey
 	r.mcp = mcpruntime.New(st)
 	r.mcp.StartAll(context.Background())
 	r.tasks = tasks.New(st, rt, r.model, engine, ap, cfg.workDir)
@@ -1009,7 +991,7 @@ func (r *runtime) handler() http.Handler {
 		if sample.Source == "" {
 			sample.Source = "apple_health"
 		}
-		if err := r.store.HealthSampleInsert(sample, device.NowMS()); err != nil {
+		if err := r.store.HealthSampleInsert(sample, time.Now().UnixMilli()); err != nil {
 			fail(w, http.StatusBadRequest, "health_sync_failed", err.Error())
 			return
 		}
@@ -1045,7 +1027,7 @@ func (r *runtime) handler() http.Handler {
 			fail(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
-		ok, err := r.store.LocationResolve(body.ID, body.Status, body.Lat, body.Lng, body.Accuracy, device.NowMS())
+		ok, err := r.store.LocationResolve(body.ID, body.Status, body.Lat, body.Lng, body.Accuracy, time.Now().UnixMilli())
 		if err != nil {
 			fail(w, http.StatusBadRequest, "location_fix_failed", err.Error())
 			return
@@ -1310,234 +1292,7 @@ func (r *runtime) handler() http.Handler {
 				"data_dir": r.cfg.dataDir, "work_dir": r.cfg.workDir,
 				"db_bytes": dbBytes, "retention_days": 30,
 			},
-			"relay": nil,
 		})
-	})
-
-	// ---- Federation read surface (delivery/encryption not ported) ----
-
-	mux.HandleFunc("GET /api/federation/peers", func(w http.ResponseWriter, req *http.Request) {
-		peers, err := r.store.FedPeers()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "federation_failed", err.Error())
-			return
-		}
-		rules, err := r.store.FedRules()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "federation_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"peers": peers, "rules": rules})
-	})
-
-	mux.HandleFunc("GET /api/federation/inbox", func(w http.ResponseWriter, req *http.Request) {
-		limit := 200
-		if raw := req.URL.Query().Get("limit"); raw != "" {
-			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-				limit = n
-			}
-		}
-		inbox, err := r.store.FedInbox(limit)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "federation_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, inbox)
-	})
-
-	mux.HandleFunc("POST /api/federation/inbox/read", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			MessageID string `json:"message_id"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.FedMarkRead(body.MessageID)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "federation_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "message_id": body.MessageID})
-	})
-
-	mux.HandleFunc("POST /api/federation/peer/add", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			DeviceID string `json:"device_id"`
-			Public   string `json:"public_key_b64"`
-			Enc      string `json:"enc_key_b64"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if !device.ValidID(body.DeviceID) || body.Public == "" {
-			fail(w, http.StatusBadRequest, "bad_request", "device_id 与 public_key_b64 必填")
-			return
-		}
-		if err := r.store.FedPeerUpsert(body.DeviceID, body.Public, body.Enc, device.NowMS()); err != nil {
-			fail(w, http.StatusInternalServerError, "peer_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "device_id": body.DeviceID})
-	})
-
-	mux.HandleFunc("GET /api/federation/rules", func(w http.ResponseWriter, req *http.Request) {
-		rules, err := r.store.FedRules()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "rules_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
-	})
-
-	mux.HandleFunc("POST /api/federation/rule/add", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID      string   `json:"id"`
-			Peer    string   `json:"peer"`
-			Fields  []string `json:"fields"`
-			Mode    string   `json:"mode"`
-			TTLSecs int64    `json:"ttl_secs"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if err := federation.ValidateFields(mapFromList(body.Fields)); err != nil {
-			fail(w, http.StatusBadRequest, "bad_fields", err.Error())
-			return
-		}
-		ttl := body.TTLSecs
-		if ttl <= 0 {
-			ttl = 3600
-		}
-		expires := device.NowMS() + ttl*1000
-		rule, err := r.store.FedRuleAdd(body.ID, body.Peer, body.Fields, body.Mode, device.NowMS(), expires)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "rule_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, rule)
-	})
-
-	mux.HandleFunc("POST /api/federation/rule/revoke", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID string `json:"id"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.FedRevokeRule(body.ID)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "rule_revoke_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "id": body.ID})
-	})
-
-	mux.HandleFunc("POST /api/federation/send", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Recipient string         `json:"recipient"`
-			Fields    map[string]any `json:"fields"`
-			TTLSecs   int64          `json:"ttl_secs"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		env, err := r.fedSend(body.Recipient, body.Fields, body.TTLSecs)
-		if err != nil {
-			fail(w, http.StatusBadRequest, "federation_send_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, env)
-	})
-
-	mux.HandleFunc("POST /api/federation/share", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Recipient string         `json:"recipient"`
-			Fields    map[string]any `json:"fields"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		env, err := r.fedSend(body.Recipient, body.Fields, 3600)
-		if err != nil {
-			fail(w, http.StatusBadRequest, "federation_share_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, env)
-	})
-
-	mux.HandleFunc("POST /api/federation/deliver", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Envelope    federation.Envelope    `json:"envelope"`
-			Attestation federation.Attestation `json:"attestation"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		deviceID, err := r.fedDeviceID()
-		if err != nil {
-			fail(w, http.StatusBadRequest, "federation_failed", err.Error())
-			return
-		}
-		record, err := r.store.DeviceGet(body.Envelope.Sender)
-		if err != nil || record.Pubkey == "" {
-			fail(w, http.StatusForbidden, "unknown_peer", "发件人公钥未登记")
-			return
-		}
-		if err := body.Envelope.Verify(deviceID, record.Pubkey, device.NowMS()); err != nil {
-			fail(w, http.StatusBadRequest, "invalid_envelope", err.Error())
-			return
-		}
-		if err := body.Attestation.Verify(body.Envelope.MessageID, deviceID, record.Pubkey); err != nil {
-			fail(w, http.StatusBadRequest, "invalid_attestation", err.Error())
-			return
-		}
-		seen, err := r.store.FedMarkSeen(body.Envelope.MessageID, device.NowMS())
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "federation_failed", err.Error())
-			return
-		}
-		if !seen {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
-			return
-		}
-		fields := body.Envelope.Fields
-		if body.Envelope.Enc != nil {
-			identity, err := federation.LoadOrCreateIdentity(deviceID, device.NowMS())
-			if err != nil {
-				fail(w, http.StatusInternalServerError, "identity_failed", err.Error())
-				return
-			}
-			senderEncKey, _ := r.store.FedPeerEncKey(body.Envelope.Sender)
-			if senderEncKey == "" {
-				fail(w, http.StatusBadRequest, "decrypt_failed", "发件人加密公钥未登记")
-				return
-			}
-			plain, err := federation.Open(identity, senderEncKey, body.Envelope.AAD(), *body.Envelope.Enc)
-			if err != nil {
-				fail(w, http.StatusBadRequest, "decrypt_failed", err.Error())
-				return
-			}
-			fields = map[string]any{}
-			if err := json.Unmarshal(plain, &fields); err != nil {
-				fail(w, http.StatusBadRequest, "decrypt_failed", err.Error())
-				return
-			}
-		}
-		encoded, _ := json.Marshal(fields)
-		if err := r.store.FedInsertInbox(body.Envelope.MessageID, body.Envelope.Sender,
-			device.NowMS(), body.Envelope.ExpiresAt, string(encoded)); err != nil {
-			fail(w, http.StatusInternalServerError, "inbox_failed", err.Error())
-			return
-		}
-		_ = r.store.FedReceiptInsert(body.Envelope.MessageID, body.Envelope.Sender, device.NowMS())
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": body.Envelope.MessageID})
 	})
 
 	// ---- Cross-agent import (skills + MCP configs) ----
@@ -1587,67 +1342,6 @@ func (r *runtime) handler() http.Handler {
 	mux.HandleFunc("POST /api/secret/clear", func(w http.ResponseWriter, req *http.Request) {
 		_ = account.ClearModelKey()
 		writeJSON(w, http.StatusOK, account.SecretStatus())
-	})
-
-	// ---- Account session (keychain-backed; login not ported) ----
-
-	mux.HandleFunc("GET /api/account/session", func(w http.ResponseWriter, req *http.Request) {
-		session, err := account.Stored()
-		if err != nil || session == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
-			return
-		}
-		writeJSON(w, http.StatusOK, session.Summary())
-	})
-
-	mux.HandleFunc("POST /api/account/logout", func(w http.ResponseWriter, req *http.Request) {
-		_ = account.Clear()
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
-	})
-
-	mux.HandleFunc("POST /api/account/login/start", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Provider string `json:"provider"`
-		}
-		_ = json.NewDecoder(req.Body).Decode(&body)
-		if body.Provider == "" {
-			body.Provider = "github"
-		}
-		base := os.Getenv("PALLY_ACCOUNT_URL")
-		if base == "" {
-			fail(w, http.StatusBadRequest, "account_not_configured",
-				"未配置账户服务：设置 PALLY_ACCOUNT_URL")
-			return
-		}
-		loginURL, wait, cancel, err := account.LoginStart(base, body.Provider)
-		if err != nil {
-			fail(w, http.StatusBadRequest, "account_login_failed", err.Error())
-			return
-		}
-		r.loginMu.Lock()
-		if r.loginCancel != nil {
-			r.loginCancel()
-		}
-		r.loginCancel = cancel
-		r.loginMu.Unlock()
-		go func() {
-			_, _ = wait()
-			r.loginMu.Lock()
-			r.loginCancel = nil
-			r.loginMu.Unlock()
-		}()
-		writeJSON(w, http.StatusOK, map[string]any{"url": loginURL})
-	})
-
-	mux.HandleFunc("POST /api/account/login/cancel", func(w http.ResponseWriter, req *http.Request) {
-		r.loginMu.Lock()
-		cancel := r.loginCancel
-		r.loginCancel = nil
-		r.loginMu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"cancelled": cancel != nil})
 	})
 
 	// ---- Teach (record a tool sequence into a skill draft) ----
@@ -2223,179 +1917,6 @@ func (r *runtime) handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, saved)
-	})
-
-	mux.HandleFunc("GET /api/permissions/devices", func(w http.ResponseWriter, req *http.Request) {
-		rows, err := r.store.DeviceList()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "devices_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, rows)
-	})
-
-	mux.HandleFunc("GET /api/permissions/rules", func(w http.ResponseWriter, req *http.Request) {
-		rules, err := r.store.FedRules()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "rules_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
-	})
-
-	mux.HandleFunc("POST /api/permissions/device/revoke", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID string `json:"id"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.DeviceRevoke(body.ID, device.NowMS())
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "device_revoke_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "id": body.ID})
-	})
-
-	mux.HandleFunc("POST /api/permissions/rule/revoke", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID string `json:"id"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.FedRevokeRule(body.ID)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "rule_revoke_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "id": body.ID})
-	})
-
-	// ---- Device control plane and tickets ----
-
-	mux.HandleFunc("POST /api/device/register", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Name string `json:"name"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		record, secret := device.Register(body.Name, device.NowMS())
-		if err := r.store.DeviceInsert(record); err != nil {
-			fail(w, http.StatusInternalServerError, "device_register_failed", err.Error())
-			return
-		}
-		record.SecretHash = ""
-		writeJSON(w, http.StatusCreated, map[string]any{"device": record, "secret": secret})
-	})
-
-	mux.HandleFunc("GET /api/device/list", func(w http.ResponseWriter, req *http.Request) {
-		rows, err := r.store.DeviceList()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "devices_failed", err.Error())
-			return
-		}
-		for i := range rows {
-			rows[i].SecretHash = ""
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"devices": rows})
-	})
-
-	mux.HandleFunc("POST /api/device/revoke", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID string `json:"id"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.DeviceRevoke(body.ID, device.NowMS())
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "device_revoke_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "id": body.ID})
-	})
-
-	mux.HandleFunc("POST /api/device/heartbeat", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID     string `json:"id"`
-			Pubkey string `json:"pubkey"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.DeviceHeartbeat(body.ID, device.NowMS(), body.Pubkey)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "heartbeat_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok})
-	})
-
-	mux.HandleFunc("POST /api/device/pubkey", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			ID     string `json:"id"`
-			Pubkey string `json:"pubkey"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		ok, err := r.store.DevicePubkey(body.ID, body.Pubkey)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "pubkey_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok})
-	})
-
-	mux.HandleFunc("POST /api/device/pair/start", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Name string `json:"name"`
-		}
-		_ = json.NewDecoder(req.Body).Decode(&body)
-		r.devMu.Lock()
-		r.pairing = device.NewPairing(300, device.NowMS())
-		pairing := r.pairing
-		r.devMu.Unlock()
-		writeJSON(w, http.StatusOK, pairing)
-	})
-
-	mux.HandleFunc("POST /api/auth/ticket", func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			DeviceID string `json:"device_id"`
-			TTLSecs  int64  `json:"ttl_secs"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if !device.ValidID(body.DeviceID) {
-			fail(w, http.StatusBadRequest, "bad_request", "设备 ID 格式不合法")
-			return
-		}
-		dev, err := r.store.DeviceGet(body.DeviceID)
-		if err != nil || dev.ID == "" || dev.RevokedAt != 0 {
-			fail(w, http.StatusForbidden, "device_revoked", "设备不存在或已撤销")
-			return
-		}
-		ttl := body.TTLSecs
-		if ttl <= 0 {
-			ttl = 900
-		}
-		ticket, expiresAt, err := device.IssueTicket(r.devKey, body.DeviceID, ttl, device.NowMS())
-		if err != nil {
-			fail(w, http.StatusInternalServerError, "ticket_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ticket": ticket, "expires_at": expiresAt})
 	})
 
 	mux.HandleFunc("POST /api/agent/register", func(w http.ResponseWriter, req *http.Request) {
@@ -3655,54 +3176,6 @@ func mapFromList(fields []string) map[string]any {
 	return out
 }
 
-// fedDeviceID picks the local registered device used to sign envelopes.
-func (r *runtime) fedDeviceID() (string, error) {
-	rows, err := r.store.DeviceList()
-	if err != nil {
-		return "", err
-	}
-	for _, record := range rows {
-		if record.RevokedAt == 0 {
-			return record.ID, nil
-		}
-	}
-	return "", fmt.Errorf("尚未注册本机设备，无法签名联邦信封")
-}
-
-// fedSend builds, signs, records and returns one federation envelope with its
-// delivery attestation. Delivery itself is an explicit local endpoint.
-func (r *runtime) fedSend(recipient string, fields map[string]any, ttlSecs int64) (map[string]any, error) {
-	if recipient == "" {
-		return nil, fmt.Errorf("缺少收件人")
-	}
-	localID, err := r.fedDeviceID()
-	if err != nil {
-		return nil, err
-	}
-	peer, err := r.store.DeviceGet(recipient)
-	if err != nil || peer.ID == "" || peer.RevokedAt != 0 {
-		return nil, fmt.Errorf("收件人不存在或已撤销")
-	}
-	identity, err := federation.LoadOrCreateIdentity(localID, device.NowMS())
-	if err != nil {
-		return nil, err
-	}
-	encPub, _ := r.store.FedPeerEncKey(recipient)
-	env, err := federation.NewEnvelope(identity, recipient, encPub, fields, device.NowMS(), ttlSecs)
-	if err != nil {
-		return nil, err
-	}
-	att, err := federation.NewAttestation(identity, env.MessageID, recipient)
-	if err != nil {
-		return nil, err
-	}
-	if err := r.store.FedOutboxInsert(env, device.NowMS()); err != nil {
-		return nil, err
-	}
-	_ = r.store.FedOutboxMarkSent(env.MessageID, device.NowMS())
-	return map[string]any{"envelope": env, "attestation": att}, nil
-}
-
 func main() {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -3723,21 +3196,6 @@ func main() {
 	}
 	r.ims.StartListeners(r.ctx)
 	go r.sched.Start(r.ctx)
-	if cfg.relayURL != "" {
-		if deviceID, err := r.fedDeviceID(); err == nil {
-			ticket, _, err := device.IssueTicket(r.devKey, deviceID, 86400, device.NowMS())
-			if err != nil {
-				log.Printf("relay: ticket: %v", err)
-			} else {
-				go relay.New(relay.Config{
-					URL: cfg.relayURL, DeviceID: deviceID, Ticket: ticket,
-					LocalAddr: ln.Addr().String(), InstanceKey: r.devKey,
-				}).Run(r.ctx)
-			}
-		} else {
-			log.Printf("relay: no registered device: %v", err)
-		}
-	}
 	log.Printf("pally %s listening on %s (model=%s offline=%t)", contractID, ln.Addr(), cfg.modelID, cfg.offline)
 	srv := &http.Server{Handler: r.handler(), ReadHeaderTimeout: 5 * time.Second}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

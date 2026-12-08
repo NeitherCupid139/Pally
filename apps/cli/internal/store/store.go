@@ -395,34 +395,6 @@ const schema = `
 		expires_at             INTEGER NOT NULL,
 		created_at             INTEGER NOT NULL
 	);
-	CREATE TABLE IF NOT EXISTS federation_peers (
-		device_id      TEXT PRIMARY KEY,
-		public_key_b64 TEXT NOT NULL,
-		added_at       INTEGER NOT NULL,
-		revoked_at     INTEGER,
-		enc_key_b64    TEXT
-	);
-	CREATE TABLE IF NOT EXISTS federation_inbox (
-		message_id  TEXT PRIMARY KEY,
-		sender      TEXT NOT NULL,
-		received_at INTEGER NOT NULL,
-		expires_at  INTEGER NOT NULL,
-		fields      TEXT NOT NULL,
-		read_at     INTEGER
-	);
-	CREATE TABLE IF NOT EXISTS federation_rules (
-		id         TEXT PRIMARY KEY,
-		peer       TEXT NOT NULL,
-		fields     TEXT NOT NULL,
-		mode       TEXT NOT NULL,
-		created_at INTEGER NOT NULL,
-		expires_at INTEGER NOT NULL,
-		revoked_at INTEGER
-	);
-	CREATE TABLE IF NOT EXISTS federation_seen (
-		message_id TEXT PRIMARY KEY,
-		seen_at    INTEGER NOT NULL
-	);
 	CREATE TABLE IF NOT EXISTS projects (
 		id          TEXT PRIMARY KEY,
 		name        TEXT NOT NULL,
@@ -494,15 +466,6 @@ const schema = `
 		PRIMARY KEY (parent_id, child_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_task_deps_child ON task_deps(child_id);
-	CREATE TABLE IF NOT EXISTS devices (
-		id           TEXT PRIMARY KEY,
-		name         TEXT NOT NULL,
-		secret_hash  TEXT NOT NULL,
-		created_at   INTEGER NOT NULL,
-		revoked_at   INTEGER,
-		last_seen    INTEGER,
-		device_pubkey TEXT
-	);
 	CREATE TABLE IF NOT EXISTS sync_cursors (
 		client_id  TEXT PRIMARY KEY,
 		position   INTEGER NOT NULL,
@@ -511,26 +474,6 @@ const schema = `
 	CREATE TABLE IF NOT EXISTS seen_sources (
 		key        TEXT PRIMARY KEY,
 		seen_at    INTEGER NOT NULL
-	);
-	CREATE TABLE IF NOT EXISTS federation_outbox (
-		message_id TEXT PRIMARY KEY,
-		recipient  TEXT NOT NULL,
-		envelope   TEXT NOT NULL,
-		created_at INTEGER NOT NULL,
-		sent_at    INTEGER
-	);
-	CREATE TABLE IF NOT EXISTS federation_receipts (
-		message_id TEXT NOT NULL,
-		recipient  TEXT NOT NULL,
-		received_at INTEGER NOT NULL,
-		PRIMARY KEY (message_id, recipient)
-	);
-	CREATE TABLE IF NOT EXISTS federation_permits (
-		id         TEXT PRIMARY KEY,
-		peer       TEXT NOT NULL,
-		fields     TEXT NOT NULL,
-		expires_at INTEGER NOT NULL,
-		created_at INTEGER NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS health_samples (
 		metric      TEXT NOT NULL,
@@ -2322,136 +2265,6 @@ func (s *Store) ToolCallsSince(sinceMS int64, limit int) ([]string, error) {
 	return out, rows.Err()
 }
 
-// FedPeer is one trusted federation peer.
-type FedPeer struct {
-	DeviceID  string `json:"device_id"`
-	PublicKey string `json:"public_key_b64"`
-	RevokedAt int64  `json:"revoked_at,omitempty"`
-	EncKey    string `json:"enc_key_b64,omitempty"`
-	AddedAt   int64  `json:"added_at"`
-}
-
-// FedRule is one standing sharing rule.
-type FedRule struct {
-	ID        string   `json:"id"`
-	Peer      string   `json:"peer"`
-	Fields    []string `json:"fields"`
-	Mode      string   `json:"mode"`
-	ExpiresAt int64    `json:"expires_at"`
-	RevokedAt int64    `json:"revoked_at,omitempty"`
-}
-
-// FedEnvelope is one received sharing envelope.
-type FedEnvelope struct {
-	MessageID  string         `json:"message_id"`
-	Sender     string         `json:"sender"`
-	ReceivedAt int64          `json:"received_at"`
-	ExpiresAt  int64          `json:"expires_at"`
-	Fields     map[string]any `json:"fields"`
-	Read       bool           `json:"read"`
-}
-
-// FedPeers lists federation peers.
-func (s *Store) FedPeers() ([]FedPeer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(
-		`SELECT device_id,public_key_b64,COALESCE(revoked_at,0),COALESCE(enc_key_b64,''),added_at
-		   FROM federation_peers ORDER BY added_at DESC`)
-	if err != nil {
-		return nil, fmt.Errorf("list peers: %w", err)
-	}
-	defer rows.Close()
-	out := []FedPeer{}
-	for rows.Next() {
-		var p FedPeer
-		if err := rows.Scan(&p.DeviceID, &p.PublicKey, &p.RevokedAt, &p.EncKey, &p.AddedAt); err != nil {
-			return nil, fmt.Errorf("scan peer: %w", err)
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// FedRules lists standing sharing rules.
-func (s *Store) FedRules() ([]FedRule, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(
-		`SELECT id,peer,fields,mode,expires_at,COALESCE(revoked_at,0)
-		   FROM federation_rules ORDER BY created_at DESC`)
-	if err != nil {
-		return nil, fmt.Errorf("list rules: %w", err)
-	}
-	defer rows.Close()
-	out := []FedRule{}
-	for rows.Next() {
-		var r FedRule
-		var fields string
-		if err := rows.Scan(&r.ID, &r.Peer, &fields, &r.Mode, &r.ExpiresAt, &r.RevokedAt); err != nil {
-			return nil, fmt.Errorf("scan rule: %w", err)
-		}
-		_ = json.Unmarshal([]byte(fields), &r.Fields)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// FedInbox lists received envelopes, newest first.
-func (s *Store) FedInbox(limit int) ([]FedEnvelope, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if limit <= 0 || limit > 200 {
-		limit = 200
-	}
-	rows, err := s.db.Query(
-		`SELECT message_id,sender,received_at,expires_at,fields,COALESCE(read_at,0)
-		   FROM federation_inbox ORDER BY received_at DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil, fmt.Errorf("list inbox: %w", err)
-	}
-	defer rows.Close()
-	out := []FedEnvelope{}
-	for rows.Next() {
-		var e FedEnvelope
-		var fields string
-		var readAt int64
-		if err := rows.Scan(&e.MessageID, &e.Sender, &e.ReceivedAt, &e.ExpiresAt, &fields, &readAt); err != nil {
-			return nil, fmt.Errorf("scan envelope: %w", err)
-		}
-		_ = json.Unmarshal([]byte(fields), &e.Fields)
-		e.Read = readAt > 0
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-// FedMarkRead marks one envelope read.
-func (s *Store) FedMarkRead(messageID string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res, err := s.db.Exec("UPDATE federation_inbox SET read_at = ? WHERE message_id = ? AND read_at IS NULL",
-		nowMS(), messageID)
-	if err != nil {
-		return false, fmt.Errorf("mark read: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
-}
-
-// FedRevokeRule revokes one standing rule.
-func (s *Store) FedRevokeRule(id string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res, err := s.db.Exec("UPDATE federation_rules SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
-		nowMS(), id)
-	if err != nil {
-		return false, fmt.Errorf("revoke rule: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
-}
-
 // Project is one personal workspace.
 type Project struct {
 	ID         string `json:"id"`
@@ -2948,65 +2761,6 @@ func (s *Store) CompactChat(botID string, seqs []int64, summary string) error {
 		return fmt.Errorf("insert summary: %w", err)
 	}
 	return tx.Commit()
-}
-
-// FedPeerKey reads a peer's Ed25519 public key ("" when unknown/revoked).
-func (s *Store) FedPeerKey(deviceID string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var key string
-	err := s.db.QueryRow(
-		"SELECT public_key_b64 FROM federation_peers WHERE device_id = ? AND revoked_at IS NULL",
-		deviceID).Scan(&key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read peer key: %w", err)
-	}
-	return key, nil
-}
-
-// FedPeerEncKey reads a peer's X25519 public key ("" when absent).
-func (s *Store) FedPeerEncKey(deviceID string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var key sql.NullString
-	err := s.db.QueryRow(
-		"SELECT enc_key_b64 FROM federation_peers WHERE device_id = ? AND revoked_at IS NULL",
-		deviceID).Scan(&key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read peer enc key: %w", err)
-	}
-	return key.String, nil
-}
-
-// FedMarkSeen records a message id; false means it was already seen.
-func (s *Store) FedMarkSeen(messageID string, nowMS int64) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res, err := s.db.Exec(
-		"INSERT OR IGNORE INTO federation_seen (message_id, seen_at) VALUES (?,?)", messageID, nowMS)
-	if err != nil {
-		return false, fmt.Errorf("mark seen: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
-}
-
-// FedInsertInbox stores a received envelope.
-func (s *Store) FedInsertInbox(messageID, sender string, receivedAt, expiresAt int64, fields string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.db.Exec(
-		`INSERT INTO federation_inbox (message_id,sender,received_at,expires_at,fields) VALUES (?,?,?,?,?)`,
-		messageID, sender, receivedAt, expiresAt, fields); err != nil {
-		return fmt.Errorf("insert inbox: %w", err)
-	}
-	return nil
 }
 
 type scanner interface {

@@ -19,7 +19,6 @@ func TestBaseRiskTable(t *testing.T) {
 		"mcp.call":       R2,
 		"web.fetch":      R2,
 		"key.rotate":     R3,
-		"device.revoke":  R3,
 		"payment.charge": R3,
 		// Unknown actions fall back to R1.
 		"something.else": R1,
