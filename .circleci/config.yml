@@ -58,12 +58,12 @@ jobs:
             go run ./cmd/pally --data-dir "$D" task list >/dev/null
             rm -rf "$D"
       - run:
-          name: 桌面 UI 壳检查
+          name: MyGo 桌面壳检查
           command: |
             set -e
             cd apps/ui
             go build ./...
-            go tool nsgo check .
+            go vet ./...
       - run:
           name: 中转层类型检查与冒烟
           command: |

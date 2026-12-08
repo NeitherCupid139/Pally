@@ -56,16 +56,13 @@ tmp/
 .video_agent/
 
 .freebuff/
-.nsh/
-.nsgo/
 
 # Craft 应用（模型现写的小应用落在 <work_dir>/craft/；ADR-0037）
 # 只在工作区恰好是仓库根时命中——产物是构建生成的，不入库。
 /craft/
 
-# 桌面 UI 壳与画廊构建产物
+# 桌面壳构建产物
 apps/ui/host
-apps/gallery/gallery
 
 # Go 构建默认产物（与本仓库同名模块）
 /run

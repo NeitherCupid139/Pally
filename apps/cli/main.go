@@ -439,7 +439,7 @@ func listWorkspaceFiles(root, query string, limit int) ([]map[string]string, err
 		}
 		// Skip heavy/generated directories the composer never needs.
 		base := d.Name()
-		if d.IsDir() && (base == ".git" || base == "node_modules" || base == ".nsh" || base == ".nsgo" || base == "dist") {
+		if d.IsDir() && (base == ".git" || base == "node_modules" || base == "dist") {
 			return filepath.SkipDir
 		}
 		if query != "" && !strings.Contains(strings.ToLower(rel), query) {
