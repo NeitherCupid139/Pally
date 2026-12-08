@@ -1,15 +1,16 @@
 # apps/cli —— 本地 Agent CLI（PiG 运行时）
 
-> 本地 Agent 运行时与业务层，提供 `/api/*` 与 `pally` 终端入口（ADR-0050）。
+> 本地 Agent 运行时与业务层，经 `app/` 门面供桌面壳同进程调用，并提供 `/api/*` 与 `pally` 终端入口（ADR-0050、ADR-0051）。
 
 ## 是什么
 
 - **PiG 内嵌**：`github.com/MichaelKinsy/PiG/coding` 的 `Services` + `Runtime` + `Session`
   在同进程跑 Agent Loop（模型请求、工具循环、会话 JSONL、事件流）。
 - **Pally 仍是业务层**：风险分级、审批、幂等、审计、存储、任务状态机、宿主桥契约都
-  不交给 PiG。工具放行点将来接在 PiG 的 `BeforeToolCall` 钩子上（与现在 Rust 版
-  `PolicyHook` 同一个位置）。
-- **新契约**：`/api/*`，与 Rust 版 `/v1/*` **不兼容**。切换时宿主与 UI 一起改。
+  不交给 PiG。工具放行点接在 PiG 的 `BeforeToolCall` 钩子上。
+- **公开门面**：`app/` 导出任务、审批与通讯的 DTO 和动作；桌面壳只经它调用业务。
+- **Slack 用户态**：`slackuser/` 用 `xoxp` 读写会话、线程与消息；Bot Socket Mode 仍由 `internal/im` 承载。
+- **契约**：`/api/*` 只服务终端与中转路径。
 
 ## 当前状态
 
@@ -90,7 +91,7 @@ PALLY_MODEL=github-copilot/gpt-4o-mini go run .
 
 | 环境变量 | 含义 | 默认 |
 | --- | --- | --- |
-| `PALLY_DATA_DIR` | 数据目录（发现文件、会话） | `~/.pally-go`（Rust 后端退役后改 `~/.pally`） |
+| `PALLY_DATA_DIR` | 数据目录（发现文件、会话） | `~/.pally` |
 | `PALLY_BIND` | 监听地址（只接受 loopback） | `127.0.0.1:0`（内核分配端口） |
 | `PALLY_MODEL` | 模型 id（`<provider>/<model>`） | `faux/faux-1` |
 | `PALLY_TOKEN` | 本机主 token | 随机生成并写入 `ipc.json` |
@@ -155,7 +156,7 @@ go test ./...            # 存储与任务服务的用例
 - `internal/approval`：绑定四元组（action + resource + params_hash + expiry）；
   哈希不符**不批准**；同一决定**幂等**（重复决定返回首次结果）；R1/R2/R3 窗口 1800/900/300s；
   过期清扫启动跑一次；决定唤醒 in-flight 等待者（500ms 兜底复检）。
-- `internal/gate`：PiG `BeforeToolCall` 钩子 = Rust 版 `PolicyHook` 的位置。每次工具调用：
+- `internal/gate`：PiG `BeforeToolCall` 钩子。每次工具调用：
   判定 → `policy_evaluated` 审计 → 直接放行 / 硬拒 / 停 `waiting_approval` in-flight 等人。
   **判定不由模型、不由 UI**；模型只能看到拒绝原因。
 
@@ -165,8 +166,7 @@ go test ./...            # 存储 / 状态机 / 策略 / 审批 / 闸门的用�
 
 ## 下一步（按依赖顺序）
 
-1. **宿主桥收尾**：`apps/nsgo-host` 已接任务、审批、对话、设置、模型、连接器、IM、联邦读面等命令；剩余少数原生专用命令（设备配对弹窗、计费）按平台能力实现。
-2. **生产切换**：确认新契约端到端后，生产入口从 `apps/cli` 切到本后端，再删除 Rust 后端与 NSH 依赖（ADR-0050）。
+1. **UI 桥收尾**：`apps/ui` 已接任务、审批、对话、设置、模型、连接器、IM、联邦读面等命令；剩余少数原生专用命令（设备配对弹窗、计费）按平台能力实现。
 
 工具与幂等记账已经落地：`read` / `write` / `edit` / `grep` / `find` / `ls` 来自 PiG 的内建实现
 （`coding.Create*ToolDefinition`），`bash` 是 Pally 的薄壳；每个调用都经闸门（策略/审批）→

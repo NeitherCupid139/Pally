@@ -1,4 +1,4 @@
-# PRD — 个人 Agent 产品需求文档（需求、边界与权限的唯一权威）
+# PRD — Slack 客户端与 Agent 协作台需求文档（需求、边界与权限的唯一权威）
 
 | 字段 | 值 |
 | --- | --- |
@@ -23,25 +23,24 @@
 
 1. **BYOM = Bring Your Own Machine**（用户自己的机器：本地设备或自托管服务器）；BYOK（自带模型 API Key）分别定义，不混用，二者可组合。**不设 BYOS**——自托管部署只是 BYOM 换一台主机。→ ADR-0001
 2. **Go 是运行时与安全边界的核心**；LLM 框架只作为模型/工具抽象，不把任务状态机、权限系统和持久化完全交给框架。→ ADR-0002、ADR-0006
-3. **NSGo = [Native Shell](https://nsgo.dev/)** 作为主 UI 与唯一**业务** JS 运行时：TSX 模块 + Go runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / HTML）。**不自带浏览器内核、不引 WebView 壳栈**；产物预览另由宿主原生 WKWebView 承担（ADR-0018），不进入模块的能力授予面。→ ADR-0003、ADR-0018
-   - 由此直接用上 NSGo 自带的三件事，不需要自研：**Ed25519 签名包（`.nshpkg`）**、**QuickJS per-view 沙箱 + `grantCapabilities`**、**能力白名单与吊销检查**（见 §3.4）。
-   - **不采用** Tauri / Electron / React Native 类壳：与 NSGo 定位重叠，同时会引入第二个 Web 运行时（理由见 §3.2）。
+3. **MyGo（[mygo.run](https://mygo.run/)）原生 `ui` 包是生产桌面 UI**；单二进制、无 webview、无前端构建链。业务由 `apps/cli/app` 门面在同进程提供（ADR-0051）。
+   - 不采用 Tauri / Electron / React Native 类壳：与单二进制原生控件方案重叠，且引入第二个 Web 运行时。
 4. **中继分层可替换**：控制面管理身份、设备、授权和连接协商；数据面负责加密连接转发。→ ADR-0004
 5. **助理之间只在同一用户内共享**；不设逐字段授权，但两条硬线不放开：不共享密钥与凭据、共享不构成委派。不做跨用户共享。→ ADR-0005
-6. **先做可信的个人 Agent，再做社交网络**；好友 Bot、关系 Persona、多人协同放后续阶段。
+6. **产品是 Slack 客户端与 Agent 协作台**；以用户身份读写会话，把消息交给本地 Agent；好友 Bot、关系 Persona、多人协同放后续阶段。→ ADR-0051
 7. **性能、价格、并发、开通时间和成本均为待测试指标**，不在缺少实测时写成保证值。→ §8 NFR、`ROADMAP.md` §5 冻结门槛
 
 ---
 
 ## 1. 产品定位与设计原则
 
-**定位**：以用户自有或专属托管的 Agent Runtime 为核心，跨端访问、主动服务，并在用户授权下与其他 Agent 协作的个人 AI 助手。
+**定位**：在一个桌面窗口里以用户身份读写 Slack 会话，并把会话与指令交给本机 Agent 执行；任务状态、审批与密钥都留在本机。
 
 **核心原则**：用户掌控数据与机器；Agent 可以主动发现和建议，但不得默认披露私人信息或执行高风险操作。
 
 | 原则 | 含义 | 落地体现 |
 | --- | --- | --- |
-| 用户拥有控制权 | 数据与算力归用户，可导出、可迁移、可断开 | §6 本地优先、§8 NFR-PORT-1 |
+| 用户拥有控制权 | 数据与算力归用户，可断开、可删除 | §6 本机优先 |
 | 普通人可用 | 默认配置即可用，无需理解 Agent 原理 | §3 引导与默认策略 |
 | 主动但不越权 | 主动发现可建议，但不默认披露或执行 | §7 主动流水线、§5 风险等级 |
 | 本地优先、云端可选 | 本地能完成的不上楼 | §2 运行模式 |
@@ -200,7 +199,7 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 | 工具 | 进程内受控工具接口 |
 
 **核心依赖是 `octet`**（library-first 的 Go agent runtime，`octet-agent` / `octet-ai` 两个 crate）：
-它承担底座 Agent Loop、LLM 边界与会话持久化；内建工具由 Pally 自研（`tools/builtin.rs`），
+它承担底座 Agent Loop、LLM 边界与会话持久化；内建工具由 Pally 自研（`apps/cli/internal/tools/`），
 以便全部经策略闸门。依赖映射、版本锁定与「我们自研 / 交给 octet」的边界见
 `TECH_STACK.md` §1 与 ADR-0046。
 
@@ -209,7 +208,7 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 - **`octet`**：只用作 Agent Loop / Provider / 会话持久化的底座；
   `ToolExecutor`、`TaskStore`、`PolicyEngine`、`ApprovalService`、内建工具 **必须自研**。→ ADR-0046
 - **唯一 LLM 边界是 `octet-ai` 的 `AiClient`**：provider、测试替身（`FauxProvider`）与录制 transcript 可互换；不引入第二套模型抽象。
-- 判定标准：`octet-*` 只出现在 `apps/cli/src/loop/`，换运行时只重写这一层（ADR-0046）。
+- 判定标准：`octet-*` 只出现在 `apps/cli/internal/tasks/`，换运行时只重写这一层（ADR-0046）。
 - **不自研重建的**：agent loop 的硬不变量（工具结果按调用顺序 emit、每轮恰好一次 `TurnFinished`、
   截断的 tool call 不留悬挂结果）与 crash-resumable session 由 `octet` 保证。
 
@@ -402,7 +401,6 @@ flowchart LR
 | NFR-PRIV-1 | 隐私 | 数据最小化：默认不采集正文；助理间共享不携带密钥与凭据 |
 | NFR-COST-1 | 成本 | 单用户月成本须实测，作为定价前提 |
 | NFR-UX-1 | 体验 | 跨端一致性：同一交互在六端行为一致或明确标注差异 |
-| NFR-PORT-1 | 可迁移性 | 数据与配置可完整导出并恢复至另一实例 |
 
 - 各编号的验收状态与证据由 `ROADMAP.md` §5.1 跟踪；未验收项（`NFR-COST-1`、`NFR-PERF-1` 的 RSS 口径）在补齐实测前不得对外给出数值承诺。
 
@@ -425,7 +423,7 @@ P1 内的两项交付物（见 `ROADMAP.md` §2.1）：
 
 | 边界 | 问题 | 当前结论 |
 | --- | --- | --- |
-| 数据边界 | 哪些数据留在本机、哪些可上云、保留多久、如何删除 | **有结论**：本机优先并分级（`DATA_MODEL.md` §7）；业务表默认不落正文与密钥；`retention_days` 默认 30（`0` = 永久保留），`pally serve` 启动时与每日清理 `task_events`、`idempotency`；Relay 不落盘、只见密文（`ADR-0013`）；`pally port export/import` 可完整导出并恢复到另一实例。删除的诚实边界：无按任务删除 / 整库擦除的 API，已合法接收的数据无法保证远程物理删除（`PUBLIC-COPY.md`） |
+| 数据边界 | 哪些数据留在本机、哪些可上云、保留多久、如何删除 | **有结论**：本机优先并分级（`DATA_MODEL.md` §7）；业务表默认不落正文与密钥；`retention_days` 默认 30（`0` = 永久保留），`pally serve` 启动时与每日清理 `task_events`、`idempotency`；Relay 不落盘、只见密文（`ADR-0013`）；本机数据默认不外传。删除的诚实边界：无按任务删除 / 整库擦除的 API，已合法接收的数据无法保证远程物理删除（`PUBLIC-COPY.md`） |
 | 授权边界 | 哪些动作可长期授权、哪些必须逐次确认、撤销如何即时生效 | **有结论**：R0–R3 分级与逐次/持续授权（§5.2、§5.4）；审批绑定 `action + resource + normalized_parameters_hash + expiry`，参数变化即失效（§4.5）；设备撤销即时生效、后续每次鉴权查表（`PERMISSIONS.md`）；助理间共享限同一用户、不设逐字段授权，但密钥与执行权不外溢（`ADR-0005`） |
 | 身份边界 | 设备/实例/Persona 的关系，密钥轮换与撤销流程 | **有结论**：设备密钥可轮换、可撤销，撤销后旧密钥不可再验签（`MULTI_AGENT.md` §4）；Persona 只影响表达风格，不是安全主体、不是授权凭证（§5.3） |
 | 失败边界 | 未知结果如何防重复副作用（幂等键 + 不盲目重放） | **有结论**：有副作用工具带幂等键（`task:step:params_hash`）；重启不盲目重放未知副作用任务；`interrupted` 需人工或策略显式决断（§4.4、§4.5） |

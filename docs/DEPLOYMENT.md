@@ -16,9 +16,9 @@
 | 模式 | 入口 | 说明 |
 | --- | --- | --- |
 | 纯终端 | `apps/cli` 的 `cmd/pally` | 无 UI / 无网络 / 无 Relay 也能跑任务 |
-| 本机 CLI + UI | `apps/cli` + `apps/ui` | CLI 只监听 loopback；UI 壳读 `ipc.json` |
+| 单二进制桌面壳 | `apps/ui` | MyGo 原生 UI 与 `apps/cli` 业务同进程；无回环 API |
 | 托管中转 | `apps/server` | 控制面（D1）+ Relay（Durable Objects）；CLI 不碰动钱端点 |
-| 统一启动 | `nsgo run desktop` | 自动管理本地 CLI 与 UI 壳，打开即用 |
+| 统一启动 | `go tool run desktop` | 编译并启动单二进制桌面壳 |
 
 ---
 
@@ -27,10 +27,10 @@
 ### 统一入口（推荐）
 
 ```bash
-nsgo run desktop                       # CLI + UI，一条命令
+go tool run desktop                    # 单二进制桌面壳，一条命令
 ```
 
-实现位于仓库根目录 `tools/run`：只做构建与进程编排，不含业务逻辑；默认离线，设置 `PALLY_MODEL` 后可走真实 provider。二进制按源内容缓存到 `<cache>/pally/run`（`PALLY_RUN_CACHE` 可覆盖）。宿主桥每 2s 只取 `/api/sync/latest`，变更或 10s 心跳时才推全量快照。
+实现位于仓库根目录 `tools/run`：只做构建与进程编排，不含业务逻辑；默认离线，设置 `PALLY_MODEL` 后可走真实 provider。二进制按源内容缓存到 `<cache>/pally/run`（`PALLY_RUN_CACHE` 可覆盖）。桌面壳直接调用同进程门面；终端路径仍使用 `/api/*`。
 
 ### 本地 CLI
 
@@ -41,7 +41,7 @@ PALLY_OFFLINE=1 go run .                       # 本地 CLI HTTP 服务
 PALLY_OFFLINE=1 go run ./cmd/pally run "你好"  # 终端 CLI
 ```
 
-发现文件写 `<data_dir>/ipc.json`（0600），默认数据目录 `~/.pally-go`。
+发现文件写 `<data_dir>/ipc.json`（0600），默认数据目录 `~/.pally`。
 
 ### 桌面 UI 壳
 
@@ -67,9 +67,9 @@ Relay 只转发加密帧，不存会话正文与模型 Key。
 
 ## 3. 升级
 
-- CLI schema：`PRAGMA user_version` 只向前追加；不支持隐式降级。
-- 数据迁移：`pally port export/import` 可把旧库业务表合并到新库；密钥、`ipc.key`、session JSONL 不迁移。
-- UI：宿主与 `/api/*` 契约同步升级；不提供旧 `/v1/*` 兼容层。
+- CLI schema：单一初始 schema，`PRAGMA user_version = 1`；旧布局的数据库直接替换重建，不做历史迁移。
+- 数据：没有跨版本迁移通道；旧布局的数据不保留。
+- UI：宿主与 `/api/*` 契约同步升级；不提供旧 `/api/*` 兼容层。
 - 云侧：D1 / R2 / KV 绑定与密钥通过 Wrangler 管理；动钱端点只在 `apps/server`。
 
 ---

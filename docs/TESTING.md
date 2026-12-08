@@ -36,7 +36,7 @@ cd apps/cli && go test ./...
 改动 UI 时另跑：
 
 ```bash
-cd apps/ui && go build ./... && go tool nsgo check .
+cd apps/ui && go build ./...
 ```
 
 ---

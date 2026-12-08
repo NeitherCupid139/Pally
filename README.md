@@ -1,6 +1,6 @@
-# Pally — Go Agent Runtime 驱动的个人 Agent
+# Pally — Slack 客户端与 Agent 协作台
 
-个人 Agent —— 以**本机 Agent Runtime** 为核心，跨端访问、主动服务，并在授权下与其他 Agent 协作。
+一个窗口里以你的身份读写 Slack 会话，并把消息与指令交给**本机 Agent** 执行。
 
 需求以 [`docs/PRD.md`](docs/PRD.md) 为唯一权威，进度与交付阶段见 [`docs/ROADMAP.md`](docs/ROADMAP.md)；
 未实测的性能 / 成本 / 并发一律不作承诺。
@@ -9,16 +9,16 @@
 
 ## 一句话
 
-**`apps/cli` 是本地 Agent 与业务层；`apps/ui` 是桌面 UI 壳；`apps/server` 只做中转。**
+**`apps/ui` 是 MyGo 单二进制桌面壳；`apps/cli` 是同进程业务层；`apps/server` 只做中转。**
 
 四条硬边界（详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §0）：
 
 1. **业务逻辑边界**：只存在于 `apps/cli`；UI 与 server 里出现业务判定即为越界。
-2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 只通过宿主桥取数据。
+2. **UI 与业务边界**：UI 只经公开门面调用业务；不判定风险，不导入业务内部包。
 3. **本地与云边界**：模型 Key 与正文默认不出本机；上云只有必要元数据与加密帧。
 4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理。
 
-其他口径：BYOM / BYOK 可组合，不设 BYOS（ADR-0001）；不引入 Tauri / Electron / React Native；产物预览走宿主原生 WebView，不给模块 `webview` 能力。
+其他口径：BYOM / BYOK 可组合，不设 BYOS（ADR-0001）；桌面壳用 MyGo 原生控件，无 webview 与前端构建链；Slack 内容按不可信输入处理（ADR-0051）。
 
 ---
 
@@ -27,14 +27,13 @@
 ```
 Pally/
 ├── apps/
-│   ├── cli/       ★ 本地 Agent（PiG）+ /api/* 契约 + pally 终端入口
-│   ├── ui/        桌面 UI 壳（Go + TSX），PallyBridge 真桥
+│   ├── cli/       ★ 业务层（PiG）+ app 门面 + /api/* + pally 终端入口
+│   ├── ui/        MyGo 桌面壳（单二进制：Slack + Agent 面板）
 │   ├── gallery/   组件画廊（开发用，不进生产包）
 │   └── server/    中转层：控制面 + Relay（TypeScript / Cloudflare Workers）
 ├── shared/
-│   ├── ui/        主应用 TSX 真源（页面与交互）
-│   ├── components/ 组件库与 Kit
-│   └── host-capabilities.json（仅历史参考，桥由宿主代码授予）
+│   ├── ui/        迁移期保留的 TSX 源码（不进生产包）
+│   └── components/ 迁移期保留的组件库
 └── docs/          文档中心（入口 docs/README.md）
 ```
 
@@ -44,20 +43,24 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留全部决策历史�
 
 ## 快速开始
 
-统一入口由仓库根目录的 `nsgo run` 扩展提供；若本机还没有 `nsgo`：
+统一入口在仓库根目录，Go 1.27.3 或更高版本：
 
 ```bash
-go install github.com/nsgo-dev/nsgo/cmd/nsgo@v0.4.0
+go tool run desktop
 ```
 
 ### 桌面端
 
 ```bash
-# 一条命令：自动拉起本地 CLI + UI，退出时一起关闭
-nsgo run desktop
+# 一条命令：编译并启动单二进制桌面壳
+go tool run desktop
+
+# 打包 macOS 应用与 dmg（在 apps/ui 下）
+cd apps/ui && go tool mygo build
 ```
 
-构建结果按源内容缓存；空闲时只轮询轻量 cursor，状态变化时才重建整份 UI 快照。
+首次打开在侧栏填 `xoxp-` 用户 token；实时事件另填 Bot 的 `xoxb-` 与 `xapp-` token。
+业务在同一进程内运行，不再需要另起 CLI 服务。
 
 ### 中转（可选）
 
@@ -71,7 +74,7 @@ cd apps/server && bun install && bun run dev
 
 ```bash
 cd apps/cli && gofmt -l . && go vet ./... && go test ./...
-cd ../ui && go build ./... && go tool nsgo check .
+cd ../ui && go build ./...
 cd ../server && bun install --frozen-lockfile && bun run check
 ```
 

@@ -69,7 +69,7 @@
 
 ### 3.2 授权数据结构的现状
 
-`apps/cli/src/policy/mod.rs` 定义了 `Grant`（与 `PRD.md` §5.1 对齐），字段为：
+`apps/cli/internal/policy/policy.go` 定义了 `Grant`（与 `PRD.md` §5.1 对齐），字段为：
 
 `subject`、`action`、`resource`、`scope`、`recipient`、`expires_at`、`mode`（`once` / `always` / `rule`）、`revocable`、`policy_version`。
 
@@ -98,7 +98,7 @@
 
 - **归属**：任务创建时钉扎 `tasks.project_id`——显式 `project`（id / 名字 / 唯一片段，写错即失败）→ 工作目录所属项目（`root_dir` 前缀匹配，最具体者胜出，两侧同一种路径规范化）→ 无归属。**确定性**，不看模型、不看任务内容。
 - **共享上下文**：`project_docs`（同标题覆盖）注入项目内每个**执行任务**的提示词（与 `skills::enabled_prompt` 同路：只拼提示词，不授予工具、不改策略）。人经 `pally project doc`，模型经任务级工具 `project_note`（动作 `project.write`，R1，普通走 `Executor` 全管线）。前台 Chat Agent（ADR-0040）不注入它。
-- **看板**：`pally project board` / `GET /v1/project/board` 列项目内任务的状态、是否需要人、DAG 依赖计数——状态与调度仍只有一处真源（状态机 + `Scheduler`）。
+- **看板**：`pally project board` / `GET /api/project/board` 列项目内任务的状态、是否需要人、DAG 依赖计数——状态与调度仍只有一处真源（状态机 + `Scheduler`）。
 - **不做**：不改状态机、不加项目级并发 / 预算、**不新增任何委派能力**（Agent 不能建任务、不能派子任务；递归委派仍未开放，见 §6.4）。项目内的「一批 Agent」用现成的 DAG（§6）表达，项目只把它们收进一个作用域。
 - **不含多人协作**：无成员 / 无邀请 / 无权限 / 无远程同步（§2(b) 与 P3.6 不受影响）；共享上下文不出本机。
 
@@ -142,7 +142,7 @@
 - 推论：
   - 任何「因为对方是好友 Persona，所以放行」的判定**都不成立**；放行只能来自 `Grant` 与 Policy Engine。
   - 风险等级仍由 Policy Engine 按敏感性 / 对象 / 可逆性判定，**不由模型或 Persona 决定**。
-- 好友 Bot / 关系 Persona 属于 `ROADMAP.md` §4 的 **P3.5**，状态为**已冻结（暂缓）**（决策 6：**先做可信的个人 Agent，再做社交网络**；`PRD.md` §0 决策 6）。
+- 好友 Bot / 关系 Persona 属于 `ROADMAP.md` §4 的 **P3.5**，状态为**已冻结（暂缓）**（决策 6：**先做可信的本地 Agent，再做社交网络**；`PRD.md` §0 决策 6）。
 
 ---
 
@@ -158,13 +158,13 @@
 - **幂等**：`tick()` 重复调用不产生额外副作用（准入是状态判定，传播只在首次发生，已终态不覆盖）。
 - **调度结果区分**：`ScheduleOutcome` 分 `admitted` / `propagated` / `waiting` / `settled`（已终态、本轮无动作）——否则「都跑完了」会被误报成「没有参与 DAG 的任务」。
 - **可回溯**：每次传播落 `dependency_propagated` 事件（`pally audit` 可查）。
-- **对外接口**：CLI `pally task dep|schedule|graph`；契约 v1 加法 `POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph`。
+- **对外接口**：CLI `pally task dep|schedule|graph`；契约 v1 加法 `POST /api/task/dep`、`POST /api/task/schedule`、`GET /api/task/graph`。
 
 ### 6.2 调度归属（ARCH-Q5）
 
 [ADR-0009](adr/ADR-0009-dag-scheduling-ownership.md) 定案：
 
-- **Scheduler 拥有「何时可跑」**：`apps/cli/src/runtime/` 是**唯一**读取 `task_deps` 做准入判定的地方。
+- **Scheduler 拥有「何时可跑」**：`apps/cli/internal/tasks/` 是**唯一**读取 `task_deps` 做准入判定的地方。
 - **Loop 拥有「跑什么」**：`loop/` 模块**不得**引用依赖表、不得查询父任务状态（ADR-0006 边界不被污染）。
 - 不采用「模型决定下一个跑哪个子任务」——编排是确定性依赖闭包，必须可复现、可审计。
 

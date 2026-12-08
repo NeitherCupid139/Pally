@@ -9,7 +9,7 @@
 | 上游 | 仓库根 [`README.md`](../README.md)、[`PRD.md`](PRD.md) |
 | 下游 | `docs/` 全部专题文档与 [`adr/`](adr/README.md) 索引 |
 
-个人 Agent 的文档入口。**需求以 [`PRD.md`](PRD.md) 为唯一权威**，其余文档是它的展开或溯源。
+Slack 客户端与 Agent 协作台的文档入口。**需求以 [`PRD.md`](PRD.md) 为唯一权威**，其余文档是它的展开或溯源。
 
 ---
 

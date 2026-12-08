@@ -1,4 +1,4 @@
-# ARCHITECTURE — 个人 Agent 系统结构
+# ARCHITECTURE — Slack 客户端与 Agent 协作台结构
 
 | 字段 | 值 |
 | --- | --- |
@@ -18,23 +18,21 @@
 
 ## 0. 系统全景
 
-> 一句话：**`apps/cli` 是本地 Agent 与业务层；`apps/ui` 是桌面 UI 壳；`apps/server` 只做中转。**
+> 一句话：**`apps/ui` 是 MyGo 单二进制桌面壳；`apps/cli` 是同进程业务层；`apps/server` 只做中转。**
 
 ```mermaid
 flowchart TB
-    subgraph SHOW["展示层（无业务逻辑）"]
-        TSX["shared/ui TSX（页面与交互）"]
-        HOST["apps/ui：Go UI 壳 + PallyBridge"]
-        TSX --> HOST
+    subgraph DESKTOP["apps/ui —— MyGo 单二进制"]
+        UI["原生 ui 控件：会话 / 消息 / Agent 面板"]
+        FACADE["pally/cli/app 门面（同进程）"]
+        UI --> FACADE
     end
 
-    ADAPTER["平台能力：通知 / 文件 / 生物识别 / Keychain"]
-
-    subgraph CORE["★ apps/cli —— Go Agent Runtime（PiG）★"]
-        C1["Runtime API · Task Scheduler · Event Store"]
+    subgraph CORE["apps/cli —— 业务层（PiG）"]
+        C1["Task Scheduler · Event Store · Approval Svc"]
         C2["Agent Loop（PiG）· Model Gateway · Tool Registry"]
-        C3["Policy Engine · Approval Svc · Connector Host"]
-        C4["Audit Log · Secret Store · Device / Relay / Federation"]
+        C3["Policy Engine · Audit Log · Secret Store"]
+        C4["Slack 用户态 Web API · Bot Socket Mode"]
         STORE["SQLite（本地）· 密钥 OS Keychain"]
         C1 & C2 & C3 & C4 --> STORE
     end
@@ -44,7 +42,7 @@ flowchart TB
         DP["数据面：Durable Objects（WebSocket Relay，仅转发加密帧）"]
     end
 
-    HOST -->|"PallyBridge → /api/*（loopback）"| CORE
+    FACADE --- CORE
     CORE <-->|"出站加密长连接"| RELAY
 ```
 
@@ -53,7 +51,7 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本�
 **四条硬边界**：
 
 1. **业务逻辑边界**：只存在 `apps/cli`。
-2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 只经宿主桥取数据。
+2. **UI 与业务边界**：UI 只经公开门面调用业务；不导入业务内部包，不判定风险。
 3. **本地与云边界**：模型 Key 与正文默认不出本机。
 4. **可信与不可信边界**：对方 Bot 内容与下发模块一律按不可信输入处理。
 
@@ -66,16 +64,16 @@ Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留决策历史，本�
 | 目录 | 本质 | 说明 |
 | --- | --- | --- |
 | `apps/cli` | Go Agent Runtime（PiG） | 唯一业务层：`/api/*`、任务状态机、策略、审批、工具闸门、幂等、存储、设备、Relay/E2E、联邦、MCP、A2UI、定时、终端 CLI |
-| `apps/ui` | 桌面 UI 壳 | Go 宿主 + TSX，注册 `PallyBridge`；零业务逻辑 |
+| `apps/ui` | 桌面 UI 壳 | MyGo 原生 `ui` 控件，同进程调用 `pally/cli/app`；零业务逻辑；旧 TSX 源待清理 |
 | `apps/gallery` | 组件画廊 | 开发用，不进生产包 |
-| `shared/ui` / `shared/components` | TSX 真源 | 页面、交互与组件库；零业务逻辑 |
+| `shared/ui` / `shared/components` | TSX 源码 | 迁移期保留；不再进入生产桌面包 |
 | `apps/server` | 中转 | 控制面 + Relay；不做业务决策 |
 
 ```
 Pally/
 ├── apps/
-│   ├── cli/       本地 Agent + /api/* + cmd/pally
-│   ├── ui/        桌面 UI 壳
+│   ├── cli/       业务层 + app 门面 + /api/* + cmd/pally
+│   ├── ui/        MyGo 桌面壳（单二进制）
 │   ├── gallery/   组件画廊（开发用）
 │   └── server/    中转层
 ├── shared/
@@ -91,150 +89,33 @@ Pally/
 
 ---
 
-## 2. 客户端层（Native Shell）
+## 2. 桌面壳（MyGo）
 
-> NSGo = [nsgo.dev](https://nsgo.dev/) 的 **Native Shell**：TSX 模块 + Go runtime，用各平台原生控件绘制。
-> 分层职责见 `PRD.md` §3.1；本文不重复它的文档，只记「我们怎么用它」。
+[MyGo](https://mygo.run/) 是 Go 桌面框架。生产桌面壳用它的原生 `ui` 包绘制
+控件：无 webview、无前端构建链。业务由 `apps/cli/app` 门面在同进程提供。
 
-### 2.1 宿主嵌入方式
+### 2.1 窗口与状态
 
-| 平台 | 嵌入入口 | 本仓库现状 |
-| --- | --- | --- |
-| iOS | `NshAppView`（`NativeShell.xcframework`） | `apps/ui` 已接入（iOS 15+） |
-| 桌面 macOS | `AppView`（AppKit） | `apps/ui` 已接入（macOS 14+） |
-| Android | `NshView`（`nsh.aar`，API 28+） | 壳未建 |
-| 桌面 Windows / Linux | `AppView`（Win32 / GTK4） | 壳未建 |
-| Web | `createPlayer` | 未接入 |
+- 单窗口三栏：会话侧栏、消息与线程、Agent 协作面板。
+- 视图函数只运行一次；状态由信号承载，后台调用经窗口上下文回投主线程。
+- 视觉验收由人完成；仓库不做自动截图门禁。
 
-- 首方模块随包内置（不签名下载），扩展模块走签名下发。
-- 宿主启动时调用 `grantCapabilities` 授予最小能力集，按屏回收。
-- **产物预览由宿主原生 WKWebView 承担**（ADR-0018 / ADR-0018）：模块发 `previewArtifact` 命令，
-  宿主校验后打开：
-  - 文件模式（`{ path }`）：绝对路径、canonicalize 后落在 `work_dir` 内、普通文件、扩展名
-    `.html`/`.htm`、≤ 20 MiB；载入只授予该文件所在目录的读权限，并拒绝一切非 `file:` 导航。
-  - URL 模式（`{ url }`，本地 dev server）：`http` + 字面回环地址 `127.0.0.1` / `[::1]` + 显式端口、
-    无 userinfo；载入只放行与目标 origin 完全一致的导航。
-  `webview` **不进入**模块的能力授予面（`shared/host-capabilities.json` 不含它，`grant_tests` 仍断言缺席）。
-  预览页与 CLI 进程、NSGo 沙箱完全隔离：不携带 `x-pally-token`、不读 `ipc.json`、不持有任何 CLI 凭据。
+### 2.2 同进程业务边界
 
-### 2.1.1 宿主 grant 清单（当前授予项）
+- UI 只调用 `pally/cli/app` 的公开 DTO 与动作，不导入业务内部包。
+- 任务状态机、策略与审批留在 `apps/cli`；UI 只呈现与采集意图。
+- 终端 CLI 与桌面壳共用同一套业务服务；`/api/*` 与回环只服务终端路径。
 
-模块被授予的能力的**单一真源**是 `shared/host-capabilities.json`（macOS 由
-`apps/ui/src/main.rs` 以 `parse_capabilities(GRANTED)` 作为 `Policy.granted` 装入；
-iOS 由 `apps/ui/scripts/sync.sh` 拷同一份进应用资源）。当前内容：
+### 2.3 Slack 双身份
 
-| 项 | 值 | 说明 |
-| --- | --- | --- |
-| `clipboard` | `true` | 允许剪贴板读写 |
-| `network.hosts` | `["images.unsplash.com", "tile.openstreetmap.org"]` | 显式主机白名单（地图底图瓦片，ADR-0022）；**不含** loopback |
+- 用户 token（`xoxp`）：列会话、读历史与线程、以用户身份发消息。
+- Bot Socket Mode：实时事件与入站文本；Bot 绑定本地助理后送到界面。
+- 两条凭据分别存 OS Keychain、分别撤销；Slack 内容按不可信输入处理。
 
-**明确未授予的高危项**（缺省即拒绝，`apps/ui/src/main.rs` 的 `grant_tests` 逐项断言）：
-`webview`、`statusBar`、`openUrl`、`keychain`、`fs`、`process`；网络白名单不得含
-`127.0.0.1` / `localhost` / `::1`。
+### 2.4 平台能力
 
-后果（源码级）：`nsh-core` 的 `Access::each` 取「声明 ∩ 授予」，未授予的 scheme 会被
-`deny` → `access_denied`。`shared/ui` 已移除 `openUrl` 声明，外链改走宿主
-`openExternal` 命令：`apps/ui/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`，
-不把 `openUrl` 能力授予模块（ADR-0007）。
-
-`webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
-预览校验与导航策略也只在宿主侧，模块发一条 `previewArtifact` 命令即可，失败不回 UI。
-同一口径的宿主组件还有两个：`PallyMap`（ADR-0018，地图卡）与 `PallyDiagram`（ADR-0018，Mermaid
-图表）——页面都是构建期内联的壳内资源，不拉远程脚本、不碰 loopback / 密钥，模块经能力探针分流
-（`PallyComponentsCapability`；探针元素由 `shared/ui` 的壳挂载一次，宿主没注册时是空视图，
-`hasNative(...)` 恒 false，分流回落 TSX）。`PallyDiagram` 只承担原生引擎未覆盖的图型（classDiagram / gantt / …）：
-`MermaidDiagram` 先用 `kit-mermaid.ts` 解析 flowchart / sequenceDiagram / pie，
-以 `Canvas` 原生绘制（桌面 / dev host / iOS 同一套）；其余图型走宿主组件，
-没有宿主时回落源码。
-
-### 2.2 能力与边界
-
-| 类型 | NSGo 提供 | 宿主自己实现 |
-| --- | --- | --- |
-| 网络 | `fetch`、`AbortController`、流式响应（需声明 network 能力） | 与 `pally` CLI 的 IPC/鉴权 |
-| 存储 | `Storage`（`nsh` 导出；按 key 存字符串，跨启动，上限 5 MB） | 与 `pally` CLI 的状态同步与冲突处理 |
-| 剪贴板 | `nsh/clipboard` | 敏感内容禁止入剪贴板策略 |
-| 快捷键 | `keymap`（`nsh` 导出，`bind("mod+k", …)`） | 快捷键与审批流程绑定 |
-| 桌面窗口 | `nsh/desktop`（标题、自定义标题栏、菜单、右键菜单） | — |
-| 通知 | **不提供**（只有 AlertDialog/Toast 类） | 系统通知、推送、后台唤醒全靠宿主 |
-| 安全存储 | **不提供** | Keychain / Keystore 由宿主 + `pally` CLI 自持 |
-| 生物识别 | **不提供** | 宿主原生实现 |
-
-> 这张表是**关键分工线**：NSGo 只负责「画」与沙箱内的受限能力，
-> 通知/推送/后台/安全存储/生物识别必须由宿主壳做，否则 R3 审批会失去可信路径。
-
-### 2.3 动态模块（签名下发）
-
-- 格式：`.nshpkg`，Ed25519 签名，release key 由 offline root 签证。
-- 校验：设备端验签 + 吊销检查 + 回滚保护（版本单调）。
-- 沙箱：`NshLimits`（内存 / 调用时长 / 节点数）按屏类型分级配置。
-- 上线前：CI 门禁做类型检查与构建；未过不签名。
-
-**硬约束**：`approval.*` / `grant.*` / `device.*` 这三个高危接口**不可授予**任何可下发模块。
-
-### 2.3.1 Craft（模型现写的网页小应用，ADR-0037）
-
-第三条加载路径（前两条见 §2.1：首方随包内嵌、第三方签名下发）：**模型当场写的网页**。
-
-| 环节 | 谁做 | 事实 |
-| --- | --- | --- |
-| 写 | 模型（`write`，工作区内） | `<work_dir>/craft/<app-id>/`：HTML 与随附样式 / 脚本；无 npm、无远程资源 |
-| 编译 | 不需要 | 生成即产物：取消 TSX 编译链路，也不引入编译器依赖 |
-| 给 | CLI 端点 | `GET /v1/craft`（清单）、`GET /v1/craft/bundle?id=`（**原生专用**） |
-| 打开 | 宿主壳 | 由宿主 `WKWebView` 载入本地页面（ADR-0018 的用途项之一）；不重启进程 |
-| 授予 | 宿主壳 | 页面零凭据、零回环、零远程资源；只经受限桥开外链 / 预览产物 / 退回会话 |
-| 取数 | 受限桥 `PallyCraft` | 只有 `openExternal` / `previewArtifact` / `craftExit`；页面没有任何 CLI 数据通道 |
-
-安全基线是**能力边界，不是沙箱**：页面可见与可发出的内容就是它的全部边界，产品文案不得称其为沙箱。
-移动端要先把产物落到应用沙盒再交给 WebView；缺这条文件通道时不提供 Craft 入口。
-
-> **代码现状**：`apps/cli/src/craft/` 与 `apps/ui/src/craft.rs` 仍是改造前的 TSX 链路
-> （`nsh-bundler` → `build/bundle.js`，宿主 `AppView::load` 原地加载）。按 ADR-0037 改成网页产物
-> 尚未开工；`nsh-bundler` 依赖与相关脚本随那次改造清理。
-
-### 2.4 Typed Client API
-
-- 单一契约来源，类型由 Go 侧生成（对应 `shared/ui/` 的 TS 声明）。
-- 契约版本 `CONTRACT_VERSION = 4`（`apps/cli/src/api/mod.rs`）**只增不改**：加法变更在同版本内追加端点；
-  **不兼容变更必须升主版本**。任何变更都要同步两端类型、更新契约快照，并在 `API_SPEC.md` 留痕。
-
-### 2.4.1 宿主桥（PallyBridge，v1）
-
-模块与 CLI 之间**唯一通道**（模块无 loopback 网络，数据由宿主代取）：
-
-| 方向 | 通道 | 内容 |
-| --- | --- | --- |
-| 宿主 → 模块 | `emit(event, JSON字符串)` | 快照与导入结果等事件（清单见 `API_SPEC.md` §9.1） |
-| 模块 → 宿主 | `ref.command(name, args)` | 建任务、审批决定、模型导入等命令（清单见 `API_SPEC.md` §9.2） |
-
-硬约束：`secret.*` / `model.import.apply` 的**密钥**只在宿主原生路径与 CLI 之间流动；
-`approval.*` 的决定由应用内 Kit 审批弹窗采集（ADR-0035），桥只转发「批准 / 拒绝 +
-二次认证」意图，风险与放行仍由 CLI 独断。
-
-> **实现口径**：`PallyBridge` 是数据桥（0×0 隐形视图，只转发 CLI 快照与意图），
-> 字段与命令形状按 `API_SPEC.md` §9 的契约。桌面壳只注册它（`apps/ui/src/bridge.rs`）；
-> iOS 壳另注册 Layer 3 玻璃组件（`PallyComponents` 与 prominent 玻璃按钮，`PallyGlassComponents.swift`）。
-> 其余界面 100% 是 TSX + `shared/components` 的 Kit；未注册的原生元素由 TSX 自绘（`hasNative(...)` 探测为 false）。
-
-### 2.5 Platform Host Adapter
-
-每个平台一个实现，暴露同一组能力接口：
-
-```
-notifications  · background     · push        · files
-biometrics     · keychain       · deepLink    · updater
-```
-
-- 这些能力**不经 NSGo 沙箱**，由宿主原生代码直接提供。
-- 密钥等高风险界面用宿主原生组件渲染，不走 TSX 模块：
-  macOS `apps/ui/src/panels.rs`（NSAlert 流）、iOS `SecretsViewController`。
-  审批的确认交互按 ADR-0035 走应用内 Kit 弹窗（模块提交意图，CLI 做风险与哈希复核）；
-  桌面菜单「审批…」与 iOS 首页「审批」入口仍是原生面板（R3 原生二次认证）。
-- 平台能力缺失时必须**显式降级**，不允许静默失败。
-
-当前已落地：密钥原生面板、审批的应用内 Kit 弹窗（菜单入口仍原生）、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链。应用更新改走平台官方渠道（ADR-0028 已下线，Sparkle 接线待清理）。后台、APNs 远端推送、文件选择器、deepLink 仍无实现（移动端 backlog）；iOS 本地通知 feed 与全部桥命令已接。
-
----
+- 窗口、剪贴板、通知、文件对话框与打包由 MyGo 提供。
+- 高危动作的裁决仍在本地策略与审批服务；MyGo 只呈现与采集意图。
 
 ## 3. `pally` CLI（Go Agent Runtime，`apps/cli`）
 
@@ -245,12 +126,13 @@ biometrics     · keychain       · deepLink    · updater
 
 | 组件 | 职责 | 实现来源 | 明确不做 |
 | --- | --- | --- | --- |
-| Runtime API | 对外 IPC/HTTP 入口，鉴权与原生专用头 | 自研（axum，仅 loopback） | 不做业务决策 |
+| 公开门面（`app/`） | 桌面壳同进程调用的任务、审批与通讯入口 | 自研 Go 包 | 不做业务决策 |
+| Runtime API | 终端路径的 IPC/HTTP 入口，鉴权与原生专用头 | 自研（仅 loopback） | 不做业务决策 |
 | Agent Loop | 规划、调模型、调度工具 | **`octet-agent`**（经 `loop/` 隔离） | 不推进业务状态机、不判定风险 |
 | Model Gateway | Provider 适配、超时、用量 | **`octet-ai`**（`AiClient`） | 不持有明文 Key（走 Secret Store） |
 | Tool Registry | 工具注册、Schema、内建工具 | 自研注册表 + **`tools::builtin`** 内建工具 | 不直接对外暴露网络入口 |
 | MCP 客户端 | 接入用户自装的外部 MCP server（stdio / Streamable HTTP，工具 + `resources` / `prompts`） | 自研（`mcp/`） | 不越过 `tools` 的策略 / 幂等 / 审计 |
-| Task Scheduler | 任务编排与 DAG 准入（依赖准入 / 失败传播） | 自研（`runtime/`、`runtime/scheduler.rs`） | 不做审批；无持久队列与并发限流 |
+| Task Scheduler | 任务编排与 DAG 准入（依赖准入 / 失败传播） | 自研（`apps/cli/internal/tasks/`） | 不做审批；无持久队列与并发限流 |
 | 任务状态机 | `queued → … → succeeded` 与审批闸门 | **自研**（`runtime/`） | 不能由 session 替代 |
 | Session | 对话与执行记录、崩溃恢复 | **`octet` `Session`** + Pally transcript 侧车 | 不是业务状态 |
 | Policy Engine | 风险分级 R0–R3、授权判定 | **自研** | **不由模型驱动** |
@@ -355,9 +237,9 @@ biometrics     · keychain       · deepLink    · updater
 | Permission/Billing | 授权元数据、订阅与配额 | 正文 |
 | 连接票据 | 短期票据，用于建立数据面连接 | 长期凭证 |
 
-> **两条路径并存**：`apps/server` 的控制面（D1：`devices` / `kv` 表，设备注册 + `POST /v1/auth/ticket`
+> **两条路径并存**：`apps/server` 的控制面（D1：`devices` / `kv` 表，设备注册 + `POST /api/auth/ticket`
 > 票据签发）已实现并部署到 Cloudflare（Worker `pally-server` + D1 `pally-control`，见 `DEPLOYMENT.md` §5）；`apps/cli` 的 `device/` 模块承载**本地**最小控制面（`pally device …` +
-> `POST /v1/auth/ticket`），与 server 契约同形。本地路径不经过 server：
+> `POST /api/auth/ticket`），与 server 契约同形。本地路径不经过 server：
 > Relay / server 完全不可用时 CLI 本地闭环不降级。
 
 ### 5.2 数据面（Durable Objects）
@@ -425,7 +307,7 @@ flowchart TB
 | Tool 调用 | 模型产出参数 | Schema 校验 + Policy 判定 + 幂等键 |
 | Connector | 外部数据 | 最小权限、路径/Schema 校验、防穿越注入 |
 | Federation | 对方 Bot 消息 | 全量不可信输入、白名单、大小限制、防重放 |
-| 动态 UI | 下发 TSX 模块 | NSGo Ed25519 验签 + 吊销 + 回滚保护 + QuickJS 沙箱 + `grantCapabilities` 最小集 |
+| Slack 输入 | 用户 token 读到的消息与 Bot 实时事件 | 一律不可信；只作为任务输入，不自动触发工具；风险由本地策略判定 |
 | 产物预览 | `work_dir` 内的 HTML 文件 / agent 起的回环 dev server URL | 宿主原生 WKWebView。文件模式：绝对路径 canonicalize 后必须在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式（ADR-0018）：只收 `http` + 字面回环地址 + 显式端口，导航限于目标 origin。预览页无 token / 无 CLI 凭据（ADR-0018 / ADR-0018） |
 | 日志 | 全链路 | 不落密钥与正文 |
 

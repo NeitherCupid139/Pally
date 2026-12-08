@@ -26,10 +26,10 @@
 
 **用量来源**：本机 `usage_records`——每次模型调用一行：
 `provider`、`model`、`input_tokens` / `output_tokens` / `cache_read` / `cache_write` /
-`total_tokens`、`cost_usd`。落库点在 `apps/cli/src/runtime/mod.rs` 的 `LoopEvent::Usage` 分支；
+`total_tokens`、`cost_usd`。落库点在 `apps/cli/internal/tasks/service.go` 的 `LoopEvent::Usage` 分支；
 只存数字与模型标识，不落提示词与回复正文。
 
-`cost_usd` 取 octet `TurnFinished.turn_cost.total`（微美元 → USD）（`apps/cli/src/loop/mod.rs` 的 `LoopEvent::Usage`）：
+`cost_usd` 取 octet `TurnFinished.turn_cost.total`（微美元 → USD）（`apps/cli/internal/store/store.go` 的 `LoopEvent::Usage`）：
 anthropic 与 openai-compatible provider 在流末按模型自带价目表重算，faux 恒为 `0`。
 它只用于 `pally usage` 展示，**不参与** `pally cost model` 的估算——后者只认下面这份
 用户配置的单价，避免替 provider 承诺价格。
@@ -42,7 +42,7 @@ anthropic 与 openai-compatible provider 在流末按模型自带价目表重算
 "anthropic/claude-3-5-sonnet-latest" = { input = 3.0, output = 15.0 }   # USD / 百万 tokens
 ```
 
-键形如 `provider/model`，值单位是 USD / 百万 tokens。价目表解析顺序（`apps/cli/src/cli/commands/cost.rs` 的 `load_prices`）：
+键形如 `provider/model`，值单位是 USD / 百万 tokens。价目表解析顺序（`apps/cli/internal/store/store.go` 的 `load_prices`）：
 
 1. 环境变量 `PALLY_PRICING_JSON`（同名键的 JSON 对象，优先级最高）；
 2. 配置文件 `[pricing]` 段：路径取 `PALLY_CONFIG`，未设时用 `~/.pally/config.toml`——**不读 `--data-dir` 下的 `config.toml`**（`pally cost` 与 `pally serve` 的配置来源因此可能不同）。
@@ -66,7 +66,7 @@ cost(model) = input_tokens / 1e6 × price.input + output_tokens / 1e6 × price.o
 ## 3. 中转层：中继吞吐与延迟（实测）
 
 **方法**：本地 `wrangler dev`（Miniflare 模拟 Cloudflare runtime）+ 真实 agent
-出站长连接；经 Relay 隧道连续 100 次 `GET /v1/health`，统计吞吐与延迟分位。
+出站长连接；经 Relay 隧道连续 100 次 `GET /api/health`，统计吞吐与延迟分位。
 
 | 指标 | 本地实测值（`wrangler dev` 模拟环境） |
 | --- | --- |
@@ -77,7 +77,7 @@ cost(model) = input_tokens / 1e6 × price.input + output_tokens / 1e6 × price.o
 | 单 DO 在途上限 | 256（`MAX_INFLIGHT`，超限 503） |
 | 单帧体上限 | 24 MiB（DO WebSocket 消息 32 MiB 上限内） |
 
-上表吞吐与分位的采点脚本不在仓库内（循环 100 次 `GET /v1/health` 即可复跑）；
+上表吞吐与分位的采点脚本不在仓库内（循环 100 次 `GET /api/health` 即可复跑）；
 `pally relay probe` 只复跑下面的延迟对比，不复跑吞吐。
 
 **隧道附加延迟（本地实测）**：`pally relay probe`（默认 20 次采样，`--samples` 可调；

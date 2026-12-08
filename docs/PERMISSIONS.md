@@ -9,12 +9,11 @@
 | 下游 | `AGENT_RUNTIME.md`（执行路径）、`API_SPEC.md`（接口形状与头矩阵）、`DATA_MODEL.md`（落库与事件）、`TESTING.md`（用例族） |
 
 > 本文回答四个问题：**谁能做什么、要不要人批、批的是哪一次、撤销后什么时候生效**。
-> 需求口径以 `PRD.md` §5 与 §8 为准；实现口径以 `apps/cli/src/` 为准。两者不一致时以代码为准，并在正文标注。
+> 需求口径以 `PRD.md` §5 与 §8 为准；实现口径以 `apps/cli/internal/` 为准。两者不一致时以代码为准，并在正文标注。
 >
-> **迁移期有两套实现**（ADR-0050）：Go 版在 `apps/cli/src/{policy,approval,tools}`；
-> Go 版在 `apps/cli/internal/{policy,approval,gate,tools}`，语义与本文一致（分级表、上调规则、
-> 边界直拒、绑定四元组、幂等决定、过期清扫、工具准入与幂等记账），判定**均不由模型或 UI 决定**。
-> Go 版的工具集默认开启，每个调用都经闸门与记账。
+> **只有一套实现**（ADR-0050）：在 `apps/cli/internal/{policy,approval,gate,tools}`，
+> 语义与本文一致（分级表、上调规则、边界直拒、绑定四元组、幂等决定、过期清扫、
+> 工具准入与幂等记账），判定**均不由模型或 UI 决定**。工具集默认开启，每个调用都经闸门与记账。
 >
 > 本文**不复制** `PRD.md` §5.3 的共享时序，也**不复制**接口头矩阵（见 [`API_SPEC.md` §5](API_SPEC.md)）。
 
@@ -142,7 +141,7 @@ pub fn is_expired(&self, now: i64) -> bool {
   `auto_r1`，所以 **R1 默认自动执行并留审计**；`Engine::new(grants)` 的 `auto_r1` 为空，
   同样动作会变成「需确认」。这是「按配置自动执行」的两种形态。
 - R0 不看授权：只要没被上调，只读就是放行。
-- **审批模式**（`GET/POST /v1/policy/mode`，config `approval_mode`）：默认 `allow_all`，R2 自动执行并留审计；手填 `ask` 才回到上面的逐次确认。R3 不受模式影响，仍逐次强确认；`fs.*` 越界路径仍直接拒绝（不可审批）。模式由 CLI 持久化并注入 Policy Engine 的共享句柄；界面不提供切换入口。
+- **审批模式**（`GET/POST /api/policy/mode`，config `approval_mode`）：默认 `allow_all`，R2 自动执行并留审计；手填 `ask` 才回到上面的逐次确认。R3 不受模式影响，仍逐次强确认；`fs.*` 越界路径仍直接拒绝（不可审批）。模式由 CLI 持久化并注入 Policy Engine 的共享句柄；界面不提供切换入口。
 
 ### 4.2 基础分级表（`BASE_RULES`）
 
@@ -233,10 +232,10 @@ format!("{} {} {}", action.action, action.resource, canonical_json(&parameters).
 
 `Decision.reason` 按序拼接命中原因：基础分级在第一段，中间是上调原因，R1 / R2 / R3 再追加放行或
 拦截原因（R0 只有基础分级一段）。可用 `pally policy test <action> --resource <r> --params <json>`
-或 `POST /v1/policy/evaluate` 预览。
+或 `POST /api/policy/evaluate` 预览。
 
 `pally tool --resource <r>` 是**申报**而不是定义：边界判定、审批卡与审计都按它走，所以执行入口与
-`POST /v1/policy/evaluate` 预览都要求它与工具参数推导出的资源（`read`/`write` 的 `path`、`bash` 的
+`POST /api/policy/evaluate` 预览都要求它与工具参数推导出的资源（`read`/`write` 的 `path`、`bash` 的
 `command` …）一致，不一致直接拒绝、不进审批（预览按 `action` 反查工具后套同一判定）；只有参数里
 没有可推导资源的工具（MCP 等）才仅按申报值判定。
 
@@ -327,7 +326,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 | 路径 | 校验 | 批准后是否执行 | 结论 |
 | --- | --- | --- | --- |
-| `POST /v1/approval/decide`（应用内 Kit 审批弹窗 → 宿主转发） | 存库哈希复核 + R3 二次认证存在性 | **是**：`approve_and_resume` 后后台 `execute_pending_approval` 真正执行，并把结果回灌给模型续跑 | 壳路径与终端共用同一份实现 |
+| `POST /api/approval/decide`（应用内 Kit 审批弹窗 → 宿主转发） | 存库哈希复核 + R3 二次认证存在性 | **是**：`approve_and_resume` 后后台 `execute_pending_approval` 真正执行，并把结果回灌给模型续跑 | 壳路径与终端共用同一份实现 |
 | `pally approval grant <id>`（终端） | 存库哈希复核 | **是**：`approve_and_resume` + `execute_pending_approval`，同步执行、打印结果并续跑 | 终端闭环成立 |
 
 两条路径的差别只在同步性：终端同步执行并等待续跑，IPC 后台执行、handler 只返回审批状态。
@@ -394,10 +393,10 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | 跨 Bot 持续规则 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
 | 跨 Bot 一次性许可 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
 | 对端公钥 | **已下线**（ADR-0005） | — | 随跨用户共享移除 |
-| 设备 | `POST /v1/device/revoke`、权限中心设备列表或 `pally device revoke` → `devices.revoked_at` | **即时**：后续每次鉴权都查表，`active()` 为假即拒 | 已实现；重复撤销幂等，不改时间戳；`device_secret` 明文无法恢复 |
+| 设备 | `POST /api/device/revoke`、权限中心设备列表或 `pally device revoke` → `devices.revoked_at` | **即时**：后续每次鉴权都查表，`active()` 为假即拒 | 已实现；重复撤销幂等，不改时间戳；`device_secret` 明文无法恢复 |
 | 连接票据 | 无独立撤销；靠撤销设备 | 该设备后续请求立即失败 | 票据是无状态 HMAC（`tk1.`，TTL 900 秒）；校验时查 `devices` |
 | 审批 | 到期（`expires_at`）；无「撤回已批准」接口 | `decide` 过期即置 `expired`；`execute_approved` 执行前再复核，过期不执行并把审批行置 `expired` | 已实现（决定侧 + 执行侧） |
-| 模型密钥 | `POST /v1/secret/clear`（原生专用） | 立即删除 Keychain 条目（或内存降级槽位） | 已实现；不经 Policy/Approval，原生界面人工操作即确认 |
+| 模型密钥 | `POST /api/secret/clear`（原生专用） | 立即删除 Keychain 条目（或内存降级槽位） | 已实现；不经 Policy/Approval，原生界面人工操作即确认 |
 | 已下发 TSX 模块 | 签名吊销列表（`revocations.nshrevoke`）+ 序列回退保护 | 设备端下次校验 | 设备端验签与离线吊销已实现：吊销清单随包内置、已接受序列号与各 app 最高 build 持久化，序列回退即拒；信任根默认空数组（不信任任何下发包）；验签失败或无包回退随包内置模块。发布链（`nsh keygen` → `certify` → `publish` → `verify` → `revoke`）可用，设备端演练在模拟器跑通；真机演练仍为人工步骤 |
 
 权限中心仅展示真实持久化的连接器与已配对设备，操作仍委托现有撤销端点。策略层 `Grant` 没有持久化存储或撤销入口，因此不伪装成可管理授权；连接器凭据也不在界面或报告中显示。
@@ -450,7 +449,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 ### 8.2 三层边界（由强到弱）
 
 1. **宿主能力授予（真正的边界）**：`grantCapabilities` 不给 TSX 模块 loopback 网络能力，模块
-   **根本连不到**本端口（`shared/host-capabilities.json` 的网络仅 `images.unsplash.com` 与
+   **根本连不到**本端口（`shared/ui/nsh.json` 的网络仅 `images.unsplash.com` 与
    `tile.openstreetmap.org`（地图底图，ADR-0022）；
    `ARCHITECTURE.md` §2.4.1 的桥只转发数据与意图）。
 2. **进程与文件边界**：IPC 只监听 loopback；每个请求要 `x-pally-token`（owner token 或有效设备票据）；
@@ -473,7 +472,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 | # | 校验 | 拒绝后的效果 |
 | --- | --- | --- |
-| 1 | 路径必须是绝对路径，canonicalize 后**严格落在** `work_dir` 内（`work_dir` 取自 `GET /v1/resources` 的 `data.storage.work_dir`） | 只记宿主日志，模块无 UI 反馈 |
+| 1 | 路径必须是绝对路径，canonicalize 后**严格落在** `work_dir` 内（`work_dir` 取自 `GET /api/resources` 的 `data.storage.work_dir`） | 只记宿主日志，模块无 UI 反馈 |
 | 2 | 必须是**普通文件**（不是目录 / 管道 / 符号链接绕过） | 同上 |
 | 3 | 扩展名只允许 `.html` / `.htm`（大小写不敏感） | 同上 |
 | 4 | 文件大小 ≤ 20 MiB（20 × 1024 × 1024 字节） | 同上 |
@@ -497,7 +496,7 @@ URL 模式载入用 `load(NSURLRequest)`，不放宽目录读权限；导航只�
 - 预览页 JS 启用，但跑在 WKWebView 自己的进程与数据存储里：**没有** `x-pally-token`，读不到
   `<data_dir>/ipc.json`；文件模式预览页不访问 loopback；dev server 模式页面由回环服务提供，但仍不
   持有任何 CLI 凭据、不以已鉴权身份访问 loopback API（ADR-0018）。
-- `shared/host-capabilities.json` 与 `shared/ui/nsh.json` 均不含 `webview`；`grant_tests` 仍断言它缺席。
+- `shared/ui/nsh.json` 不含 `webview`；模块因此拿不到浏览器能力。
   预览能力只存在于宿主原生路径，不进入 NSGo 能力授予面。
 
 **这与「高风险界面不进 TSX 沙箱」同源**：预览展示的是任务产物（不可信 HTML），由宿主在沙箱外
@@ -579,9 +578,9 @@ tool_started.params_hash
 | T-10 | 同任务跨步骤相同参数 | 不应把两次合法调用折叠成一次 | **成立**：每次工具调用 `bump_step_seq`，幂等键 `task:step:params_hash` 按步骤区分 | `ID-2` |
 | T-11 | 密钥明文外泄（接口/日志/落盘） | 永不回明文 | 成立：`secret.status` 只回 `configured/length/backend`；Keychain（或显式内存降级）；日志脱敏 | `NFR-PRIV-1` |
 | T-12 | 未授权跨用户外发 | **已消除**：跨用户共享不在产品范围内（ADR-0005） | 不再有对端与外发通道；助理间共享的两条硬线见 §9 | — |
-| T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（`/` 开头的 UDS 路径起 0600 socket 转发到 loopback TCP）；`--bind` 覆盖后 `serve` 再校验一次。`api::server::rate_limit` 给每个 token 1s/120 次固定窗口 | `apps/cli/src/config.rs`、`cli/commands/serve.rs`、`api/server.rs` |
-| T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0018）。模块无 `webview` 能力（§8.3） | `apps/ui/src/preview.rs`、`apps/ui/Pally/PreviewViewController.swift` |
-| T-15 | 桌面通知泄露正文 / 密钥 | 通知只含状态、动作名与任务标题；不落 prompt、模型回复、邮件正文、参数 | **成立**：`notify.rs` 只从快照取 title/state/action；`notifications` 表只存短句与 ref_id（NFR-PRIV-1） | `apps/ui/src/notify.rs`、`apps/cli/src/proactive.rs` |
+| T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：本地 API 只监听 loopback；`PALLY_BIND` 覆盖后再校验一次。请求侧有固定窗口限流 | `apps/cli/main.go` |
+| T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0018）。模块无 `webview` 能力（§8.3） | `apps/ui/main.go` |
+| T-15 | 桌面通知泄露正文 / 密钥 | 通知只含状态、动作名与任务标题；不落 prompt、模型回复、邮件正文、参数 | **成立**：通知只从快照取 title/state/action；`notifications` 表只存短句与 ref_id（NFR-PRIV-1） | `apps/ui/main.go`、`apps/cli/internal/store/store.go` |
 
 补充说明：
 

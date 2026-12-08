@@ -15,7 +15,7 @@
 
 ```bash
 cd apps/cli && go test ./...
-cd ../ui && go build ./... && go tool nsgo check .
+cd ../ui && go build ./...
 ```
 
 CI 通过是前置，不替代下面的真机验收。

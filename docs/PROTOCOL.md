@@ -5,11 +5,11 @@
 | 文档编号 | PALLY-PROTOCOL |
 | 状态 | 生效 |
 | 负责 | Relay 数据面的线级协议：拓扑与寻址、鉴权、帧格式、close 语义、限额、HTTP 层错误码 |
-| 不负责 | 控制面语义与设备生命周期（`ARCHITECTURE.md` §5、`PRD.md` §6.1）；本地 IPC 契约（`API_SPEC.md`）；E2E 密钥派生的实现细节（`apps/cli/src/e2e.rs`） |
+| 不负责 | 控制面语义与设备生命周期（`ARCHITECTURE.md` §5、`PRD.md` §6.1）；本地 IPC 契约（`API_SPEC.md`）；E2E 密钥派生的实现细节（`apps/cli/internal/relay/agent.go`） |
 | 上游 | `PRD.md` §6.2；ADR-0004、ADR-0013 |
-| 下游 | `apps/server`（Relay 侧）、`apps/cli/src/relay_agent.rs`（agent 侧）、`apps/ui` / `apps/ui`（经 Relay 回退的客户端） |
+| 下游 | `apps/server`（Relay 侧）、`apps/cli/internal/relay/agent.go`（agent 侧）、`apps/ui` / `apps/ui`（经 Relay 回退的客户端） |
 
-> 本文写「线上是什么」。权威实现是 `apps/server/src/tunnel.ts`（Relay 侧）与 `apps/cli/src/relay_agent.rs`（CLI agent 侧）；帧语义改动必须同步两侧与本文。
+> 本文写「线上是什么」。权威实现是 `apps/server/src/tunnel.ts`（Relay 侧）与 `apps/cli/internal/relay/agent.go`（CLI agent 侧）；帧语义改动必须同步两侧与本文。
 
 ## 拓扑
 
@@ -26,7 +26,7 @@ CLI agent（桌面）──WSS GET /agent?device=<device_id>──▶ TunnelDO�
 - worker 给转发的请求打 `x-pally-tunnel-role`（`agent` / `client`）；DO 的 `fetch` 只认这个头分发，缺头回 `400`。
 - 寻址：`device_id`（控制面设备表主键，`dev_<hex32>`）。Relay 不存会话内容、不理解帧内业务语义、不落任何帧内容。
 - 鉴权：register 帧携带连接票据（`tk1.<b64url(payload)>.<hex(hmac)>`，HMAC-SHA256，域分隔 `pally-ticket-v1|`，payload `{d,e,n}`）；票据的 `d` 必须与 `/agent?device=` 一致。撤销语义在控制面；数据面只验签与过期（不查 D1，故障隔离）。
-- 票据有效期由 payload 的 `e` 决定：控制面换票签发 15 分钟（`apps/server/src/index.ts` 的 `TICKET_TTL_SECS = 15 * 60`），CLI agent 用本机实例密钥自签 24 小时（`relay_agent.rs` 的 `86_400`，进程重启重签）。
+- 票据有效期由 payload 的 `e` 决定：控制面换票签发 15 分钟（`apps/server/src/index.ts` 的 `TICKET_TTL_SECS = 15 * 60`），CLI agent 用本机实例密钥自签 24 小时（`apps/cli/internal/relay/agent.go`，进程重启重签）。
 - Relay 接受**一组**信任根：`TICKET_SECRETS`（逗号分隔 hex，优先），退回单个 `TICKET_SECRET`；任一验过即通过——多实例自托管共用一个 Relay。未配置任何密钥时 register 一律被拒（`{t:'error'}` + close `4401`）。
 - 帧体加密（可选）：客户端 HTTP 头带 `x-pally-enc: a256gcm` + `x-pally-device` 时，帧内 `b` 字段为 `nonce(12) || ciphertext+tag`（AES-256-GCM，AAD = 请求 path），密钥由换票响应的 `e2e_root` 派生（`e2e::frame_key`）；Relay 只见密文。解密失败回 `herr`，不泄明文细节。
 - 分帧加密（流式）：`x-pally-enc: a256gcm-frames` 表示**每块**密文前加 4 字节大端长度——Relay 把 `hchunk` 拼成一条 HTTP body，客户端只有拿到长度边界才能逐块解密（SSE / 大响应多 chunk）。单次响应仍可用 `a256gcm`（一帧一块）。桌面壳的云端回退走 `a256gcm-frames`。

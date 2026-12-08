@@ -4,20 +4,18 @@
 | --- | --- |
 | 文档编号 | PALLY-DATA-MODEL |
 | 状态 | 生效 |
-| 负责 | 核心实体与落地表的对应、本地 SQLite schema、事件模型、迁移规则、留存与导出/迁移 |
-| 不负责 | 任务状态机的状态集合与转移（`PRD.md` §4.4、`ARCHITECTURE.md` §3.3）；权限与审批语义（`PRD.md` §5、[`PERMISSIONS.md`](PERMISSIONS.md)）；IPC 契约字段与端点（`ARCHITECTURE.md` §4、[`API_SPEC.md`](API_SPEC.md)）；DDL 文本（以 `apps/cli/src/store/mod.rs` 的 `MIGRATIONS` 为准） |
+| 负责 | 核心实体与落地表的对应、本地 SQLite schema、事件模型、版本化规则、留存与删除 |
+| 不负责 | 任务状态机的状态集合与转移（`PRD.md` §4.4、`ARCHITECTURE.md` §3.3）；权限与审批语义（`PRD.md` §5、[`PERMISSIONS.md`](PERMISSIONS.md)）；IPC 契约字段与端点（`ARCHITECTURE.md` §4、[`API_SPEC.md`](API_SPEC.md)）；DDL 文本（以 `apps/cli/internal/store/store.go` 的 `schema` 常量为准） |
 | 上游 | `PRD.md` §7（核心实体与事件字段）、§5（授权字段与风险等级）、§8（NFR 编号）；`ARCHITECTURE.md` §3.5（存储）、§1.1（`session/` 与 `store/` 边界）；`TECH_STACK.md` §1.4（`rusqlite` 与迁移） |
 | 下游 | `PERMISSIONS.md`（授权与审批落库）、`API_SPEC.md`（接口形状）、`COST-MODEL.md`（用量口径）、`AGENT_RUNTIME.md`（读写语义） |
 
-> **代码是唯一真源。** 本文记录**已经落地**的存储事实（以 `apps/cli/src/store/mod.rs`、`runtime/task.rs`、
-> `device/mod.rs`、`approval/mod.rs`、`policy/mod.rs`、`session/mod.rs` 为准），
+> **代码是唯一真源。** 本文记录**已经落地**的存储事实（以 `apps/cli/internal/store/`、
+> `apps/cli/internal/tasks/`、`apps/cli/internal/approval/`、`apps/cli/internal/policy/` 为准），
 > 尚未建表的实体在 §2 明确标注为「无表」。
 > 当本文与代码冲突时，**先以代码为准修正本文**，必要时再改代码。
 >
-> **迁移期有两套后端**（ADR-0050）：Go 版 `apps/cli` 仍是生产后端；Go 版 `apps/cli`
-> 是迁移目标，它的存储与状态机在 `apps/cli/internal/{store,tasks}/`。两套**同语义**：
-> 状态集合、合法转移表、事件模型、迁移规则、时间格式与本文一致；本文的字段口径对两者都适用，
-> 具体 DDL 各自以代码为准。
+> **只有一套后端**（ADR-0050）：Rust 版已删除，Go 版 `apps/cli` 是唯一实现。
+> schema 单一（`PRAGMA user_version = 1`），旧布局的数据库直接替换重建，不做历史迁移。
 
 ---
 
@@ -28,9 +26,9 @@
 - 核心实体（`PRD.md` §7.1）与本地落地表之间的对应关系，以及每个实体的落地形态。
 - 本地 SQLite **实际** schema：逐表列出字段、类型、主键、索引与约束。
 - 事件模型：`event_id`、`seq`、`type`、`created_at`、`schema_version` 的语义与不变量。
-- 迁移与版本化规则（`schema_version`、向前兼容、禁止隐式降级、时间格式）。
+- 版本化规则（`schema_version`、时间格式；schema 单一，无历史迁移）。
 - `session`（JSONL）与业务表（SQLite）的边界。
-- 留存、删除、导出/迁移的规则；托管映射只记未实现的方向。
+- 留存与删除的规则；托管映射只记未实现的方向。
 
 **本文不负责**
 
@@ -38,7 +36,7 @@
   本文只记「`state` 列取这些值」。
 - 权限与审批的语义、撤销规则 → 见 `PRD.md` §5；细则文档 [`PERMISSIONS.md`](PERMISSIONS.md)。
 - IPC 契约字段与端点 → 见 `ARCHITECTURE.md` §4 与 [`API_SPEC.md`](API_SPEC.md)。
-- 具体 DDL 迁移脚本的文本 → 以 `apps/cli/src/store/mod.rs` 的 `MIGRATIONS` 数组为准，本文不复制脚本。
+- 具体 DDL 文本 → 以 `apps/cli/internal/store/store.go` 的 `schema` 常量为准，本文不复制脚本。
 
 ---
 
@@ -49,13 +47,13 @@
 | 实体 | 定义来源 | 落地 | 状态 |
 | --- | --- | --- | --- |
 | `User` | PRD §7.1 / ADR-0015 | 本机不建表（owner token + `Device` 承载本机身份）；账户身份在 `apps/server` 的 D1 `user` 表（Better Auth） | 服务端 D1 已实现；本机仍无 `User` 表 |
-| `Device` | PRD §7.1 / `device/mod.rs` | `devices` 表（只存 `device_secret` 哈希，另存心跳时间与 Ed25519 公钥） | 本地 SQLite 已实现 |
+| `Device` | PRD §7.1 / `apps/cli/internal/device/device.go` | `devices` 表（只存 `device_secret` 哈希，另存心跳时间与 Ed25519 公钥） | 本地 SQLite 已实现 |
 | `AgentInstance` | PRD §7.1 | **无表**。实例密钥落 `data_dir/ipc.key`（0600），主 token 为进程内 `instance_token` | 无表 |
 | `Conversation` / `Message` | PRD §7.1 | **不落 SQLite**；落 session JSONL（见 §6） | 已实现（非 SQLite 落盘） |
-| `Task` / `TaskEvent` | PRD §7.1 / `runtime/task.rs` | `tasks` + `task_events` | 本地 SQLite 已实现 |
-| `Tool` / `Connector` | PRD §7.1 / `tools/mod.rs` | **无表**。工具在 `Registry` 内存注册；`connectors/` 目录未建，连接器能力由 `tools/`（mail / reminders / calendar）承担 | 部分实现；`Connector` 无表 |
-| `ApprovalRequest` | PRD §4.5 / `approval/mod.rs` | `approvals` + `pending_exec` | 本地 SQLite 已实现 |
-| `Policy` / `Grant` | PRD §5.1 / `policy/mod.rs` | **无表**。`Engine::permissive_local()` 内存态，`grants` 默认空；`Grant` 结构与匹配逻辑已实现但未持久化 | 部分实现；持久化规则见 `PERMISSIONS.md` |
+| `Task` / `TaskEvent` | PRD §7.1 / `apps/cli/internal/store/store.go` | `tasks` + `task_events` | 本地 SQLite 已实现 |
+| `Tool` / `Connector` | PRD §7.1 / `apps/cli/internal/tools/` | **无表**。工具在 `Registry` 内存注册；`connectors/` 目录未建，连接器能力由 `tools/`（mail / reminders / calendar）承担 | 部分实现；`Connector` 无表 |
+| `ApprovalRequest` | PRD §4.5 / `apps/cli/internal/approval/approval.go` | `approvals` + `pending_exec` | 本地 SQLite 已实现 |
+| `Policy` / `Grant` | PRD §5.1 / `apps/cli/internal/policy/policy.go` | **无表**。`Engine::permissive_local()` 内存态，`grants` 默认空；`Grant` 结构与匹配逻辑已实现但未持久化 | 部分实现；持久化规则见 `PERMISSIONS.md` |
 | `SharedEvent` | PRD §5.4 | **无表**；跨 Bot 共享的落地形态是信封 + `federation_inbox`（见 §3.13） | 已实现（信封与收件箱，非 `SharedEvent` 表） |
 | `AuditRecord` | PRD §7.1 | **未单独建表**；审计视图 `EventView` 复用 `task_events` | 已实现（复用事件表） |
 | `federation_peers` | 跨 Bot 身份 | 对端 Ed25519 签名公钥 + X25519 加密公钥 + 撤销时间 | `pally fed peer`；撤销后立即不可验签 |
@@ -63,21 +61,21 @@
 | `federation_rules` | 跨 Bot 授权 | 持续规则（peer + scope + mode + expires_at + revoked_at） | `pally fed rule`；撤销即时生效 |
 | `federation_receipts` | 跨 Bot 回执 | 投递确认（`message_id` 唯一，幂等） | `pally fed receipt/acks` |
 | `federation_seen` | 跨 Bot 防重放 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
-| `HealthSample` | P1.12「心情 ← HRV」+ 心率 / 睡眠同一管线 | `health_samples`（只存数字：`(metric, recorded_at)` 主键 + 按指标的数值 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后按指标经 `POST /v1/connector/health/sync`（原生专用）推送；同指标同时间戳幂等覆盖；厂商 CSV 走 `health_import` 进同一张表 |
+| `HealthSample` | P1.12「心情 ← HRV」+ 心率 / 睡眠同一管线 | `health_samples`（只存数字：`(metric, recorded_at)` 主键 + 按指标的数值 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后按指标经 `POST /api/connector/health/sync`（原生专用）推送；同指标同时间戳幂等覆盖；厂商 CSV 走 `health_import` 进同一张表 |
 | `SpendRecord` | P1.12「消费」 | `spend_records`（金额 + 分类/备注 + 消费/记账时间） | 用户在会话里发账单，模型提取后经 `spend_log` 工具记账；无系统数据源，不碰支付通道 |
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
-| `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
-| `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
+| `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/api/federation/send` 落队 |
+| `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /api/usage` 聚合 |
 | `Project` | ADR-0034（个人工作区） | `projects` + `project_docs`；`tasks.project_id` 指回项目 | 任务的作用域与共享上下文（同标题覆盖的文档，注入项目内每个任务的提示词）；本地单用户，无成员 / 无权限字段 |
 | `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015 / ADR-0017（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份（OAuth 会话 + 一次性令牌）；`deviceCode` 表随设备码流程停用而保留（不再写入）；**不含**订阅 / 配额 / 计费字段 |
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
-> （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。
+> （见 `apps/cli/main.go` 的审计事件视图）。这是有意的复用，不是遗漏。
 >
 > 天气与产物预览都**不新增表**：天气围栏由 CLI 在结果落库前确定性补全（Open-Meteo + 本机城市表，
 > ADR-0022），完整视图随 `kind:"weather"` 消息留在会话内存态（专用天气端点/工具仍不存在，ADR-0022）；
 > 产物预览只读 `work_dir` 内的 HTML 文件，或打开 agent 经 bash 启动的回环
-> dev server（URL 随 `GET /v1/deliverables` 的 `dev_servers` 列出，不落库；ADR-0018 / ADR-0018）；
+> dev server（URL 随 `GET /api/deliverables` 的 `dev_servers` 列出，不落库；ADR-0018 / ADR-0018）；
 > `tasks.result` 仍是字符串，不含结构化天气字段。
 
 ---
@@ -88,27 +86,27 @@
 
 | 项 | 值 | 来源 |
 | --- | --- | --- |
-| 数据库文件 | `<data_dir>/pally.db`（文件权限 `0600`，`data_dir` 为 `0700`） | `config.rs` `db_path()`、`store/mod.rs` `Store::open` |
-| 默认 `data_dir` | `~/.pally`（可由 `--data-dir` 或 `PALLY_DATA_DIR` 覆盖） | `config.rs` |
-| 连接模型 | 单 `Connection` + `Arc<Mutex<..>>`（单进程运行时） | `store/mod.rs` `Store` |
-| PRAGMA | `journal_mode=WAL`、`foreign_keys=ON`、`synchronous=NORMAL`、`busy_timeout=5000ms`、`cache_size=-64000`（64 MiB）、`temp_store=MEMORY`、`mmap_size=268435456` | `store/mod.rs` `Store::open` |
-| 版本记录 | `PRAGMA user_version` | `store/mod.rs` `migrate()` / `schema_version()` |
-| 工作区根目录 `work_dir` | 配置项（`--work-dir` / `PALLY_WORK_DIR`），缺省为进程当前目录；**不落表**，`GET /v1/resources` 的 `data.storage.work_dir` 回其绝对路径 | `config.rs`；宿主用它校验产物预览的路径边界（`ADR-0018`） |
-| Craft 应用目录 | `<work_dir>/craft/<app-id>/`：模型写的网页（HTML + 随附样式 / 脚本），目录即应用边界。**不落表**：事实就是那批文件，清单端点每次现读。代码仍是改造前的 TSX 目录（`App.tsx` + `build/*`），待改造 | `craft/mod.rs`；`ADR-0037` |
+| 数据库文件 | `<data_dir>/pally.db`（文件权限 `0600`，`data_dir` 为 `0700`） | `apps/cli/main.go` `loadConfig()`、`apps/cli/internal/store/store.go` `Open()` |
+| 默认 `data_dir` | `~/.pally`（可由 `--data-dir` 或 `PALLY_DATA_DIR` 覆盖） | `apps/cli/main.go` `loadConfig()` |
+| 连接模型 | 单连接（`SetMaxOpenConns(1)`）+ 互斥锁串行化写 | `apps/cli/internal/store/store.go` `Store` |
+| PRAGMA | `journal_mode=WAL`、`foreign_keys=ON`、`synchronous=NORMAL`、`busy_timeout=5000ms` | `apps/cli/internal/store/store.go` `Open()` |
+| 版本记录 | `PRAGMA user_version`（恒为 `1`） | `apps/cli/internal/store/store.go` `migrate()` / `SchemaVersion()` |
+| 工作区根目录 `work_dir` | 配置项（`--work-dir` / `PALLY_WORK_DIR`），缺省为进程当前目录；**不落表**，`GET /api/resources` 的 `data.storage.work_dir` 回其绝对路径 | `apps/cli/main.go` `loadConfig()`；宿主用它校验产物预览的路径边界（`ADR-0018`） |
+| Craft 应用目录 | `<work_dir>/craft/<app-id>/`：模型写的网页（HTML + 随附样式 / 脚本），目录即应用边界。**不落表**：事实就是那批文件，清单端点每次现读。代码仍是改造前的 TSX 目录（`App.tsx` + `build/*`），待改造 | `apps/cli/internal/craft/`；`ADR-0037` |
 
 关于 `WAL` + `synchronous=NORMAL`：按 SQLite 语义，崩溃不会损坏数据库，但掉电可能丢失最近若干**已提交**事务。
 这是显式选择，不是缺陷；需要更强持久性时应评估该 PRAGMA。
 
 ### 3.0b 本地 CLI（`apps/cli`）schema
 
-本地 CLI沿用同一套表名与事务语义，但使用独立数据目录 `~/.pally-go`（切换生产前与 Go 的 `~/.pally` 并存），`PRAGMA user_version` 当前到 v14。
+本地 CLI 使用数据目录 `~/.pally`，`PRAGMA user_version = 1`：schema 只有一份，旧布局的数据库被替换重建。
 新增表：`task_deps(parent_id, child_id, kind, created_at)`、`devices`（只存 secret 哈希、公钥、心跳）、`sync_cursors`、`seen_sources`、`federation_outbox` / `federation_receipts` / `federation_permits`、`health_samples(metric, recorded_at)`、`spend_records`、`location_requests`。`tasks` 补齐 `bot_id` / `work_dir` / `model_profile` / `project_id`；审批表由 `internal/approval` 在同库创建，字段与 Go 对齐。
-v14 追加 `a2ui_sessions` / `a2ui_streams` / `a2ui_stream_frames` / `a2ui_surfaces` / `a2ui_pending_functions` / `a2ui_start_requests`。第三方邮箱账号元数据落 `<data_dir>/remote-connectors.json`（不含令牌），凭据只进具名 Keychain 条目 `connector:<provider>:<email>`。
-`pally port export/import` 导出这些业务表的 JSON 快照（不含密钥、`ipc.key`、session JSONL），可从 Go 库合并到 Go 库。
+另有 `a2ui_sessions` / `a2ui_streams` / `a2ui_stream_frames` / `a2ui_surfaces` / `a2ui_pending_functions` / `a2ui_start_requests`。第三方邮箱账号元数据落 `<data_dir>/remote-connectors.json`（不含令牌），凭据只进具名 Keychain 条目 `connector:<provider>:<email>`。
+没有跨版本导出 / 导入通道；旧布局的数据不保留。
 
 ### 3.1 `tasks`
 
-来源：`MIGRATIONS` v1（`result` 列由 v5 追加，`model_profile` 列由 v19 追加）。行 → 结构体映射见 `runtime/task.rs` 的 `Task`。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。行 → 结构体映射见 `apps/cli/internal/store/store.go` 的 `Task`。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -129,11 +127,11 @@ v14 追加 `a2ui_sessions` / `a2ui_streams` / `a2ui_stream_frames` / `a2ui_surfa
 索引：`idx_tasks_created_at ON tasks(created_at DESC)`（列表查询 `ORDER BY created_at DESC`）、
 `idx_tasks_project ON tasks(project_id, created_at DESC)`（项目看板按项目取任务）。
 
-列序由 `store/mod.rs` 的 `TASK_COLUMNS` 单一持有（`get_task` / `list_tasks` / `project_tasks` 三处共用同一串 SQL 片段）。
+列序由 `apps/cli/internal/store/store.go` 的任务列常量单一持有（读任务、列任务、项目任务三处共用同一串 SQL 片段）。
 
 ### 3.2 `task_events`
 
-来源：`MIGRATIONS` v1。这是事件模型（§4）与审计（`AuditRecord`）的落地表。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。这是事件模型（§4）与审计（`AuditRecord`）的落地表。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -152,7 +150,7 @@ v14 追加 `a2ui_sessions` / `a2ui_streams` / `a2ui_stream_frames` / `a2ui_surfa
 
 ### 3.3 `approvals`
 
-来源：`MIGRATIONS` v1。结构体见 `approval/mod.rs` 的 `ApprovalRequest`。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。结构体见 `apps/cli/internal/approval/approval.go` 的 `Request`。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -179,7 +177,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.4 `pending_exec`
 
-来源：`MIGRATIONS` v2。作用：让「审批通过后」的动作在**跨进程**批准时仍能真正执行。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。作用：让「审批通过后」的动作在**跨进程**批准时仍能真正执行。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -199,7 +197,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.4b 本地 CLI的 run/step 记账表（`apps/cli`，ADR-0050）
 
-本地 CLI在 `apps/cli/internal/store/store.go` 的迁移 v3 建三张同语义表（字段是 Go 侧的最小同构子集，
+本地 CLI 在 `apps/cli/internal/store/store.go` 的 `schema` 里建三张同语义表（字段是最小同构子集，
 **无 undo_* 列**——补偿机制尚未移植）：
 
 | 表 | 列 | 说明 |
@@ -211,15 +209,15 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 幂等键为 `run:{run_id}:step:{sha256(logical_step_id)}`（`logical_step_id` = 工具名 + 参数哈希）；
 `tool_started` / `tool_finished` 事件与 Go 侧同口径。`uncertain` 步骤会把 run 置 `waiting_user` 并落一条对账 `note`。
 
-迁移 v5 另建 `memories`（`id` PK、`content`、`agent_id`、`source`、`source_task_id`、时间戳、`expires_at`、`invalid_at`）、
+另有 `memories`（`id` PK、`content`、`agent_id`、`source`、`source_task_id`、时间戳、`expires_at`、`invalid_at`）、
 `scheduled_tasks`（cron 定义与运行状态）、`agents`（助理登记）与 `prefs`（通知偏好等小配置）；
-迁移 v4 另建 `souls`（`bot_id` PK、`content`、`updated_at`）与 `usage_records`
+另有 `souls`（`bot_id` PK、`content`、`updated_at`）与 `usage_records`
 （`id` PK、`task_id`、`created_at`、`provider`、`model`、四类 token 计数、`total_tokens`、`cost_usd`），
 与 Go 侧同构；用量只落数字，不落提示词或回复正文（NFR-PRIV-1）。
 
 ### 3.5 `idempotency`
 
-来源：`MIGRATIONS` v1。防止重试产生重复副作用。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。防止重试产生重复副作用。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -229,8 +227,8 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `created_at` | `INTEGER` | `NOT NULL` | epoch 毫秒 |
 
 写入用 `INSERT OR REPLACE`。
-**幂等键的实际组成**：执行器（`tools/mod.rs`）用 `{task_id}:{step_seq}:{parameters_hash}`。
-`runtime/task.rs` 另有 `Task::idempotency_key()`，返回两段式 `{task_id}:{step_seq}`；
+**幂等键的实际组成**：执行器（`apps/cli/internal/tools/ledger.go`）用 `{task_id}:{step_seq}:{parameters_hash}`。
+任务服务另有 `Task::idempotency_key()`，返回两段式 `{task_id}:{step_seq}`；
 **落库的是执行器的三段式键**，两段式方法当前未被写入路径使用——此处以执行器为准。
 
 **同表另有一类「结果未知」标记行**：键为
@@ -243,7 +241,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.6 `devices`
 
-来源：`MIGRATIONS` v3（`last_seen` / `device_pubkey` 由 v8 追加）。结构体见 `device/mod.rs` 的 `DeviceRecord`。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。结构体见 `apps/cli/internal/device/device.go` 的 `Record`。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -278,7 +276,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.8 环境变量与秘密的落点（不属于业务表）
 
-- 模型 API Key、`DeviceKey`、`RelayTicket` → OS Keychain（`secret/mod.rs`，service `dev.pally.runtime`）；
+- 模型 API Key、`DeviceKey`、`RelayTicket` → OS Keychain（`github.com/zalando/go-keyring`，service `dev.pally.runtime`）；
   不可用时**显式降级**为进程内内存并告警，**绝不静默写明文文件**。
   各模型 Profile 的 Key 是具名条目 `model-api-key:<profile_id>`（`Store::open_named`，连接器凭据同机制）。
 - 实例密钥 → `data_dir/ipc.key`（0600）。
@@ -287,7 +285,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.9 `task_deps`
 
-来源：`MIGRATIONS`（`CREATE TABLE IF NOT EXISTS`；同一建表语句在数组末尾幂等重放）。父任务 → 子任务的有向边。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。父任务 → 子任务的有向边。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -303,7 +301,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.10 `sync_cursors`
 
-来源：`MIGRATIONS` v6。断线续传的位置型游标，按客户端隔离。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。断线续传的位置型游标，按客户端隔离。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -316,7 +314,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.11 `seen_sources` 与 `suggestions`
 
-来源：`MIGRATIONS` v7。主动服务流水线的去重与产出：外部事件**只产出建议**，执行永远由用户 accept 触发（`PRD.md` §7.2）。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。主动服务流水线的去重与产出：外部事件**只产出建议**，执行永远由用户 accept 触发（`PRD.md` §7.2）。
 
 `seen_sources`：
 
@@ -349,7 +347,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.12 `usage_records`
 
-来源：`MIGRATIONS` v9（`PRD.md` §7.1 `UsageRecord`，成本基线原料）；`context_window` 由 v27 追加。每次模型调用一条，**只存数字与模型标识**。
+来源：`apps/cli/internal/store/store.go` 的 `schema`（`PRD.md` §7.1 `UsageRecord`，成本基线原料）。每次模型调用一条，**只存数字与模型标识**。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -368,12 +366,11 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 索引：`idx_usage_created ON usage_records(created_at DESC)`。聚合查询 `usage_summary(since_ms)`
 按 `provider + model` 分组，输出 `calls` / `input` / `output` / `cache_read` / `cache_write` / `total` / `cost_usd`，
-由 `pally usage --days N` 与 `GET /v1/usage?days=N` 暴露。
+由 `pally usage --days N` 与 `GET /api/usage?days=N` 暴露。
 
 ### 3.13 Federation 七表
 
-来源：`MIGRATIONS` v11（peers / seen / inbox，`read_at` 由 `ensure_column` 守卫补列）、
-v12（outbox / receipts）、v13（`federation_peers.enc_key_b64`）、v14（permits / rules）。
+来源：`apps/cli/internal/store/store.go` 的 `schema`。
 字段区一律按**不可信输入**处理（§4.3、`MULTI_AGENT.md` §4.3）。
 
 `federation_peers`：
@@ -456,7 +453,7 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 
 ### 3.14 `health_samples`（v18）
 
-`P1.12「心情 ← HRV」+ 余项「心率 / 睡眠同一管线」`：iOS 壳经 HealthKit 授权读取的健康样本，`POST /v1/connector/health/sync`（原生专用，iOS only）**按指标**推送入库；`health_import` 工具从厂商 CSV 导入走同一张表。
+`P1.12「心情 ← HRV」+ 余项「心率 / 睡眠同一管线」`：iOS 壳经 HealthKit 授权读取的健康样本，`POST /api/connector/health/sync`（原生专用，iOS only）**按指标**推送入库；`health_import` 工具从厂商 CSV 导入走同一张表。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
@@ -467,7 +464,7 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 
 v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且 `value_ms` 列名绑死 HRV 单位——v18 重建表为主键 `(metric, recorded_at)` + 通用 `value` 列，存量行全部归属 `hrv_sdnn`（v16 时代只有 HRV 一种指标）。
 
-消费方：`mood_check`（HRV）/ `heart_rate_check`（静息心率）/ `sleep_check`（睡眠时长）三个内建工具（`tools/health.rs`）各按自己的指标读 30 天窗口对照个人基线给参考提示；`health_import` 工具（`health.write`=R1，路径限 work_dir、策略对 work_dir 外路径另行抬 R2）从佳明/华米等厂商导出的 CSV 导入——每行「时间戳,数值」，范围按指标校验；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
+消费方：`mood_check`（HRV）/ `heart_rate_check`（静息心率）/ `sleep_check`（睡眠时长）三个内建工具（`apps/cli/internal/tools/live.go`）各按自己的指标读 30 天窗口对照个人基线给参考提示；`health_import` 工具（`health.write`=R1，路径限 work_dir、策略对 work_dir 外路径另行抬 R2）从佳明/华米等厂商导出的 CSV 导入——每行「时间戳,数值」，范围按指标校验；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
 
 ### 3.15 `spend_records`（v17）
 
@@ -485,7 +482,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 ### 3.16 `model_profiles`（v19）
 
-**每个助理可绑各自的模型**：可指派的命名模型清单。导入（`POST /v1/model/import/apply`）总是建档；指派关系不在本表——存在壳侧 Bot 的 `model` 字段（profile id）与任务行的 `tasks.model_profile`（创建时钉扎）。**不含密钥**——每个 profile 的 Key 在 OS Keychain 具名条目 `model-api-key:<profile_id>`（`secret::Store::open_named`，与连接器凭据同机制），永不入库、不进 API 响应。
+**每个助理可绑各自的模型**：可指派的命名模型清单。导入（`POST /api/model/import/apply`）总是建档；指派关系不在本表——存在壳侧 Bot 的 `model` 字段（profile id）与任务行的 `tasks.model_profile`（创建时钉扎）。**不含密钥**——每个 profile 的 Key 在 OS Keychain 具名条目 `model-api-key:<profile_id>`（`secret::Store::open_named`，与连接器凭据同机制），永不入库、不进 API 响应。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
@@ -513,7 +510,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 | `created_at` | `INTEGER NOT NULL` | 写入时间（epoch 毫秒） |
 | `ack_at` | `INTEGER` | 宿主已弹通知的时间；NULL = 待投递 |
 
-索引：`idx_notifications_pending ON notifications(ack_at, created_at)`。该表是投递状态，不进入 `pally port export/import` 的业务表快照。
+索引：`idx_notifications_pending ON notifications(ack_at, created_at)`。
 
 ### 3.18 `memories`（v21；v23 FTS / v24 治理 / v29 管理 / v31 助理隔离）
 
@@ -540,7 +537,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 3.19 `souls`（v22）
 
-助理 Soul（P1.26）——按助理的**人格底稿**（OpenClaw SOUL.md / Letta core-memory 的本库化）。真源在 CLI：用户经 `POST /v1/soul/set` 编辑（桌面桥 `soulGet`/`soulSet` 转发），模型经任务内 `soul_note` 工具自我追加或原地替换（自进化；任务级工具实例构造时钉住 bot，仍过 `GuardedRunner` 全管线）。run 时按任务标题前缀归属注入提示词（「## 你的 Soul」段）；没有底稿 = 与全局 `AGENT_RULES` 无差别。
+助理 Soul（P1.26）——按助理的**人格底稿**（OpenClaw SOUL.md / Letta core-memory 的本库化）。真源在 CLI：用户经 `POST /api/soul/set` 编辑（桌面桥 `soulGet`/`soulSet` 转发），模型经任务内 `soul_note` 工具自我追加或原地替换（自进化；任务级工具实例构造时钉住 bot，仍过 `GuardedRunner` 全管线）。run 时按任务标题前缀归属注入提示词（「## 你的 Soul」段）；没有底稿 = 与全局 `AGENT_RULES` 无差别。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
@@ -552,7 +549,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 3.20 `chat_messages`（v25）
 
-对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——octet `TurnFinished` 先于工具执行，「先回复用户，再动工具」由此成立），前台回合失败（取消除外）也落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），与回复走同一拉取路径；`event` 行是后台产出的**汇报行**（双 Agent 通知泵落库：`[后台汇报 task=…]` / `[后台结束 task=… state=…]` 头 + 正文，只服务双 Agent 派发、`bot:` 前缀的任务），进上下文、经通知泵触发前台汇报回合（ADR-0033/0045）——`{{report}}` 展开取最新一条未转达的 event 行；端点不回。壳经 `GET /v1/chat/messages`（快照 = 最近 limit 条）与 `chatMessages` 事件按 `seq` 增量消费。
+对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——octet `TurnFinished` 先于工具执行，「先回复用户，再动工具」由此成立），前台回合失败（取消除外）也落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），与回复走同一拉取路径；`event` 行是后台产出的**汇报行**（双 Agent 通知泵落库：`[后台汇报 task=…]` / `[后台结束 task=… state=…]` 头 + 正文，只服务双 Agent 派发、`bot:` 前缀的任务），进上下文、经通知泵触发前台汇报回合（ADR-0033/0045）——`{{report}}` 展开取最新一条未转达的 event 行；端点不回。壳经 `GET /api/chat/messages`（快照 = 最近 limit 条）与 `chatMessages` 事件按 `seq` 增量消费。
 
 **A2UI 流回合的行生命周期**：`assistant` 行在**回合开始**即以空正文插入（`a2ui_start_stream`，流与稳定行由此锚定主键），正文随帧**原地 UPDATE**（delta 追加、complete 覆盖终稿，`seq` 不变）。消费方不能只按 `seq > 游标` 判新——游标越过在逧行后，完成正文就到不了；壳按「行 seq → 上次正文快照」对正文有变化的行重放应用（`chat-feed.ts`）。
 
@@ -591,12 +588,12 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 | `body` | `TEXT NOT NULL` | 正文，**上限 8 000 字**（`Store::PROJECT_DOC_MAX_CHARS`）：注入无裁剪，超限写入即拒（与 Soul 的同一条纪律） |
 | `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
 
-写入路径：人经 `pally project doc set|rm` 与 `POST /v1/project/doc/save|remove`；模型经任务级工具 `project_note`（动作 `project.write`，R1）。读取路径：项目内每个任务的系统提示词（`project::context_block`，总量上限 12 000 字，超出不注入并在提示词里说明）+ `pally project show --prompt`（看原文）。
+写入路径：人经 `pally project doc set|rm` 与 `POST /api/project/doc/save|remove`；模型经任务级工具 `project_note`（动作 `project.write`，R1）。读取路径：项目内每个任务的系统提示词（`project::context_block`，总量上限 12 000 字，超出不注入并在提示词里说明）+ `pally project show --prompt`（看原文）。
 
 ## 4. 事件模型
 ### 4.1 字段与不变量
 
-结构体 `TaskEvent`（`runtime/task.rs`）：
+结构体 `TaskEvent`（`apps/cli/internal/store/store.go`）：
 
 | 字段 | 类型 | 不变量 |
 | --- | --- | --- |
@@ -619,7 +616,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 | --- | --- | --- |
 | `task_created` | — | `insert_task` |
 | `state_changed` | `from`, `to` | 每次合法状态转移 |
-| `policy_evaluated` | `risk`, `allowed`, `reason`, `policy_version`, `grant_id?` | 每次**工具调用**的判定（可解释、可回溯到策略版本与命中的授权；`grant_id` 为 `Grant::id()` 的 16 hex，续期不变、无授权时缺省。纯预览 `/v1/policy/evaluate` 不写事件） |
+| `policy_evaluated` | `risk`, `allowed`, `reason`, `policy_version`, `grant_id?` | 每次**工具调用**的判定（可解释、可回溯到策略版本与命中的授权；`grant_id` 为 `Grant::id()` 的 16 hex，续期不变、无授权时缺省。纯预览 `/api/policy/evaluate` 不写事件） |
 | `approval_requested` | `approval_id` | 创建审批请求 |
 | `approval_decided` | `approval_id`, `approved`, `reason` | 批准 / 拒绝 / 过期 |
 | `tool_started` | `tool`, `idempotency_key`, `params_hash` | 工具开始执行前 |
@@ -642,35 +639,22 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 - 审批事件只落 `approval_id` 与布尔/原因，**不落参数明文**。
 
 > 注意事项：`note.text` 是自由文本（例如 `run_task` 失败时写入错误字符串），其是否含敏感内容取决于写入方。
-> `secret::redact` **只作用于 tracing 日志**（`logging.rs` 的 writer），**不经过事件写入路径**；
+> 脱敏 **只作用于日志写出路径**，**不经过事件写入路径**；
 > 因此事件里自由文本字段的脱敏由调用方负责。
 
 ---
 
-## 5. 迁移与版本化
+## 5. 版本化
 
-- **机制**：`MIGRATIONS: &[&str]` 数组，索引 + 1 即版本号；逐条与 `PRAGMA user_version` 比较，
-  只执行未应用的脚本，执行后写回 `user_version`（`store/mod.rs` `migrate()`）。
-- **只追加，不改历史**：已发布的迁移脚本一经提交不再修改；新增 schema 变更只能追加新脚本。
-  **往已发布的 `CREATE TABLE` 里加列、加表同属改历史**，会让已越过该版本的库缺列缺表。
-- **版本号 = 数组位置**：注释里的 `vN` 必须与位置一致；新迁移只能 push 到**末尾**——
-  插到中间会被已越过该位置的老库永远跳过。
-- **向前兼容**：旧库能跑到新版本；读取侧对未知状态**报错而非静默降级**（如 `TaskState::parse`
-  遇到未知值返回错误）。
-- **不支持隐式降级**：不支持用新版本二进制打开的库回退到旧版本；也不做自动 down-migration。
-- **当前版本**：`MIGRATIONS.len() == 26` → `user_version = 26`。`Store::schema_version()` 返回该值。
-- **列级补齐守卫**：`migrate()` 末尾的 `ensure_column` 按 `PRAGMA table_info` 判存在性后补
-  `ALTER TABLE … ADD COLUMN`（幂等，缺列才补），当前只覆盖 `federation_inbox.read_at`。
-  **新加列的正道是追加一条 `ALTER TABLE … ADD COLUMN` 迁移**，不要往 `ensure_column` 里堆。
+- **schema 单一**：`apps/cli/internal/store/store.go` 的 `schema` 常量是唯一的 DDL 来源，
+  `PRAGMA user_version = 1`。
+- **不做历史迁移**：没有增量迁移数组，也没有列级补齐守卫。旧布局的数据库被**替换重建**，
+  数据不跨版本迁移。
+- **向前兼容靠约定**：读取侧对未知状态**报错而非静默降级**（`ParseState` 遇到未知值返回错误）。
+- **不支持隐式降级**：不支持用新版本二进制打开的库回退到旧版本。
 - **时间格式**：所有时刻列（`created_at` / `updated_at` / `expires_at` / `decided_at` / `revoked_at` /
   `seen_at` / `acked_at` / `queued_at` / `sent_at` / `received_at` / `recorded_at` / `read_at` /
-  `consumed_at` / `last_seen`）统一为 **Unix epoch 毫秒（i64）**，由
-  `chrono::Utc::now().timestamp_millis()` 生成。
-  例外：连接票据载荷里的 `e` 为 **epoch 秒**（`device/mod.rs`）。
-- **行级事件版本**：`task_events.schema_version` 与数据库级 `user_version` **相互独立**；
-  前者描述单条事件的载荷契约，后者描述表结构。
-
----
+  `consumed_at` / `last_seen`）统一为 **Unix epoch 毫秒（i64）**。
 
 ## 6. `session`（JSONL）与业务表（SQLite）的边界
 
@@ -692,22 +676,21 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 - **恢复语义不自动重放**：`interrupted` 任务需人工 `pally task resume|abandon`；
   session 只提供「恢复到哪一帧」，是否继续由人或策略决定。
 - **续跑读回**：`Sessions::read_transcript` 按时间顺序读 user / assistant 文本（含 `pally.transcript` custom 条目），供 `task.continue` 注入同一任务的下一轮；任务行与 `session_id` 不变。
-- **可显式清除**：`pally task clear-session <id>` / `POST /v1/task/session/clear` 删除整份 JSONL；只有终态任务允许（`running` / `waiting_approval` / `interrupted` 是恢复单位）。任务行、`task_events` 审计与状态不受影响；之后再续跑 / 重跑会由 `open_or_create` 重建。
+- **可显式清除**：`pally task clear-session <id>` / `POST /api/task/session/clear` 删除整份 JSONL；只有终态任务允许（`running` / `waiting_approval` / `interrupted` 是恢复单位）。任务行、`task_events` 审计与状态不受影响；之后再续跑 / 重跑会由 `open_or_create` 重建。
 
 ---
 
-## 7. 留存、删除与导出/迁移
+## 7. 留存与删除
 
 ### 7.1 默认不采集正文（`NFR-PRIV-1`）
 
-- 业务表默认不落正文与密钥（§4.3）；`Config.log_body` 默认 `false`。
-- 日志侧统一脱敏（`secret::redact`）后才写出 stderr。
+- 业务表默认不落正文与密钥（§4.3）。
+- 日志侧统一脱敏后才写出 stderr。
 - 共享场景下只传白名单字段（`PRD.md` §7.3；`MULTI_AGENT.md` §4.3）——信封与收件箱是唯一落点。
 
 ### 7.2 删除与撤销
 
-- **保留清理**：配置项 `retention_days`（默认 30，`0` = 永久保留；可被 `PALLY_RETENTION_DAYS` 覆盖）。
-  `pally serve` 启动时立即清一次，此后每日一次，只清两张表：`task_events`（按 `created_at`）与
+- **保留清理**：默认 30 天（`0` = 永久保留）。启动时清一次，此后每日一次，只清两张表：`task_events`（按 `created_at`）与
   `idempotency`（存工具输出全文，是增长最快的表）。其余表不清理。
 - `approvals`：无保留期、不物理删行（过期只写 `status = expired`）。
 - `pending_exec`：无保留期清理；行在审批被批准或拒绝处理后由 `delete_pending_exec` 删除。
@@ -715,43 +698,14 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 - `federation_inbox` 的「已读」是**状态标记**（写 `read_at`），不删行；撤销联邦规则/对端同理只写 `revoked_at`。
 - 目前**没有**「按任务删除」或「整库擦除」的 API。
 
-### 7.3 导出 / 迁移（`NFR-PORT-1`）
+### 7.3 导出 / 迁移
 
-`pally port export` / `pally port import`（`apps/cli/src/cli/commands/port.rs`，落库逻辑在
-`Store::export_data` / `Store::import_data`）：
+本地 CLI **没有**跨版本导出 / 导入通道：schema 只有一份，旧布局的数据库被替换重建，
+数据不跨版本迁移。
 
-- **导出**：schema **全部业务表**的 JSON 快照，逐表为行数组。防漏表护栏：
-  `export_covers_all_schema_tables` 单测对照 `sqlite_master` 清点（只放行
-  sqlite 内部表与 FTS 虚表 / shadow 表——索引由正文重建，不随快照走），
-  新迁移建表漏补清单会直接红（此前联邦表、记忆 / 会话 / 协作 / A2UI 先后漏过）：
-
-  | 分组 | 表 |
-  | --- | --- |
-  | 任务与执行 | `tasks`、`task_deps`、`task_events`、`runs`、`run_steps` |
-  | 审批 | `approvals` |
-  | 会话 | `chat_messages` |
-  | 幂等与续传 | `idempotency`、`pending_exec`、`sync_cursors`、`seen_sources` |
-  | 设备 | `devices` |
-  | 主动服务与通知 | `suggestions`、`notifications` |
-  | 成本与记账 | `usage_records`、`spend_records` |
-  | 记忆与人格 | `memories`、`souls`、`model_profiles` |
-  | 健康 | `health_samples` |
-  | 助理绑定与面板 | `agents`、`agent_todos`、`agent_goals` |
-  | 联邦 | `federation_peers`、`federation_rules`、`federation_permits`、`federation_inbox`、`federation_outbox`、`federation_receipts`、`federation_seen` |
-  | 项目 | `projects`、`project_docs` |
-  | 协作群组 | `collab_groups`、`collab_group_members`、`collab_messages`、`collab_events`、`collab_assignments`、`collab_assignment_runs`、`collab_attachments`、`collab_context_bundles`、`collab_context_items`、`collab_previews`、`collab_preview_items`、`collab_idempotency` |
-  | A2UI | `a2ui_streams`、`a2ui_stream_frames`、`a2ui_sessions`、`a2ui_surfaces`、`a2ui_start_requests`、`a2ui_pending_functions`、`a2ui_renderer_events`、`a2ui_session_envelopes` |
-
-  快照顶层另含 `schema_version`（`PRAGMA user_version`）与 `pally_version`。
-  文件写盘权限 **0600**（含设备凭据哈希与联邦公钥，按敏感文件对待）。
-- **导入**：`--replace` 只清空**快照里出现的表**（外加技术表 `idempotency` /
-  `pending_exec`，两者同在快照内）再恢复：旧版本快照不认识后加的表（如 `projects` / `project_docs`），不能因此被删掉；默认合并（`INSERT OR IGNORE`，
-  同主键保留本地，重复导入幂等）。版本护栏：快照 `schema_version` **高于**本机 `user_version` 时直接拒绝
-  并提示「请先升级 pally」，不做部分导入。
-- **不随快照导出**（迁移时需单独处理）：`ipc.key`（实例密钥）、Keychain 里的模型 Key、
-  `federation.json`（联邦身份私钥，不导出 = 换机后需重新签发身份）、`relay_agent.json`（Relay agent 身份）、
-  `sessions/`（会话正文）；另有 `config.toml`（非密钥配置）与 `mcp.json`（MCP server 配置）——这两者不含密钥，
-  但属「本机配置」，复制与否由用户决定。前五项按 `NFR-PRIV-1` 不出本机。
+按 `NFR-PRIV-1`，以下内容不出本机：模型 Key、实例密钥 `ipc.key`、联邦身份私钥、
+`sessions/` 的会话正文。`config.toml`（非密钥配置）与 `mcp.json`（MCP server 配置）
+是本机配置，复制与否由用户决定。
 
 ### 7.4 托管 D1 映射（未实现）
 
@@ -773,17 +727,14 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ## 附：本文引用的关键源码
 
-- `apps/cli/src/store/mod.rs` —— `MIGRATIONS`（实际 DDL）、`Store`（PRAGMA、迁移、各表读写、导出/导入）
-- `apps/cli/src/runtime/task.rs` —— `Task`、`TaskState`、`TaskEvent`、`EventKind`、`SCHEMA_VERSION`
-- `apps/cli/src/runtime/mod.rs` —— `Runtime::open`（恢复扫描、实例密钥/主 token）、`TICKET_TTL_SECS`、设备与票据
-- `apps/cli/src/runtime/scheduler.rs` —— DAG 准入判定与失败传播（`dependency_propagated`）
-- `apps/cli/src/approval/mod.rs` —— `ApprovalRequest`、`ApprovalStatus`、`ttl_for`、`sweep_expired`
-- `apps/cli/src/policy/mod.rs` —— `Risk`、`Action`（`parameters_hash`）、`Grant`、`Engine`
-- `apps/cli/src/device/mod.rs` —— `DeviceRecord`、票据签发/校验、实例密钥
-- `apps/cli/src/federation/mod.rs` —— `Identity`、`Envelope`、`Receipt`、白名单与大小上限、`receive`
-- `apps/cli/src/proactive.rs` —— `Suggestion`、去重键、流水线
-- `apps/cli/src/tools/mod.rs` —— 幂等键与「结果未知」标记（`unknown_key`）
-- `apps/cli/src/session/mod.rs` —— session JSONL 落盘与崩溃恢复
-- `apps/cli/src/secret/mod.rs`、`apps/cli/src/config.rs` —— 密钥落点与 `data_dir`/`db_path`/`retention_days`/`work_dir`
-- `apps/cli/src/api/mod.rs` —— `EventView`（审计视图复用 `task_events`）
-- `apps/cli/src/api/server.rs` —— `sync_events` / `sync_ack`（游标与 409 错误码）、`usage_summary`、联邦端点
+- `apps/cli/internal/store/store.go` —— `schema`（实际 DDL）、`Store`（PRAGMA、各表读写）
+- `apps/cli/internal/tasks/service.go` —— `Task`、状态集合、合法转移表、事件写入
+- `apps/cli/internal/approval/approval.go` —— `Request`、状态、`ttl_for`、`SweepExpired`
+- `apps/cli/internal/policy/policy.go` —— `Risk`、`Action`（`parameters_hash`）、`Grant`、`Engine`
+- `apps/cli/internal/device/device.go` —— `Record`、票据签发/校验、实例密钥
+- `apps/cli/internal/federation/federation.go` —— `Identity`、`Envelope`、白名单与大小上限、`Receive`
+- `apps/cli/internal/store/live_data.go` —— 健康 / 位置 / 消费等外部数据落点
+- `apps/cli/internal/tools/ledger.go` —— 幂等键与「结果未知」标记
+- `apps/cli/internal/schedules/runner.go` —— 定时任务的到期判定与执行
+- `apps/cli/internal/account/account.go` —— 账户会话与模型 Key 的 Keychain 落点
+- `apps/cli/main.go` —— `/api/*` 端点、事件视图（审计复用 `task_events`）、游标与联邦端点

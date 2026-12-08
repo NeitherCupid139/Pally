@@ -29,7 +29,7 @@ NSGo 宿主 `apps/ui` 的构建目标含 `macos_arm64` / `windows_x64` / `ios_si
 
 ```bash
 cd apps/cli && go test ./...
-cd ../ui && go build ./... && go tool nsgo check .
+cd ../ui && go build ./...
 ```
 
 真机、签名、通知与权限弹窗按 `docs/ACCEPTANCE-RUNBOOK.md` 人工执行。

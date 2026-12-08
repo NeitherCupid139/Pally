@@ -51,6 +51,7 @@ NSGo 特指 [nsgo.dev](https://nsgo.dev/) 的 Native Shell（Go 实现）。当�
 | [ADR-0047](ADR-0047-octet-admission-and-native-collaboration.md) | 准入执行点随运行时准入管线，能力走原生协作与内建 Kit | 已被 ADR-0050 取代 | `ARCHITECTURE.md`；`AGENT_RUNTIME.md`；`PERMISSIONS.md`；ADR-0046 |
 | [ADR-0049](ADR-0049-nsgo-dev-gallery-migration.md) | 开发画廊与主应用迁移到 NSGo | 已采纳 | ADR-0003；`ARCHITECTURE.md`；`TECH_STACK.md` |
 | [ADR-0050](ADR-0050-pig-go-backend.md) | Agent 运行时换成 PiG，后端改写为 Go，逐步移除 Rust 与 NSH | 已采纳 | ADR-0002；ADR-0006；ADR-0046；`ARCHITECTURE.md`；`TECH_STACK.md` |
+| [ADR-0051](ADR-0051-mygo-slack-agent-client.md) | 产品收敛为 Slack 客户端与 Agent 协作台，UI 与业务同进制单二进制 | 已采纳 | ADR-0049；ADR-0050；`ARCHITECTURE.md`；`TECH_STACK.md` |
 
 ### 不再复用的编号
 

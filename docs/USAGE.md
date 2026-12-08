@@ -18,10 +18,6 @@ go run ./cmd/pally task show <id>
 go run ./cmd/pally approval list
 go run ./cmd/pally audit
 go run ./cmd/pally policy test fs.read /tmp/a.txt
-
-# 数据迁移
-go run ./cmd/pally port export ../old/pally.db snapshot.json
-go run ./cmd/pally port import snapshot.json
 ```
 
 全局参数：`--data-dir`、`--work-dir`、`--model`、`--offline`。
@@ -56,5 +52,5 @@ bun run dev
 
 ```bash
 cd apps/cli && go test ./...
-cd ../ui && go build ./... && go tool nsgo check .
+cd ../ui && go build ./...
 ```
