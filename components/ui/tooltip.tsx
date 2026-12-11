@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Tooltip，依赖 ./utils
 // [OUTPUT]: 导出 Tooltip 组件
-// [POS]: components/ui 的提示浮层。小字白面描边，悬停触发，内边距 8px 横向。
+// [POS]: components/ui 的提示浮层。小字白面描边（md/5 投影加顶部内高光），悬停 600ms 触发，内边距 8px 横向、4px 纵向。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, type JSX } from "nsgo";
 import { Tooltip as BaseTooltip } from "nsgo/base";
@@ -22,11 +22,11 @@ export function Tooltip(props: TooltipProps) {
       trigger={props.trigger}
       placement={props.placement ?? "top"}
       align={props.align ?? "center"}
-      offset={6}
-      delay={props.delay ?? 300}
+      offset={4}
+      delay={props.delay ?? 600}
       disabled={props.disabled}
       popupClass={cn(
-        "relative rounded-md border border-border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md outline-none",
+        "relative rounded-md border border-border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-[0_4px_6px_-1px_rgba(0,0,0,0.05),0_2px_4px_-2px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_4px_6px_-1px_rgba(0,0,0,0.05),0_2px_4px_-2px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
         props.class,
       )}
     >

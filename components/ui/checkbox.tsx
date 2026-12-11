@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/token，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/token/colorScheme，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Checkbox 与 CheckboxGroup 组件
-// [POS]: components/ui 的勾选框。16px 方框，选中填主色白勾，不确定态为横杠；Group 纵向间距 12px。
+// [POS]: components/ui 的勾选框。16px 方框，选中填主色白勾，不确定态白底前景横杠；未选态 xs/5 投影加顶部内高光，选中/禁用/无效时投影消失。Group 纵向间距 12px。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { token, View, type JSX } from "nsgo";
+import { colorScheme, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { cn } from "./utils";
 
@@ -33,13 +33,21 @@ export function Checkbox(props: CheckboxProps) {
         if (!props.disabled) props.onChange?.(!isOn());
       }}
       class={cn(
-        "relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-background shadow-xs outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-input/32",
+        "relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-background outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-input/32",
         props.invalid && "border-destructive/36",
         props.disabled && "cursor-not-allowed opacity-64",
         props.class,
       )}
       classList={{
-        "border-primary bg-primary shadow-none": isActive(),
+        "border-primary bg-primary shadow-none": isOn(),
+      }}
+      style={{
+        boxShadow:
+          isOn() || props.disabled || props.invalid
+            ? "none"
+            : colorScheme() === "dark"
+              ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+              : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset",
       }}
     >
       {isActive() ? (

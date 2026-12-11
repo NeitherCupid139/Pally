@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 HoverCard，依赖 ./utils
 // [OUTPUT]: 导出 PreviewCard 组件（悬停预览卡）
-// [POS]: components/ui 的悬停卡片。hover 延迟打开，白面描边，内容由调用方排版。
+// [POS]: components/ui 的悬停卡片。hover 延迟打开，256px 白面描边（lg/5 投影加顶部内高光），内容由调用方排版。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View, type JSX } from "nsgo";
 import { HoverCard } from "nsgo/base";
@@ -26,7 +26,7 @@ export function PreviewCard(props: PreviewCardProps) {
       openDelay={props.openDelay ?? 400}
       closeDelay={props.closeDelay ?? 200}
       popupClass={cn(
-        "relative w-64 rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-lg outline-none",
+        "relative w-64 rounded-lg border border-border bg-popover p-4 text-popover-foreground text-sm shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
         props.class,
       )}
     >

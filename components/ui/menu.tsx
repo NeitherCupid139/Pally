@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Menu/MenuItem/Submenu，依赖 nsgo 的 View/Text 与 token({suffixIcon})，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Menu/MenuItem/MenuCheckboxItem/MenuRadioGroup/MenuRadioItem/MenuGroup/MenuGroupLabel/MenuSeparator/MenuShortcut/MenuSub/MenuSubTrigger/MenuSubPopup
-// [POS]: components/ui 的下拉菜单。白面小圆角，行高 28px，危险变体红字，勾选行左侧打勾。
+// [POS]: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Text, token, View, type JSX } from "nsgo";
 import { Menu as BaseMenu, MenuItem as BaseMenuItem, MenuSeparator as BaseMenuSeparator, Submenu } from "nsgo/base";
@@ -30,7 +30,7 @@ export function Menu(props: MenuProps) {
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
       popupClass={cn(
-        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-lg outline-none",
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
         props.popupClass,
       )}
     >
@@ -73,6 +73,7 @@ export function MenuItem(props: MenuItemProps) {
           name={props.icon}
           size={16}
           color={token(destructive() ? "destructive-foreground" : "foreground")}
+          style={{ opacity: 0.8, marginHorizontal: -2 }}
         />
       ) : null}
       {typeof child === "string" || typeof child === "number" ? (
@@ -100,8 +101,8 @@ export function MenuCheckboxItem(props: MenuItemProps & { checked?: boolean }) {
         props.class,
       )}
     >
-      <View class="w-4 items-center justify-center">
-        {props.checked ? <Icon name="check-bold" size={14} color={token("foreground")} /> : null}
+      <View class="w-3 items-center justify-center">
+        {props.checked ? <Icon name="check-bold" size={16} color={token("foreground")} /> : null}
       </View>
       {typeof child === "string" || typeof child === "number" ? (
         <Text class="flex-1 text-sm text-foreground">{String(child)}</Text>
@@ -150,8 +151,8 @@ export function MenuRadioItem(props: { value: string; disabled?: boolean; class?
         props.class,
       )}
     >
-      <View class="w-4 items-center justify-center">
-        {selected() ? <View class="size-1.5 rounded-full bg-foreground" /> : null}
+      <View class="w-3 items-center justify-center">
+        {selected() ? <Icon name="check-bold" size={16} color={token("foreground")} /> : null}
       </View>
       {typeof child === "string" || typeof child === "number" ? (
         <Text class="flex-1 text-sm text-foreground">{String(child)}</Text>
@@ -166,10 +167,10 @@ export function MenuGroup(props: { class?: string; children?: JSX.Element }) {
   return <View class={cn(props.class)}>{props.children}</View>;
 }
 
-export function MenuGroupLabel(props: { class?: string; children?: JSX.Element }) {
+export function MenuGroupLabel(props: { inset?: boolean; class?: string; children?: JSX.Element }) {
   const child = props.children;
   return (
-    <View class={cn("px-2 py-1.5", props.class)}>
+    <View class={cn("py-1.5", props.inset ? "pl-8 pr-2" : "px-2", props.class)}>
       {typeof child === "string" || typeof child === "number" ? (
         <Text class="text-xs font-medium text-muted-foreground">{String(child)}</Text>
       ) : (
@@ -186,7 +187,7 @@ export function MenuSeparator(props: { class?: string }) {
 export function MenuShortcut(props: { class?: string; children?: JSX.Element }) {
   const child = props.children;
   return (
-    <Text class={cn("ml-auto font-sans text-xs tracking-widest text-muted-foreground/72", props.class)}>
+    <Text class={cn("ml-auto font-medium font-sans text-xs tracking-widest text-muted-foreground/72", props.class)}>
       {typeof child === "string" || typeof child === "number" ? String(child) : ""}
     </Text>
   );
@@ -197,7 +198,7 @@ export function MenuSub(props: { trigger: JSX.Element; class?: string; children?
     <Submenu
       trigger={props.trigger}
       popupClass={cn(
-        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-lg outline-none",
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
         props.class,
       )}
     >

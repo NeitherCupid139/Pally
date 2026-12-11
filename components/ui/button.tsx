@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/token，依赖 ./icon 与 ./spinner
+// [INPUT]: 依赖 nsgo 的 View/Text/token，依赖 ./icon 与 ./spinner、./utils
 // [OUTPUT]: 导出 Button 组件与 ButtonVariant/ButtonSize 类型
-// [POS]: components/ui 的动作入口。触发型控件的默认形态，loading 时以 Spinner 覆盖内容保持宽度。
+// [POS]: components/ui 的动作入口。10px 圆角，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影，loading 时 Spinner 覆盖保持宽度。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Text, token, View, type JSX } from "nsgo";
+import { colorScheme, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { Spinner } from "./spinner";
 import { cn } from "./utils";
@@ -28,29 +28,55 @@ export type ButtonSize =
   | "xs";
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  default: "h-8 px-[11px] text-sm",
+  default: "h-8 px-[11px]",
   icon: "size-8",
   "icon-lg": "size-9",
   "icon-sm": "size-7",
   "icon-xl": "size-10",
   "icon-xs": "size-6 rounded-md",
-  lg: "h-9 px-[13px] text-sm",
-  sm: "h-7 gap-1.5 px-[9px] text-sm",
-  xl: "h-10 px-[15px] text-base",
-  xs: "h-6 gap-1 rounded-md px-[7px] text-xs",
+  lg: "h-9 px-[13px]",
+  sm: "h-7 gap-1.5 px-[9px]",
+  xl: "h-10 px-[15px]",
+  xs: "h-6 gap-1 rounded-md px-[7px]",
+};
+
+const SIZE_TEXT: Record<ButtonSize, string> = {
+  default: "text-sm",
+  icon: "text-sm",
+  "icon-lg": "text-sm",
+  "icon-sm": "text-sm",
+  "icon-xl": "text-sm",
+  "icon-xs": "text-sm",
+  lg: "text-sm",
+  sm: "text-sm",
+  xl: "text-base",
+  xs: "text-xs",
+};
+
+const SIZE_ICON: Record<ButtonSize, number> = {
+  default: 16,
+  icon: 16,
+  "icon-lg": 16,
+  "icon-sm": 16,
+  "icon-xl": 18,
+  "icon-xs": 14,
+  lg: 16,
+  sm: 16,
+  xl: 18,
+  xs: 14,
 };
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   default:
-    "border-primary bg-primary text-primary-foreground shadow-primary/24 shadow-xs hover:bg-primary/90 active:bg-primary/90",
+    "border-primary bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/90",
   destructive:
-    "border-destructive bg-destructive text-white shadow-destructive/24 shadow-xs hover:bg-destructive/90 active:bg-destructive/90",
+    "border-destructive bg-destructive text-white hover:bg-destructive/90 active:bg-destructive/90",
   "destructive-outline":
-    "border-input bg-popover text-destructive-foreground shadow-xs hover:border-destructive/32 hover:bg-destructive/4 active:border-destructive/32 active:bg-destructive/4 dark:bg-input/32",
+    "border-input bg-popover text-destructive-foreground hover:border-destructive/32 hover:bg-destructive/4 active:border-destructive/32 active:bg-destructive/4 dark:bg-input/32 dark:hover:bg-input/64",
   ghost: "border-transparent text-foreground hover:bg-accent active:bg-accent",
   link: "border-transparent text-foreground underline-offset-4 hover:underline active:underline",
   outline:
-    "border-input bg-popover text-foreground shadow-xs hover:bg-accent/50 active:bg-accent/50 dark:bg-input/32 dark:hover:bg-input/64 dark:active:bg-input/64",
+    "border-input bg-popover text-foreground hover:bg-accent/50 active:bg-accent/50 dark:bg-input/32 dark:hover:bg-input/64",
   secondary:
     "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/90 active:bg-secondary/80",
 };
@@ -75,6 +101,45 @@ const VARIANT_ICON_TOKEN: Record<ButtonVariant, string> = {
   secondary: "secondary-foreground",
 };
 
+function withAlpha(color: string, alpha: number): string {
+  const a = Math.round(alpha * 255).toString(16).padStart(2, "0");
+  if (color.startsWith("#")) {
+    const hex = color.slice(0, 7);
+    return hex.length === 7 ? hex + a : color;
+  }
+  return color;
+}
+
+function baseShadow(variant: ButtonVariant, disabled: boolean): string {
+  if (disabled) return "none";
+  switch (variant) {
+    case "default":
+      return `0 1px 0 0 rgba(255,255,255,0.16) inset, 0 1px 2px 0 ${withAlpha(token("primary"), 0.24)}`;
+    case "destructive":
+      return `0 1px 0 0 rgba(255,255,255,0.16) inset, 0 1px 2px 0 ${withAlpha(token("destructive"), 0.24)}`;
+    case "outline":
+    case "destructive-outline":
+      return colorScheme() === "dark"
+        ? "0 -1px 0 0 rgba(255,255,255,0.06) inset, 0 1px 2px 0 rgba(0,0,0,0.05)"
+        : "0 1px 0 0 rgba(0,0,0,0.04) inset, 0 1px 2px 0 rgba(0,0,0,0.05)";
+    default:
+      return "none";
+  }
+}
+
+function pressedShadow(variant: ButtonVariant): string {
+  switch (variant) {
+    case "default":
+    case "destructive":
+      return "0 1px 0 0 rgba(0,0,0,0.08) inset";
+    case "outline":
+    case "destructive-outline":
+      return colorScheme() === "dark" ? "0 -1px 0 0 rgba(255,255,255,0.02) inset" : "none";
+    default:
+      return "none";
+  }
+}
+
 export interface ButtonProps {
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -95,10 +160,11 @@ export function Button(props: ButtonProps) {
   const disabledOf = () => Boolean(props.loading || props.disabled);
   const iconColorOf = () =>
     VARIANT_ICON_TOKEN[variantOf()] ? token(VARIANT_ICON_TOKEN[variantOf()] as never) : "#ffffff";
+  const iconPx = props.iconSize ?? SIZE_ICON[sizeOf()];
   const child = props.children;
   const label =
     typeof child === "string" || typeof child === "number" ? (
-      <Text class="font-medium" classList={{ [VARIANT_TEXT[variantOf()]]: true }}>{String(child)}</Text>
+      <Text class={cn("font-medium", VARIANT_TEXT[variantOf()], SIZE_TEXT[sizeOf()])}>{String(child)}</Text>
     ) : (
       child
     );
@@ -111,23 +177,28 @@ export function Button(props: ButtonProps) {
       }}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
+      style={{ boxShadow: baseShadow(variantOf(), disabledOf()) }}
+      pressedStyle={{ boxShadow: pressedShadow(variantOf()) }}
       class={cn(
         "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        SIZE_CLASS[sizeOf()],
+        SIZE_TEXT[sizeOf()],
+        VARIANT_CLASS[variantOf()],
         props.class,
       )}
       classList={{
-        [SIZE_CLASS[sizeOf()]]: true,
-        [VARIANT_CLASS[variantOf()]]: true,
         "select-none": Boolean(props.loading),
       }}
     >
       <View class="flex-row items-center justify-center gap-2" classList={{ "opacity-0": Boolean(props.loading) }}>
-        {props.icon ? <Icon name={props.icon} size={props.iconSize ?? 16} color={iconColorOf()} /> : null}
+        {props.icon ? (
+          <Icon name={props.icon} size={iconPx} color={iconColorOf()} style={{ opacity: 0.8, marginHorizontal: -2 }} />
+        ) : null}
         {label}
       </View>
       {props.loading ? (
-        <View class="absolute inset-0 items-center justify-center">
-          <Spinner size={16} color={iconColorOf()} />
+        <View class="pointer-events-none absolute inset-0 items-center justify-center">
+          <Spinner size={iconPx} color={iconColorOf()} />
         </View>
       ) : null}
     </View>

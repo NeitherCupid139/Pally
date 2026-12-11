@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 ContextMenu，依赖 ./menu 的行组件，依赖 ./utils
 // [OUTPUT]: 导出 ContextMenu 与 ContextMenuItem/ContextMenuCheckboxItem/ContextMenuRadioGroup/ContextMenuRadioItem/ContextMenuGroup/ContextMenuGroupLabel/ContextMenuSeparator/ContextMenuShortcut/ContextMenuSub
-// [POS]: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
+// [POS]: components/ui 的右键菜单。与 Menu 共用行形态（lg/5 投影加顶部内高光），触发面由调用方给区域。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View, type JSX } from "nsgo";
 import { ContextMenu as BaseContextMenu } from "nsgo/base";
@@ -34,7 +34,7 @@ export function ContextMenu(props: ContextMenuProps) {
       disabled={props.disabled}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
       popupClass={cn(
-        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-lg outline-none",
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
         props.popupClass,
       )}
     >

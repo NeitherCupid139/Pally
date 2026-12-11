@@ -1,20 +1,34 @@
-// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal，依赖 ./button 与 ./icon、./utils
+// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal/effect，依赖 ./button 与 ./icon、./utils
 // [OUTPUT]: 导出 Dialog/DialogTrigger/DialogClose/DialogPopup(DialogContent)/DialogHeader/DialogFooter/DialogTitle/DialogDescription/DialogPanel
-// [POS]: components/ui 的模态框。根组件管开关状态，Popup 承载白面圆角容器与关闭钮，页脚带 muted 底条。
+// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距按存在性联动，页脚带 muted 底条。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { context, Scroll, signal, Text, token, View, type JSX } from "nsgo";
+import { context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
 import { Button, type ButtonProps } from "./button";
 import { Icon } from "./icon";
 import { cn } from "./utils";
 
+interface DialogParts {
+  header: boolean;
+  panel: boolean;
+  footerPlain: boolean;
+}
+
 interface DialogState {
   openOf: () => boolean;
   close: () => void;
   toggle: () => void;
+  parts: () => DialogParts;
+  mark: (key: keyof DialogParts) => void;
 }
 
-const DialogCtx = context<DialogState>({ openOf: () => false, close: () => {}, toggle: () => {} });
+const DialogCtx = context<DialogState>({
+  openOf: () => false,
+  close: () => {},
+  toggle: () => {},
+  parts: () => ({ header: false, panel: false, footerPlain: false }),
+  mark: () => {},
+});
 
 export function Dialog(props: {
   open?: boolean;
@@ -23,13 +37,17 @@ export function Dialog(props: {
   children?: JSX.Element;
 }) {
   const internal = signal(props.defaultOpen ?? false);
+  const parts = signal<DialogParts>({ header: false, panel: false, footerPlain: false });
   const openOf = () => props.open ?? internal();
   const setOpen = (v: boolean) => {
     internal.set(v);
     props.onOpenChange?.(v);
   };
+  const mark = (key: keyof DialogParts) => {
+    if (!parts()[key]) parts.set({ ...parts(), [key]: true });
+  };
   return (
-    <DialogCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()) }}>
+    <DialogCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()), parts, mark }}>
       {props.children}
     </DialogCtx.Provider>
   );
@@ -74,7 +92,7 @@ export function DialogPopup(props: {
       }}
       testID={props.testID}
       class={cn(
-        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg outline-none",
+        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/5 outline-none",
         props.class,
       )}
       backdropClass="bg-black/32 backdrop-blur-sm"
@@ -84,7 +102,7 @@ export function DialogPopup(props: {
       {props.showCloseButton ?? true ? (
         <View class="absolute right-2 top-2">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             accessibilityLabel="关闭"
             onPress={() => ctx.close()}
@@ -105,16 +123,30 @@ interface BoxProps {
 }
 
 export function DialogHeader(props: BoxProps) {
-  return <View class={cn("flex flex-col gap-2 p-6 pb-3", props.class)}>{props.children}</View>;
+  const ctx = DialogCtx();
+  effect(() => {
+    ctx.mark("header");
+  });
+  return (
+    <View class={cn("flex flex-col gap-2 px-6 pt-6", ctx.parts().panel ? "pb-3" : "pb-6", props.class)}>
+      {props.children}
+    </View>
+  );
 }
 
 export function DialogFooter(props: BoxProps & { variant?: "default" | "bare" }) {
   const variant = props.variant ?? "default";
+  const ctx = DialogCtx();
+  effect(() => {
+    if (variant === "bare" && !props.class?.includes("border-t")) ctx.mark("footerPlain");
+  });
   return (
     <View
       class={cn(
         "flex flex-row items-center justify-end gap-2 px-6",
-        variant === "default" ? "border-t border-border bg-muted/72 py-4" : "pb-6 pt-4",
+        variant === "default"
+          ? "rounded-b-[15px] border-t border-border bg-muted/72 py-4"
+          : cn("pb-6", ctx.parts().panel ? "pt-3" : "pt-4"),
         props.class,
       )}
     >
@@ -142,9 +174,23 @@ export function DialogDescription(props: BoxProps) {
 }
 
 export function DialogPanel(props: BoxProps) {
+  const ctx = DialogCtx();
+  effect(() => {
+    ctx.mark("panel");
+  });
+  const parts = ctx.parts();
   return (
     <Scroll class="min-h-0 flex-1">
-      <View class={cn("p-6 pt-1", props.class)}>{props.children}</View>
+      <View
+        class={cn(
+          "px-6",
+          parts.header ? "pt-1" : "pt-6",
+          parts.footerPlain ? "pb-1" : "pb-6",
+          props.class,
+        )}
+      >
+        {props.children}
+      </View>
     </Scroll>
   );
 }

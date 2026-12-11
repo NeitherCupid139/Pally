@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal，依赖 ./button 与 ./utils
 // [OUTPUT]: 导出 AlertDialog/AlertDialogTrigger/AlertDialogClose/AlertDialogPopup/AlertDialogHeader/AlertDialogFooter/AlertDialogTitle/AlertDialogDescription
-// [POS]: components/ui 的确认框。与 Dialog 同门面但无右上关闭钮，取消钮关窗、确认钮由调用方接管。
+// [POS]: components/ui 的确认框。与 Dialog 同门面（lg/5 投影）但无右上关闭钮，页脚带圆角底条，取消钮关窗、确认钮由调用方接管。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
@@ -68,7 +68,7 @@ export function AlertDialogPopup(props: { class?: string; testID?: string; child
       }}
       testID={props.testID}
       class={cn(
-        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg outline-none",
+        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/5 outline-none",
         props.class,
       )}
       backdropClass="bg-black/32 backdrop-blur-sm"
@@ -85,7 +85,7 @@ interface BoxProps {
 }
 
 export function AlertDialogHeader(props: BoxProps) {
-  return <View class={cn("flex flex-col gap-2 p-6 pb-4 text-left", props.class)}>{props.children}</View>;
+  return <View class={cn("flex flex-col gap-2 p-6 text-left", props.class)}>{props.children}</View>;
 }
 
 export function AlertDialogFooter(props: BoxProps & { variant?: "default" | "bare" }) {
@@ -94,7 +94,7 @@ export function AlertDialogFooter(props: BoxProps & { variant?: "default" | "bar
     <View
       class={cn(
         "flex flex-row items-center justify-end gap-2 px-6",
-        variant === "default" ? "border-t border-border bg-muted/72 py-4" : "pb-6",
+        variant === "default" ? "rounded-b-[15px] border-t border-border bg-muted/72 py-4" : "pb-6",
         props.class,
       )}
     >

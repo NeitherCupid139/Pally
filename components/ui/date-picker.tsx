@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 DatePicker，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 DatePicker 组件
-// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左），弹出日历白面。
+// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历白面（xl 圆角、p-2、lg/5 投影）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { DatePicker as BaseDatePicker, type DatePickerValue } from "nsgo/base";
@@ -49,18 +49,18 @@ export function DatePicker(props: DatePickerProps) {
       onChange={(e) => props.onChange?.(e.value)}
       class={cn("w-full min-w-44", props.class)}
       rootClass={cn(
-        "relative inline-flex min-h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-sm text-foreground shadow-xs outline-none dark:bg-input/32",
+        "relative inline-flex min-h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-sm text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition-shadow dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
         props.invalid && "border-destructive/36",
         props.disabled && "pointer-events-none opacity-64",
       )}
-      popupClass="overflow-hidden rounded-lg border border-border bg-popover p-2 shadow-lg"
+      popupClass="overflow-hidden rounded-xl border border-border bg-popover p-2 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
       calendarClass="w-fit"
       itemClass="size-9 items-center justify-center rounded-lg text-sm text-foreground"
       trigger={
         <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          <Icon name="calendar" size={16} color={token("muted-foreground")} />
+          <Icon name="calendar" size={16} color={token("foreground")} style={{ opacity: 0.8, marginHorizontal: -2 }} />
           <Text
-            class="flex-1 text-sm"
+            class="flex-1 text-sm font-medium"
             classList={{
               "text-foreground": hasValue(),
               "text-muted-foreground/72": !hasValue(),

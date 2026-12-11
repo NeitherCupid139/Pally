@@ -1,16 +1,21 @@
 // [INPUT]: 依赖 nsgo 的 View 与 signal、context，依赖 ./utils
 // [OUTPUT]: 导出 Collapsible/CollapsibleTrigger/CollapsiblePanel(CollapsibleContent)
-// [POS]: components/ui 的折叠容器。受控优先，未控内建信号；面板展开时渲染子项。
+// [POS]: components/ui 的折叠容器。受控优先，未控内建信号；面板高度 200ms 过渡，禁用时触发钮不可按。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
 interface CollapsibleState {
   openOf: () => boolean;
+  disabledOf: () => boolean;
   toggle: () => void;
 }
 
-const CollapsibleCtx = context<CollapsibleState>({ openOf: () => false, toggle: () => {} });
+const CollapsibleCtx = context<CollapsibleState>({
+  openOf: () => false,
+  disabledOf: () => false,
+  toggle: () => {},
+});
 
 export function Collapsible(props: {
   open?: boolean;
@@ -29,20 +34,20 @@ export function Collapsible(props: {
     props.onOpenChange?.(next);
   };
   return (
-    <CollapsibleCtx.Provider value={{ openOf, toggle }}>
+    <CollapsibleCtx.Provider value={{ openOf, disabledOf: () => Boolean(props.disabled), toggle }}>
       <View class={cn(props.class)}>{props.children}</View>
     </CollapsibleCtx.Provider>
   );
 }
 
 export function CollapsibleTrigger(props: { class?: string; children?: JSX.Element }) {
-  const isOpen = () => CollapsibleCtx().openOf();
+  const ctx = CollapsibleCtx();
   return (
     <View
       role="button"
-      disabled={false}
-      accessibilityState={{ expanded: isOpen() }}
-      onPress={() => CollapsibleCtx().toggle()}
+      disabled={ctx.disabledOf()}
+      accessibilityState={{ expanded: ctx.openOf(), disabled: ctx.disabledOf() }}
+      onPress={() => ctx.toggle()}
       class={cn("cursor-pointer", props.class)}
     >
       {props.children}
@@ -51,8 +56,22 @@ export function CollapsibleTrigger(props: { class?: string; children?: JSX.Eleme
 }
 
 export function CollapsiblePanel(props: { class?: string; children?: JSX.Element }) {
-  const isOpen = () => CollapsibleCtx().openOf();
-  return <View class={cn("overflow-hidden", props.class)} classList={{ hidden: !isOpen() }}>{props.children}</View>;
+  const ctx = CollapsibleCtx();
+  const contentHeight = signal(0);
+  return (
+    <View
+      style={{
+        overflow: "hidden",
+        height: ctx.openOf() ? contentHeight() : 0,
+        transitionProperty: "height",
+        transitionDuration: "200ms",
+        transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
+      }}
+      class={cn(props.class)}
+    >
+      <View onLayout={(e) => contentHeight.set(e.bounds.size.height)}>{props.children}</View>
+    </View>
+  );
 }
 
 export const CollapsibleContent = CollapsiblePanel;

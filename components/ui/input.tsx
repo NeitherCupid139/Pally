@@ -1,8 +1,9 @@
-// [INPUT]: 依赖 nsgo/base 的 Input，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme，依赖 ./utils
 // [OUTPUT]: 导出 Input 组件
-// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距。
+// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
+import { colorScheme } from "nsgo";
 import { cn } from "./utils";
 
 export type InputSize = "sm" | "default" | "lg";
@@ -25,20 +26,25 @@ export interface InputProps {
   onBlur?: () => void;
 }
 
-const INNER_SIZE: Record<InputSize, string> = {
-  default: "px-[11px] text-sm",
-  sm: "px-[9px] text-sm",
-  lg: "px-[11px] text-sm",
-};
-
 const OUTER_SIZE: Record<InputSize, string> = {
   default: "h-[30px]",
   sm: "h-[26px]",
   lg: "h-[34px]",
 };
 
+const X_SIZE: Record<InputSize, string> = {
+  default: "px-[11px]",
+  sm: "px-[9px]",
+  lg: "px-[11px]",
+};
+
 export function Input(props: InputProps) {
   const size = props.size ?? "default";
+  const noShadow = Boolean(props.disabled || props.invalid);
+  const shadow =
+    colorScheme() === "dark"
+      ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+      : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
   return (
     <BaseInput
       value={props.value}
@@ -54,17 +60,19 @@ export function Input(props: InputProps) {
       onBlur={props.onBlur}
       class={cn(
         props.unstyled
-          ? "w-full rounded-[inherit] bg-transparent text-foreground outline-none"
-          : "w-full rounded-lg border bg-background text-foreground shadow-xs outline-none dark:bg-input/32",
+          ? "w-full rounded-[inherit] bg-transparent text-foreground outline-none placeholder:text-muted-foreground/72"
+          : "w-full rounded-lg border bg-background text-foreground text-sm outline-none transition-shadow placeholder:text-muted-foreground/72 dark:bg-input/32",
         !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
-        !props.unstyled && "focus:border-ring focus:ring-[3px] focus:ring-ring/24",
+        !props.unstyled &&
+          (props.invalid
+            ? "focus:border-destructive/64 focus:ring-[3px] focus:ring-destructive/16"
+            : "focus:border-ring focus:ring-[3px] focus:ring-ring/24"),
         props.disabled && "opacity-64",
-        props.unstyled ? "px-2" : OUTER_SIZE[size],
+        props.unstyled ? cn(OUTER_SIZE[size], "px-2 text-sm") : cn(OUTER_SIZE[size], X_SIZE[size]),
         props.class,
       )}
-      style={{
-        ...(size === "sm" ? { fontSize: 14 } : size === "lg" ? { fontSize: 14 } : { fontSize: 14 }),
-      }}
+      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow }}
+      focusStyle={{ boxShadow: "none" }}
     />
   );
 }

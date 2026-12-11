@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 OtpInput，依赖 ./utils
 // [OUTPUT]: 导出 OTPField 与 OTPFieldSeparator 组件
-// [POS]: components/ui 的验证码输入。单格 32px 圆角方框，整组横排。
+// [POS]: components/ui 的验证码输入。单格桌面 32px（lg 36px）圆角方框，聚焦环 3px ring/24，无效时边框/环转 destructive 色，整组横排。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View } from "nsgo";
 import { OtpInput } from "nsgo/base";
@@ -39,9 +39,9 @@ export function OTPField(props: OTPFieldProps) {
       onComplete={(e) => props.onComplete?.(e.value)}
       class={cn("flex flex-row items-center gap-2", props.disabled && "opacity-64", props.class)}
       cellClass={cn(
-        "rounded-lg border border-input bg-background text-center text-foreground shadow-xs outline-none focus:border-ring dark:bg-input/32",
-        size === "lg" ? "size-9 text-base" : "size-8 text-sm",
-        props.invalid && "border-destructive/36",
+        "rounded-lg border border-input bg-background text-center text-foreground shadow-xs outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/24 dark:bg-input/32",
+        size === "lg" ? "size-9 text-base leading-9" : "size-8 text-sm leading-8",
+        props.invalid && "border-destructive/36 focus:border-destructive/64 focus:ring-destructive/16",
       )}
     />
   );

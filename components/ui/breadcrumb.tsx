@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 token({suffixColor})，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Breadcrumb/BreadcrumbList/BreadcrumbItem/BreadcrumbLink/BreadcrumbPage/BreadcrumbSeparator/BreadcrumbEllipsis
-// [POS]: components/ui 的路径导航。muted-foreground 小字，当前页前景色，分隔符为右箭头图标。
+// [POS]: components/ui 的路径导航。muted-foreground 小字、桌面 gap-2.5，当前页前景色，分隔符为右箭头图标。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { token, Text, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -16,7 +16,7 @@ export function Breadcrumb(props: BoxProps) {
 }
 
 export function BreadcrumbList(props: BoxProps) {
-  return <View class={cn("flex flex-row flex-wrap items-center gap-x-2.5 gap-y-1.5", props.class)}>{props.children}</View>;
+  return <View class={cn("flex flex-row flex-wrap items-center gap-2.5 text-sm text-muted-foreground", props.class)}>{props.children}</View>;
 }
 
 export function BreadcrumbItem(props: BoxProps) {
@@ -28,7 +28,7 @@ export function BreadcrumbLink(props: BoxProps & { onPress?: () => void }) {
   return (
     <View role={props.onPress ? "link" : undefined} onPress={props.onPress} class={cn("cursor-pointer transition-colors hover:text-foreground", props.class)}>
       {typeof child === "string" || typeof child === "number" ? (
-        <Text class="text-sm text-muted-foreground">{String(child)}</Text>
+        <Text class="text-sm text-muted-foreground transition-colors hover:text-foreground">{String(child)}</Text>
       ) : (
         child
       )}

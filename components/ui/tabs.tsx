@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 context，依赖 ./utils
 // [OUTPUT]: 导出 Tabs/TabsList/TabsTab(TabsTrigger)/TabsPanel(TabsContent) 与 TabsSize/TabsVariant 类型
-// [POS]: components/ui 的标签页。default 为分段胶囊轨道，underline 为下划线指示；选中态由组值驱动。
+// [POS]: components/ui 的标签页。default 为分段胶囊轨道（选中面 sm/5 投影、底色 200ms 过渡），underline 为 2px 下划线指示；选中态由组值驱动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
@@ -101,20 +101,35 @@ export function TabsTab(props: TabsTabProps) {
       classList={{
         [ITEM_SIZE[sizeOf()]]: true,
         "hover:bg-accent": variantOf() === "underline",
-        "bg-background text-foreground shadow-xs dark:bg-input": isSelected() && variantOf() === "default",
+        "bg-background text-foreground dark:bg-input": isSelected() && variantOf() === "default",
         "text-foreground": isSelected() && variantOf() === "underline",
         "text-muted-foreground/72 hover:text-muted-foreground": !isSelected(),
       }}
+      style={{
+        transitionProperty: "background-color, box-shadow, color",
+        transitionDuration: "200ms",
+        transitionTimingFunction: "ease-in-out",
+        boxShadow:
+          isSelected() && variantOf() === "default"
+            ? "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05)"
+            : "none",
+      }}
     >
       {typeof child === "string" || typeof child === "number" ? (
-        <Text class="font-medium text-sm" classList={{ "text-foreground": isSelected(), "text-muted-foreground/72": !isSelected() }}>
+        <Text
+          class="font-medium text-sm"
+          classList={{
+            "text-foreground": isSelected(),
+            "text-muted-foreground/72 hover:text-muted-foreground": !isSelected(),
+          }}
+        >
           {String(child)}
         </Text>
       ) : (
         child
       )}
       {isSelected() && variantOf() === "underline" ? (
-        <View class="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-primary" />
+        <View class="absolute bottom-0 left-0 right-0 h-[2px] bg-primary" />
       ) : null}
     </View>
   );

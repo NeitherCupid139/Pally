@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View，依赖 ./utils
 // [OUTPUT]: 导出 Switch 组件
-// [POS]: components/ui 的开关。30x18 轨道，16px 圆拇指，选中主色，未选输入边框色。
+// [POS]: components/ui 的开关。30x18 轨道，16px 圆拇指（sm/5 投影），选中主色，未选输入色；拇指 150ms 位移。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View } from "nsgo";
 import { cn } from "./utils";
@@ -37,8 +37,13 @@ export function Switch(props: SwitchProps) {
       }}
     >
       <View
-        class="size-4 rounded-full bg-background shadow-xs"
-        style={{ marginLeft: isOn() ? 12 : 0, transitionProperty: "margin-left", transitionDuration: "150ms" }}
+        class="size-4 rounded-full bg-background"
+        style={{
+          marginLeft: isOn() ? 12 : 0,
+          transitionProperty: "margin-left",
+          transitionDuration: "150ms",
+          boxShadow: "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05)",
+        }}
       />
     </View>
   );

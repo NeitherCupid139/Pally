@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View，依赖 ./button、./separator 与 ./utils
 // [OUTPUT]: 导出 Toolbar/ToolbarGroup/ToolbarSeparator/ToolbarButton 组件
-// [POS]: components/ui 的工具条。白面描边圆角容器，组内控件横排，组间竖线分隔。
+// [POS]: components/ui 的工具条。白面描边圆角容器（无投影），组内控件横排，组间竖线上下收 6px。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View, type JSX } from "nsgo";
 import { Toggle, type ToggleProps } from "./toggle";
@@ -23,7 +23,7 @@ export function ToolbarGroup(props: { class?: string; children?: JSX.Element }) 
 }
 
 export function ToolbarSeparator(props: { class?: string }) {
-  return <Separator orientation="vertical" class={cn("mx-1", props.class)} />;
+  return <Separator orientation="vertical" class={cn("my-1.5", props.class)} />;
 }
 
 export function ToolbarButton(props: ToggleProps) {

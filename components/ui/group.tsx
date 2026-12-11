@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./separator 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./separator 与 ./utils
 // [OUTPUT]: 导出 Group/GroupText/GroupSeparator 及 ButtonGroup 别名
-// [POS]: components/ui 的同排控件组。子项直接相邻，Text 段落作组内固定文本。
+// [POS]: components/ui 的同排控件组。子项直接相邻（内部钮须自带去角边 class），Text 段落作组内固定文本，xs/5 投影加顶部内高光。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Text, View, type JSX } from "nsgo";
+import { colorScheme, Text, View, type JSX } from "nsgo";
 import { Separator } from "./separator";
 import { cn } from "./utils";
 
@@ -24,9 +24,15 @@ export function GroupText(props: { class?: string; children?: JSX.Element }) {
   return (
     <View
       class={cn(
-        "relative inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-input bg-muted px-[11px] text-sm text-muted-foreground shadow-xs outline-none dark:bg-input/64",
+        "relative inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-input bg-muted px-[11px] text-sm text-muted-foreground outline-none transition-shadow dark:bg-input/64",
         props.class,
       )}
+      style={{
+        boxShadow:
+          colorScheme() === "dark"
+            ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+            : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.06) inset",
+      }}
     >
       {typeof child === "string" || typeof child === "number" ? (
         <Text class="text-muted-foreground text-sm">{String(child)}</Text>

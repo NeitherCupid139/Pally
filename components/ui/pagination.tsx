@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 token，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Pagination 与 PaginationContent/PaginationItem/PaginationLink/PaginationPrevious/PaginationNext/PaginationEllipsis
-// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline，其余 ghost），含省略号收拢。
+// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline、其余 ghost，32px 方钮），上一页/下一页为 default 尺寸钮（图标内收 4px），含省略号收拢。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -29,6 +29,7 @@ export function PaginationItem(props: BoxProps) {
 
 export interface PaginationLinkProps {
   isActive?: boolean;
+  size?: "icon" | "default";
   disabled?: boolean;
   class?: string;
   testID?: string;
@@ -50,7 +51,8 @@ export function PaginationLink(props: PaginationLinkProps) {
         if (!props.disabled) props.onPress?.();
       }}
       class={cn(
-        "relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+        (props.size ?? "icon") === "icon" ? "size-8" : "h-8 px-[11px]",
         props.isActive
           ? "border-input bg-popover text-foreground shadow-xs dark:bg-input/32"
           : "border-transparent text-foreground hover:bg-accent active:bg-accent",
@@ -66,35 +68,37 @@ export function PaginationLink(props: PaginationLinkProps) {
   );
 }
 
-export function PaginationPrevious(props: Omit<PaginationLinkProps, "isActive"> & { label?: string }) {
+export function PaginationPrevious(props: Omit<PaginationLinkProps, "isActive" | "size"> & { label?: string }) {
   return (
     <PaginationLink
+      size="default"
       accessibilityLabel={props.accessibilityLabel ?? "上一页"}
       onPress={props.onPress}
       disabled={props.disabled}
       class={props.class}
       testID={props.testID}
     >
-      <View class="flex-row items-center gap-1 px-1">
-        <Icon name="chevron-left" size={16} color={token("foreground")} />
+      <View class="flex-row items-center gap-2">
+        <Icon name="chevron-left" size={16} color={token("foreground")} style={{ opacity: 0.8, marginLeft: -4 }} />
         <Text class="text-sm font-medium text-foreground">{props.label ?? "上一页"}</Text>
       </View>
     </PaginationLink>
   );
 }
 
-export function PaginationNext(props: Omit<PaginationLinkProps, "isActive"> & { label?: string }) {
+export function PaginationNext(props: Omit<PaginationLinkProps, "isActive" | "size"> & { label?: string }) {
   return (
     <PaginationLink
+      size="default"
       accessibilityLabel={props.accessibilityLabel ?? "下一页"}
       onPress={props.onPress}
       disabled={props.disabled}
       class={props.class}
       testID={props.testID}
     >
-      <View class="flex-row items-center gap-1 px-1">
+      <View class="flex-row items-center gap-2">
         <Text class="text-sm font-medium text-foreground">{props.label ?? "下一页"}</Text>
-        <Icon name="chevron-right" size={16} color={token("foreground")} />
+        <Icon name="chevron-right" size={16} color={token("foreground")} style={{ opacity: 0.8, marginRight: -4 }} />
       </View>
     </PaginationLink>
   );

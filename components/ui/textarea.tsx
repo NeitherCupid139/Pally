@@ -1,8 +1,9 @@
-// [INPUT]: 依赖 nsgo/base 的 Input（multiline），依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input（multiline）与 nsgo 的 colorScheme，依赖 ./utils
 // [OUTPUT]: 导出 Textarea 组件
-// [POS]: components/ui 的多行输入。最小高度 70px，尺寸档位控制内边距。
+// [POS]: components/ui 的多行输入。最小高度按尺寸档 66/70/74px；外框 xs/5 投影在聚焦/无效/禁用时消失，留顶部内高光。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
+import { colorScheme } from "nsgo";
 import { cn } from "./utils";
 
 export type TextareaSize = "sm" | "default" | "lg";
@@ -15,6 +16,7 @@ export interface TextareaProps {
   invalid?: boolean;
   readOnly?: boolean;
   size?: TextareaSize;
+  unstyled?: boolean;
   rows?: number;
   class?: string;
   testID?: string;
@@ -23,8 +25,19 @@ export interface TextareaProps {
   onSubmit?: (text: string) => void;
 }
 
+const SIZE_CLASS: Record<TextareaSize, string> = {
+  sm: "min-h-[66px] px-[9px] py-[3px]",
+  default: "min-h-[70px] px-[11px] py-[5px]",
+  lg: "min-h-[74px] px-[11px] py-[7px]",
+};
+
 export function Textarea(props: TextareaProps) {
   const size = props.size ?? "default";
+  const noShadow = Boolean(props.disabled || props.invalid);
+  const shadow =
+    colorScheme() === "dark"
+      ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+      : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
   return (
     <BaseInput
       multiline
@@ -38,15 +51,20 @@ export function Textarea(props: TextareaProps) {
       onChange={(e) => props.onChange?.(e.value)}
       onSubmit={(e) => props.onSubmit?.(e.text)}
       class={cn(
-        "w-full rounded-lg border bg-background text-foreground shadow-xs outline-none dark:bg-input/32",
-        props.invalid ? "border-destructive/36" : "border-input",
-        "focus:border-ring focus:ring-[3px] focus:ring-ring/24",
+        props.unstyled
+          ? "w-full rounded-[inherit] bg-transparent text-foreground text-sm outline-none placeholder:text-muted-foreground/72"
+          : "w-full rounded-lg border bg-background text-foreground text-sm outline-none transition-shadow placeholder:text-muted-foreground/72 dark:bg-input/32",
+        !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
+        !props.unstyled &&
+          (props.invalid
+            ? "focus:border-destructive/64 focus:ring-[3px] focus:ring-destructive/16"
+            : "focus:border-ring focus:ring-[3px] focus:ring-ring/24"),
         props.disabled && "opacity-64",
-        size === "sm" && "min-h-[66px] px-[9px] py-[3px] text-sm",
-        size === "default" && "min-h-[70px] px-[11px] py-[5px] text-sm",
-        size === "lg" && "min-h-[74px] px-[11px] py-[7px] text-sm",
+        SIZE_CLASS[size],
         props.class,
       )}
+      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow }}
+      focusStyle={{ boxShadow: "none" }}
     />
   );
 }

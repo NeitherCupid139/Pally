@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Scroll/View 与 nsgo/base 的 Scrollbar，依赖 ./utils
 // [OUTPUT]: 导出 ScrollArea 与 ScrollBar 组件
-// [POS]: components/ui 的滚动区。原生滚动面加细滚动条，内容最小宽为 0 防溢出。
+// [POS]: components/ui 的滚动区。原生滚动面加 6px 细滚动条（四周 4px 边距、前景 20% 滑块），内容最小宽为 0 防溢出。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, View, type JSX } from "nsgo";
 import { Scrollbar } from "nsgo/base";
@@ -33,7 +33,7 @@ export function ScrollBar(props: {
   return (
     <Scrollbar
       axis={props.orientation ?? "vertical"}
-      class={cn(props.orientation === "horizontal" ? "h-1.5" : "w-1.5", props.class)}
+      class={cn("m-1", props.orientation === "horizontal" ? "h-1.5" : "w-1.5", props.class)}
       thumbClass="rounded-full bg-foreground/20"
     />
   );

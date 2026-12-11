@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/Text 与 context，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text 与 context/colorScheme，依赖 ./utils
 // [OUTPUT]: 导出 RadioGroup 与 Radio 组件
-// [POS]: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框选中点。
+// [POS]: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框、6px 选中点，未选态 xs/5 投影加顶部内高光。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { context, signal, Text, View, type JSX } from "nsgo";
+import { colorScheme, context, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
 interface RadioGroupState {
@@ -72,11 +72,19 @@ export function Radio(props: RadioProps) {
     >
       <View
         class={cn(
-          "relative inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background shadow-xs outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-input/32",
+          "relative inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-input/32",
           props.invalid && "border-destructive/36",
           props.disabled && "cursor-not-allowed opacity-64",
         )}
         classList={{ "border-primary bg-primary shadow-none": isSelected() }}
+        style={{
+          boxShadow:
+            isSelected() || props.disabled || props.invalid
+              ? "none"
+              : colorScheme() === "dark"
+                ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+                : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset",
+        }}
       >
         {isSelected() ? <View class="size-[6px] rounded-full bg-primary-foreground" /> : null}
       </View>

@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./utils
 // [OUTPUT]: 导出 Frame/FramePanel/FrameHeader/FrameTitle/FrameDescription/FrameFooter
-// [POS]: components/ui 的框中框容器。外层 muted 衬底 4px 内衬，Panel 白面承载内容。
+// [POS]: components/ui 的框中框容器。外层 muted 衬底 4px 内衬，Panel 白面（xs/5 投影加顶部内高光）承载内容。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Text, View, type JSX } from "nsgo";
+import { colorScheme, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
 interface BoxProps {
@@ -16,7 +16,15 @@ export function Frame(props: BoxProps) {
 
 export function FramePanel(props: BoxProps) {
   return (
-    <View class={cn("relative rounded-xl border border-border bg-background p-5 shadow-xs", props.class)}>
+    <View
+      class={cn("relative rounded-xl border border-border bg-background p-5", props.class)}
+      style={{
+        boxShadow:
+          colorScheme() === "dark"
+            ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+            : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset",
+      }}
+    >
       {props.children}
     </View>
   );

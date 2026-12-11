@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./kbd 与 ./utils
 // [OUTPUT]: 导出 Command/CommandDialog/CommandDialogTrigger 与 CommandEntryItem 类型
-// [POS]: components/ui 的命令面板。顶部搜索行，中部分组列表，底部快捷键提示；Dialog 变体居中弹出。
+// [POS]: components/ui 的命令面板。顶部搜索行（lg 输入），中部分组列表（行纵距 6px），底部快捷键提示；Dialog 变体居中弹出（最大高 420px，lg/5 投影）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { effect, keymap, signal, Text, token, View, type JSX } from "nsgo";
 import { Command as BaseCommand, Dialog as BaseDialog } from "nsgo/base";
@@ -46,7 +46,7 @@ export function Command(props: CommandProps) {
         searchBarClass="flex flex-row items-center gap-2 border-b border-border px-2.5 py-1.5"
         searchPrefix={<Icon name="search" size={16} color={token("muted-foreground")} />}
         listClass="max-h-[320px] p-2"
-        itemClass="flex min-h-7 cursor-default flex-row items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-foreground"
+        itemClass="flex min-h-7 cursor-default flex-row items-center gap-2 rounded-sm py-1.5 pl-2 pr-4 text-sm text-foreground"
         groupClass="flex flex-col gap-0.5"
         separatorClass="mx-2 my-2 h-px bg-border"
         empty={
@@ -58,7 +58,7 @@ export function Command(props: CommandProps) {
           const item = props.items.find((i) => i.id === entry.id);
           return (
             <View class="flex flex-row items-center gap-2">
-              {item?.icon ? <Icon name={item.icon} size={16} color={token("foreground")} /> : null}
+              {item?.icon ? <Icon name={item.icon} size={16} color={token("foreground")} style={{ opacity: 0.8, marginHorizontal: -2 }} /> : null}
               <View class="min-w-0 flex-1 flex-col">
                 <Text class="text-sm text-foreground" style={{ numberOfLines: 1 }}>{entry.label}</Text>
                 {entry.description ? (
@@ -68,7 +68,7 @@ export function Command(props: CommandProps) {
               {entry.shortcut ? (
                 <Text class="ml-auto font-sans text-xs tracking-widest text-muted-foreground/72">{entry.shortcut}</Text>
               ) : null}
-              {entry.checked ? <Icon name="check-bold" size={14} color={token("foreground")} /> : null}
+              {entry.checked ? <Icon name="check-bold" size={16} color={token("foreground")} /> : null}
             </View>
           );
         }}
@@ -81,7 +81,7 @@ export function Command(props: CommandProps) {
         }
       />
       {props.footer ?? (
-        <View class="flex flex-row items-center justify-between gap-2 border-t border-border px-5 py-3">
+        <View class="flex flex-row items-center justify-between gap-2 rounded-b-[15px] border-t border-border px-5 py-3">
           <View class="flex flex-row items-center gap-4">
             <View class="flex flex-row items-center gap-1.5">
               <Kbd>↵</Kbd>
@@ -131,7 +131,7 @@ export function CommandDialog(props: CommandProps & {
       <BaseDialog
         open={open()}
         onOpenChange={(e) => open.set(e.open)}
-        class="relative flex max-h-full min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg outline-none"
+        class="relative flex max-h-[420px] min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
         backdropClass="bg-black/32 backdrop-blur-sm"
         accessibilityLabel="命令面板"
       >

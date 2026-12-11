@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 context，依赖 ./utils
 // [OUTPUT]: 导出 SegmentedControl 与 SegmentedControlItem、SegmentedControlSize 类型
-// [POS]: components/ui 的分段选择。muted 轨道上白面滑块，与 Tabs default 共用尺寸档。
+// [POS]: components/ui 的分段选择。muted 轨道上白面滑块（sm/5 投影，底色 200ms 过渡），与 Tabs default 共用尺寸档。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
@@ -70,12 +70,21 @@ export function SegmentedControlItem(props: {
       )}
       classList={{
         [ITEM_SIZE[sizeOf()]]: true,
-        "bg-background text-foreground shadow-xs dark:bg-input": isSelected(),
+        "bg-background text-foreground dark:bg-input": isSelected(),
         "text-muted-foreground/72 hover:text-muted-foreground": !isSelected(),
+      }}
+      style={{
+        transitionProperty: "background-color, box-shadow, color",
+        transitionDuration: "200ms",
+        transitionTimingFunction: "ease-in-out",
+        boxShadow: isSelected() ? "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05)" : "none",
       }}
     >
       {typeof child === "string" || typeof child === "number" ? (
-        <Text class="font-medium text-sm" classList={{ "text-foreground": isSelected(), "text-muted-foreground/72": !isSelected() }}>
+        <Text
+          class="font-medium text-sm"
+          classList={{ "text-foreground": isSelected(), "text-muted-foreground/72 hover:text-muted-foreground": !isSelected() }}
+        >
           {String(child)}
         </Text>
       ) : (

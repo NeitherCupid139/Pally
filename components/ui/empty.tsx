@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./utils
 // [OUTPUT]: 导出 Empty/EmptyHeader/EmptyMedia/EmptyTitle/EmptyDescription/EmptyContent
-// [POS]: components/ui 的空状态。Media icon 变体带两页展开的衬底方块。
+// [POS]: components/ui 的空状态。容器纵距 80px；Media icon 变体带两页展开（旋转 10°、缩放 84%）的衬底方块，sm/5 投影与顶部内高光。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Text, View, type JSX } from "nsgo";
+import { colorScheme, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
 interface BoxProps {
@@ -12,7 +12,7 @@ interface BoxProps {
 
 export function Empty(props: BoxProps) {
   return (
-    <View class={cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-6 px-6 py-12 text-center", props.class)}>
+    <View class={cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-6 px-6 py-20 text-center", props.class)}>
       {props.children}
     </View>
   );
@@ -24,9 +24,13 @@ export function EmptyHeader(props: BoxProps) {
 
 export function EmptyMedia(props: BoxProps & { variant?: "default" | "icon" }) {
   const variant = props.variant ?? "default";
+  const mediaShadow =
+    colorScheme() === "dark"
+      ? "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
+      : "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
   const box =
     variant === "icon"
-      ? "relative flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-xs"
+      ? "relative flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground"
       : "flex shrink-0 items-center justify-center bg-transparent";
   return (
     <View class="relative mb-6">
@@ -34,15 +38,15 @@ export function EmptyMedia(props: BoxProps & { variant?: "default" | "icon" }) {
         <>
           <View
             class={cn(box, "absolute bottom-px left-0 shadow-none")}
-            style={{ transform: [{ rotate: "-10deg" }], transformOrigin: "bottom left" }}
+            style={{ transform: [{ translateX: -2 }, { rotate: "-10deg" }, { scale: 0.84 }], transformOrigin: "bottom left" }}
           />
           <View
             class={cn(box, "absolute bottom-px right-0 shadow-none")}
-            style={{ transform: [{ rotate: "10deg" }], transformOrigin: "bottom right" }}
+            style={{ transform: [{ translateX: 2 }, { rotate: "10deg" }, { scale: 0.84 }], transformOrigin: "bottom right" }}
           />
         </>
       ) : null}
-      <View class={cn(box, props.class)}>{props.children}</View>
+      <View class={cn(box, props.class)} style={variant === "icon" ? { boxShadow: mediaShadow } : undefined}>{props.children}</View>
     </View>
   );
 }
@@ -59,7 +63,7 @@ export function EmptyTitle(props: BoxProps) {
 export function EmptyDescription(props: BoxProps) {
   const child = props.children;
   return (
-    <Text class={cn("text-sm text-muted-foreground", props.class)}>
+    <Text class={cn("mt-1 text-sm text-muted-foreground", props.class)}>     
       {typeof child === "string" || typeof child === "number" ? String(child) : child}
     </Text>
   );

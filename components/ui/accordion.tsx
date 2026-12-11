@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 nsgo 的 View/Text 与 token({suffixIcon})、context，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/signal/context/token 与 ./icon、./utils
 // [OUTPUT]: 导出 Accordion/AccordionItem/AccordionTrigger/AccordionPanel(AccordionContent)
-// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距，展开箭头旋转 180°。
+// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板高度 200ms 过渡，展开箭头旋转 180°。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -60,7 +60,7 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
       accessibilityState={{ expanded: isOpen() }}
       onPress={() => AccordionCtx().toggle(ItemCtx())}
       class={cn(
-        "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring",
+        "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left font-medium text-sm outline-none transition-all focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
         props.class,
       )}
     >
@@ -69,7 +69,15 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
       ) : (
         child
       )}
-      <View style={{ transform: [{ rotate: isOpen() ? "180deg" : "0deg" }] }}>
+      <View
+        style={{
+          transform: [{ translateY: 2 }, { rotate: isOpen() ? "180deg" : "0deg" }],
+          opacity: 0.8,
+          transitionProperty: "transform",
+          transitionDuration: "200ms",
+          transitionTimingFunction: "ease-in-out",
+        }}
+      >
         <Icon name="chevron-down" size={16} color={token("foreground")} />
       </View>
     </View>
@@ -78,9 +86,24 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
 
 export function AccordionPanel(props: { class?: string; children?: JSX.Element }) {
   const isOpen = () => AccordionCtx().isOpen(ItemCtx());
+  const contentHeight = signal(0);
   return (
-    <View classList={{ hidden: !isOpen() }}>
-      <View class={cn("overflow-hidden pb-4 text-sm text-muted-foreground", props.class)}>{props.children}</View>
+    <View
+      style={{
+        overflow: "hidden",
+        height: isOpen() ? contentHeight() : 0,
+        transitionProperty: "height",
+        transitionDuration: "200ms",
+        transitionTimingFunction: "ease-in-out",
+      }}
+      class="text-sm text-muted-foreground"
+    >
+      <View
+        onLayout={(e) => contentHeight.set(e.bounds.size.height)}
+        class={cn("pt-0 pb-4", props.class)}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }

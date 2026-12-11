@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils
-// [OUTPUT]: 导出 Card/CardHeader/CardTitle/CardDescription/CardAction/CardPanel/CardFooter 与 CardFrame 全家
-// [POS]: components/ui 的内容容器。16px 圆角、描边与极轻阴影；Panel 在有 Header/Footer 时收紧纵向内边距。
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme 与 context/signal/effect，依赖 ./utils
+// [OUTPUT]: 导出 Card/CardHeader/CardTitle/CardDescription/CardAction/CardPanel(CardContent)/CardFooter 与 CardFrame 全家
+// [POS]: components/ui 的内容容器。18px 圆角、描边、xs/5 投影与顶部内高光（暗色转顶部白光）；各区内边距按同卡存在性联动收紧，CardFrame 为 muted 衬底承载叠放卡片。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Text, View, type JSX } from "nsgo";
+import { colorScheme, context, effect, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
 interface BoxProps {
@@ -10,16 +10,37 @@ interface BoxProps {
   children?: JSX.Element;
 }
 
+const CARD_SHADOW_LIGHT = "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
+const CARD_SHADOW_DARK = "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset";
+
+interface CardParts {
+  headerPlain: boolean;
+  panel: boolean;
+  footerPlain: boolean;
+}
+
+const CardCtx = context<{
+  parts: () => CardParts;
+  mark: (key: keyof CardParts) => void;
+} | null>(null);
+
 export function Card(props: BoxProps) {
+  const parts = signal<CardParts>({ headerPlain: false, panel: false, footerPlain: false });
+  const mark = (key: keyof CardParts) => {
+    if (!parts()[key]) parts.set({ ...parts(), [key]: true });
+  };
   return (
-    <View
-      class={cn(
-        "relative flex flex-col rounded-2xl border border-border bg-card text-card-foreground shadow-xs",
-        props.class,
-      )}
-    >
-      {props.children}
-    </View>
+    <CardCtx.Provider value={{ parts, mark }}>
+      <View
+        style={{ boxShadow: colorScheme() === "dark" ? CARD_SHADOW_DARK : CARD_SHADOW_LIGHT }}
+        class={cn(
+          "relative flex flex-col rounded-2xl border border-border bg-card text-card-foreground",
+          props.class,
+        )}
+      >
+        {props.children}
+      </View>
+    </CardCtx.Provider>
   );
 }
 
@@ -27,7 +48,7 @@ export function CardFrame(props: BoxProps) {
   return (
     <View
       class={cn(
-        "relative flex flex-col gap-px rounded-2xl border border-border bg-muted/72 p-1 text-card-foreground shadow-xs",
+        "relative flex flex-col gap-px overflow-hidden rounded-2xl border border-border bg-muted/72 p-1 text-card-foreground",
         props.class,
       )}
     >
@@ -37,17 +58,35 @@ export function CardFrame(props: BoxProps) {
 }
 
 export function CardHeader(props: BoxProps) {
-  return <View class={cn("flex-row items-start justify-between gap-4 px-6 py-4", props.class)}>{props.children}</View>;
+  const ctx = CardCtx();
+  effect(() => {
+    if (ctx && !props.class?.includes("border-b")) ctx.mark("headerPlain");
+  });
+  return (
+    <View
+      class={cn(
+        "flex flex-row items-start justify-between gap-4 px-6 pt-6",
+        ctx?.parts().panel ? "pb-4" : "pb-6",
+        props.class,
+      )}
+    >
+      {props.children}
+    </View>
+  );
 }
 
 export function CardFrameHeader(props: BoxProps) {
-  return <View class={cn("flex-row items-start justify-between gap-4 px-6 py-4", props.class)}>{props.children}</View>;
+  return (
+    <View class={cn("flex flex-row items-start justify-between gap-4 px-6 py-4", props.class)}>
+      {props.children}
+    </View>
+  );
 }
 
 export function CardTitle(props: BoxProps) {
   const child = props.children;
   return (
-    <Text class={cn("font-semibold text-card-foreground text-lg leading-none", props.class)}>
+    <Text class={cn("font-semibold text-lg leading-none", props.class)}>
       {typeof child === "string" || typeof child === "number" ? String(child) : child}
     </Text>
   );
@@ -74,28 +113,52 @@ export function CardDescription(props: BoxProps) {
 export function CardFrameDescription(props: BoxProps) {
   const child = props.children;
   return (
-    <Text class={cn("text-sm text-muted-foreground", props.class)}>
+    <Text class={cn("self-center text-sm text-muted-foreground", props.class)}>
       {typeof child === "string" || typeof child === "number" ? String(child) : child}
     </Text>
   );
 }
 
 export function CardAction(props: BoxProps) {
-  return <View class={cn("inline-flex shrink-0 items-start justify-end", props.class)}>{props.children}</View>;
+  return <View class={cn("inline-flex shrink-0 items-start justify-end self-start", props.class)}>{props.children}</View>;
 }
 
 export function CardFrameAction(props: BoxProps) {
-  return <View class={cn("inline-flex shrink-0 items-center justify-end", props.class)}>{props.children}</View>;
+  return <View class={cn("inline-flex shrink-0 items-center justify-end self-center", props.class)}>{props.children}</View>;
 }
 
 export function CardPanel(props: BoxProps) {
-  return <View class={cn("flex-1 px-6 py-6", props.class)}>{props.children}</View>;
+  const ctx = CardCtx();
+  effect(() => {
+    ctx?.mark("panel");
+  });
+  const parts = ctx?.parts();
+  return (
+    <View
+      class={cn(
+        "flex-1 p-6",
+        parts?.headerPlain && "pt-0",
+        parts?.footerPlain && "pb-0",
+        props.class,
+      )}
+    >
+      {props.children}
+    </View>
+  );
 }
 
 export const CardContent = CardPanel;
 
 export function CardFooter(props: BoxProps) {
-  return <View class={cn("flex flex-row items-center px-6 py-6", props.class)}>{props.children}</View>;
+  const ctx = CardCtx();
+  effect(() => {
+    if (ctx && !props.class?.includes("border-t")) ctx.mark("footerPlain");
+  });
+  return (
+    <View class={cn("flex flex-row items-center p-6", ctx?.parts().panel && "pt-4", props.class)}>
+      {props.children}
+    </View>
+  );
 }
 
 export function CardFrameFooter(props: BoxProps) {
