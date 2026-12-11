@@ -82,6 +82,7 @@ export interface CatalogEntry {
   props: [name: string, type: string, def: string][];
   usage: string;
   Demo: (props: Record<string, never>) => JSX.Element;
+  blocks?: [string, string][];
 }
 
 function e(
@@ -93,16 +94,29 @@ function e(
   props: [string, string, string][],
   usage: string,
   Demo: (props: Record<string, never>) => JSX.Element,
+  blocks?: [string, string][],
 ): CatalogEntry {
-  return { id, name, zh, cat, blurb, props, usage, Demo };
+  return { id, name, zh, cat, blurb, props, usage, Demo, blocks };
 }
 
 export const CATALOG: CatalogEntry[] = [
-  e("button", "Button", "按钮", "basic", "点击动作的默认入口，七种变体与五档尺寸，加载时保持宽度以 Spinner 覆盖。", [["variant", "default | secondary | outline | ghost | link | destructive…", "default"], ["size", "xs | sm | default | lg | xl | icon…", "default"], ["loading", "boolean", "false"], ["disabled", "boolean", "false"]], "<Button onPress={save}>保存</Button>", ButtonDemo),
-  e("badge", "Badge", "徽章", "basic", "状态小标：主色、语义色与描边轮廓，信息/成功/警告/错误四语义。", [["variant", "default | secondary | outline | success | warning | error | info", "default"], ["size", "sm | default | lg", "default"]], "<Badge variant=\"success\">已发布</Badge>", BadgeDemo),
+  e("button", "Button", "按钮", "basic", "点击动作的默认入口，七种变体与五档尺寸，加载时保持宽度以 Spinner 覆盖。", [["variant", "default | secondary | outline | ghost | link | destructive…", "default"], ["size", "xs | sm | default | lg | xl | icon…", "default"], ["loading", "boolean", "false"], ["disabled", "boolean", "false"]], "<Button onPress={save}>保存</Button>", ButtonDemo, [
+    ["按压缩放", "按下瞬间整钮 active:scale-95 缩至 95%，transition-all 150ms 双向过渡，松开回弹；disabled 与 loading 时 pointer-events-none 截止，不缩放也不触发 onPress。"],
+    ["悬停反馈", "悬停底色在变体表里逐项写死：default/destructive/secondary 转 90% 底色，outline 转 accent/50，ghost 转 accent，link 加下划线；按下态多数与悬停同色，仅 secondary 加深到 80%；颜色同走 150ms 过渡。"],
+    ["按下阴影", "pressedStyle 把 default/destructive 的顶部白色内高光换成黑色内阴影，outline 明暗各一式（暗色留顶部高光、亮色归零），松开恢复基础投影。"],
+    ["加载覆盖", "loading 时内容层 opacity-0 保持钮宽不变，Spinner 绝对定位覆盖整钮居中旋转，宽度不跳动，并拦截点击。"],
+    ["焦点环", "focus-visible 显示 2px ring，offset 与背景同色，明暗自动跟随；键盘导航到钮时可见按钮轮廓。"],
+  ]),
+  e("badge", "Badge", "徽章", "basic", "状态小标：主色、语义色与描边轮廓，信息/成功/警告/错误四语义。", [["variant", "default | secondary | outline | success | warning | error | info", "default"], ["size", "sm | default | lg", "default"]], "<Badge variant=\"success\">已发布</Badge>", BadgeDemo, [
+    ["圆角形态", "全圆角 pill：根部 rounded-full 拉满，sm 档同形不回落小圆角；高度三档 sm 16px、default 18px、lg 22px，宽度由内边距与文字撑开。"],
+    ["语义配色", "八变体两套底色逻辑：default/destructive/secondary 实底，error/info/success/warning 用 8% 语义底加语义文字（暗色升至 16%），outline 描边加输入面底；文字色逐变体写死。"],
+    ["可点形态", "给了 onPress 才变按钮：role=button、光标手型、悬停按变体压暗（实底变体转 90%、outline 转 accent，语义浅底变体不设悬停），并带 focus-visible 焦点环；无 onPress 时纯展示。"],
+    ["内容排布", "字符串自动包 Text 按变体与尺寸档上色，图文间距 gap-1；元素子内容原样透传，图标尺寸与透明度由调用方给。"],
+    ["尺寸档位", "sm 高 16px 字 10px、default 高 18px 字 12px、lg 高 22px 字 14px，内边距随档 3px/5px；min-width 与高相等，短文本如数字也成圆点形。"],
+  ]),
   e("avatar", "Avatar", "头像", "basic", "人像位：图片优先，缺失时回落首字母。组叠放自动负边距重叠。", [["src", "string", "—"], ["name/fallback", "string", "—"], ["size", "number(px)", "32"]], "<Avatar name=\"Casey\" />", AvatarDemo),
   e("separator", "Separator", "分隔线", "basic", "横向占满宽、纵向拉满高的 hairline。", [["orientation", "horizontal | vertical", "horizontal"]], "<Separator />", SeparatorDemo),
-  e("skeleton", "Skeleton", "骨架屏", "basic", "加载占位，呼吸透明度动画。", [["class", "string(TW)", "—"]], "<Skeleton class=\"h-4 w-32\" />", SkeletonDemo),
+  e("skeleton", "Skeleton", "骨架屏", "basic", "加载占位，高光自左向右横扫循环，phase 错峰成波浪。", [["class", "string(TW)", "—"], ["phase", "number (0..1)", "0"]], "<Skeleton class=\"h-4 w-32\" />", SkeletonDemo),
   e("spinner", "Spinner", "加载指示", "basic", "旋转加载图标，尺寸可调。", [["size", "number(px)", "16"]], "<Spinner />", SpinnerDemo),
   e("kbd", "Kbd", "快捷键帽", "basic", "键盘按键外观，用于快捷键提示。", [["children", "string", "—"]], "<Kbd>⌘K</Kbd>", KbdDemo),
   e("label", "Label", "表单标签", "basic", "14px 中等字重标签，与输入成组。", [["children", "string", "—"]], "<Label>用户名</Label>", LabelDemo),
@@ -130,7 +144,7 @@ export const CATALOG: CatalogEntry[] = [
   e("form", "Form", "表单", "form", "字段的容器，提交动作由调用方接管。", [["onSubmit", "()=>void", "—"]], "<Form>…</Form>", FormDemo),
   e("input-group", "InputGroup", "输入组合", "form", "边框在外框、前后附加件贴边的输入组合。", [["align(附加件)", "inline-start | inline-end | block-start | block-end", "inline-start"]], "<InputGroup><InputGroupInput /></InputGroup>", InputGroupDemo),
 
-  e("tabs", "Tabs", "标签页", "nav", "胶囊轨道或下划线两种形态，组管当前值。", [["variant", "default | underline", "default"], ["size", "sm | default | lg", "default"]], "<Tabs><TabsList><TabsTab value=\"a\">A</TabsTab></TabsList></Tabs>", TabsDemo),
+  e("tabs", "Tabs", "标签页", "nav", "胶囊轨道、下划线或纯文字三种形态，组管当前值。", [["variant", "default | underline | text", "default"], ["size", "sm | default | lg", "default"]], "<Tabs><TabsList><TabsTab value=\"a\">A</TabsTab></TabsList></Tabs>", TabsDemo),
   e("breadcrumb", "Breadcrumb", "面包屑", "nav", "路径导航：链接、当前页、分隔箭头与省略位。", [["—", "—", "—"]], "<Breadcrumb><BreadcrumbList>…</BreadcrumbList></Breadcrumb>", BreadcrumbDemo),
   e("pagination", "Pagination", "分页", "nav", "页码导航，上/下页 + 省略收拢。", [["page/totalPages", "number", "1"], ["onChange", "(page)=>void", "—"]], "<PaginationNav page={p()} totalPages={12} />", PaginationDemo),
   e("table", "Table", "表格", "nav", "行底边线、表头 muted、页脚汇总，横向可滚。", [["variant", "default | card", "default"]], "<Table><TableHeader>…</TableHeader></Table>", TableDemo),
@@ -161,14 +175,3 @@ export const CATALOG: CatalogEntry[] = [
   e("chat", "Chat", "聊天界面", "chat", "完整会话面：分组消息、时间线、回复引用、表情回应与 @ 提及输入。进入看完整演示。", [["messages", "ChatMessageData[]", "—"], ["onSubmit", "(text)=>void", "—"]], "<ChatApp />", () => null),
 ];
 
-export function formatCount(n: number): string {
-  if (n >= 10000) return `${(n / 1000).toFixed(1)}K`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
-  return String(n);
-}
-
-export function pseudoCounts(id: string): { views: number; likes: number } {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return { views: 900 + (h % 118000), likes: 40 + ((h >> 3) % 1900) };
-}

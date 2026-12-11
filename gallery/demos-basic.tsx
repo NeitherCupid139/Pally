@@ -46,8 +46,12 @@ export function ButtonDemo() {
       >
         {loading() ? "提交中" : "加载"}
       </Button>
-      <Button variant="destructive" size="sm" onPress={() => {}}>删除</Button>
+      <Button variant="destructive" onPress={() => {}}>删除</Button>
       <Button variant="link" onPress={() => {}}>链接样式</Button>
+      <Button icon="plus" onPress={() => {}}>新建</Button>
+      <Button variant="outline" icon="download" onPress={() => {}}>导出</Button>
+      <Button variant="destructive" icon="trash-2" onPress={() => {}}>删除</Button>
+      <Button icon="search" size="icon" accessibilityLabel="搜索" onPress={() => {}} />
     </View>
   );
 }
@@ -106,13 +110,13 @@ export function SkeletonDemo() {
   return (
     <View class="w-56 flex-col gap-3">
       <View class="flex flex-row items-center gap-3">
-        <Skeleton class="size-10 rounded-full" />
+        <Skeleton class="size-10 rounded-full" phase={0} />
         <View class="flex flex-1 flex-col gap-2">
-          <Skeleton class="h-3.5 w-32" />
-          <Skeleton class="h-3.5 w-48" />
+          <Skeleton class="h-3.5 w-32" phase={0.12} />
+          <Skeleton class="h-3.5 w-48" phase={0.24} />
         </View>
       </View>
-      <Skeleton class="h-24 w-full rounded-xl" />
+      <Skeleton class="h-24 w-full rounded-xl" phase={0.36} />
     </View>
   );
 }
