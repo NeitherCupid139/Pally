@@ -7,6 +7,18 @@ import { Autocomplete } from "../components/ui/autocomplete";
 import { Checkbox, type CheckboxChecked } from "../components/ui/checkbox";
 import { CheckboxGroup } from "../components/ui/checkbox-group";
 import { Combobox } from "../components/ui/combobox";
+import {
+  Composer,
+  ComposerActionGroup,
+  ComposerActions,
+  ComposerInput,
+  ComposerItem,
+  ComposerList,
+  ComposerPopup,
+  ComposerStatus,
+  ComposerSubmit,
+  useComposer,
+} from "../components/ui/composer";
 import { Field, FieldDescription, FieldError, FieldLabel } from "../components/ui/field";
 import { Fieldset, FieldsetLegend } from "../components/ui/fieldset";
 import { Form } from "../components/ui/form";
@@ -153,6 +165,58 @@ export function ComboboxDemo() {
     <View class="w-56 flex-col gap-3">
       <Combobox items={FRUITS} value={v()} placeholder="单选水果" onChange={(x) => v.set(x)} />
       <Combobox items={FRUITS} value={multi()} multiple placeholder="多选水果" onChange={(x) => multi.set(x)} />
+    </View>
+  );
+}
+
+const MEMBERS = ["Ana", "Bo", "Chen", "Dana", "Eli"];
+
+function MentionSuggestions() {
+  const composer = useComposer();
+  const renderSuggestions = () => {
+    const query = composer.queryOf();
+    if (!query || query.trigger !== "@") return null;
+    const matched = MEMBERS.filter((m) => m.toLowerCase().includes(query.query.toLowerCase()));
+    return (
+      <ComposerPopup>
+        <ComposerList>
+          {matched.length > 0 ? (
+            matched.map((m) => <ComposerItem value={m} icon="user" highlighted={m === matched[0]} />)
+          ) : (
+            <ComposerStatus>无匹配成员</ComposerStatus>
+          )}
+        </ComposerList>
+      </ComposerPopup>
+    );
+  };
+  return <View>{renderSuggestions()}</View>;
+}
+
+export function ComposerDemo() {
+  const text = signal("");
+  const adaptiveText = signal("");
+  return (
+    <View class="w-80 flex-col gap-3">
+      <Composer value={text()} onValueChange={(t) => text.set(t)} onSubmit={() => text.set("")}>
+        <MentionSuggestions />
+        <ComposerInput placeholder="输入消息，@ 提及成员…" />
+        <ComposerActions>
+          <ComposerActionGroup>
+            <Icon name="paperclip" size={16} color={token("muted-foreground")} />
+          </ComposerActionGroup>
+          <ComposerActionGroup align="end">
+            <ComposerSubmit />
+          </ComposerActionGroup>
+        </ComposerActions>
+      </Composer>
+      <Composer layout="adaptive" value={adaptiveText()} onValueChange={(t) => adaptiveText.set(t)}>
+        <ComposerInput placeholder="自适应单行…" />
+        <ComposerActions>
+          <ComposerActionGroup align="end">
+            <ComposerSubmit />
+          </ComposerActionGroup>
+        </ComposerActions>
+      </Composer>
     </View>
   );
 }

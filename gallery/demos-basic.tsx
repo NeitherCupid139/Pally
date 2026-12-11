@@ -270,8 +270,8 @@ export function GroupDemo() {
   return (
     <View class="flex-col items-center gap-3">
       <Group>
-        <Button variant="outline" onPress={() => {}}>前项</Button>
-        <Button variant="outline" onPress={() => {}}>后项</Button>
+        <Button variant="outline" class="rounded-r-none border-r-0" onPress={() => {}}>前项</Button>
+        <Button variant="outline" class="rounded-l-none border-l-0" onPress={() => {}}>后项</Button>
       </Group>
       <Group>
         <GroupText>前缀</GroupText>
