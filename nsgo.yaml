@@ -1,0 +1,14 @@
+name: Pally
+id: dev.pally.app
+version: 0.1.0
+
+theme: theme.yaml
+
+dev:
+  target: native
+  hot_reload: true
+
+build:
+  output: dist
+  open: false
+  targets: [macos_arm64]
