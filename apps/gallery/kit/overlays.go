@@ -28,28 +28,102 @@ func Dialog(open *ui.Signal[bool], width float32, children func()) {
 	Modal(open, width, children)
 }
 
-// AlertDialog 是确认对话框（标题 + 正文 + 取消/确认行；ESC 与点幕由框架关闭）。
-func AlertDialog(open *ui.Signal[bool], title, body, cancelLabel, confirmLabel string, confirmDanger bool, onConfirm func()) {
-	ui.Dialog(open, func(panel ui.Element) {
-		panel.Style(s.Width(400), s.MaxWidth(400), s.Radius(24), s.Background(Surface), s.Shadow(ShadowOverlay))
+// AlertDialogOpts 是 AlertDialog 的可选项（状态/尺寸/方向/背景幕，对照旧 kit-overlays.tsx）。
+type AlertDialogOpts struct {
+	Status        string // default/accent/success/warning/danger，缺省 danger
+	Size          string // xs/sm/md/lg/cover，缺省 md
+	Icon          string // 缺省按状态映射
+	Placement     string // auto/center/top/bottom，缺省 center
+	Backdrop      string // opaque/blur/transparent，缺省 opaque（blur 以实底近似）
+	ConfirmDanger bool
+	OnConfirm     func()
+}
+
+func alertDialogPalette(status string) (bg, fg func() s.Color, icon string) {
+	switch status {
+	case "default":
+		return DefaultBg, Foreground, "info"
+	case "accent":
+		return AccentSoft, AccentSoftFg, "info"
+	case "success":
+		return SuccessSoft, SuccessSoftFg, "circle-check"
+	case "warning":
+		return WarningSoft, WarningSoftFg, "triangle-alert"
+	case "danger":
+		return DangerSoft, DangerSoftFg, "circle-x"
+	}
+	return DangerSoft, DangerSoftFg, "circle-x"
+}
+
+var alertDialogWidths = map[string]float32{"xs": 320, "sm": 384, "md": 448, "lg": 512}
+
+// AlertDialog 是确认对话框（40 图标徽章 + 标题 + 正文 + 取消/确认行 + 右上关闭钮；
+// 尺寸 xs 320 / sm 384 / md 448 / lg 512 / cover 满幅；ESC 与点幕由框架关闭）。
+func AlertDialog(open *ui.Signal[bool], title, body, cancelLabel, confirmLabel string, o AlertDialogOpts) {
+	status := o.Status
+	if status == "" {
+		status = "danger"
+	}
+	bg, fg, defIcon := alertDialogPalette(status)
+	icon := o.Icon
+	if icon == "" {
+		icon = defIcon
+	}
+	width, hasWidth := alertDialogWidths[o.Size]
+	if o.Size != "" && !hasWidth && o.Size != "cover" {
+		width, hasWidth = 448, true
+	}
+	if o.Size == "" {
+		width, hasWidth = 448, true
+	}
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		if o.Backdrop == "transparent" {
+			backdrop.Style(s.Background(transparent()))
+		} else {
+			backdrop.Style(s.Background(Backdrop))
+		}
+		switch o.Placement {
+		case "top":
+			backdrop.Style(s.Align(s.Center), s.Justify(s.Start))
+		case "bottom":
+			backdrop.Style(s.Align(s.Center), s.Justify(s.End))
+		default:
+			backdrop.Style(s.Align(s.Center), s.Justify(s.Center))
+		}
+		if o.Size == "cover" {
+			backdrop.Style(s.Padding(16))
+			panel.Style(s.Width(s.Fill), s.MaxWidth(s.Fill), s.Radius(24), s.Background(Surface), s.Shadow(ShadowOverlay))
+		} else {
+			panel.Style(s.Width(width), s.MaxWidth(width), s.Radius(24), s.Background(Surface), s.Shadow(ShadowOverlay))
+		}
 		panel.Children(func() {
-			ui.Column().Style(s.Padding(24), s.Gap(8), s.Width(s.Fill)).Children(func() {
-				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(Foreground))
-				if body != "" {
-					ui.Text(body).Style(s.FontSize(14), s.LineHeight(20.0/14), s.TextColor(Muted))
-				}
-				ui.Row().Style(s.Justify(s.End), s.Align(s.Center), s.Gap(10), s.PaddingTop(14)).Children(func() {
-					StyledButton(cancelLabel, BtnOpts{Variant: 4, Size: "lg"}, func() { open.Set(false) })
-					variant := 0
-					if confirmDanger {
-						variant = 5
-					}
-					StyledButton(confirmLabel, BtnOpts{Variant: variant, Size: "lg"}, func() {
-						open.Set(false)
-						if onConfirm != nil {
-							onConfirm()
-						}
+			ui.Column().Style(s.Padding(24), s.Width(s.Fill)).Children(func() {
+				ui.Row().Style(s.Align(s.Start), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+					ui.Box().Style(s.Width(40), s.Height(40), s.Radius(20), s.Background(bg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						IconDyn(icon, 20, fg, 1.75)
 					})
+					CloseButton("关闭", func() { open.Set(false) })
+				})
+				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Medium), s.TextColor(Foreground), s.PaddingTop(12))
+				if body != "" {
+					ui.Text(body).Style(s.FontSize(14), s.LineHeight(20.0/14), s.TextColor(Muted), s.PaddingTop(8))
+				}
+				ui.Row().Style(s.Justify(s.End), s.Align(s.Center), s.Gap(8), s.PaddingTop(20)).Children(func() {
+					if cancelLabel != "" {
+						StyledButton(cancelLabel, BtnOpts{Variant: 2}, func() { open.Set(false) })
+					}
+					if confirmLabel != "" {
+						variant := 0
+						if o.ConfirmDanger {
+							variant = 5
+						}
+						StyledButton(confirmLabel, BtnOpts{Variant: variant}, func() {
+							open.Set(false)
+							if o.OnConfirm != nil {
+								o.OnConfirm()
+							}
+						})
+					}
 				})
 			})
 		})
@@ -79,7 +153,18 @@ func ToastViewport() {
 		t.Root.Children(func() {
 			ui.Row().Style(s.Align(s.Start), s.Gap(10), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(t.Title).Style(s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(Foreground))
+					titleColor := Foreground
+					switch t.Type {
+					case "accent":
+						titleColor = AccentSoftFg
+					case "success":
+						titleColor = SuccessSoftFg
+					case "warning":
+						titleColor = WarningSoftFg
+					case "error":
+						titleColor = DangerSoftFg
+					}
+					ui.Text(t.Title).Style(s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(titleColor))
 					if t.Description != "" {
 						ui.Text(t.Description).Style(s.FontSize(12), s.TextColor(Muted))
 					}

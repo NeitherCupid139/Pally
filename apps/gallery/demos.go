@@ -114,6 +114,29 @@ var demos = map[string]func(){
 	"kit-menu":             demoMenu,
 	"m-menu":               demoMenu,
 	"kit-dropdown":         demoDropdown,
+	// 浮层
+	"kit-modal":        demoModal,
+	"m-dialog":         demoDialog,
+	"kit-alert-dialog": demoAlertDialog,
+	"kit-drawer":       demoDrawer,
+	"kit-popover":      demoPopover,
+	"m-popover":        demoPopover,
+	"kit-tooltip":      demoTooltip,
+	"kit-toast":        demoToast,
+	"m-toast":          demoToast,
+	"m-bottom-sheet":   demoBottomSheet,
+	// 日期时间
+	"kit-calendar":          demoCalendar,
+	"kit-range-calendar":    demoRangeCalendar,
+	"kit-date-field":        demoDateField,
+	"kit-date-picker":       demoDatePicker,
+	"kit-date-range-picker": demoDateRangePicker,
+	"kit-time-field":        demoTimeField,
+	// 颜色
+	"kit-color-area":   demoColorArea,
+	"kit-color-slider": demoColorSlider,
+	"kit-color-swatch": demoColorSwatch,
+	"kit-color-picker": demoColorPicker,
 }
 
 // 编译期引用检查：未用到的 kit 符号在此集中（示例页只用子集时防误删）。

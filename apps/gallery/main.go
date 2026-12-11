@@ -187,6 +187,7 @@ func (a *app) view() {
 		a.save()
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(kit.GalBackground)).Children(func() {
+		kit.ToastViewport()
 		a.titleBar()
 		ui.Show(func() bool { return a.tab.Get() == 0 || a.tab.Get() == 1 }, func() {
 			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
