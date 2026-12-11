@@ -1,31 +1,40 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ../components/ui/avatar 与 ./ChatBubble、./types
+// [INPUT]: 依赖 nsgo 的 View/Text 与 YNode，依赖 ../components/ui/avatar、./ChatBubble、./ChatExtras(回复引用/折叠)、./ChatActions(反应签) 与 ./types
 // [OUTPUT]: 导出 ChatMessage 与 ChatMessageText
-// [POS]: Chat 消息行。入向带头像列与作者名（组内隐藏），出向右对齐；正文支持 @提及加粗。
+// [POS]: Chat 消息行。入向带头像列与作者名（组内隐藏头像仍留列对齐），出向右对齐；正文 1.55 行高、@提及加粗、长文折叠；反应签与悬浮操作条随消息呈现，bubbleRef 供回复聚焦测量源气泡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Text, View, type JSX } from "nsgo";
+import { Text, View, type JSX, type YNode } from "nsgo";
 import { Avatar } from "../components/ui/avatar";
 import { cn } from "../components/ui/utils";
 import { ChatBubbleReactions, ChatMessageBubble } from "./ChatBubble";
+import { ChatReactionChip } from "./ChatActions";
+import { ChatCollapsibleMessage, ChatReplyReference } from "./ChatExtras";
 import type { ChatMessageData } from "./types";
+
+function mentionParts(line: string, names: Set<string>): JSX.Element {
+  const segs = line.split(/(@(?:[\w\u4e00-\u9fa5.-])+)/);
+  return segs.map((part, index) => {
+    const prev = segs[index - 1] ?? "";
+    if (index > 0 && !/(?:^|\s)$/.test(prev)) return part;
+    const mention = names.has(part) ? part : part.replace(/[.-]+$/, "");
+    if (!names.has(mention)) return part;
+    return (
+      <>
+        <Text class="font-medium text-foreground">{mention}</Text>
+        {part.slice(mention.length)}
+      </>
+    );
+  });
+}
 
 export function ChatMessageText(props: { text: string; mentions?: string[]; class?: string }) {
   const names = new Set((props.mentions ?? []).map((n) => `@${n}`));
-  const parts = props.text.split(/(@(?:[\w.-]|[\u4e00-\u9fa5])+)/);
+  const lines = props.text.split("\n");
   return (
-    <Text class={cn("text-sm leading-snug text-foreground", props.class)}>
-      {parts.map((part, index) => {
-        const prev = parts[index - 1] ?? "";
-        if (index > 0 && !/(?:^|\s)$/.test(prev)) return part;
-        const mention = names.has(part) ? part : part.replace(/[.-]+$/, "");
-        if (!names.has(mention)) return part;
-        return (
-          <>
-            <Text class="font-medium text-foreground">{mention}</Text>
-            {part.slice(mention.length)}
-          </>
-        );
-      })}
-    </Text>
+    <View class={cn("flex flex-col", props.class)}>
+      {lines.map((line) => (
+        <Text class="text-sm leading-[1.55] text-foreground">{line === "" ? " " : mentionParts(line, names)}</Text>
+      ))}
+    </View>
   );
 }
 
@@ -35,59 +44,93 @@ export interface ChatMessageProps {
   reactions?: JSX.Element;
   footer?: JSX.Element;
   highlighted?: boolean;
+  animateEntrance?: boolean;
+  bubbleRef?: { current: YNode | null };
   onReplyPress?: () => void;
+  onReactionPress?: (emoji: string) => void;
+  class?: string;
 }
 
 export function ChatMessage(props: ChatMessageProps) {
   const m = props.message;
   const outgoing = m.side === "outgoing";
   const grouped = Boolean(m.grouped);
+  const hasAvatar = !outgoing && Boolean(m.initials);
+  const showAuthor = !outgoing && !grouped && Boolean(m.author);
+
+  const body =
+    m.text.length > 500 ? (
+      <ChatCollapsibleMessage
+        text={m.text}
+        side={m.side}
+        showMoreLabel="展开全文"
+        showLessLabel="收起"
+        renderText={(t: string) => <ChatMessageText text={t} mentions={m.mentions} />}
+      />
+    ) : (
+      <ChatMessageText text={m.text} mentions={m.mentions} />
+    );
+
+  const reactions =
+    props.reactions ??
+    (m.reactions && m.reactions.length > 0 ? (
+      <ChatBubbleReactions>
+        {m.reactions.map((r) => (
+          <ChatReactionChip
+            emoji={r.emoji}
+            count={r.count}
+            selected={r.selected}
+            label={r.label}
+            reactors={r.reactors}
+            onPress={() => props.onReactionPress?.(r.emoji)}
+          />
+        ))}
+      </ChatBubbleReactions>
+    ) : null);
+
+  const footer =
+    props.footer ??
+    (m.time ? (
+      <View class={cn("flex flex-row items-center gap-1.5 px-1 pt-0.5", outgoing && "justify-end")}>
+        <Text class="text-[.625rem] text-muted-foreground">{m.time}</Text>
+      </View>
+    ) : null);
+
   return (
-    <View class={cn("flex flex-col gap-1", outgoing ? "items-end" : "items-start")}>
-      {!outgoing && !grouped && m.author ? (
-        <View class={cn("px-1", m.initials || m.author ? "ml-9" : "")}>
+    <View class={cn("group/message relative flex scroll-m-8 flex-col gap-1 rounded-xl outline-none", props.class)}>
+      {showAuthor ? (
+        <View class="px-1" style={{ marginLeft: hasAvatar ? 36 : 0 }}>
           <Text class="text-xs font-medium text-muted-foreground">{m.author}</Text>
         </View>
       ) : null}
-      <View class={cn("flex w-full flex-row gap-2", outgoing && "flex-row-reverse")}>
-        {!outgoing ? (
-          <View class="w-7 shrink-0 items-start">
-            {!grouped && m.initials ? <Avatar size={28} name={m.author} fallback={m.initials} /> : null}
-          </View>
+      <View class={cn("flex w-full min-w-0 flex-row items-start gap-2", outgoing && "flex-row-reverse")}>
+        {hasAvatar ? (
+          <View class="w-7 shrink-0">{!grouped ? <Avatar size={28} name={m.author} fallback={m.initials} /> : null}</View>
         ) : null}
-        <View class={cn("flex min-w-0 flex-col gap-1", outgoing ? "items-end" : "items-start", "max-w-[83%]")}>
+        <View class={cn("flex min-w-0 flex-col flex-1 gap-1", outgoing ? "items-end" : "items-start")}>
           {m.replyTo ? (
-            <View class="flex flex-row items-start gap-1.5 px-1">
-              <Text class="text-xs text-muted-foreground">↩</Text>
-              <View class="flex flex-col gap-0.5">
-                <Text class="text-xs font-medium text-foreground">{m.replyTo.author}</Text>
-                <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{m.replyTo.preview}</Text>
-              </View>
-            </View>
+            <ChatReplyReference author={m.replyTo.author} preview={m.replyTo.preview} class="px-1" />
           ) : null}
           <View class={cn("flex w-full min-w-0 flex-row items-center gap-2", outgoing && "flex-row-reverse")}>
-            <View class="min-w-0 max-w-full shrink">
-              <ChatMessageBubble side={m.side} firstInGroup={!grouped} highlighted={props.highlighted}>
-                <ChatMessageText text={m.text} mentions={m.mentions} />
+            <View
+              class="relative min-w-0 max-w-[83%] shrink"
+              ref={(n: YNode) => {
+                if (props.bubbleRef) props.bubbleRef.current = n;
+              }}
+            >
+              <ChatMessageBubble
+                side={m.side}
+                firstInGroup={!grouped}
+                highlighted={props.highlighted}
+                animateEntrance={props.animateEntrance}
+              >
+                {body}
               </ChatMessageBubble>
             </View>
             {props.actions}
           </View>
-          {props.reactions ?? (m.reactions && m.reactions.length > 0 ? (
-            <ChatBubbleReactions>
-              {m.reactions.map((r) => (
-                <View class="flex h-6 flex-row items-center gap-1 rounded-full border border-border bg-popover px-2">
-                  <Text class="text-xs">{r.emoji}</Text>
-                  <Text class="text-xs font-medium text-foreground">{r.count}</Text>
-                </View>
-              ))}
-            </ChatBubbleReactions>
-          ) : null)}
-          {props.footer ?? (
-            <View class="flex flex-row items-center gap-1.5 px-1 pt-0.5">
-              {m.time ? <Text class="text-[10px] text-muted-foreground">{m.time}</Text> : null}
-            </View>
-          )}
+          {reactions}
+          {footer}
         </View>
       </View>
     </View>

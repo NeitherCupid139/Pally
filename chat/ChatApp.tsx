@@ -1,23 +1,23 @@
-// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/Icon
+// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/Icon
 // [OUTPUT]: 导出 ChatApp 群聊演示页
-// [POS]: Chat UI 调试面，由画廊的 Chat 卡进入。本地状态模拟收发、打字中与回复流程。
+// [POS]: Chat UI 调试面，由画廊的 Chat 卡进入。本地状态模拟收发、打字中与回复聚焦（FLIP 浮层）流程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { signal, Text, token, View } from "nsgo";
+import { signal, Text, token, View, type YNode } from "nsgo";
 import { Avatar, AvatarGroup, AvatarGroupCount } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../components/ui/utils";
 import { ChatConversation } from "./ChatConversation";
+import { ChatMessageActionToolbar } from "./ChatActions";
 import {
   ChatDatePill,
   ChatDeliveryIndicator,
-  ChatMessageActionToolbar,
-  ChatReplyPreview,
   ChatTypingIndicator,
   ChatUnreadDivider,
 } from "./ChatExtras";
-import { ChatMessage } from "./ChatMessage";
+import { ChatMessage, ChatMessageText } from "./ChatMessage";
+import { ChatReplyPreview, type ChatReplyDismissal } from "./ChatReplyPreview";
 import { Composer } from "./Composer";
 import type { ChatMemberData, ChatMessageData } from "./types";
 
@@ -90,8 +90,22 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
   ]);
   const draft = signal("");
   const typing = signal(false);
-  const replyTarget = signal<ChatMessageData | null>(null);
+  const replyFocus = signal<{ message: ChatMessageData; node: YNode | null } | null>(null);
+  const dismissal = signal<ChatReplyDismissal | null>(null);
   const replyCount = signal(0);
+  const bubbleRefs = new Map<string, { current: YNode | null }>();
+  const holderFor = (id: string) => {
+    let holder = bubbleRefs.get(id);
+    if (!holder) {
+      holder = { current: null };
+      bubbleRefs.set(id, holder);
+    }
+    return holder;
+  };
+  const startReply = (m: ChatMessageData) => {
+    dismissal.set(null);
+    replyFocus.set({ message: m, node: holderFor(m.id).current });
+  };
 
   const append = (msg: ChatMessageData) => {
     messages.set([...messages(), msg]);
@@ -116,16 +130,16 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
   };
 
   const send = (text: string) => {
-    const target = replyTarget();
+    const focus = replyFocus();
     append({
       id: `m-${Date.now()}`,
       side: "outgoing",
       text,
       time: nowTime(),
       status: "sent",
-      replyTo: target ? { author: target.author ?? "我", preview: target.text } : undefined,
+      replyTo: focus ? { author: focus.message.author ?? "我", preview: focus.message.text } : undefined,
     });
-    replyTarget.set(null);
+    if (focus) dismissal.set("send");
     typing.set(true);
     const fire = () => {
       typing.set(false);
@@ -188,7 +202,47 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
         </Button>
       </View>
       <Separator />
-      <ChatConversation label="产品讨论组对话" jumpLabel="跳到最新" class="min-h-0 flex-1">
+      <ChatConversation
+        label="产品讨论组对话"
+        jumpLabel="跳到最新"
+        class="min-h-0 flex-1"
+        overlay={
+          replyFocus() ? (
+            <ChatReplyPreview
+              side={replyFocus()?.message.side ?? "incoming"}
+              author={replyFocus()?.message.author ?? "我"}
+              replyLabel={
+                replyFocus()?.message.side === "outgoing"
+                  ? "回复自己的消息"
+                  : `回复 ${replyFocus()?.message.author ?? ""}`
+              }
+              cancelLabel="取消回复"
+              firstInGroup={!replyFocus()?.message.grouped}
+              sourceNode={replyFocus()?.node ?? null}
+              dismissal={dismissal()}
+              onCancel={() => dismissal.set("cancel")}
+              onExited={() => {
+                replyFocus.set(null);
+                dismissal.set(null);
+              }}
+              avatar={
+                replyFocus()?.message.initials ? (
+                  <Avatar
+                    size={28}
+                    name={replyFocus()?.message.author}
+                    fallback={replyFocus()?.message.initials}
+                  />
+                ) : undefined
+              }
+            >
+              <ChatMessageText
+                text={replyFocus()?.message.text ?? ""}
+                mentions={replyFocus()?.message.mentions}
+              />
+            </ChatReplyPreview>
+          ) : null
+        }
+      >
         <View class="flex flex-col gap-4">
           <ChatDatePill>今天</ChatDatePill>
           <Each of={messages()} key={(m) => m.id}>
@@ -197,42 +251,24 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
                 {m().id === "m4" ? <ChatUnreadDivider>未读</ChatUnreadDivider> : null}
                 <ChatMessage
                   message={m()}
+                  bubbleRef={holderFor(m().id)}
                   footer={footerOf(m())}
                   actions={
-                    <ChatMessageActionToolbar>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        accessibilityLabel="回应"
-                        onPress={() => toggleReaction(m().id)}
-                      >
-                        <Text class="text-xs">👍</Text>
-                      </Button>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        accessibilityLabel="回复"
-                        onPress={() => replyTarget.set(m())}
-                      >
-                        <Icon name="reply" size={14} color={token("foreground")} />
-                      </Button>
-                    </ChatMessageActionToolbar>
+                    <ChatMessageActionToolbar
+                      side={m().side}
+                      onQuickReact={() => toggleReaction(m().id)}
+                      quickReactEmoji="👍"
+                      onReply={() => startReply(m())}
+                    />
                   }
                 />
               </View>
             )}
           </Each>
-          {typing() ? <ChatTypingIndicator label="Casey 正在输入…" /> : null}
+          <ChatTypingIndicator label="Casey 正在输入…" visible={typing()} />
         </View>
       </ChatConversation>
       <View class="flex shrink-0 flex-col gap-2.5 px-4 pb-4">
-        {replyTarget() ? (
-          <ChatReplyPreview
-            author={replyTarget()?.author ?? "我"}
-            preview={replyTarget()?.text ?? ""}
-            onCancel={() => replyTarget.set(null)}
-          />
-        ) : null}
         <Composer
           value={draft()}
           onChange={(t) => draft.set(t)}
