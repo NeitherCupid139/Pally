@@ -54,7 +54,7 @@ export function Sidebar(props: {
   return (
     <View
       class={cn(
-        "relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-all duration-200",
+        "relative flex h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground transition-all duration-200",
         variant === "sidebar" && "border-r border-sidebar-border",
         variant === "floating" && "m-2 rounded-xl border border-sidebar-border shadow-xs",
         props.side === "right" && "order-last border-l border-sidebar-border border-r-0",

@@ -11,6 +11,7 @@ import (
 	"embed"
 
 	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
 	_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"
 )
@@ -21,4 +22,4 @@ var src embed.FS
 // Root is the app: what App.tsx mounts.
 var Root = compiler.App(src, "App.tsx")
 
-func main() { nsgo.Run(Root, nsgo.WindowSize(1440, 900)) }
+func main() { nsgo.Run(Root, nsgo.WindowSize(1440, 900), nsgo.WindowTitleBar(core.TitleBarHidden, 56)) }

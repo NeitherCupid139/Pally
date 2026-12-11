@@ -3,6 +3,7 @@
 // [POS]: 应用根。左侧 Sidebar 组件导航（首页置顶、组件按类分组、页面组、图标），右侧内容随选中项切换。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, Scroll, setColorScheme, signal, Text, token, View } from "nsgo";
+import { titleBar } from "nsgo/desktop";
 import { ChatApp } from "../chat/ChatApp";
 import { Avatar } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
@@ -60,6 +61,7 @@ export function GalleryApp() {
   const query = signal("");
   const searching = signal(false);
   const favorites = signal<Record<string, boolean>>({});
+  const sidebarOpen = signal(true);
 
   const toggleFav = (id: string) => favorites.set({ ...favorites(), [id]: !favorites()[id] });
 
@@ -105,16 +107,23 @@ export function GalleryApp() {
 
   return (
     <ToastProvider>
-      <SidebarProvider>
+      <SidebarProvider open={sidebarOpen()} onOpenChange={(o) => sidebarOpen.set(o)}>
         <Sidebar collapsible="icon">
           <SidebarHeader>
-            <View class="flex flex-row items-center gap-2 px-2 py-1.5">
-              <View class="size-7 shrink-0 items-center justify-center rounded-md bg-foreground">
-                <Text class="text-sm font-bold text-background">P</Text>
-              </View>
-              <Text class="min-w-0 flex-1 text-[15px] font-semibold text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-                Pally
-              </Text>
+            <View
+              class="flex flex-row items-center gap-2 py-1.5 pr-2"
+              style={{ paddingLeft: sidebarOpen() ? 8 + titleBar().left : 6 }}
+            >
+              {sidebarOpen() ? (
+                <>
+                  <View class="size-7 shrink-0 items-center justify-center rounded-md bg-foreground">
+                    <Text class="text-sm font-bold text-background">P</Text>
+                  </View>
+                  <Text class="min-w-0 flex-1 text-[15px] font-semibold text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+                    Pally
+                  </Text>
+                </>
+              ) : null}
               <SidebarTrigger />
             </View>
           </SidebarHeader>
@@ -254,7 +263,11 @@ function TopBar(props: {
 }) {
   const dark = () => colorScheme() === "dark";
   return (
-    <View class="flex h-14 shrink-0 flex-row items-center gap-3 border-b border-border px-4">
+    <View
+      class="flex h-14 shrink-0 flex-row items-center gap-3 border-b border-border pl-4"
+      style={{ paddingRight: 16 + titleBar().right }}
+      desktop={{ windowDrag: true }}
+    >
       <Tabs value={props.section} onChange={(v) => props.onSection(v as Section)}>
         <TabsList variant="underline">
           <TabsTab value="components">组件</TabsTab>
