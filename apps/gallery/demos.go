@@ -166,6 +166,19 @@ var demos = map[string]func(){
 	"widget-mindfulness": demoWidgetMindfulness,
 	"widget-noise":       demoWidgetNoise,
 	"widget-decision":    demoWidgetDecision,
+	// 图标
+	"icons":      demoIcons,
+	"soft-icons": demoSoftIcons,
+	// 卡片分区
+	"grid-card":             demoGridCard,
+	"a2ui-weather":          demoA2UIWeather,
+	"a2ui-booking":          demoA2UIBooking,
+	"a2ui-v08":              demoA2UIV08,
+	"create-assistant-card": demoCreateAssistant,
+	"login-card":            demoLoginCard,
+	"connect-apps-card":     demoConnectApps,
+	"plan-stamp-card":       demoPlanStamp,
+	"invite-card":           demoInviteCard,
 	// 颜色
 	"kit-color-area":   demoColorArea,
 	"kit-color-slider": demoColorSlider,
