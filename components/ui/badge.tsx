@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils
 // [OUTPUT]: 导出 Badge 组件与 BadgeVariant/BadgeSize 类型
-// [POS]: components/ui 的状态小标。桌面尺寸 default h-4.5、lg h-5.5、sm h-4（4px 圆角），内部图标 12px 八成透明；可点标记按变体在悬停时压暗背景。
+// [POS]: components/ui 的状态小标。桌面尺寸 default h-4.5、lg h-5.5、sm h-4，全圆角 pill，内部图标 12px 八成透明；可点标记按变体在悬停时压暗背景。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
@@ -19,7 +19,7 @@ export type BadgeSize = "default" | "lg" | "sm";
 const SIZE_CLASS: Record<BadgeSize, string> = {
   default: "h-4.5 min-w-4.5 px-[3px] text-xs",
   lg: "h-5.5 min-w-5.5 px-[5px] text-sm",
-  sm: "h-4 min-w-4 rounded-[4px] px-[3px] text-[10px]",
+  sm: "h-4 min-w-4 px-[3px] text-[10px]",
 };
 
 const VARIANT_CLASS: Record<BadgeVariant, string> = {
@@ -78,7 +78,7 @@ export function Badge(props: BadgeProps) {
       role={props.onPress ? "button" : undefined}
       onPress={props.onPress}
       class={cn(
-        "relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-sm border border-transparent font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        "relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-transparent font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
         SIZE_CLASS[size],
         VARIANT_CLASS[variant],
         props.onPress ? VARIANT_HOVER[variant] : "",

@@ -361,10 +361,9 @@ export function Icon(props: {
 }) {
   const size = props.size ?? 16;
   if (EXTRA_PATHS[props.name]) {
-    const color = props.color ?? token("foreground");
     return (
       <Image
-        src={iconUri(props.name, color)}
+        src={iconUri(props.name, props.color ?? token("foreground"))}
         alt=""
         class={props.class}
         style={{ width: size, height: size, ...(props.style ?? {}) }}
@@ -375,11 +374,14 @@ export function Icon(props: {
   if (!kn) {
     return <Image src="" alt="" class={props.class} style={{ width: size, height: size, ...(props.style ?? {}) }} />;
   }
-  const accent = props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : "");
   const box = (size * 36) / 31;
   return (
     <View class={cn("items-center justify-center", props.class)} style={{ width: box, height: box, ...(props.style ?? {}) }}>
-      <KubaiFace name={kn} size={size} color={accent} />
+      <KubaiFace
+        name={kubaiNameOf(props.name) ?? ""}
+        size={size}
+        color={props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : "")}
+      />
     </View>
   );
 }

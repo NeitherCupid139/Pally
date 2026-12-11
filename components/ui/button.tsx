@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/token，依赖 ./icon 与 ./spinner、./utils
 // [OUTPUT]: 导出 Button 组件与 ButtonVariant/ButtonSize 类型
-// [POS]: components/ui 的动作入口。10px 圆角，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影，loading 时 Spinner 覆盖保持宽度；文本与图标混合 children 时字符串自动包 Text。
+// [POS]: components/ui 的动作入口。全圆角 pill，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影并整钮缩放，loading 时 Spinner 覆盖保持宽度；文本与图标混合 children 时字符串自动包 Text。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -33,11 +33,11 @@ const SIZE_CLASS: Record<ButtonSize, string> = {
   "icon-lg": "size-9",
   "icon-sm": "size-7",
   "icon-xl": "size-10",
-  "icon-xs": "size-6 rounded-md",
+  "icon-xs": "size-6",
   lg: "h-9 px-[13px]",
   sm: "h-7 gap-1.5 px-[9px]",
   xl: "h-10 px-[15px]",
-  xs: "h-6 gap-1 rounded-md px-[7px]",
+  xs: "h-6 gap-1 px-[7px]",
 };
 
 const SIZE_TEXT: Record<ButtonSize, string> = {
@@ -182,7 +182,7 @@ export function Button(props: ButtonProps) {
       style={{ boxShadow: baseShadow(variantOf(), disabledOf()) }}
       pressedStyle={{ boxShadow: pressedShadow(variantOf()) }}
       class={cn(
-        "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium outline-none transition-all duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
         SIZE_CLASS[sizeOf()],
         SIZE_TEXT[sizeOf()],
         VARIANT_CLASS[variantOf()],

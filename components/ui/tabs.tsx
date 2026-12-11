@@ -1,11 +1,11 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 context，依赖 ./utils
 // [OUTPUT]: 导出 Tabs/TabsList/TabsTab(TabsTrigger)/TabsPanel(TabsContent) 与 TabsSize/TabsVariant 类型
-// [POS]: components/ui 的标签页。default 为分段胶囊轨道（选中面 sm/5 投影、底色 200ms 过渡），underline 为 2px 下划线指示；选中态由组值驱动。
+// [POS]: components/ui 的标签页。default 为分段胶囊轨道（选中面 sm/5 投影、底色 200ms 过渡），underline 为 2px 下划线指示，text 为纯文字切换（选中仅变文字色，无底色与下划线、无悬停）；选中态由组值驱动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
-export type TabsVariant = "default" | "underline";
+export type TabsVariant = "default" | "underline" | "text";
 export type TabsSize = "sm" | "default" | "lg";
 
 interface TabsState {
@@ -102,8 +102,9 @@ export function TabsTab(props: TabsTabProps) {
         [ITEM_SIZE[sizeOf()]]: true,
         "hover:bg-accent": variantOf() === "underline",
         "bg-background text-foreground dark:bg-input": isSelected() && variantOf() === "default",
-        "text-foreground": isSelected() && variantOf() === "underline",
-        "text-muted-foreground/72 hover:text-muted-foreground": !isSelected(),
+        "text-foreground": isSelected() && (variantOf() === "underline" || variantOf() === "text"),
+        "text-muted-foreground/72 hover:text-muted-foreground": !isSelected() && variantOf() !== "text",
+        "text-muted-foreground": !isSelected() && variantOf() === "text",
       }}
       style={{
         transitionProperty: "background-color, box-shadow, color",
@@ -120,7 +121,8 @@ export function TabsTab(props: TabsTabProps) {
           class="font-medium text-sm"
           classList={{
             "text-foreground": isSelected(),
-            "text-muted-foreground/72 hover:text-muted-foreground": !isSelected(),
+            "text-muted-foreground/72 hover:text-muted-foreground": !isSelected() && variantOf() !== "text",
+            "text-muted-foreground": !isSelected() && variantOf() === "text",
           }}
         >
           {String(child)}

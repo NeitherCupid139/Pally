@@ -54,7 +54,7 @@ members:
   spinner.tsx: components/ui 加载态。Button 的 loading 指示器与各处等待态取用。
   switch.tsx: components/ui 的开关。30x18 轨道，16px 圆拇指（sm/5 投影）150ms 位移，选中主色，未选输入色。
   table.tsx: components/ui 的表格。横向可滚，行底边线，表头高 40px muted，card 变体为白卡描边。
-  tabs.tsx: components/ui 的标签页。default 为分段胶囊轨道，underline 为下划线指示；选中态由组值驱动。
+  tabs.tsx: components/ui 的标签页。default 为分段胶囊轨道，underline 为下划线指示，text 为纯文字切换（无底色/下划线/悬停）；选中态由组值驱动。
   textarea.tsx: components/ui 的多行输入。最小高度 70px，尺寸档位控制内边距。
   toast.tsx: components/ui 的通知门面。Provider 挂载全局栈，toastManager.add 触发右下通知。
   toggle-group.tsx: components/ui 的切换组入口文件，与 Toggle 本体同源；组内项拼接合边并可统一尺寸/朝向。
