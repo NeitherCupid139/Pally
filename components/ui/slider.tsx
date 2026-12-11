@@ -44,14 +44,15 @@ export function Slider(props: SliderProps) {
 }
 
 export function SliderValue(props: { value: number | [number, number]; format?: (v: number) => string; class?: string }) {
-  const text = Array.isArray(props.value)
-    ? props.value.map((v) => (props.format ? props.format(v) : String(v))).join(" – ")
-    : props.format
-      ? props.format(props.value)
-      : String(props.value);
+  const textOf = () =>
+    Array.isArray(props.value)
+      ? props.value.map((v) => (props.format ? props.format(v) : String(v))).join(" – ")
+      : props.format
+        ? props.format(props.value)
+        : String(props.value);
   return (
     <View class={cn("flex flex-row justify-end", props.class)}>
-      <Text class="text-sm text-foreground">{text}</Text>
+      <Text class="text-sm text-foreground">{textOf()}</Text>
     </View>
   );
 }

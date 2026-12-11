@@ -15,27 +15,30 @@ export interface SwitchProps {
 }
 
 export function Switch(props: SwitchProps) {
-  const checked = props.checked ?? false;
+  const isOn = () => props.checked ?? false;
   return (
     <View
       role="switch"
       disabled={props.disabled}
-      accessibilityState={{ checked, disabled: props.disabled }}
+      accessibilityState={{ checked: isOn(), disabled: props.disabled }}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onPress={() => {
-        if (!props.disabled) props.onChange?.(!checked);
+        if (!props.disabled) props.onChange?.(!isOn());
       }}
       class={cn(
         "inline-flex h-[18px] w-[30px] shrink-0 cursor-pointer items-center rounded-full p-px outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-        checked ? "bg-primary" : "bg-input",
         props.disabled && "cursor-not-allowed opacity-64",
         props.class,
       )}
+      classList={{
+        "bg-primary": isOn(),
+        "bg-input": !isOn(),
+      }}
     >
       <View
         class="size-4 rounded-full bg-background shadow-xs"
-        style={{ marginLeft: checked ? 12 : 0, transitionProperty: "margin-left", transitionDuration: "150ms" }}
+        style={{ marginLeft: isOn() ? 12 : 0, transitionProperty: "margin-left", transitionDuration: "150ms" }}
       />
     </View>
   );

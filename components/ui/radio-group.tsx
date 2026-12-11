@@ -2,15 +2,15 @@
 // [OUTPUT]: 导出 RadioGroup 与 Radio 组件
 // [POS]: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框选中点。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { context, Text, View, type JSX } from "nsgo";
+import { context, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
 
 interface RadioGroupState {
-  value?: string;
+  valueOf: () => string | undefined;
   onChange?: (value: string) => void;
 }
 
-const RadioContext = context<RadioGroupState>({});
+const RadioContext = context<RadioGroupState>({ valueOf: () => undefined });
 
 export function RadioGroup(props: {
   value?: string;
@@ -20,8 +20,13 @@ export function RadioGroup(props: {
   onChange?: (value: string) => void;
   children?: JSX.Element;
 }) {
+  const internal = signal(props.defaultValue);
+  const change = (v: string) => {
+    internal.set(v);
+    props.onChange?.(v);
+  };
   return (
-    <RadioContext.Provider value={{ value: props.value ?? props.defaultValue, onChange: props.onChange }}>
+    <RadioContext.Provider value={{ valueOf: () => props.value ?? internal(), onChange: change }}>
       <View role="radiogroup" class={cn("flex flex-col gap-3", props.class)}>
         {props.children}
       </View>
@@ -43,20 +48,24 @@ export interface RadioProps {
 }
 
 export function Radio(props: RadioProps) {
-  const group = RadioContext();
-  const selected = props.checked ?? (group.value !== undefined ? group.value === props.value : false);
+  const isSelected = () => {
+    const group = RadioContext();
+    if (props.checked !== undefined) return props.checked;
+    const gv = group.valueOf();
+    return gv !== undefined ? gv === props.value : false;
+  };
   const select = () => {
     if (props.disabled) return;
     props.onChange?.(props.value);
-    group.onChange?.(props.value);
+    RadioContext().onChange?.(props.value);
   };
-  const label = props.label ?? (typeof props.children === "string" ? props.children : undefined);
+  const labelOf = () => props.label;
   return (
     <View
       role="radio"
       disabled={props.disabled}
-      accessibilityState={{ checked: selected, disabled: props.disabled }}
-      accessibilityLabel={props.accessibilityLabel ?? label}
+      accessibilityState={{ checked: isSelected(), disabled: props.disabled }}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
       onPress={select}
       class={cn("inline-flex shrink-0 cursor-pointer flex-row items-center gap-2", props.class)}
@@ -66,12 +75,18 @@ export function Radio(props: RadioProps) {
           "relative inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background shadow-xs outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-input/32",
           props.invalid && "border-destructive/36",
           props.disabled && "cursor-not-allowed opacity-64",
-          selected && "border-primary bg-primary shadow-none",
         )}
+        classList={{ "border-primary bg-primary shadow-none": isSelected() }}
       >
-        {selected ? <View class="size-[6px] rounded-full bg-primary-foreground" /> : null}
+        {isSelected() ? <View class="size-[6px] rounded-full bg-primary-foreground" /> : null}
       </View>
-      {label ? <Text class="text-sm text-foreground">{label}</Text> : props.children}
+      {typeof props.children === "string" ? (
+        <Text class="text-sm text-foreground">{props.children}</Text>
+      ) : labelOf() ? (
+        <Text class="text-sm text-foreground">{labelOf()}</Text>
+      ) : (
+        props.children
+      )}
     </View>
   );
 }

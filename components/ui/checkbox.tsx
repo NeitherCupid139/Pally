@@ -19,33 +19,34 @@ export interface CheckboxProps {
 }
 
 export function Checkbox(props: CheckboxProps) {
-  const checked = props.checked ?? false;
-  const on = checked === true;
-  const indeterminate = checked === "indeterminate";
-  const active = on || indeterminate;
+  const isOn = () => props.checked === true;
+  const isIndeterminate = () => props.checked === "indeterminate";
+  const isActive = () => isOn() || isIndeterminate();
   return (
     <View
       role="checkbox"
       disabled={props.disabled}
-      accessibilityState={{ checked: indeterminate ? "mixed" : on, disabled: props.disabled }}
+      accessibilityState={{ checked: isIndeterminate() ? "mixed" : isOn(), disabled: props.disabled }}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onPress={() => {
-        if (!props.disabled) props.onChange?.(!on);
+        if (!props.disabled) props.onChange?.(!isOn());
       }}
       class={cn(
         "relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-background shadow-xs outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-input/32",
         props.invalid && "border-destructive/36",
         props.disabled && "cursor-not-allowed opacity-64",
-        active && "border-primary bg-primary shadow-none",
         props.class,
       )}
+      classList={{
+        "border-primary bg-primary shadow-none": isActive(),
+      }}
     >
-      {active ? (
+      {isActive() ? (
         <Icon
-          name={indeterminate ? "minus-bold" : "check-bold"}
+          name={isIndeterminate() ? "minus-bold" : "check-bold"}
           size={12}
-          color={indeterminate ? token("foreground") : token("primary-foreground")}
+          color={isIndeterminate() ? token("foreground") : token("primary-foreground")}
         />
       ) : null}
     </View>

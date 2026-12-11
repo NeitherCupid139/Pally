@@ -90,43 +90,44 @@ export interface ButtonProps {
 }
 
 export function Button(props: ButtonProps) {
-  const variant = props.variant ?? "default";
-  const size = props.size ?? "default";
-  const disabled = Boolean(props.loading || props.disabled);
-  const text = VARIANT_TEXT[variant];
-  const iconColor = VARIANT_ICON_TOKEN[variant] ? token(VARIANT_ICON_TOKEN[variant] as never) : "#ffffff";
-  const iconPx = props.iconSize ?? (size.startsWith("icon") ? 16 : 16);
+  const variantOf = () => props.variant ?? "default";
+  const sizeOf = () => props.size ?? "default";
+  const disabledOf = () => Boolean(props.loading || props.disabled);
+  const iconColorOf = () =>
+    VARIANT_ICON_TOKEN[variantOf()] ? token(VARIANT_ICON_TOKEN[variantOf()] as never) : "#ffffff";
   const child = props.children;
   const label =
     typeof child === "string" || typeof child === "number" ? (
-      <Text class={cn("font-medium", text)}>{String(child)}</Text>
+      <Text class="font-medium" classList={{ [VARIANT_TEXT[variantOf()]]: true }}>{String(child)}</Text>
     ) : (
       child
     );
   return (
     <View
       role="button"
-      disabled={disabled}
+      disabled={disabledOf()}
       onPress={() => {
-        if (!disabled) props.onPress?.();
+        if (!disabledOf()) props.onPress?.();
       }}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       class={cn(
         "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
-        SIZE_CLASS[size],
-        VARIANT_CLASS[variant],
-        props.loading && "select-none",
         props.class,
       )}
+      classList={{
+        [SIZE_CLASS[sizeOf()]]: true,
+        [VARIANT_CLASS[variantOf()]]: true,
+        "select-none": Boolean(props.loading),
+      }}
     >
-      <View class={cn("flex-row items-center justify-center gap-2", props.loading && "opacity-0")}>
-        {props.icon ? <Icon name={props.icon} size={iconPx} color={iconColor} /> : null}
+      <View class="flex-row items-center justify-center gap-2" classList={{ "opacity-0": Boolean(props.loading) }}>
+        {props.icon ? <Icon name={props.icon} size={props.iconSize ?? 16} color={iconColorOf()} /> : null}
         {label}
       </View>
       {props.loading ? (
         <View class="absolute inset-0 items-center justify-center">
-          <Spinner size={16} color={iconColor} />
+          <Spinner size={16} color={iconColorOf()} />
         </View>
       ) : null}
     </View>

@@ -35,9 +35,9 @@ const TRIGGER_SIZE: Record<SelectSize, string> = {
 
 export function Select(props: SelectProps) {
   const size = props.size ?? "default";
-  const selected = props.items.find((i) => i.value === props.value);
-  const label = selected?.title ?? props.placeholder ?? "请选择";
-  const hasValue = Boolean(props.value);
+  const labelOf = () =>
+    props.items.find((i) => i.value === props.value)?.title ?? props.placeholder ?? "请选择";
+  const hasValue = () => Boolean(props.value);
   return (
     <BaseSelect
       items={props.items}
@@ -64,10 +64,14 @@ export function Select(props: SelectProps) {
       trigger={
         <View class="min-w-0 flex-1 flex-row items-center justify-between gap-2">
           <Text
-            class={cn("flex-1 text-sm", hasValue ? "text-foreground" : "text-muted-foreground/72")}
+            class="flex-1 text-sm"
+            classList={{
+              "text-foreground": hasValue(),
+              "text-muted-foreground/72": !hasValue(),
+            }}
             style={{ numberOfLines: 1 }}
           >
-            {label}
+            {labelOf()}
           </Text>
           <Icon name="chevrons-up-down" size={16} color={token("foreground")} />
         </View>

@@ -1,0 +1,167 @@
+// [INPUT]: 依赖 nsgo 的 View/Text 与 token，依赖 ./icon 与 ./utils
+// [OUTPUT]: 导出 Pagination 与 PaginationContent/PaginationItem/PaginationLink/PaginationPrevious/PaginationNext/PaginationEllipsis
+// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline，其余 ghost），含省略号收拢。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { Text, token, View, type JSX } from "nsgo";
+import { Icon } from "./icon";
+import { cn } from "./utils";
+
+interface BoxProps {
+  class?: string;
+  children?: JSX.Element;
+}
+
+export function Pagination(props: BoxProps) {
+  return (
+    <View accessibilityLabel="pagination" class={cn("mx-auto flex w-full flex-row justify-center", props.class)}>
+      {props.children}
+    </View>
+  );
+}
+
+export function PaginationContent(props: BoxProps) {
+  return <View class={cn("flex flex-row items-center gap-1", props.class)}>{props.children}</View>;
+}
+
+export function PaginationItem(props: BoxProps) {
+  return <View class={cn(props.class)}>{props.children}</View>;
+}
+
+export interface PaginationLinkProps {
+  isActive?: boolean;
+  disabled?: boolean;
+  class?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+  onPress?: () => void;
+  children?: JSX.Element;
+}
+
+export function PaginationLink(props: PaginationLinkProps) {
+  const child = props.children;
+  return (
+    <View
+      role="button"
+      disabled={props.disabled}
+      accessibilityState={{ selected: props.isActive, disabled: props.disabled }}
+      accessibilityLabel={props.accessibilityLabel}
+      testID={props.testID}
+      onPress={() => {
+        if (!props.disabled) props.onPress?.();
+      }}
+      class={cn(
+        "relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+        props.isActive
+          ? "border-input bg-popover text-foreground shadow-xs dark:bg-input/32"
+          : "border-transparent text-foreground hover:bg-accent active:bg-accent",
+        props.class,
+      )}
+    >
+      {typeof child === "string" || typeof child === "number" ? (
+        <Text class="text-sm font-medium text-foreground">{String(child)}</Text>
+      ) : (
+        child
+      )}
+    </View>
+  );
+}
+
+export function PaginationPrevious(props: Omit<PaginationLinkProps, "isActive"> & { label?: string }) {
+  return (
+    <PaginationLink
+      accessibilityLabel={props.accessibilityLabel ?? "上一页"}
+      onPress={props.onPress}
+      disabled={props.disabled}
+      class={props.class}
+      testID={props.testID}
+    >
+      <View class="flex-row items-center gap-1 px-1">
+        <Icon name="chevron-left" size={16} color={token("foreground")} />
+        <Text class="text-sm font-medium text-foreground">{props.label ?? "上一页"}</Text>
+      </View>
+    </PaginationLink>
+  );
+}
+
+export function PaginationNext(props: Omit<PaginationLinkProps, "isActive"> & { label?: string }) {
+  return (
+    <PaginationLink
+      accessibilityLabel={props.accessibilityLabel ?? "下一页"}
+      onPress={props.onPress}
+      disabled={props.disabled}
+      class={props.class}
+      testID={props.testID}
+    >
+      <View class="flex-row items-center gap-1 px-1">
+        <Text class="text-sm font-medium text-foreground">{props.label ?? "下一页"}</Text>
+        <Icon name="chevron-right" size={16} color={token("foreground")} />
+      </View>
+    </PaginationLink>
+  );
+}
+
+export function PaginationEllipsis(props: { class?: string }) {
+  return (
+    <View class={cn("flex min-w-7 items-center justify-center", props.class)} accessibilityLabel="更多页码">
+      <Icon name="ellipsis" size={16} color={token("muted-foreground")} />
+    </View>
+  );
+}
+
+type PageSlot = number | "ellipsis-start" | "ellipsis-end";
+
+/** 便捷分页：给定当前页与总页数自动生成页码序列，省略区间折叠为 …。 */
+export function PaginationNav(props: {
+  page: number;
+  totalPages: number;
+  onChange?: (page: number) => void;
+  class?: string;
+}) {
+  const pageOf = () => Math.min(Math.max(1, props.page), Math.max(1, props.totalPages));
+  const pagesOf = (): PageSlot[] => {
+    const total = props.totalPages;
+    const page = pageOf();
+    const pages: PageSlot[] = [];
+    if (total <= 7) {
+      for (let i = 1; i <= total; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (page > 3) pages.push("ellipsis-start");
+      for (let i = Math.max(2, page - 1); i <= Math.min(total - 1, page + 1); i++) pages.push(i);
+      if (page < total - 2) pages.push("ellipsis-end");
+      pages.push(total);
+    }
+    return pages;
+  };
+  return (
+    <Pagination class={props.class}>
+      <PaginationContent>
+        <PaginationItem>
+          <PaginationPrevious disabled={pageOf() <= 1} onPress={() => props.onChange?.(pageOf() - 1)} />
+        </PaginationItem>
+        <Each of={pagesOf()} key={(p) => String(p)}>
+          {(slot) =>
+            typeof slot() === "number" ? (
+              <PaginationItem>
+                <PaginationLink
+                  isActive={slot() === pageOf()}
+                  onPress={() => props.onChange?.(slot() as number)}
+                  testID={`page-${slot()}`}
+                >
+                  {String(slot())}
+                </PaginationLink>
+              </PaginationItem>
+            ) : (
+              <PaginationItem>
+                <PaginationEllipsis />
+              </PaginationItem>
+            )
+          }
+        </Each>
+        <PaginationItem>
+          <PaginationNext disabled={pageOf() >= props.totalPages} onPress={() => props.onChange?.(pageOf() + 1)} />
+        </PaginationItem>
+      </PaginationContent>
+    </Pagination>
+  );
+}
