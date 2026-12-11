@@ -1,0 +1,122 @@
+// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal，依赖 ./button 与 ./utils
+// [OUTPUT]: 导出 AlertDialog/AlertDialogTrigger/AlertDialogClose/AlertDialogPopup/AlertDialogHeader/AlertDialogFooter/AlertDialogTitle/AlertDialogDescription
+// [POS]: components/ui 的确认框。与 Dialog 同门面但无右上关闭钮，取消钮关窗、确认钮由调用方接管。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { context, signal, Text, View, type JSX } from "nsgo";
+import { Dialog as BaseDialog } from "nsgo/base";
+import { Button, type ButtonProps } from "./button";
+import { cn } from "./utils";
+
+interface AlertDialogState {
+  openOf: () => boolean;
+  close: () => void;
+  toggle: () => void;
+}
+
+const AlertDialogCtx = context<AlertDialogState>({ openOf: () => false, close: () => {}, toggle: () => {} });
+
+export function AlertDialog(props: {
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children?: JSX.Element;
+}) {
+  const internal = signal(props.defaultOpen ?? false);
+  const openOf = () => props.open ?? internal();
+  const setOpen = (v: boolean) => {
+    internal.set(v);
+    props.onOpenChange?.(v);
+  };
+  return (
+    <AlertDialogCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()) }}>
+      {props.children}
+    </AlertDialogCtx.Provider>
+  );
+}
+
+export function AlertDialogTrigger(props: ButtonProps) {
+  return (
+    <Button
+      {...props}
+      onPress={() => {
+        props.onPress?.();
+        AlertDialogCtx().toggle();
+      }}
+    />
+  );
+}
+
+export function AlertDialogClose(props: ButtonProps) {
+  return (
+    <Button
+      {...props}
+      onPress={() => {
+        props.onPress?.();
+        AlertDialogCtx().close();
+      }}
+    />
+  );
+}
+
+export function AlertDialogPopup(props: { class?: string; testID?: string; children?: JSX.Element }) {
+  const ctx = AlertDialogCtx();
+  return (
+    <BaseDialog
+      open={ctx.openOf()}
+      onOpenChange={(e) => {
+        if (!e.open) ctx.close();
+      }}
+      testID={props.testID}
+      class={cn(
+        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg outline-none",
+        props.class,
+      )}
+      backdropClass="bg-black/32 backdrop-blur-sm"
+      accessibilityLabel="确认对话框"
+    >
+      {props.children}
+    </BaseDialog>
+  );
+}
+
+interface BoxProps {
+  class?: string;
+  children?: JSX.Element;
+}
+
+export function AlertDialogHeader(props: BoxProps) {
+  return <View class={cn("flex flex-col gap-2 p-6 pb-4 text-left", props.class)}>{props.children}</View>;
+}
+
+export function AlertDialogFooter(props: BoxProps & { variant?: "default" | "bare" }) {
+  const variant = props.variant ?? "default";
+  return (
+    <View
+      class={cn(
+        "flex flex-row items-center justify-end gap-2 px-6",
+        variant === "default" ? "border-t border-border bg-muted/72 py-4" : "pb-6",
+        props.class,
+      )}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+export function AlertDialogTitle(props: BoxProps) {
+  const child = props.children;
+  return (
+    <Text class={cn("text-xl font-bold leading-none text-popover-foreground", props.class)}>
+      {typeof child === "string" || typeof child === "number" ? String(child) : child}
+    </Text>
+  );
+}
+
+export function AlertDialogDescription(props: BoxProps) {
+  const child = props.children;
+  return (
+    <Text class={cn("text-sm text-muted-foreground", props.class)}>
+      {typeof child === "string" || typeof child === "number" ? String(child) : child}
+    </Text>
+  );
+}

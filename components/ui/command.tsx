@@ -1,0 +1,142 @@
+// [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./kbd 与 ./utils
+// [OUTPUT]: 导出 Command/CommandDialog/CommandDialogTrigger 与 CommandEntryItem 类型
+// [POS]: components/ui 的命令面板。顶部搜索行，中部分组列表，底部快捷键提示；Dialog 变体居中弹出。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { effect, keymap, signal, Text, token, View, type JSX } from "nsgo";
+import { Command as BaseCommand, Dialog as BaseDialog } from "nsgo/base";
+import { Button } from "./button";
+import { Icon } from "./icon";
+import { Kbd } from "./kbd";
+import { cn } from "./utils";
+
+export interface CommandEntryItem {
+  id: string;
+  label: string;
+  description?: string;
+  shortcut?: string;
+  icon?: string;
+  group?: string;
+  disabled?: boolean;
+  checked?: boolean;
+  keywords?: string[];
+}
+
+export interface CommandProps {
+  items: CommandEntryItem[];
+  placeholder?: string;
+  loading?: boolean;
+  class?: string;
+  testID?: string;
+  onSelect?: (id: string) => void;
+  onQueryChange?: (query: string) => void;
+  footer?: JSX.Element;
+}
+
+export function Command(props: CommandProps) {
+  return (
+    <View class={cn("flex flex-col", props.class)}>
+      <BaseCommand
+        items={props.items}
+        placeholder={props.placeholder ?? "输入命令或搜索…"}
+        loading={props.loading}
+        testID={props.testID}
+        separator
+        onSelect={(e) => props.onSelect?.(e.id)}
+        onQueryChange={(e) => props.onQueryChange?.(e.query)}
+        searchBarClass="flex flex-row items-center gap-2 border-b border-border px-2.5 py-1.5"
+        searchPrefix={<Icon name="search" size={16} color={token("muted-foreground")} />}
+        listClass="max-h-[320px] p-2"
+        itemClass="flex min-h-7 cursor-default flex-row items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-foreground"
+        groupClass="flex flex-col gap-0.5"
+        separatorClass="mx-2 my-2 h-px bg-border"
+        empty={
+          <View class="items-center justify-center px-2 py-6">
+            <Text class="text-sm text-muted-foreground">无结果</Text>
+          </View>
+        }
+        renderItem={(entry) => {
+          const item = props.items.find((i) => i.id === entry.id);
+          return (
+            <View class="flex flex-row items-center gap-2">
+              {item?.icon ? <Icon name={item.icon} size={16} color={token("foreground")} /> : null}
+              <View class="min-w-0 flex-1 flex-col">
+                <Text class="text-sm text-foreground" style={{ numberOfLines: 1 }}>{entry.label}</Text>
+                {entry.description ? (
+                  <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{entry.description}</Text>
+                ) : null}
+              </View>
+              {entry.shortcut ? (
+                <Text class="ml-auto font-sans text-xs tracking-widest text-muted-foreground/72">{entry.shortcut}</Text>
+              ) : null}
+              {entry.checked ? <Icon name="check-bold" size={14} color={token("foreground")} /> : null}
+            </View>
+          );
+        }}
+        renderGroup={(group) =>
+          group.heading ? (
+            <View class="px-2 py-1.5">
+              <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>
+            </View>
+          ) : null
+        }
+      />
+      {props.footer ?? (
+        <View class="flex flex-row items-center justify-between gap-2 border-t border-border px-5 py-3">
+          <View class="flex flex-row items-center gap-4">
+            <View class="flex flex-row items-center gap-1.5">
+              <Kbd>↵</Kbd>
+              <Text class="text-xs text-muted-foreground">选择</Text>
+            </View>
+            <View class="flex flex-row items-center gap-1.5">
+              <Kbd>↑↓</Kbd>
+              <Text class="text-xs text-muted-foreground">移动</Text>
+            </View>
+            <View class="flex flex-row items-center gap-1.5">
+              <Kbd>esc</Kbd>
+              <Text class="text-xs text-muted-foreground">关闭</Text>
+            </View>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function CommandDialogTrigger(props: { placeholder?: string; class?: string; onPress?: () => void }) {
+  return (
+    <Button variant="outline" class={cn("min-w-44 justify-start gap-2 font-normal text-muted-foreground", props.class)} onPress={props.onPress}>
+      <View class="flex flex-1 flex-row items-center gap-2">
+        <Icon name="search" size={16} color={token("muted-foreground")} />
+        <Text class="flex-1 text-left text-sm text-muted-foreground/72">{props.placeholder ?? "搜索…"}</Text>
+      </View>
+      <Kbd>⌘K</Kbd>
+    </Button>
+  );
+}
+
+export function CommandDialog(props: CommandProps & {
+  triggerPlaceholder?: string;
+  shortcut?: boolean;
+}) {
+  const open = signal(false);
+  if (props.shortcut ?? true) {
+    effect(() => {
+      const off = keymap.bind("mod+k", () => open.set(!open()));
+      return off;
+    });
+  }
+  return (
+    <View>
+      <CommandDialogTrigger placeholder={props.triggerPlaceholder} onPress={() => open.set(true)} />
+      <BaseDialog
+        open={open()}
+        onOpenChange={(e) => open.set(e.open)}
+        class="relative flex max-h-full min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg outline-none"
+        backdropClass="bg-black/32 backdrop-blur-sm"
+        accessibilityLabel="命令面板"
+      >
+        <Command {...props} onSelect={(id) => { props.onSelect?.(id); open.set(false); }} />
+      </BaseDialog>
+    </View>
+  );
+}

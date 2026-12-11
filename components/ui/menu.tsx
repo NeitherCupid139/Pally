@@ -1,0 +1,215 @@
+// [INPUT]: 依赖 nsgo/base 的 Menu/MenuItem/Submenu，依赖 nsgo 的 View/Text 与 token({suffixIcon})，依赖 ./icon 与 ./utils
+// [OUTPUT]: 导出 Menu/MenuItem/MenuCheckboxItem/MenuRadioGroup/MenuRadioItem/MenuGroup/MenuGroupLabel/MenuSeparator/MenuShortcut/MenuSub/MenuSubTrigger/MenuSubPopup
+// [POS]: components/ui 的下拉菜单。白面小圆角，行高 28px，危险变体红字，勾选行左侧打勾。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { context, Text, token, View, type JSX } from "nsgo";
+import { Menu as BaseMenu, MenuItem as BaseMenuItem, MenuSeparator as BaseMenuSeparator, Submenu } from "nsgo/base";
+import { Icon } from "./icon";
+import { cn } from "./utils";
+
+export interface MenuProps {
+  trigger: JSX.Element;
+  placement?: "top" | "bottom" | "left" | "right";
+  align?: "start" | "center" | "end";
+  class?: string;
+  popupClass?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+  onOpenChange?: (open: boolean) => void;
+  children?: JSX.Element;
+}
+
+export function Menu(props: MenuProps) {
+  return (
+    <BaseMenu
+      trigger={props.trigger}
+      placement={props.placement ?? "bottom"}
+      align={props.align ?? "start"}
+      offset={4}
+      accessibilityLabel={props.accessibilityLabel}
+      testID={props.testID}
+      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupClass={cn(
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-lg outline-none",
+        props.popupClass,
+      )}
+    >
+      <View class={cn("flex flex-col p-1", props.class)}>{props.children}</View>
+    </BaseMenu>
+  );
+}
+
+export interface MenuItemProps {
+  icon?: string;
+  inset?: boolean;
+  variant?: "default" | "destructive";
+  disabled?: boolean;
+  class?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+  onSelect?: () => void;
+  children?: JSX.Element;
+}
+
+export function MenuItem(props: MenuItemProps) {
+  const destructive = () => (props.variant ?? "default") === "destructive";
+  const child = props.children;
+  return (
+    <BaseMenuItem
+      disabled={props.disabled}
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      onSelect={() => props.onSelect?.()}
+      class={cn(
+        "flex min-h-7 cursor-default select-none flex-row items-center gap-2 rounded-sm px-2 py-1 text-sm outline-none",
+        destructive() ? "text-destructive-foreground" : "text-foreground",
+        props.inset && "pl-8",
+        props.disabled && "pointer-events-none opacity-64",
+        props.class,
+      )}
+    >
+      {props.icon ? (
+        <Icon
+          name={props.icon}
+          size={16}
+          color={token(destructive() ? "destructive-foreground" : "foreground")}
+        />
+      ) : null}
+      {typeof child === "string" || typeof child === "number" ? (
+        <Text class={cn("flex-1 text-sm", destructive() ? "text-destructive-foreground" : "text-foreground")}>{String(child)}</Text>
+      ) : (
+        child
+      )}
+    </BaseMenuItem>
+  );
+}
+
+export function MenuCheckboxItem(props: MenuItemProps & { checked?: boolean }) {
+  const child = props.children;
+  return (
+    <BaseMenuItem
+      disabled={props.disabled}
+      checked={Boolean(props.checked)}
+      role="menuitemcheckbox"
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      onSelect={() => props.onSelect?.()}
+      class={cn(
+        "flex min-h-7 cursor-default select-none flex-row items-center gap-2 rounded-sm py-1 pl-2 pr-2 text-sm text-foreground outline-none",
+        props.disabled && "pointer-events-none opacity-64",
+        props.class,
+      )}
+    >
+      <View class="w-4 items-center justify-center">
+        {props.checked ? <Icon name="check-bold" size={14} color={token("foreground")} /> : null}
+      </View>
+      {typeof child === "string" || typeof child === "number" ? (
+        <Text class="flex-1 text-sm text-foreground">{String(child)}</Text>
+      ) : (
+        child
+      )}
+    </BaseMenuItem>
+  );
+}
+
+interface RadioGroupState {
+  valueOf: () => string | undefined;
+  onChange?: (value: string) => void;
+}
+
+const MenuRadioCtx = context<RadioGroupState>({ valueOf: () => undefined });
+
+export function MenuRadioGroup(props: {
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  children?: JSX.Element;
+}) {
+  return (
+    <MenuRadioCtx.Provider value={{ valueOf: () => props.value ?? props.defaultValue, onChange: props.onChange }}>
+      <View>{props.children}</View>
+    </MenuRadioCtx.Provider>
+  );
+}
+
+export function MenuRadioItem(props: { value: string; disabled?: boolean; class?: string; onSelect?: () => void; children?: JSX.Element }) {
+  const selected = () => MenuRadioCtx().valueOf() === props.value;
+  const child = props.children;
+  return (
+    <BaseMenuItem
+      disabled={props.disabled}
+      checked={selected()}
+      role="menuitemradio"
+      onSelect={() => {
+        MenuRadioCtx().onChange?.(props.value);
+        props.onSelect?.();
+      }}
+      class={cn(
+        "flex min-h-7 cursor-default select-none flex-row items-center gap-2 rounded-sm py-1 pl-2 pr-2 text-sm text-foreground outline-none",
+        props.disabled && "pointer-events-none opacity-64",
+        props.class,
+      )}
+    >
+      <View class="w-4 items-center justify-center">
+        {selected() ? <View class="size-1.5 rounded-full bg-foreground" /> : null}
+      </View>
+      {typeof child === "string" || typeof child === "number" ? (
+        <Text class="flex-1 text-sm text-foreground">{String(child)}</Text>
+      ) : (
+        child
+      )}
+    </BaseMenuItem>
+  );
+}
+
+export function MenuGroup(props: { class?: string; children?: JSX.Element }) {
+  return <View class={cn(props.class)}>{props.children}</View>;
+}
+
+export function MenuGroupLabel(props: { class?: string; children?: JSX.Element }) {
+  const child = props.children;
+  return (
+    <View class={cn("px-2 py-1.5", props.class)}>
+      {typeof child === "string" || typeof child === "number" ? (
+        <Text class="text-xs font-medium text-muted-foreground">{String(child)}</Text>
+      ) : (
+        child
+      )}
+    </View>
+  );
+}
+
+export function MenuSeparator(props: { class?: string }) {
+  return <BaseMenuSeparator class={cn("mx-2 my-1 h-px bg-border", props.class)} />;
+}
+
+export function MenuShortcut(props: { class?: string; children?: JSX.Element }) {
+  const child = props.children;
+  return (
+    <Text class={cn("ml-auto font-sans text-xs tracking-widest text-muted-foreground/72", props.class)}>
+      {typeof child === "string" || typeof child === "number" ? String(child) : ""}
+    </Text>
+  );
+}
+
+export function MenuSub(props: { trigger: JSX.Element; class?: string; children?: JSX.Element }) {
+  return (
+    <Submenu
+      trigger={props.trigger}
+      popupClass={cn(
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-lg outline-none",
+        props.class,
+      )}
+    >
+      <View class="flex flex-col p-1">{props.children}</View>
+    </Submenu>
+  );
+}
+
+export function MenuSubTrigger(props: MenuItemProps) {
+  return <MenuItem {...props} />;
+}
+
+export function MenuSubPopup(props: { class?: string; children?: JSX.Element }) {
+  return <View class={cn("flex flex-col p-1", props.class)}>{props.children}</View>;
+}

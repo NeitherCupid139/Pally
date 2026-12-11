@@ -1,0 +1,88 @@
+// [INPUT]: 依赖 nsgo/base 的 ContextMenu，依赖 ./menu 的行组件，依赖 ./utils
+// [OUTPUT]: 导出 ContextMenu 与 ContextMenuItem/ContextMenuCheckboxItem/ContextMenuRadioGroup/ContextMenuRadioItem/ContextMenuGroup/ContextMenuGroupLabel/ContextMenuSeparator/ContextMenuShortcut/ContextMenuSub
+// [POS]: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { View, type JSX } from "nsgo";
+import { ContextMenu as BaseContextMenu } from "nsgo/base";
+import {
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  type MenuItemProps,
+} from "./menu";
+import { cn } from "./utils";
+
+export interface ContextMenuProps {
+  trigger: JSX.Element;
+  disabled?: boolean;
+  class?: string;
+  popupClass?: string;
+  onOpenChange?: (open: boolean) => void;
+  children?: JSX.Element;
+}
+
+export function ContextMenu(props: ContextMenuProps) {
+  return (
+    <BaseContextMenu
+      trigger={props.trigger}
+      disabled={props.disabled}
+      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupClass={cn(
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-lg outline-none",
+        props.popupClass,
+      )}
+    >
+      <View class={cn("flex flex-col p-1", props.class)}>{props.children}</View>
+    </BaseContextMenu>
+  );
+}
+
+export function ContextMenuItem(props: MenuItemProps) {
+  return <MenuItem {...props} />;
+}
+
+export function ContextMenuCheckboxItem(props: MenuItemProps & { checked?: boolean }) {
+  return <MenuCheckboxItem {...props} />;
+}
+
+export function ContextMenuRadioGroup(props: { value?: string; onChange?: (v: string) => void; children?: JSX.Element }) {
+  return <MenuRadioGroup {...props} />;
+}
+
+export function ContextMenuRadioItem(props: { value: string; disabled?: boolean; class?: string; onSelect?: () => void; children?: JSX.Element }) {
+  return <MenuRadioItem {...props} />;
+}
+
+export function ContextMenuGroup(props: { class?: string; children?: JSX.Element }) {
+  return <MenuGroup {...props} />;
+}
+
+export function ContextMenuGroupLabel(props: { class?: string; children?: JSX.Element }) {
+  return <MenuGroupLabel {...props} />;
+}
+
+export function ContextMenuSeparator(props: { class?: string }) {
+  return <MenuSeparator {...props} />;
+}
+
+export function ContextMenuShortcut(props: { class?: string; children?: JSX.Element }) {
+  return <MenuShortcut {...props} />;
+}
+
+export function ContextMenuSub(props: { trigger: JSX.Element; class?: string; children?: JSX.Element }) {
+  return <MenuSub {...props} />;
+}
+
+export function ContextMenuSubTrigger(props: MenuItemProps) {
+  return <MenuItem {...props} />;
+}
+
+export function ContextMenuSubPopup(props: { class?: string; children?: JSX.Element }) {
+  return <View class={cn("flex flex-col p-1", props.class)}>{props.children}</View>;
+}
