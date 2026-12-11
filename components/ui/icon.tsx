@@ -2448,3 +2448,6 @@ export function Icon(props: { name: string; size?: number; color?: string; class
 export function hasIcon(name: string): boolean {
   return name in PATHS;
 }
+
+/** 全部图标名（按录入序），供图标画廊遍历。 */
+export const ICON_NAMES: string[] = Object.keys(PATHS);
