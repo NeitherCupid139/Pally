@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0047 |
-| 状态 | 已采纳 |
+| 状态 | 已采纳（准入执行点与策略权威结论被 [ADR-0048](ADR-0048-mygo-native-acp-local-agents.md) 取代） |
 | 负责 | 工具风险判定的**执行点**归属（放行语义随运行时）；octet 原生委派运行时的启用；Pally Kit（todo / goal / plan_mode / ask_user）的载体选型 |
 | 不负责 | 策略判定的**规则内容**（BASE_RULES / R0–R3 / 边界 / 授权，仍由 `policy::Engine` 确定性给出）；任务状态机；审批弹窗的交互形态；UI 与宿主桥 |
 | 上游 | `PRD.md` §4；ADR-0002、ADR-0046 |

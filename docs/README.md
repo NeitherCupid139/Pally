@@ -23,10 +23,10 @@
 | 每端用什么技术 | [`TECH_STACK.md`](TECH_STACK.md) |
 | 运行时怎么实现、`octet` 边界在哪 | [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md) |
 | 旧 `rpi` 运行时 durable 能力评估（历史，已被 ADR-0046 取代） | [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
-| 数据怎么存、表结构是什么 | [`DATA_MODEL.md`](DATA_MODEL.md) |
-| CLI 与宿主桥的接口契约 | [`API_SPEC.md`](API_SPEC.md) |
+| 数据怎么存、表结构是什么 | [`AGENT_RUNTIME.md` §5](DATA_MODEL.md) |
+| CLI 与宿主桥的接口契约 | [`AGENT_RUNTIME.md` §3](API_SPEC.md) |
 | 数据面线路协议 | [`PROTOCOL.md`](PROTOCOL.md) |
-| 权限、风险分级与审批细则 | [`PERMISSIONS.md`](PERMISSIONS.md) |
+| 权限、风险分级与审批细则 | [`AGENT_RUNTIME.md` §4](PERMISSIONS.md) |
 | 多任务、助理间共享与多 Agent 编排 | [`MULTI_AGENT.md`](MULTI_AGENT.md) |
 | 怎么测、门禁是什么 | [`TESTING.md`](TESTING.md) |
 | 怎么构建、部署与升级 | [`DEPLOYMENT.md`](DEPLOYMENT.md) |
@@ -54,10 +54,10 @@
 | `TECH_STACK.md` | 逐端技术选型（语言/框架/库/产物/版本锁定） | 技术 |
 | `AGENT_RUNTIME.md` | 运行时实现地图、`octet` 隔离边界、恢复与幂等 | 技术 |
 | `RPI_DURABLE_EVALUATION.md` | 历史：`rpi-harness` durable 接入评估（ADR-0046 已取代该运行时）；不承载架构决策 | 技术 |
-| `DATA_MODEL.md` | 核心实体、本地 SQLite 表结构、事件 schema、迁移规则 | 技术 |
-| `API_SPEC.md` | Typed Client API 逐端点契约、鉴权、错误码、宿主桥 | 技术 |
+| `AGENT_RUNTIME.md` §5 | 核心实体、本地 SQLite 表结构、事件 schema、迁移规则 | 技术 |
+| `AGENT_RUNTIME.md` §3 | Typed Client API 逐端点契约、鉴权、错误码、宿主桥 | 技术 |
 | `PROTOCOL.md` | 数据面线路协议：帧参考、close 语义、限额、错误码 | 技术 |
-| `PERMISSIONS.md` | 授权字段、R0–R3 判定与上调、审批绑定、撤销语义 | 技术 + 产品 |
+| `AGENT_RUNTIME.md` §4 | 授权字段、R0–R3 判定与上调、审批绑定、撤销语义 | 技术 + 产品 |
 | `MULTI_AGENT.md` | 单机多任务 / 助理间共享 / 多 Agent 编排的范围与边界 | 产品 + 技术 |
 | `TESTING.md` | 测试分层、关键用例、静态门禁、跨端验收 | 技术 |
 | `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移、签名下发 | 技术 |
@@ -91,8 +91,8 @@
 
 - **文档只描述当前状态与当前要求。** 不写版本号、修订日期、修订流水或「曾经如何」；
   变更轨迹由 git 提交承载。**ADR 例外**：ADR 保留自身的决策历史，见下条。
-- **改了行为就同步文档**：结构改动看 `ARCHITECTURE.md`，接口改动看 `API_SPEC.md`，权限改动看
-  `PERMISSIONS.md`，表改动看 `DATA_MODEL.md`，交付状态看 `ROADMAP.md`，并与代码同一提交。
+- **改了行为就同步文档**：结构改动看 `ARCHITECTURE.md`，接口改动看 `AGENT_RUNTIME.md` §3，权限改动看
+  `AGENT_RUNTIME.md` §4，表改动看 `AGENT_RUNTIME.md` §5，交付状态看 `ROADMAP.md`，并与代码同一提交。
 - **实现与文档冲突时以代码为准**，当场回改文档，不做「后续再补」。
 - 文档不承载验收流水账：验收结论写「通过 / 已知差异 / 不支持」或「未验」，不复述执行过程。
 - **ADR 保留全部决策历史**：ADR 只写决策与理由，不写实现落点、路径、常量与版本号；事实变化
