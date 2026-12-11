@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Select，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Select 组件与 SelectOption 类型
-// [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层白面描边 lg/5 投影，选中行带 16px 勾。
+// [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层宽同触发器外盒、白面描边 lg/5 投影下偏 4px，选中行 accent 底带 16px 勾。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { Select as BaseSelect, type SelectItem } from "nsgo/base";
@@ -27,17 +27,20 @@ export interface SelectProps {
   onChange?: (value: string | null) => void;
 }
 
-const TRIGGER_SIZE: Record<SelectSize, string> = {
-  default: "min-h-8 px-[11px] text-sm",
-  lg: "min-h-9 px-[11px] text-sm",
-  sm: "min-h-7 gap-1.5 px-[9px] text-sm",
+const TRIGGER_MINH: Record<SelectSize, string> = {
+  default: "min-h-8",
+  lg: "min-h-9",
+  sm: "min-h-7",
+};
+
+const TRIGGER_PAD: Record<SelectSize, string> = {
+  default: "px-[11px]",
+  lg: "px-[11px]",
+  sm: "px-[9px]",
 };
 
 export function Select(props: SelectProps) {
   const size = props.size ?? "default";
-  const labelOf = () =>
-    props.items.find((i) => i.value === props.value)?.title ?? props.placeholder ?? "请选择";
-  const hasValue = () => Boolean(props.value);
   return (
     <BaseSelect
       items={props.items}
@@ -50,28 +53,29 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
+      offset={4}
       class={cn("w-full min-w-36", props.class)}
       rootClass={cn(
-        "relative inline-flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition-shadow dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
-        TRIGGER_SIZE[size],
+        "relative inline-flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-background text-left text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition-shadow dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
+        TRIGGER_MINH[size],
         props.invalid && "border-destructive/36",
         props.disabled && "pointer-events-none opacity-64",
       )}
-      popupClass="min-w-36 overflow-hidden rounded-lg border border-border bg-popover shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
+      popupClass="overflow-hidden rounded-lg border border-border bg-popover shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
       listClass="p-1"
-      itemClass="min-h-7 cursor-default items-center gap-2 rounded-sm py-1 pl-2 pr-4 text-sm text-foreground"
+      itemClass="min-h-7 cursor-default items-center gap-2 rounded-sm py-1 pl-2 pr-4 text-sm text-foreground selected:bg-accent hover:bg-accent"
       searchClass="border-b border-border px-2 py-1.5"
       trigger={
-        <View class="min-w-0 flex-1 flex-row items-center justify-between gap-2">
+        <View class={cn("min-w-0 flex-1 flex-row items-center justify-between gap-2", TRIGGER_PAD[size])}>
           <Text
             class="flex-1 text-sm"
             classList={{
-              "text-foreground": hasValue(),
-              "text-muted-foreground/72": !hasValue(),
+              "text-foreground": Boolean(props.value),
+              "text-muted-foreground/72": !props.value,
             }}
             style={{ numberOfLines: 1 }}
           >
-            {labelOf()}
+            {props.items.find((i) => i.value === props.value)?.title ?? props.placeholder ?? "请选择"}
           </Text>
           <Icon name="chevrons-up-down" size={16} color={token("foreground")} style={{ opacity: 0.8, marginRight: -4 }} />
         </View>
