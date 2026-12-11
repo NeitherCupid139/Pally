@@ -2,7 +2,7 @@
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 导航 + 组件/页面/图标三段）
 // [POS]: 应用根。左侧 Sidebar 组件导航（首页置顶、组件按类分组、页面组、图标），右侧内容随选中项切换。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Clipboard, colorScheme, Scroll, setColorScheme, signal, Text, token, View } from "nsgo";
+import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View } from "nsgo";
 import { titleBar } from "nsgo/desktop";
 import { ChatApp } from "../chat/ChatApp";
 import { Avatar } from "../components/ui/avatar";
@@ -15,16 +15,11 @@ import { SegmentedControl, SegmentedControlItem } from "../components/ui/segment
 import { Separator } from "../components/ui/separator";
 import {
   Sidebar,
-  SidebarContent,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
-  SidebarMenu,
   SidebarMenuButton,
-  SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
 } from "../components/ui/sidebar";
@@ -36,6 +31,14 @@ import { DashboardPage, SettingsPage } from "./pages";
 
 type Section = "components" | "pages" | "icons";
 type PageId = "chat" | "settings" | "dashboard";
+
+interface SideRow {
+  key: string;
+  kind: "home" | "header" | "component" | "page" | "icons";
+  label: string;
+  id: string;
+  icon?: string;
+}
 
 const CAT_LABEL: Record<CategoryId, string> = {
   basic: "基础组件",
@@ -96,14 +99,27 @@ export function GalleryApp() {
     else detailId.set(next.id);
   };
 
-  const visibleOf = (): CatalogEntry[] => {
+  const visibleEntries = computed((): CatalogEntry[] => {
     const q = query().trim().toLowerCase();
     return CATALOG.filter((en) => {
       if (favOnly() === "fav" && !favorites()[en.id]) return false;
       if (searching() && q && !`${en.name} ${en.zh}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  };
+  });
+
+  const sideRows: SideRow[] = [
+    { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
+    ...CAT_ORDER.flatMap((cat) => [
+      { key: `h-${cat}`, kind: "header" as const, label: CAT_LABEL[cat], id: cat },
+      ...CATALOG.filter((en) => en.cat === cat).map(
+        (en): SideRow => ({ key: en.id, kind: "component", label: en.name, id: en.id }),
+      ),
+    ]),
+    { key: "h-pages", kind: "header", label: "页面", id: "pages" },
+    ...PAGES.map((p): SideRow => ({ key: `page-${p.id}`, kind: "page", label: p.zh, id: p.id, icon: p.icon })),
+    { key: "icons", kind: "icons", label: "图标库", id: "icons", icon: "layout-grid" },
+  ];
 
   return (
     <ToastProvider>
@@ -127,61 +143,34 @@ export function GalleryApp() {
               <SidebarTrigger />
             </View>
           </SidebarHeader>
-          <SidebarContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  icon="house"
-                  label="首页"
-                  isActive={section() === "components" && detailId() === null}
-                  onPress={goHome}
-                />
-              </SidebarMenuItem>
-            </SidebarMenu>
-            {CAT_ORDER.map((cat) => (
-              <SidebarGroup>
-                <SidebarGroupLabel>{CAT_LABEL[cat]}</SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {CATALOG.filter((en) => en.cat === cat).map((en) => (
-                      <SidebarMenuItem>
-                        <SidebarMenuButton
-                          label={en.name}
-                          isActive={section() === "components" && detailId() === en.id}
-                          onPress={() => openComponent(en.id)}
-                        />
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            ))}
-            <SidebarGroup>
-              <SidebarGroupLabel>页面</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {PAGES.map((p) => (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        icon={p.icon}
-                        label={p.zh}
-                        isActive={section() === "pages" && pageId() === p.id}
-                        onPress={() => openPage(p.id)}
-                      />
-                    </SidebarMenuItem>
-                  ))}
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      icon="layout-grid"
-                      label="图标库"
-                      isActive={section() === "icons"}
-                      onPress={openIcons}
-                    />
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </SidebarContent>
+          <List
+            each={sideRows}
+            keyExtractor={(r) => r.key}
+            estimatedItemSize={32}
+            class="min-h-0 flex-1"
+            contentStyle={{ padding: 8, gap: 4 }}
+          >
+            {(row) => (
+              <SideRowView
+                row={row()}
+                isActive={() => {
+                  const r = row();
+                  if (r.kind === "home") return section() === "components" && detailId() === null;
+                  if (r.kind === "component") return section() === "components" && detailId() === r.id;
+                  if (r.kind === "page") return section() === "pages" && pageId() === r.id;
+                  if (r.kind === "icons") return section() === "icons";
+                  return false;
+                }}
+                onPressRow={() => {
+                  const r = row();
+                  if (r.kind === "home") goHome();
+                  else if (r.kind === "component") openComponent(r.id);
+                  else if (r.kind === "page") openPage(r.id as PageId);
+                  else if (r.kind === "icons") openIcons();
+                }}
+              />
+            )}
+          </List>
           <SidebarFooter>
             <Separator class="bg-sidebar-border" />
             <View class="flex flex-row items-center gap-2 px-2 py-1.5">
@@ -219,19 +208,26 @@ export function GalleryApp() {
               onNext={() => stepDetail(1)}
             />
           ) : (
-            <Scroll class="min-h-0 flex-1">
-              <View class="flex flex-row flex-wrap gap-x-5 gap-y-7 p-5">
-                <Each of={visibleOf()} key={(en) => en.id}>
-                  {(en) => (
-                    <GalleryCard
-                      entry={en()}
-                      fav={Boolean(favorites()[en().id])}
-                      onOpen={() => openComponent(en().id)}
-                      onToggleFav={() => toggleFav(en().id)}
-                    />
-                  )}
-                </Each>
-                {visibleOf().length === 0 ? (
+            <View class="flex min-h-0 flex-1 flex-col">
+              <View class="flex flex-row items-center px-5 pt-4">
+                <Text class="text-sm text-muted-foreground">
+                  {query() ? `搜索“${query()}”` : "全部组件"} · {visibleEntries().length} 个
+                </Text>
+                <View class="ml-auto">
+                  <SegmentedControl value={favOnly()} size="sm" onChange={(v) => favOnly.set(v)}>
+                    <SegmentedControlItem value="all">全部组件</SegmentedControlItem>
+                    <SegmentedControlItem value="fav">已收藏</SegmentedControlItem>
+                  </SegmentedControl>
+                </View>
+              </View>
+              <List
+                each={visibleEntries()}
+                keyExtractor={(en) => en.id}
+                numColumns={4}
+                estimatedItemSize={248}
+                class="min-h-0 flex-1"
+                contentStyle={{ padding: 20, gap: 20 }}
+                empty={() => (
                   <View class="w-full py-16">
                     <Empty>
                       <EmptyHeader>
@@ -240,13 +236,35 @@ export function GalleryApp() {
                       </EmptyHeader>
                     </Empty>
                   </View>
-                ) : null}
-              </View>
-            </Scroll>
+                )}
+              >
+                {(en) => (
+                  <GalleryCard
+                    entry={en()}
+                    isFav={() => Boolean(favorites()[en().id])}
+                    onOpen={() => openComponent(en().id)}
+                    onToggleFav={() => toggleFav(en().id)}
+                  />
+                )}
+              </List>
+            </View>
           )}
         </SidebarInset>
       </SidebarProvider>
     </ToastProvider>
+  );
+}
+
+function SideRowView(props: { row: SideRow; isActive: () => boolean; onPressRow: () => void }) {
+  return props.row.kind === "header" ? (
+    <SidebarGroupLabel>{props.row.label}</SidebarGroupLabel>
+  ) : (
+    <SidebarMenuButton
+      icon={props.row.icon}
+      label={props.row.label}
+      isActive={props.isActive()}
+      onPress={() => props.onPressRow()}
+    />
   );
 }
 
@@ -352,108 +370,121 @@ function PagesSection(props: { pageId: PageId; onPage: (id: PageId) => void }) {
 }
 
 function IconsSection(props: { query: string; searching: boolean }) {
-  const visibleOf = (): string[] => {
+  const visibleIcons = computed((): string[] => {
     if (!props.searching) return ICON_NAMES;
     const q = props.query.trim().toLowerCase();
     if (!q) return ICON_NAMES;
     return ICON_NAMES.filter((n) => n.toLowerCase().includes(q));
-  };
+  });
   const copy = (name: string) => {
     Clipboard.writeText(name)
       .then(() => toastManager.success("已复制图标名", name))
       .catch(() => toastManager.error("复制失败", name));
   };
   return (
-    <Scroll class="min-h-0 flex-1">
-      <View class="flex flex-col gap-4 p-5">
-        <View class="flex flex-row items-baseline gap-3">
-          <Text class="text-lg font-semibold text-foreground">图标库</Text>
-          <Text class="text-sm text-muted-foreground">共 {ICON_NAMES.length} 枚 · 点击复制名称</Text>
-        </View>
-        <View class="flex flex-row flex-wrap gap-2">
-          <Each of={visibleOf()} key={(n) => n}>
-            {(n) => (
-              <View
-                role="button"
-                accessibilityLabel={`复制 ${n()}`}
-                testID={`icon-${n()}`}
-                onPress={() => copy(n())}
-                class="flex h-[76px] w-[104px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-1 hover:bg-accent"
-              >
-                <Icon name={n()} size={20} color={token("foreground")} />
-                <Text class="w-full text-center text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {n()}
-                </Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        {visibleOf().length === 0 ? (
+    <View class="flex min-h-0 flex-1 flex-col gap-4 p-5">
+      <View class="flex flex-row items-baseline gap-3">
+        <Text class="text-lg font-semibold text-foreground">图标库</Text>
+        <Text class="text-sm text-muted-foreground">共 {ICON_NAMES.length} 枚 · 点击复制名称</Text>
+      </View>
+      <List
+        each={visibleIcons()}
+        keyExtractor={(n) => n}
+        numColumns={8}
+        estimatedItemSize={84}
+        class="min-h-0 flex-1"
+        contentStyle={{ gap: 8 }}
+        empty={() => (
           <Empty>
             <EmptyHeader>
               <EmptyTitle>没有匹配的图标</EmptyTitle>
               <EmptyDescription>换个关键词试试。</EmptyDescription>
             </EmptyHeader>
           </Empty>
-        ) : null}
-      </View>
-    </Scroll>
+        )}
+      >
+        {(n) => (
+          <View
+            role="button"
+            accessibilityLabel={`复制 ${n()}`}
+            testID={`icon-${n()}`}
+            onPress={() => copy(n())}
+            class="flex h-[76px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-1 hover:bg-accent"
+          >
+            <Icon name={n()} size={20} color={token("foreground")} />
+            <Text class="w-full text-center text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {n()}
+            </Text>
+          </View>
+        )}
+      </List>
+    </View>
   );
 }
 
-function GalleryCard(props: { entry: CatalogEntry; fav: boolean; onOpen: () => void; onToggleFav: () => void }) {
-  const en = props.entry;
-  const counts = pseudoCounts(en.id);
-  const Demo = en.Demo;
+function GalleryCard(props: {
+  entry: CatalogEntry;
+  isFav: () => boolean;
+  onOpen: () => void;
+  onToggleFav: () => void;
+}) {
+  const previewOf = () => {
+    const en = props.entry;
+    if (en.id === "chat") {
+      return (
+        <View class="flex-col items-center gap-2">
+          <View class="flex flex-col gap-1.5">
+            <View class="max-w-[180px] self-start rounded-2xl rounded-bl-md bg-foreground/4 px-3 py-2">
+              <Text class="text-xs text-foreground">新版走查清单发你了</Text>
+            </View>
+            <View class="max-w-[180px] self-end rounded-2xl rounded-br-md bg-foreground/12 px-3 py-2">
+              <Text class="text-xs text-foreground">收到，下午对齐</Text>
+            </View>
+          </View>
+          <Text class="text-xs text-muted-foreground">完整会话演示</Text>
+        </View>
+      );
+    }
+    const Demo = en.Demo;
+    return <Demo />;
+  };
   return (
-    <View style={{ width: "23.6%" }} class="shrink-0">
+    <View class="min-w-0">
       <View
         role="button"
-        accessibilityLabel={`打开 ${en.name}`}
+        accessibilityLabel={`打开 ${props.entry.name}`}
         onPress={props.onOpen}
         class="relative h-[190px] cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-border bg-background p-4 hover:bg-muted/40"
       >
-        {en.id === "chat" ? (
-          <View class="flex-col items-center gap-2">
-            <View class="flex flex-col gap-1.5">
-              <View class="max-w-[180px] self-start rounded-2xl rounded-bl-md bg-foreground/4 px-3 py-2">
-                <Text class="text-xs text-foreground">新版走查清单发你了</Text>
-              </View>
-              <View class="max-w-[180px] self-end rounded-2xl rounded-br-md bg-foreground/12 px-3 py-2">
-                <Text class="text-xs text-foreground">收到，下午对齐</Text>
-              </View>
-            </View>
-            <Text class="text-xs text-muted-foreground">完整会话演示</Text>
-          </View>
-        ) : (
-          <Demo />
-        )}
+        {previewOf()}
         <View class="absolute right-2 top-2">
           <View
             role="button"
-            accessibilityLabel={props.fav ? "取消收藏" : "收藏"}
-            accessibilityState={{ selected: props.fav }}
+            accessibilityLabel={props.isFav() ? "取消收藏" : "收藏"}
+            accessibilityState={{ selected: props.isFav() }}
             onPress={props.onToggleFav}
             class="size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-popover shadow-xs hover:bg-accent"
           >
-            <Icon name="heart" size={14} color={props.fav ? token("destructive") : token("muted-foreground")} />
+            <Icon name="heart" size={14} color={props.isFav() ? token("destructive") : token("muted-foreground")} />
           </View>
         </View>
       </View>
       <View class="mt-2.5 flex flex-col gap-1 px-0.5">
         <Text class="text-sm font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-          {en.name} · {en.zh}
+          {props.entry.name} · {props.entry.zh}
         </Text>
         <View class="flex flex-row items-center gap-3">
           <View class="flex flex-row items-center gap-1">
             <Icon name="eye" size={12} color={token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">{formatCount(counts.views)}</Text>
+            <Text class="text-xs text-muted-foreground">{formatCount(pseudoCounts(props.entry.id).views)}</Text>
           </View>
           <View class="flex flex-row items-center gap-1">
-            <Icon name="heart" size={12} color={props.fav ? token("destructive") : token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">{formatCount(counts.likes + (props.fav ? 1 : 0))}</Text>
+            <Icon name="heart" size={12} color={props.isFav() ? token("destructive") : token("muted-foreground")} />
+            <Text class="text-xs text-muted-foreground">
+              {formatCount(pseudoCounts(props.entry.id).likes + (props.isFav() ? 1 : 0))}
+            </Text>
           </View>
-          <Badge variant="outline" size="sm" class="ml-auto">{CAT_LABEL[en.cat]}</Badge>
+          <Badge variant="outline" size="sm" class="ml-auto">{CAT_LABEL[props.entry.cat]}</Badge>
         </View>
       </View>
     </View>
@@ -468,9 +499,10 @@ function Detail(props: {
   onPrev: () => void;
   onNext: () => void;
 }) {
-  const en = props.entry;
-  const Demo = en.Demo;
-  const counts = pseudoCounts(en.id);
+  const stageOf = () => {
+    const Demo = props.entry.Demo;
+    return <Demo />;
+  };
   return (
     <Scroll class="min-h-0 flex-1">
       <View class="flex flex-col gap-5 p-5">
@@ -479,11 +511,11 @@ function Detail(props: {
             <Icon name="arrow-left" size={14} color={token("foreground")} />
             返回画廊
           </Button>
-          <Text class="text-xl font-semibold text-foreground">{en.name}</Text>
-          <Text class="text-sm text-muted-foreground">{en.zh}</Text>
-          <Badge variant="secondary">{CAT_LABEL[en.cat]}</Badge>
+          <Text class="text-xl font-semibold text-foreground">{props.entry.name}</Text>
+          <Text class="text-sm text-muted-foreground">{props.entry.zh}</Text>
+          <Badge variant="secondary">{CAT_LABEL[props.entry.cat]}</Badge>
           <View class="ml-auto flex flex-row items-center gap-2">
-            <Text class="text-xs text-muted-foreground">{formatCount(counts.views)} 浏览</Text>
+            <Text class="text-xs text-muted-foreground">{formatCount(pseudoCounts(props.entry.id).views)} 浏览</Text>
             <Button size="sm" variant={props.fav ? "destructive-outline" : "outline"} onPress={props.onToggleFav}>
               <Icon name="heart" size={14} color={props.fav ? token("destructive-foreground") : token("foreground")} />
               {props.fav ? "已收藏" : "收藏"}
@@ -492,9 +524,9 @@ function Detail(props: {
             <Button size="sm" variant="outline" onPress={props.onNext}>下一个</Button>
           </View>
         </View>
-        <Text class="max-w-2xl text-sm leading-relaxed text-muted-foreground">{en.blurb}</Text>
+        <Text class="max-w-2xl text-sm leading-relaxed text-muted-foreground">{props.entry.blurb}</Text>
         <View class="flex min-h-[300px] items-center justify-center overflow-hidden rounded-2xl border border-border bg-background p-8 shadow-xs">
-          <Demo />
+          {stageOf()}
         </View>
         <View class="flex flex-row gap-5">
           <View class="flex min-w-0 flex-1 flex-col gap-2">
@@ -505,7 +537,7 @@ function Detail(props: {
                 <Text class="flex-1 text-xs font-medium text-muted-foreground">类型</Text>
                 <Text class="w-28 text-xs font-medium text-muted-foreground">默认</Text>
               </View>
-              {en.props.map((row) => (
+              {props.entry.props.map((row) => (
                 <View class="flex flex-row border-b border-border px-3 py-2">
                   <Text class="w-44 font-mono text-xs text-foreground">{row[0]}</Text>
                   <Text class="flex-1 font-mono text-xs text-muted-foreground">{row[1]}</Text>
@@ -517,11 +549,11 @@ function Detail(props: {
           <View class="flex w-80 shrink-0 flex-col gap-2">
             <Text class="text-sm font-semibold text-foreground">用法</Text>
             <View class="overflow-hidden rounded-xl border border-border bg-muted/40 p-3">
-              <Text class="font-mono text-xs leading-relaxed text-foreground">{en.usage}</Text>
+              <Text class="font-mono text-xs leading-relaxed text-foreground">{props.entry.usage}</Text>
             </View>
             <Separator class="my-1" />
             <Text class="text-xs leading-relaxed text-muted-foreground">
-              组件位于 components/ui/{en.id}.tsx，令牌取自 theme.yaml（radius 10、中性色），明暗自动跟随。
+              组件位于 components/ui/{props.entry.id}.tsx，令牌取自 theme.yaml（radius 10、中性色），明暗自动跟随。
             </Text>
           </View>
         </View>
