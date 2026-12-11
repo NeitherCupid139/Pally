@@ -1,7 +1,7 @@
 package main
 
-// [INPUT]: 设计令牌对照旧 NSH 界面（git 01801b04 的 shared/ui/src/theme.ts 与 kit 语义色）
-// [OUTPUT]: 提供 canvasBG/ink/glass/sidebarBG 等令牌与 pill/card/btn/resolved 小控件
+// [INPUT]: 设计令牌对照旧 NSH 界面（git 01801b04 的 shared/ui/src/theme.ts、shared/components 的 kit 色板与按钮变体）
+// [OUTPUT]: 提供 canvasBG/ink/状态点/气泡底色等令牌与 pill/card/btn/resolved 小控件
 // [POS]: apps/ui 的视觉地基；所有页面只引用此处，不散落色值
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -13,10 +13,8 @@ import (
 const (
 	canvasBGHex     = "#ECEBE8"
 	inkHex          = "#141414"
-	bodyHex         = "rgba(0,0,0,0.72)"
-	mutedHex        = "rgba(0,0,0,0.58)"
-	faintHex        = "rgba(0,0,0,0.38)"
 	sidebarSolidHex = "#FAFAF9"
+	// 侧栏底色 = 纯色档（旧默认 sidebarBg=solid）；渐变档 MyGo 无背景渐变，底色取暖档 color/base 兜底。
 )
 
 var (
@@ -34,6 +32,41 @@ var (
 	)
 )
 
+// Kit 语义色（浅色档，T 表逐字）：所有业务色只准从这里取。
+const (
+	accentHex      = "#0485F7"
+	accentHoverHex = "#3592F9"
+	accentFgHex    = "#FCFCFC"
+	successHex     = "#17C964"
+	warningHex     = "#F5A524"
+	dangerHex      = "#FF383C"
+	mutedHex       = "#71717A"
+	foregroundHex  = "#18181B"
+)
+
+// 状态点（旧 theme.ts STATUS）：空闲=success、工作=warning、离线=danger。
+const (
+	statusIdleHex     = successHex
+	statusWorkingHex  = warningHex
+	statusOfflineHex  = dangerHex
+	statusWorkingText = "工作中"
+	statusIdleText    = "空闲"
+	statusOfflineText = "离线"
+	statusConnectText = "正在连接…"
+)
+
+// 气泡底色：用户 = accent 蓝，助理/正在处理 = voiceBubbleBg 浅档 #F1F1F2。
+const (
+	userBubbleHex = accentHex
+	botBubbleHex  = "#F1F1F2"
+)
+
+// composerShadow 是输入框与「+」面板共用的同一道影（旧 COMPOSER_PANEL_SHADOW）。
+var composerShadow = []s.BoxShadow{
+	{X: 0, Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)},
+	{X: 0, Y: 12, Blur: 32, Spread: -14, Color: s.RGBA(0, 0, 0, 0.18)},
+}
+
 type Tone int
 
 const (
@@ -44,24 +77,37 @@ const (
 	TonePurple
 )
 
+// toneColor 按旧 ui.tsx 的 CHIP_TONE 映射取 Kit 色：amber→warning、green→success、gray→default、blue/purple→accent。
 func toneColor(t Tone) s.Color {
 	switch t {
 	case ToneAmber:
-		return s.Hex("#B7791F")
+		return s.Hex(warningHex)
 	case ToneGreen:
-		return s.Hex("#22A355")
+		return s.Hex(successHex)
 	case ToneBlue, TonePurple:
-		return s.Hex("#2F6BEA")
+		return s.Hex(accentHex)
 	default:
-		return s.RGBA(0, 0, 0, 0.45)
+		return s.Hex("#EBEBEC")
 	}
 }
 
-// pill 复刻旧 ui.tsx Pill：小色标 + 文字。
-func pill(tone Tone, label string) {
-	ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-		ui.Box().Style(s.Width(7), s.Height(7), s.Radius(999), s.Background(toneColor(tone)))
-		ui.Text(label).Style(s.FontSize(12), inkBody)
+func toneFg(t Tone) s.Color {
+	switch t {
+	case ToneAmber:
+		return s.Hex("#AC772E")
+	case ToneGreen:
+		return s.Hex("#2A8F4E")
+	case ToneBlue, TonePurple:
+		return s.Hex("#1E63AE")
+	default:
+		return s.Hex("#3F3F46")
+	}
+}
+
+// pill 复刻旧 ui.tsx Pill（落 Kit Chip）：软底色 + 对应前景字，圆角胶囊。
+func pill(t Tone, label string) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Radius(999), s.Background(toneColor(t)), s.PaddingLeft(8), s.PaddingRight(8), s.PaddingTop(2), s.PaddingBottom(2)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(toneFg(t)))
 	})
 }
 
@@ -79,10 +125,10 @@ func btn(label string, primary bool, onClick func()) {
 	}
 }
 
-// resolved 复刻旧 ui.tsx Resolved：绿勾 + 次级文字一行。
+// resolved 复刻旧 ui.tsx Resolved：绿勾 + 次级文字一行（旧实现 marginTop 12、gap 8、勾 15px #22A355）。
 func resolved(text string) {
-	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.PaddingTop(8)).Children(func() {
-		ui.Text("✓").Style(s.FontSize(14), s.TextColor(s.Hex("#22A355")))
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.PaddingTop(12)).Children(func() {
+		icon("check", 15, s.Hex("#22A355"), 2.2)
 		ui.Text(text).Style(s.FontSize(13.5), s.TextColor(s.RGBA(0, 0, 0, 0.5)))
 	})
 }

@@ -16,9 +16,9 @@ import (
 //go:embed resources/portraits/*.png
 var portraitsFS embed.FS
 
-// faceIDs 与旧 data.ts FACE_IDS 同序（12 张空白脸，默认 monalisa）。
+// faceIDs 与旧 data.ts 的 FaceId 同名（12 张空白脸，默认 monalisa）；文件名为 Joan-of-arc。
 var faceIDs = []string{
-	"beethoven", "columbus", "davinci", "descartes", "einstein", "joan-of-arc",
+	"beethoven", "columbus", "davinci", "descartes", "einstein", "joan",
 	"lincoln", "meisje", "monalisa", "napoleon", "vangogh", "zeus",
 }
 
@@ -44,7 +44,7 @@ func cap1(s string) string {
 	}
 	m := map[string]string{
 		"beethoven": "Beethoven", "columbus": "Columbus", "davinci": "Davinci",
-		"descartes": "Descartes", "einstein": "Einstein", "joan-of-arc": "Joan-of-arc",
+		"descartes": "Descartes", "einstein": "Einstein", "joan": "Joan-of-arc",
 		"lincoln": "Lincoln", "meisje": "Meisje", "monalisa": "Monalisa",
 		"napoleon": "Napoleon", "vangogh": "Vangogh", "zeus": "Zeus",
 	}
@@ -60,6 +60,16 @@ func faceFor(seed string) string {
 		sum += int(r)
 	}
 	return faceIDs[sum%len(faceIDs)]
+}
+
+// avatarSeedDyn 同 avatarDyn，但种子可为显式造型 id（编辑弹窗所选）。
+func avatarSeedDyn(seedFn func() string, size float32) {
+	ui.Image(func() ui.ImageSource {
+		if b := faceBitmaps[faceFor(seedFn())]; b != nil {
+			return b
+		}
+		return nil
+	}).Style(s.Width(size), s.Height(size), s.Radius(size/2))
 }
 
 // avatar 复刻旧 Avatar：无图时 ui.Avatar 取名字首字占位，有图时圆形裁切图片。
