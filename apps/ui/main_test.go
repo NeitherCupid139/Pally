@@ -17,9 +17,15 @@ import (
 func TestView(t *testing.T) {
 	cwd, _ := os.Getwd()
 	a := newChat(cwd)
-	tt := ui.NewTester(a.view, 860, 640)
+	tt := ui.NewTester(a.view, 1200, 800)
 	if !tt.HasText("Pally") {
 		t.Errorf("missing title, texts %q", tt.Texts())
+	}
+	// 复刻断言：旧布局三件套（侧栏空间行 / 灵动岛 / 令牌底色标题）。
+	for _, want := range []string{"本机 Agent", "离线", "Send"} {
+		if !tt.HasText(want) {
+			t.Errorf("replica missing %q, texts %q", want, tt.Texts())
+		}
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)

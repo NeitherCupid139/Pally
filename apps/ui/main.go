@@ -26,6 +26,7 @@ type chat struct {
 	status *ui.Signal[string]
 	busy   *ui.Signal[bool]
 	client *acp.Client
+	bots   *ui.Signal[[]botRow]
 	cwd    string
 	next   int
 	list   *ui.ListElement[*message, int]
@@ -46,6 +47,7 @@ func newChat(cwd string) *chat {
 		input:  ui.NewSignal(""),
 		status: ui.NewSignal("未连接").OwnedWrite(),
 		busy:   ui.NewSignal(false),
+		bots:   ui.NewSignalFunc[[]botRow](nil, nil).OwnedWrite(),
 		cwd:    cwd,
 	}
 }
@@ -61,26 +63,75 @@ var (
 
 func (a *chat) view() {
 	a.ctx = ui.Current()
-	ui.Column().Style(page).Children(func() {
-		ui.Row().Style(bar).Children(func() {
-			ui.Text("Pally").Style(s.FontSize(18), s.FontWeight(s.Bold))
-			ui.Segmented(a.agent, agentNames...).Label("Agent")
-			ui.Text(a.status).Style(muted)
-		})
-		ui.Box().Style(rule)
-		ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Show(func() bool { return len(a.msgs.Get()) == 0 }, func() {
-				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Text("在本机 Agent 里对话：pi 或 opencode，经 ACP 直连。").Style(muted)
-				})
-			}, func() {
-				a.list = ui.List(a.msgs, func(m *message) int { return m.id }, func(m *message, _ ui.ListRow) {
-					a.message(m)
-				}).RowStyle(s.Padding(8, 16)).Style(s.Grow(1))
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex(canvasBGHex))).Children(func() {
+		a.sidebar()
+		a.chatPane()
+	})
+}
+
+// chatPane 复刻旧 Chat 主列：白底、浮动灵动岛顶行（52 高）、消息流
+// （顶垫 64 / 横 12）、底部输入框（圆角 24、宽上限 780 居中）。灵动岛：
+// 44 高胶囊（210–320 宽、圆角 22、白底描边柔影），左头像 32、中名
+// 14.5/600 与状态 10.5、右锁钮。
+func (a *chat) chatPane() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(s.Hex("#FFFFFF"))).Children(func() {
+		a.island()
+		a.stream()
+		a.composerBar()
+	})
+}
+
+func (a *chat) island() {
+	ui.Row().Style(s.Height(52), s.Align(s.Center), s.PaddingLeft(8), s.PaddingRight(8)).Children(func() {
+		ui.Box().Style(s.Grow(1))
+		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Height(44), s.MinWidth(210), s.MaxWidth(320), s.Radius(22), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, 0.07)), s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 34, Spread: -12, Color: s.RGBA(0, 0, 0, 0.22)}), s.PaddingLeft(8), s.PaddingRight(6)).Children(func() {
+			avatar(a.agentName(), 32)
+			ui.Column().Style(s.Grow(1), s.Align(s.Center)).Children(func() {
+				ui.Text(a.agentName()).Style(s.FontSize(14.5), s.FontWeight(s.Semibold), s.TextColor(s.Hex("#050505")))
+				ui.Text(a.islandSub()).Style(s.FontSize(10.5), s.TextColor(s.RGBA(0, 0, 0, 0.48)))
 			})
+			ui.Text("🔒").Style(s.FontSize(14))
 		})
-		ui.Box().Style(rule)
-		ui.Row().Style(bar).Children(func() {
+		ui.Box().Style(s.Grow(1))
+	})
+}
+
+func (a *chat) agentName() string {
+	specs := a.specs()
+	idx := a.agent.Peek()
+	if idx >= 0 && idx < len(specs) {
+		return specs[idx].Name
+	}
+	return "Pally"
+}
+
+func (a *chat) islandSub() string {
+	if a.busy.Peek() {
+		return "工作中"
+	}
+	if a.client == nil {
+		return "离线"
+	}
+	return "空闲"
+}
+
+func (a *chat) stream() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Show(func() bool { return len(a.msgs.Get()) == 0 }, func() {
+			ui.Column().Style(s.Grow(1), s.PaddingTop(64), s.PaddingLeft(12), s.PaddingRight(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text("在本机 Agent 里对话：pi 或 opencode，经 ACP 直连。").Style(s.FontSize(15), inkMuted)
+			})
+		}, func() {
+			a.list = ui.List(a.msgs, func(m *message) int { return m.id }, func(m *message, _ ui.ListRow) {
+				a.message(m)
+			}).RowStyle(s.Padding(3, 12)).Style(s.Grow(1), s.PaddingTop(64))
+		})
+	})
+}
+
+func (a *chat) composerBar() {
+	ui.Column().Style(s.Align(s.Center), s.PaddingTop(12), s.PaddingLeft(12), s.PaddingRight(12), s.PaddingBottom(12)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(780), s.Width(s.Fill), s.Radius(24), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, 0.08)), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)}, s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: -14, Color: s.RGBA(0, 0, 0, 0.18)}), s.PaddingLeft(14), s.PaddingRight(14), s.PaddingTop(10), s.PaddingBottom(10)).Children(func() {
 			in := ui.TextInput(a.input).Placeholder("Message").OnSubmit(a.send)
 			in.Style(s.Grow(1))
 			in.Focus()
@@ -91,7 +142,6 @@ func (a *chat) view() {
 			})
 		})
 	})
-	a.connect()
 }
 
 func (a *chat) message(m *message) {
@@ -101,7 +151,7 @@ func (a *chat) message(m *message) {
 		})
 		return
 	}
-	ui.Column().Style(s.Grow(1), s.MaxWidth(760)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MaxWidth(620), s.PaddingBottom(8)).Children(func() {
 		markdown.Stream(m.text, m.done, &markdown.Options{})
 	})
 }
@@ -144,6 +194,7 @@ func (a *chat) connect() {
 			return
 		}
 		a.client = c
+		a.post(func() { a.bots.Set(a.sidebarBots()) })
 		a.post(func() { a.status.Set(spec.Name + " 已连接 · " + info) })
 	}()
 }
@@ -231,19 +282,21 @@ func main() {
 	mygo.App.SetName("Pally")
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Pally",
-			Width:     860,
-			Height:    640,
-			MinWidth:  520,
-			MinHeight: 400,
-			StateKey:  "main",
-			Content:   ui.View(a.view),
+			Title:          "Pally",
+			Width:          1200,
+			Height:         800,
+			MinWidth:       900,
+			MinHeight:      640,
+			TitleBarStyle:  mygo.TitleBarHiddenInset,
+			TitleBarHeight: 52,
+			StateKey:       "main",
+			Content:        ui.View(a.view),
 		})
 	})
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {
-			mygo.NewWindow(mygo.WindowOptions{Title: "Pally", Width: 860, Height: 640, StateKey: "main", Content: ui.View(a.view)})
+			mygo.NewWindow(mygo.WindowOptions{Title: "Pally", Width: 1200, Height: 800, MinWidth: 900, MinHeight: 640, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 52, StateKey: "main", Content: ui.View(a.view)})
 		}
 	})
 	if err := mygo.App.Run(); err != nil {
