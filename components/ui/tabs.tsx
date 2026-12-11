@@ -56,7 +56,7 @@ export function TabsList(props: {
       <View
         role="tablist"
         class={cn(
-          "relative z-0 flex w-fit items-center justify-center gap-x-0.5",
+          "relative z-0 flex w-auto items-center justify-center gap-x-0.5",
           props.class,
         )}
         classList={{

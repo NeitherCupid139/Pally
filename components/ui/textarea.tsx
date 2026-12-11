@@ -52,7 +52,7 @@ export function Textarea(props: TextareaProps) {
       onSubmit={(e) => props.onSubmit?.(e.text)}
       class={cn(
         props.unstyled
-          ? "w-full rounded-[inherit] bg-transparent text-foreground text-sm outline-none placeholder:text-muted-foreground/72"
+          ? "w-full rounded-lg bg-transparent text-foreground text-sm outline-none placeholder:text-muted-foreground/72"
           : "w-full rounded-lg border bg-background text-foreground text-sm outline-none transition-shadow placeholder:text-muted-foreground/72 dark:bg-input/32",
         !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
         !props.unstyled &&

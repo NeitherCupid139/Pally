@@ -165,7 +165,7 @@ export function ToggleGroup(props: {
     >
       <View
         role="group"
-        class={cn("flex w-fit items-center", vertical() ? "flex-col gap-0.5" : "flex-row", props.class)}
+        class={cn("flex w-auto items-center", vertical() ? "flex-col gap-0.5" : "flex-row", props.class)}
       >
         {props.children}
       </View>

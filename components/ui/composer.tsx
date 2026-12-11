@@ -151,7 +151,7 @@ export function ComposerInput(props: {
         onChange={(e) => ctx.setText(e.value)}
         onSubmit={() => ctx.submit()}
         class={cn(
-          "w-full min-w-0 resize-none bg-transparent px-[11px] py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/72",
+          "w-full min-w-0 bg-transparent px-[11px] py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/72",
           props.class,
         )}
         style={{

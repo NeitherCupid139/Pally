@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/Scroll 与 context/signal/token，依赖 ./icon、./input、./separator、./skeleton 与 ./utils
 // [OUTPUT]: 导出 SidebarProvider/Sidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton
-// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标，宽度 200ms 线性过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出。
+// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标，宽度 200ms 线性过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -13,7 +13,6 @@ interface SidebarState {
   collapsedOf: () => boolean;
   toggle: () => void;
   setOpen: (open: boolean) => void;
-  variantOf?: () => string;
 }
 
 const SidebarCtx = context<SidebarState>({
@@ -21,6 +20,8 @@ const SidebarCtx = context<SidebarState>({
   toggle: () => {},
   setOpen: () => {},
 });
+
+const SidebarVariantCtx = context<string>("sidebar");
 
 export function SidebarProvider(props: {
   defaultOpen?: boolean;
@@ -53,20 +54,13 @@ export function Sidebar(props: {
   const collapsed = () => SidebarCtx().collapsedOf();
   const variant = props.variant ?? "sidebar";
   return (
-    <SidebarCtx.Provider
-      value={{
-        collapsedOf: () => SidebarCtx().collapsedOf(),
-        toggle: () => SidebarCtx().toggle(),
-        setOpen: (v) => SidebarCtx().setOpen(v),
-        variantOf: () => variant,
-      }}
-    >
+    <SidebarVariantCtx.Provider value={variant}>
       <View
         class={cn(
           "relative flex h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground",
           variant === "sidebar" && "border-r border-sidebar-border",
           variant === "floating" && "m-2 rounded-xl border border-sidebar-border shadow-sm/5",
-          props.side === "right" && "order-last border-l border-sidebar-border border-r-0",
+          props.side === "right" && "border-l border-sidebar-border border-r-0",
           props.class,
         )}
         classList={{
@@ -78,7 +72,7 @@ export function Sidebar(props: {
       >
         {props.children}
       </View>
-    </SidebarCtx.Provider>
+    </SidebarVariantCtx.Provider>
   );
 }
 
@@ -109,7 +103,7 @@ export function SidebarRail(props: { class?: string }) {
 }
 
 export function SidebarInset(props: { class?: string; children?: JSX.Element }) {
-  const inset = SidebarCtx().variantOf?.() === "inset";
+  const inset = SidebarVariantCtx() === "inset";
   return (
     <View
       class={cn(

@@ -76,7 +76,16 @@ export function AlertTitle(props: { class?: string; children?: JSX.Element }) {
 }
 
 export function AlertDescription(props: { class?: string; children?: JSX.Element }) {
-  return <View class={cn("flex flex-col gap-2.5 text-sm text-muted-foreground", props.class)}>{props.children}</View>;
+  const child = props.children;
+  return (
+    <View class={cn("flex flex-col gap-2.5 text-sm text-muted-foreground", props.class)}>
+      {typeof child === "string" || typeof child === "number" ? (
+        <Text class="text-sm text-muted-foreground">{String(child)}</Text>
+      ) : (
+        child
+      )}
+    </View>
+  );
 }
 
 export function AlertAction(props: { class?: string; children?: JSX.Element }) {

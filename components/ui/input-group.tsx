@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./input 与 ./textarea、./utils
 // [OUTPUT]: 导出 InputGroup/InputGroupAddon/InputGroupText/InputGroupInput/InputGroupTextarea
-// [POS]: components/ui 的输入组合框。边框在外框，xs/5 投影聚焦时消失（留顶部内高光），前/后附加件贴边，内嵌输入无边框。
+// [POS]: components/ui 的输入组合框。边框在外框，xs/5 投影聚焦时消失（留顶部内高光），前/后附加件贴边，内嵌输入无边框；附加件按 JSX 书写顺序排布（NSGo 无 flex order）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, View, type JSX } from "nsgo";
 import { Input, type InputProps } from "./input";
@@ -10,10 +10,10 @@ import { cn } from "./utils";
 export type InputGroupAddonAlign = "inline-start" | "inline-end" | "block-start" | "block-end";
 
 const ADDON_CLASS: Record<InputGroupAddonAlign, string> = {
-  "inline-start": "order-first pl-[11px]",
-  "inline-end": "order-last pr-[11px]",
-  "block-start": "order-first w-full justify-start px-[11px] pt-[11px]",
-  "block-end": "order-last w-full justify-start px-[11px] pb-[11px]",
+  "inline-start": "pl-[11px]",
+  "inline-end": "pr-[11px]",
+  "block-start": "w-full justify-start px-[11px] pt-[11px]",
+  "block-end": "w-full justify-start px-[11px] pb-[11px]",
 };
 
 export function InputGroup(props: {

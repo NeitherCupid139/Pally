@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/token，依赖 ./icon 与 ./spinner、./utils
 // [OUTPUT]: 导出 Button 组件与 ButtonVariant/ButtonSize 类型
-// [POS]: components/ui 的动作入口。10px 圆角，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影，loading 时 Spinner 覆盖保持宽度。
+// [POS]: components/ui 的动作入口。10px 圆角，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影，loading 时 Spinner 覆盖保持宽度；文本与图标混合 children 时字符串自动包 Text。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -162,12 +162,14 @@ export function Button(props: ButtonProps) {
     VARIANT_ICON_TOKEN[variantOf()] ? token(VARIANT_ICON_TOKEN[variantOf()] as never) : "#ffffff";
   const iconPx = props.iconSize ?? SIZE_ICON[sizeOf()];
   const child = props.children;
-  const label =
-    typeof child === "string" || typeof child === "number" ? (
-      <Text class={cn("font-medium", VARIANT_TEXT[variantOf()], SIZE_TEXT[sizeOf()])}>{String(child)}</Text>
-    ) : (
-      child
-    );
+  const labelText = (c: string | number) => (
+    <Text class={cn("font-medium", VARIANT_TEXT[variantOf()], SIZE_TEXT[sizeOf()])}>{String(c)}</Text>
+  );
+  const label = Array.isArray(child)
+    ? child.map((c: string | number | JSX.Element) => (typeof c === "string" || typeof c === "number" ? labelText(c) : c))
+    : typeof child === "string" || typeof child === "number"
+      ? labelText(child)
+      : child;
   return (
     <View
       role="button"

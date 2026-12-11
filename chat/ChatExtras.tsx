@@ -27,7 +27,7 @@ export function ChatDatePill(props: { class?: string; children?: JSX.Element }) 
   return (
     <View
       class={cn(
-        "pointer-events-none sticky top-4 z-20 mx-auto flex h-6 w-fit items-center justify-center rounded-full border border-border bg-popover/90 px-2 backdrop-blur-xs",
+        "pointer-events-none sticky top-4 z-20 mx-auto flex h-6 w-auto items-center justify-center rounded-full border border-border bg-popover/90 px-2 backdrop-blur-xs",
         props.class,
       )}
     >
@@ -223,7 +223,7 @@ export function ChatMessageInfo(props: {
   return (
     <View>
       <View class="mb-7 flex flex-col items-end gap-1">
-        <View class="w-fit min-w-0 max-w-[83%]">{props.message}</View>
+        <View class="w-auto min-w-0 max-w-[83%]">{props.message}</View>
         <View class="flex flex-row items-center gap-1.5 px-1 pt-0.5 text-[10px] text-muted-foreground">{props.metadata}</View>
       </View>
       <View class="flex flex-col gap-7">

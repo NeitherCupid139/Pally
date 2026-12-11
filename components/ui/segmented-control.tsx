@@ -36,7 +36,7 @@ export function SegmentedControl(props: {
   };
   return (
     <SegCtx.Provider value={{ valueOf: () => props.value ?? internal(), onChange: change, sizeOf: () => props.size ?? "default" }}>
-      <View class={cn("relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-lg bg-muted p-0.5", props.class)}>
+      <View class={cn("relative z-0 flex w-auto items-center justify-center gap-0.5 rounded-lg bg-muted p-0.5", props.class)}>
         {props.children}
       </View>
     </SegCtx.Provider>

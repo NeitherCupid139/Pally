@@ -54,7 +54,7 @@ export function DatePicker(props: DatePickerProps) {
         props.disabled && "pointer-events-none opacity-64",
       )}
       popupClass="overflow-hidden rounded-xl border border-border bg-popover p-2 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
-      calendarClass="w-fit"
+      calendarClass="w-auto"
       itemClass="size-9 items-center justify-center rounded-lg text-sm text-foreground"
       trigger={
         <View class="min-w-0 flex-1 flex-row items-center gap-2">

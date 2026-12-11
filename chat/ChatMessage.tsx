@@ -97,7 +97,7 @@ export function ChatMessage(props: ChatMessageProps) {
     ) : null);
 
   return (
-    <View class={cn("group/message relative flex scroll-m-8 flex-col gap-1 rounded-xl outline-none", props.class)}>
+    <View class={cn("group/message relative flex flex-col gap-1 rounded-xl outline-none", props.class)}>
       {showAuthor ? (
         <View class="px-1" style={{ marginLeft: hasAvatar ? 36 : 0 }}>
           <Text class="text-xs font-medium text-muted-foreground">{m.author}</Text>

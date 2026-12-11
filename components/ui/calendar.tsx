@@ -21,7 +21,7 @@ export interface CalendarProps {
 
 export function Calendar(props: CalendarProps) {
   return (
-    <View class={cn("w-fit", props.class)}>
+    <View class={cn("w-auto", props.class)}>
       <BaseCalendar
         value={props.value}
         defaultValue={props.defaultValue}
@@ -29,7 +29,7 @@ export function Calendar(props: CalendarProps) {
         numberOfMonths={props.numberOfMonths ?? 1}
         testID={props.testID}
         onChange={(e) => props.onChange?.(e.value)}
-        class="w-fit"
+        class="w-auto"
         itemClass="size-9 items-center justify-center rounded-lg text-sm text-foreground"
         headerClass="items-center justify-center px-1 py-1"
         monthClass="w-full"

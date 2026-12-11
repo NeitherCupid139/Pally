@@ -273,7 +273,7 @@ export function ContextMenuDemo() {
   return (
     <ContextMenu
       trigger={
-        <View class="h-20 w-52 cursor-context-menu items-center justify-center rounded-lg border border-dashed border-border bg-muted/40">
+        <View class="h-20 w-52 items-center justify-center rounded-lg border border-dashed border-border bg-muted/40">
           <Text class="text-sm text-muted-foreground">右键点我</Text>
         </View>
       }

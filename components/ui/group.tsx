@@ -13,7 +13,7 @@ export function Group(props: {
 }) {
   const vertical = (props.orientation ?? "horizontal") === "vertical";
   return (
-    <View role="toolbar" class={cn("flex w-fit", vertical && "flex-col", props.class)}>
+    <View role="toolbar" class={cn("flex w-auto", vertical && "flex-col", props.class)}>
       {props.children}
     </View>
   );

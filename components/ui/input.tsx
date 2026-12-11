@@ -60,7 +60,7 @@ export function Input(props: InputProps) {
       onBlur={props.onBlur}
       class={cn(
         props.unstyled
-          ? "w-full rounded-[inherit] bg-transparent text-foreground outline-none placeholder:text-muted-foreground/72"
+          ? "w-full rounded-lg bg-transparent text-foreground outline-none placeholder:text-muted-foreground/72"
           : "w-full rounded-lg border bg-background text-foreground text-sm outline-none transition-shadow placeholder:text-muted-foreground/72 dark:bg-input/32",
         !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
         !props.unstyled &&

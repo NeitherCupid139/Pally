@@ -160,7 +160,7 @@ export function ChatMessageActionToolbar(props: {
       role="toolbar"
       accessibilityLabel="消息操作"
       class={cn(
-        "z-10 flex min-w-max shrink-0 flex-row items-center gap-0 self-center rounded-full border border-border bg-transparent p-0.5 opacity-0 transition-opacity pointer-coarse:opacity-100 group-hover/message:opacity-100 focus-within:opacity-100",
+        "z-10 flex w-auto shrink-0 flex-row items-center gap-0 self-center rounded-full border border-border bg-transparent p-0.5 opacity-0 transition-opacity pointer-coarse:opacity-100 group-hover/message:opacity-100 focus-within:opacity-100",
         props.class,
       )}
     >

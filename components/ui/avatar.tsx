@@ -51,7 +51,7 @@ export function AvatarGroup(props: { class?: string; children?: JSX.Element }) {
   let claimed = 0;
   return (
     <AvatarGroupCtx.Provider value={{ claim: () => claimed++ }}>
-      <View class={cn("flex w-fit flex-row items-center", props.class)}>{props.children}</View>
+      <View class={cn("flex w-auto flex-row items-center", props.class)}>{props.children}</View>
     </AvatarGroupCtx.Provider>
   );
 }
