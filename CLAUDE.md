@@ -1,0 +1,14 @@
+project: Pally - NSGo TSX 组件库与画廊调试页（macOS 原生，Web 同源可构建）
+stack: NSGo 0.4.0 + TSX + Tailwind 风格类 + Go 1.27
+
+directory:
+  components/ui/: 组件库源码（54 个组件 + Icon/工具/分段控件），一文件一组件（59 个文件）
+  gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册四册
+  chat/: Chat UI 家族（会话/消息/气泡/输入框/时间线件）与群聊演示页
+  .agents/skills/nsgo/: NSGo 编程技能（agent 规范，随仓）
+
+config:
+  nsgo.yaml: 应用名 Pally、id dev.pally.app、主题文件与 macOS 构建目标
+  theme.yaml: 设计令牌（中性色，明/暗两套，radius 10）
+  main.go: 嵌入全部 TSX 源码并挂载 App.tsx，窗口 1440×900
+  go.mod: 固定 NSGo 版本，nsgo 命令优先级以模块锁定为准

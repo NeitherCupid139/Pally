@@ -1,0 +1,63 @@
+module: components/ui/
+level: L2
+parent: CLAUDE.md
+members:
+  accordion.tsx: components/ui 的折叠组。每项底边线，触发行 16px 纵距，展开箭头旋转 180°。
+  alert-dialog.tsx: components/ui 的确认框。与 Dialog 同门面但无右上关闭钮，取消钮关窗、确认钮由调用方接管。
+  alert.tsx: components/ui 的行内提示条。图标单独着色，标题在上、描述在下、动作靠右。
+  autocomplete.tsx: components/ui 的自动补全。自由输入加建议列表，是 Combobox 的单选自由形态。
+  avatar.tsx: components/ui 的人像。图片缺失时回落首字母（name 取首字或 fallback 文本）。
+  badge.tsx: components/ui 的状态小标。纯展示容器，可带 onPress 作可点标记。
+  breadcrumb.tsx: components/ui 的路径导航。muted-foreground 小字，当前页前景色，分隔符为右箭头图标。
+  button.tsx: components/ui 的动作入口。触发型控件的默认形态，loading 时以 Spinner 覆盖内容保持宽度。
+  calendar.tsx: components/ui 的日历。36px 格，选中日主色底白字，范围态中段 accent 底。
+  card.tsx: components/ui 的内容容器。16px 圆角、描边与极轻阴影；Panel 在有 Header/Footer 时收紧纵向内边距。
+  checkbox-group.tsx: components/ui 的勾选组入口文件，与 Checkbox 本体同源。
+  checkbox.tsx: components/ui 的勾选框。16px 方框，选中填主色白勾，不确定态为横杠；Group 纵向间距 12px。
+  collapsible.tsx: components/ui 的折叠容器。受控优先，未控内建信号；面板展开时渲染子项。
+  combobox.tsx: components/ui 的可搜索下拉。输入框形态触发，弹出列表选中行带勾，支持多选。
+  command.tsx: components/ui 的命令面板。顶部搜索行，中部分组列表，底部快捷键提示；Dialog 变体居中弹出。
+  context-menu.tsx: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
+  date-picker.tsx: components/ui 的日期选择。输入框形态触发（日历图标在左），弹出日历白面。
+  dialog.tsx: components/ui 的模态框。根组件管开关状态，Popup 承载白面圆角容器与关闭钮，页脚带 muted 底条。
+  drawer.tsx: components/ui 的底部抽屉。顶部抓手条，面板白面贴底圆角，内容可滚。
+  empty.tsx: components/ui 的空状态。Media icon 变体带两页展开的衬底方块。
+  field.tsx: components/ui 的表单骨架。Field 纵排标签-控件-说明-错误；Fieldset 分组带 Legend；Form 为提交容器。
+  fieldset.tsx: components/ui 的字段分组。Legend 为分组标题，子项归 Field 排列。
+  form.tsx: components/ui 的表单容器。承载一组 Field，提交动作由调用方接管。
+  frame.tsx: components/ui 的框中框容器。外层 muted 衬底 4px 内衬，Panel 白面承载内容。
+  group.tsx: components/ui 的同排控件组。子项直接相邻，Text 段落作组内固定文本。
+  icon.tsx: components/ui 的图标层。所有 ui 组件取图标经此文件，不直接写 SVG。
+  input-group.tsx: components/ui 的输入组合框。边框在外框，前/后附加件贴边，内嵌输入无边框。
+  input.tsx: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距。
+  kbd.tsx: components/ui 的键盘键帽。快捷键提示的最小单元。
+  label.tsx: components/ui 的表单标签。14px 中等字重，与输入框配对使用。
+  menu.tsx: components/ui 的下拉菜单。白面小圆角，行高 28px，危险变体红字，勾选行左侧打勾。
+  meter.tsx: components/ui 的计量条。8px 输入色轨道、主色填充（按值比例），500ms 宽度过渡。
+  number-field.tsx: components/ui 的数字输入。减/值/加同行成框，值居中，步进行为在组件内钳制。
+  otp-field.tsx: components/ui 的验证码输入。单格 32px 圆角方框，整组横排。
+  pagination.tsx: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline，其余 ghost），含省略号收拢。
+  popover.tsx: components/ui 的浮层卡。白面描边圆角，内边距 16px，触发元素由调用方传入。
+  preview-card.tsx: components/ui 的悬停卡片。hover 延迟打开，白面描边，内容由调用方排版。
+  progress.tsx: components/ui 的进度条。6px 圆角轨道、主色填充（按值比例），500ms 宽度过渡。
+  radio-group.tsx: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框选中点。
+  scroll-area.tsx: components/ui 的滚动区。原生滚动面加细滚动条，内容最小宽为 0 防溢出。
+  segmented-control.tsx: components/ui 的分段选择。muted 轨道上白面滑块，与 Tabs default 共用尺寸档。
+  select.tsx: components/ui 的下拉单选。触发器为输入框形态，弹出层白面描边，选中行带勾。
+  separator.tsx: components/ui 的分隔线。横向占满宽，纵向拉满高。
+  sheet.tsx: components/ui 的侧滑面板。Popup 按 side 贴边成面，inset 变体四周留白圆角。
+  sidebar.tsx: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标；MenuButton 为导航行主体。
+  skeleton.tsx: components/ui 的加载占位。呼吸透明度动画，尺寸由 class 给定。
+  slider.tsx: components/ui 的滑杆。4px 输入色轨道、主色已选段、16px 白拇指描边。
+  spinner.tsx: components/ui 加载态。Button 的 loading 指示器与各处等待态取用。
+  switch.tsx: components/ui 的开关。30x18 轨道，16px 圆拇指，选中主色，未选输入边框色。
+  table.tsx: components/ui 的表格。横向可滚，行底边线，表头高 40px muted，card 变体为白卡描边。
+  tabs.tsx: components/ui 的标签页。default 为分段胶囊轨道，underline 为下划线指示；选中态由组值驱动。
+  textarea.tsx: components/ui 的多行输入。最小高度 70px，尺寸档位控制内边距。
+  toast.tsx: components/ui 的通知门面。Provider 挂载全局栈，toastManager.add 触发右下通知。
+  toggle-group.tsx: components/ui 的切换组入口文件，与 Toggle 本体同源。
+  toggle.tsx: components/ui 的双态钮。描边可选，按下填 input 色；Group 管理多/单选集合。
+  toolbar.tsx: components/ui 的工具条。白面描边圆角容器，组内控件横排，组间竖线分隔。
+  tooltip.tsx: components/ui 的提示浮层。小字白面描边，悬停触发，内边距 8px 横向。
+  utils.ts: components/ui 的基础层。所有组件文件以此拼接变体类名。
+protocol: 变更时更新此头部，然后检查 CLAUDE.md
