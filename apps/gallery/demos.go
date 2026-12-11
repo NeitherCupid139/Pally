@@ -132,6 +132,17 @@ var demos = map[string]func(){
 	"kit-date-picker":       demoDatePicker,
 	"kit-date-range-picker": demoDateRangePicker,
 	"kit-time-field":        demoTimeField,
+	// 交互
+	"kit-chart":           demoChart,
+	"kit-map":             demoMap,
+	"kit-carousel":        demoCarousel,
+	"kit-celebration":     demoCelebration,
+	"sticker":             demoSticker,
+	"message-bubble":      demoMessageBubble,
+	"dust-delete":         demoDustDelete,
+	"stamp-stack":         demoStampStack,
+	"kit-category-picker": demoCategoryPicker,
+	"choice-card":         demoChoiceCard,
 	// 颜色
 	"kit-color-area":   demoColorArea,
 	"kit-color-slider": demoColorSlider,

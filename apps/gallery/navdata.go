@@ -136,6 +136,7 @@ var NavGroups = []NavGroup{
 	}},
 	{Title: "交互", Section: "components", Icon: "hand", Items: []NavItem{
 		{ID: "kit-chart", Label: "Chart", Mobile: ""},
+		{ID: "kit-map", Label: "Map", Mobile: ""},
 		{ID: "kit-carousel", Label: "Carousel", Mobile: ""},
 		{ID: "kit-celebration", Label: "Celebration", Mobile: ""},
 		{ID: "sticker", Label: "Sticker", Mobile: ""},
