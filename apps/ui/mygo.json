@@ -1,6 +1,8 @@
 {
   "name": "Pally",
-  "slug": "pally",
-  "identifier": "dev.pally.desktop",
-  "version": "0.2.0"
+  "identifier": "dev.pally.app",
+  "version": "0.1.0",
+  "out": "build",
+  "ios": { "minimumSystemVersion": "17.0" },
+  "android": { "minSdk": 26 }
 }

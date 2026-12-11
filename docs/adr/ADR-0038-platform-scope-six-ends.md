@@ -4,16 +4,16 @@
 | --- | --- |
 | 文档编号 | ADR-0038 |
 | 状态 | 已采纳 |
-| 负责 | 产品目标平台清单，以及明确不在交付范围的运行时 target |
+| 负责 | 产品目标平台清单，以及明确不在交付范围的 NSH target |
 | 不负责 | 各端技术选型（`TECH_STACK.md`）、宿主实现（`ARCHITECTURE.md`）、当前验收结论（`MATRIX.md`） |
 | 上游 | `PRD.md` §3.1、§3.6；ADR-0003 |
 | 下游 | `PRD.md` §0、§3、§10；`ARCHITECTURE.md` §0、§2.1；`MATRIX.md`；`TESTING.md` §6；`ROADMAP.md` P1.6 |
 
-NSGo 指 [nsgo.dev](https://nsgo.dev/) 的 Native Shell（Go 实现）。
+NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 
 ## 背景
 
-NSGo 提供 macOS、iOS、Android、Windows、Linux、GPUI 与 Web 等 target。此前文档把七项都列入交付矩阵，但 GPUI 是自绘后端，不是用户安装的操作系统，也没有独立分发渠道。把它列作产品端会增加构建和验收工作，却不对应真实交付对象。
+NSH 提供 macOS、iOS、Android、Windows、Linux、GPUI 与 Web 等 target。此前文档把七项都列入交付矩阵，但 GPUI 是自绘后端，不是用户安装的操作系统，也没有独立分发渠道。把它列作产品端会增加构建和验收工作，却不对应真实交付对象。
 
 ## 决策
 
@@ -21,7 +21,7 @@ NSGo 提供 macOS、iOS、Android、Windows、Linux、GPUI 与 Web 等 target。
 - **GPUI 从目标平台清单移除**：不引入对应平台依赖，也不列入需求、矩阵、测试、部署或发布枚举。
 - 未接入的平台按 `MATRIX.md` 记录为“不支持”，不得因为上游存在某个 target 就暗示已交付。
 - 六端共用一份 TSX 主界面、一份宿主能力授权来源和同一套 Typed Client API。平台差异由宿主壳与原生高风险界面承担。
-- 目标变化必须新开 ADR，不能因为 NSGo 支持某个后端就自动扩大范围。
+- 目标变化必须新开 ADR，不能因为 NSH 支持某个后端就自动扩大范围。
 
 ## 备选方案
 
@@ -37,4 +37,4 @@ NSGo 提供 macOS、iOS、Android、Windows、Linux、GPUI 与 Web 等 target。
 - 平台矩阵从七列减为六列；尚未建壳的端继续标为“不支持”。
 - 新端需逐一补齐原生授权、预览承载与宿主组件能力，不能把“API 契约相同”当作“平台功能已相同”。
 - 平台范围收敛不改变已接入端的一致性判定，也不代表尚未接入端已有跨端保证。
-- 各端仍需锁定相同的 NSGo 版本，遵循构建期严格对齐的要求（见 `TECH_STACK.md` §7）。
+- 各端仍需锁定相同的 NSH 版本，遵循构建期严格对齐的要求（见 `TECH_STACK.md` §7）。

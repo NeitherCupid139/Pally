@@ -1,33 +1,24 @@
+# MATRIX — 已下线
+
+> 本文对应旧结构（Rust `apps/cli` / 中转 `apps/server` / NSH 壳），随 ADR-0048 下线。当前结构见 [`ARCHITECTURE.md`](ARCHITECTURE.md) 与 [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md)。
+
 # MATRIX — 跨端验收矩阵
 
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-MATRIX |
 | 状态 | 生效 |
-| 负责 | 各端对当前交付面的支持结论 |
-| 不负责 | 逐端选型（`TECH_STACK.md`）、人工执行步骤（`ACCEPTANCE-RUNBOOK.md`） |
-| 上游 | `PRD.md`、`ARCHITECTURE.md` |
-| 下游 | `docs/ACCEPTANCE-RUNBOOK.md` |
+| 负责 | 端 × 交付面的验收结论、跨端已知差异、未接入端的接入前提、复现命令 |
+| 不负责 | 需求本身（`PRD.md` §3.7）、逐端选型理由（`TECH_STACK.md`）、构建与发布步骤（`DEPLOYMENT.md` §4） |
+| 上游 | `PRD.md` §3.7、`ROADMAP.md` §2.2（退出标准）、`TECH_STACK.md`（逐端选型） |
+| 下游 | `PUBLIC-COPY.md` §3–§4（平台范围口径）、`DEPLOYMENT.md` §10（上线检查清单）、`ACCEPTANCE-RUNBOOK.md` §1–§2（人工验收步骤） |
 
----
+> **结论口径**（`ROADMAP.md` §2.2 退出标准）：
+> `通过` = 本仓库有代码，且有可复现的构建/自动检查证据或运行时证据；
+> `已知差异` = 行为按设计不同且已记录；
+> `不支持` = 本仓库无该端壳，不承诺；
+> `未验` = 代码与构建就位，运行行为尚无证据。
 
-## 1. 当前结论
+## 1. 端 × 交付面
 
-| 交付面 | 桌面（macOS / Windows / Linux） | 移动（iOS / Android） | Web |
-| --- | --- | --- | --- |
-| 本地 CLI / 终端 CLI | 支持 | 支持（同进程后端不依赖 UI） | 不支持 |
-| 桌面 UI 壳 | macOS 可构建运行；Windows / Linux 未接 | 未接 | 未接 |
-| 策略 / 审批 / 审计 | 支持（后端统一） | 支持（桥转发） | 不支持 |
-
-MyGo 桌面壳当前交付 macOS 单二进制；其他端未接，不把“能编译”写成“已通过”。
-
----
-
-## 2. 验证入口
-
-```bash
-cd apps/cli && go test ./...
-cd ../ui && go build ./...
-```
-
-真机、签名、通知与权限弹窗按 `docs/ACCEPTANCE-RUNBOOK.md` 人工执行。
+| 交付面 | macOS（`apps/desktop`） | iOS（`apps/mobile`） | 

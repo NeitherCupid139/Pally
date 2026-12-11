@@ -5,6 +5,8 @@ build/
 target/
 target-*/
 *.log
+.wrangler/
+worker-configuration.d.ts
 
 # 前端缓存
 .vite/
@@ -24,6 +26,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 *.pem
 *.secret
 keys/
@@ -51,15 +55,15 @@ tmp/
 # 本地工具目录（video-agent 插件缓存路径）
 .video_agent/
 
+# nsh 生成物（构建/类型声明）
+.nsh/
+# 桌面壳构建期从 shared/ui 产物复制的资源目录（build.rs 生成）
+apps/desktop/assets/
+# Sparkle framework / 签名工具（scripts/fetch-sparkle.sh 下载，不入库）
+apps/desktop/vendor/
 .freebuff/
 
 # Craft 应用（模型现写的小应用落在 <work_dir>/craft/；ADR-0037）
 # 只在工作区恰好是仓库根时命中——产物是构建生成的，不入库。
 /craft/
-
-# 桌面壳构建产物
-apps/ui/host
-
-# Go 构建默认产物（与本仓库同名模块）
-/run
-apps/ui/ui
+# removed Rust/NSH leftovers no longer tracked

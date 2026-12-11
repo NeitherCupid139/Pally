@@ -19,7 +19,7 @@ BYOM 与 BYOK 是两个独立维度，可以分别组合使用：
 
 | 术语 | 全称 | 含义 | 成本归属 |
 | --- | --- | --- | --- |
-| BYOM | Bring Your Own Machine | `pally` 后端运行在用户自己的机器上，包括本地设备或自托管服务器 | 用户 |
+| BYOM | Bring Your Own Machine | `pally` CLI 运行在用户自己的机器上，包括本地设备或自托管服务器 | 用户 |
 | BYOK | Bring Your Own Key | 模型调用使用用户自己的 API Key | 用户 |
 
 - 对外不得用 BYOM 泛指 BYOK。描述方案时分别说清运行模式（Local / Self-hosted / Managed）和 Key 来源。

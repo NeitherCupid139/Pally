@@ -1,24 +1,26 @@
-# Pally — Slack 客户端与 Agent 协作台
+# Pally — MyGo 原生桌面应用，本机 Agent 直连
 
-一个窗口里以你的身份读写 Slack 会话，并把消息与指令交给**本机 Agent** 执行。
+个人 Agent 桌面应用——[MyGo](https://mygo.run/zh/docs/cli) 原生 Go UI 界面，经 [ACP（Agent Client Protocol）](https://agentclientprotocol.com/) 拉起电脑里已装的 pi / opencode 对话；无自有后端、无中转，策略与工具执行全归本机 Agent。
 
-需求以 [`docs/PRD.md`](docs/PRD.md) 为唯一权威，进度与交付阶段见 [`docs/ROADMAP.md`](docs/ROADMAP.md)；
-未实测的性能 / 成本 / 并发一律不作承诺。
+需求以 [`docs/PRD.md`](docs/PRD.md) 为唯一权威，进度与交付阶段见 [`docs/ROADMAP.md`](docs/ROADMAP.md)；未实测的性能 / 成本 / 并发一律不作承诺。
 
 ---
 
-## 一句话
+## 是什么
 
-**`apps/ui` 是 MyGo 单二进制桌面壳；`apps/cli` 是同进程业务层；无中转服务。**
+一句话：**`apps/ui` 是唯一的运行时载体；Agent 在本机（pi / opencode），经 ACP 直连。**
 
-四条硬边界（详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §0）：
+三条硬边界（见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §0）：
 
-1. **业务逻辑边界**：只存在于 `apps/cli`；UI 里出现业务判定即为越界。
-2. **UI 与业务边界**：UI 只经公开门面调用业务；不判定风险，不导入业务内部包。
-3. **本地与云边界**：模型 Key 与正文默认不出本机；上云只有必要元数据与加密帧。
-4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理。
+1. **Agent 边界**：策略、审批、任务状态、工具执行全部归本机 Agent；Pally 只做发现、连接与呈现。
+2. **进程边界**：Pally 与 Agent 是两个进程，stdio 即全部通道；无 loopback API、无中转。
+3. **存储边界**：会话正文与模型 Key 归 Agent 自有存储；Pally 不落盘。
 
-其他口径：BYOM / BYOK 可组合，不设 BYOS（ADR-0001）；桌面壳用 MyGo 原生控件，无 webview 与前端构建链；Slack 内容按不可信输入处理（ADR-0051）。
+其它关键口径：
+
+- 桌面界面用 MyGo 原生 Go UI（零 cgo）；**不引入** WebView 第二套前端构建链。
+- 本机 Agent：pi 经 `pi-acp` 适配器接入，opencode 自带 `acp` 子命令；两者均不在本仓构建。
+- 依据 ADR-0048：自有运行时（Rust `apps/cli`）、中转（`apps/server`）、NSH 宿主壳已下线。
 
 ---
 
@@ -26,44 +28,36 @@
 
 ```
 Pally/
-├── apps/
-│   ├── cli/       ★ 业务层（PiG）+ app 门面 + /api/* + pally 终端入口
-│   └── ui/        MyGo 桌面壳（单二进制：Slack + Agent 面板）
-└── docs/          文档中心（入口 docs/README.md）
+├── apps/ui/            # MyGo 原生应用（Go 模块 pally）
+│   ├── main.go         # 对话窗口与消息流
+│   ├── internal/acp/   # ACP 桥接层
+│   ├── mygo.json       # 应用配置
+│   └── resources/      # 图标等静态资源
+└── docs/               # 文档中心（结构、运行时、选型、路线、ADR）
 ```
-
-Rust 后端与 NSH 宿主已按 ADR-0050 删除；ADR 保留全部决策历史，专题文档只描述当前状态。
 
 ---
 
-## 快速开始
-
-统一入口在仓库根目录，Go 1.27.3 或更高版本：
+## 本地开发
 
 ```bash
-go tool run desktop
+cd apps/ui
+go tool mygo dev        # 开发运行（锁定 CLI 版本见 go.mod 的 tool 指令）
+go tool mygo vet .      # 信号与元素误用检查
+CGO_ENABLED=0 go test ./...
+go tool mygo build      # 打包应用
 ```
 
-### 桌面端
-
-```bash
-# 一条命令：编译并启动单二进制桌面壳
-go tool run desktop
-
-# 打包 macOS 应用与 dmg（在 apps/ui 下）
-cd apps/ui && go tool mygo build
-```
-
-首次打开在侧栏填 `xoxp-` 用户 token；实时事件另填 Bot 的 `xoxb-` 与 `xapp-` token。
-业务在同一进程内运行，不再需要另起 CLI 服务。
+前置：Go 工具链；本机装有 `opencode`（自带 `acp`）或 `pi` + `pi-acp`。未发现任一 Agent 时应用只呈现失败状态，不假装已连接。
 
 ---
 
-## 校验
+## 文档
 
-```bash
-cd apps/cli && gofmt -l . && go vet ./... && go test ./...
-cd ../ui && go build ./...
-```
-
-CI 门禁以 `.circleci/config.yml` 为准。
+- 需求：[`docs/PRD.md`](docs/PRD.md)
+- 结构：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- 运行时：[`docs/AGENT_RUNTIME.md`](docs/AGENT_RUNTIME.md)
+- 选型：[`docs/TECH_STACK.md`](docs/TECH_STACK.md)
+- 路线图：[`docs/ROADMAP.md`](docs/ROADMAP.md)
+- 决策：[`docs/adr/`](docs/adr/)
+- 文档中心与写作约定：[`docs/README.md`](docs/README.md)

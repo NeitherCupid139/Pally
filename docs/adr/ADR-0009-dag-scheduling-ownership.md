@@ -15,7 +15,7 @@ DAG 存储回答“谁依赖谁”，却不决定“子任务何时可以开始�
 
 ## 决策
 
-DAG 准入归 Scheduler（`apps/backend` 的运行时层）。Loop 只在准入后运行，既不读取依赖表，也不查询父任务状态：
+DAG 准入归 Scheduler（`apps/cli` 的运行时层）。Loop 只在准入后运行，既不读取依赖表，也不查询父任务状态：
 
 ```text
 依赖存储 → Scheduler 检查依赖 → 通过后调用 Agent Loop

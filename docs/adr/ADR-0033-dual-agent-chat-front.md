@@ -1,11 +1,14 @@
 # ADR-0033：主 Bot 由前台 Chat Agent 与后台 Agentic Agent 协作
 
+> **被 ADR-0040 取代后，经 ADR-0045 恢复生效**（0040 曾收敛为单前台 Agent +
+> `task_send`；恢复原因与边界见 ADR-0045）。决策正文保持原样。
+
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0033 |
-| 状态 | 已采纳（被 ADR-0040 取代后经 ADR-0045 恢复；运行时载体为 PiG，见 ADR-0050） |
+| 状态 | 已采纳（被 ADR-0040 取代后经 ADR-0045 恢复） |
 | 负责 | 双 Agent 的职责、对话回合、后台汇报、Queue/Steering 模式及 chat feed 契约 |
-| 不负责 | 任务状态机与审批、运行时隔离边界、Session JSONL 格式和各宿主桥传输实现 |
+| 不负责 | 任务状态机与审批、`rpi` 隔离边界、Session JSONL 格式和各宿主桥传输实现 |
 | 上游 | `PRD.md` §4.1–§4.2；ADR-0002、ADR-0006、ADR-0022 |
 | 下游 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3；`PERMISSIONS.md` §4 |
 
@@ -29,15 +32,15 @@ Assistant 文本在 `MessageEnd` 后写入 `chat_messages` 并随本次 `chat/se
 
 ### Queue 与 Steering
 
-每条 `POST /api/chat/send` 同时写入聊天 user 行、分派或排队后台任务，并触发前台回复。后台任务保持 Queue 语义：忙碌时消息进入 `pending_messages`，本轮结束后按序消费。前台 Agent 可调用 `agent_steer`，把指定任务的排队消息提升为 Agent 的 steering 输入；注入失败时原消息放回队列，不能丢失。`agent_cancel` 用于用户明确要求停止任务时取消执行。两个控制工具都经 Registry、策略、幂等与审计；当前动作映射为 R1 并留审计，终态或停在审批闸门的任务不可取消。
+每条 `POST /v1/chat/send` 同时写入聊天 user 行、分派或排队后台任务，并触发前台回复。后台任务保持 Queue 语义：忙碌时消息进入 `pending_messages`，本轮结束后按序消费。前台 Agent 可调用 `agent_steer`，把指定任务的排队消息提升为 `Agent::steer()` 输入；注入失败时原消息放回队列，不能丢失。`agent_cancel` 用于用户明确要求停止任务时取消执行。两个控制工具都经 Registry、策略、幂等与审计；当前动作映射为 R1 并留审计，终态或停在审批闸门的任务不可取消。
 
 ### Tick、模型与持久化
 
 - 任务派发后启动进度观察：首次 30 秒，之后指数退避最多 4 次；只有任务仍运行且 `task_events` 有新增时才触发前台回合。`[chat].tick_secs = 0` 可关闭。
 - 前台模型按 `[chat].model_profile`、请求绑定 profile、全局默认的顺序选择；显式 profile 无法解析时回退到全局默认。
 - SQLite `chat_messages` 以单调 `seq` 作为拉取游标，角色为 `user`、`assistant` 或 `event`。`event` 只进入前台上下文，不展示给用户，也不挤占任务审计流。
-- `POST /api/chat/send` 返回前台即时回复，`GET /api/chat/messages?after=` 拉取增量；同步快照增加 `chat_seq`，使宿主能同时发现任务事件和聊天变化。
-- 桌面通过 `chatSend` 命令、`chatMessages` 事件及 `chat` 快照连接新 feed。iOS 仍使用任务聊天端点；旧接口与新入口共用任务分类、排队与审批管线。
+- `POST /v1/chat/send` 返回前台即时回复，`GET /v1/chat/messages?after=` 拉取增量；同步快照增加 `chat_seq`，使宿主能同时发现任务事件和聊天变化。
+- 桌面通过 `chatSend` 命令、`chatMessages` 事件及 `chat` 快照连接新 feed。iOS 仍使用 `/v1/task/chat`；旧接口与新入口共用任务分类、排队与审批管线。
 
 ## 处理时序
 
@@ -65,4 +68,4 @@ Assistant 文本在 `MessageEnd` 后写入 `chat_messages` 并随本次 `chat/se
 - 用户消息先得到前台回复，后台工作仍沿用已有安全状态机；新的插话可改变后台执行时机。
 - 一条消息可能触发前台和后台两次模型调用；Tick 最多触发 4 次。成本以 `usage_records` 实测，不作固定承诺。
 - 首次回复随 `chat/send` 返回；之后的更新由现有轮询机制发现，不包含流式/SSE 承诺。
-- 前台控制工具属于任务控制面，必须同步维护动作映射和审计展示名称。
+- 前台控制工具属于任务控制面，必须同步维护 `tool_action` 映射和审计展示名称。

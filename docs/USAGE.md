@@ -1,46 +1,15 @@
-# USAGE — 常用命令
+# USAGE — 已下线
 
-面向日常使用；开发约束见 [`AGENTS.md`](../AGENTS.md)，逐端点契约见 [`API_SPEC.md`](docs/API_SPEC.md)。
+> 本文对应旧结构（Rust `apps/cli` / 中转 `apps/server` / NSH 壳），随 ADR-0048 下线。当前结构见 [`ARCHITECTURE.md`](ARCHITECTURE.md) 与 [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md)。
 
----
+# USAGE — 依赖安装、构建与运行指南
 
-## 1. 终端
+| 字段 | 值 |
+| --- | --- |
+| 文档编号 | PALLY-USAGE |
+| 状态 | 生效 |
+| 负责 | 前置依赖安装、各子项目本地构建、运行方式、基础环境配置与常用开发校验命令 |
+| 不负责 | 生产部署、发布打包与运维升级（[`DEPLOYMENT.md`](DEPLOYMENT.md)）；需求与权限边界（[`PRD.md`](PRD.md)）；系统分层与架构决策（[`ARCHITECTURE.md`](ARCHITECTURE.md)、[`adr/README.md`](adr/README.md)）；完整测试分层与 CI 门禁（[`TESTING.md`](TESTING.md)） |
+| 上游 | [`Cargo.toml`](../Cargo.toml)、[`apps/cli/Cargo.toml`](../apps/cli/Cargo.toml)、[`apps/desktop/Cargo.toml`](../apps/desktop/Cargo.toml)、[`apps/server/package.json`](../apps/server/package.json)、[`rust-toolchain.toml`](../rust-toolchain.toml)、[`.nsh-version`](../.nsh-version)、[`nsh`](../nsh) |
+| 下游 | 日常本地开发与跨端联调；上线与签名分发另见 [`DEPLOYMENT.md`](DEPLOYMENT.md) |
 
-```bash
-cd apps/cli
-
-# 离线跑一轮任务（不联网、不需要 Key）
-PALLY_OFFLINE=1 go run ./cmd/pally run "帮我把这周的日程整理一下"
-
-# 任务 / 审批 / 审计
-go run ./cmd/pally task list
-go run ./cmd/pally task show <id>
-go run ./cmd/pally approval list
-go run ./cmd/pally audit
-go run ./cmd/pally policy test fs.read /tmp/a.txt
-```
-
-全局参数：`--data-dir`、`--work-dir`、`--model`、`--offline`。
-
----
-
-## 2. CLI + UI
-
-```bash
-# 终端 A
-cd apps/cli && PALLY_OFFLINE=1 go run .
-
-# 终端 B
-cd ../ui && go run .
-```
-
-桌面壳与业务同进程，不经回环 API；终端 CLI 只监听 loopback。
-
----
-
-## 3. 校验
-
-```bash
-cd apps/cli && go test ./...
-cd ../ui && go build ./...
-```
