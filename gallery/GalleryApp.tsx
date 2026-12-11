@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、../chat/ChatApp 与 ./catalog、./pages
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 导航 + 组件/页面/图标三段）
-// [POS]: 应用根。左侧 Sidebar 组件导航（首页置顶、组件按类分组、页面组、图标），右侧内容随选中项切换。
+// [POS]: 应用根。无顶栏：左侧 Sidebar 组件导航（首页置顶、组件按类分组、页面组、图标，头部含搜索、页脚含深色切换），右侧内容随选中项切换。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, Scroll, setColorScheme, signal, Text, token, View } from "nsgo";
 import { ChatApp } from "../chat/ChatApp";
@@ -20,6 +20,7 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
+  SidebarInput,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
@@ -27,7 +28,6 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "../components/ui/sidebar";
-import { Tabs, TabsList, TabsTab } from "../components/ui/tabs";
 import { toastManager, ToastProvider } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
 import { CATALOG, formatCount, pseudoCounts, type CatalogEntry, type CategoryId } from "./catalog";
@@ -58,7 +58,6 @@ export function GalleryApp() {
   const pageId = signal<PageId>("chat");
   const favOnly = signal("all");
   const query = signal("");
-  const searching = signal(false);
   const favorites = signal<Record<string, boolean>>({});
 
   const toggleFav = (id: string) => favorites.set({ ...favorites(), [id]: !favorites()[id] });
@@ -98,7 +97,7 @@ export function GalleryApp() {
     const q = query().trim().toLowerCase();
     return CATALOG.filter((en) => {
       if (favOnly() === "fav" && !favorites()[en.id]) return false;
-      if (searching() && q && !`${en.name} ${en.zh}`.toLowerCase().includes(q)) return false;
+      if (q && !`${en.name} ${en.zh}`.toLowerCase().includes(q)) return false;
       return true;
     });
   };
@@ -117,6 +116,9 @@ export function GalleryApp() {
               </Text>
               <SidebarTrigger />
             </View>
+            {section() !== "pages" ? (
+              <SidebarInput placeholder={section() === "icons" ? "搜索图标…" : "搜索组件…"} onChange={(t) => query.set(t)} />
+            ) : null}
           </SidebarHeader>
           <SidebarContent>
             <SidebarMenu>
@@ -174,6 +176,15 @@ export function GalleryApp() {
             </SidebarGroup>
           </SidebarContent>
           <SidebarFooter>
+            <View
+              role="button"
+              accessibilityLabel="切换深色模式"
+              onPress={() => setColorScheme(colorScheme() === "dark" ? "light" : "dark")}
+              class="flex cursor-pointer flex-row items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-sidebar-accent"
+            >
+              <Icon name={colorScheme() === "dark" ? "sun" : "moon"} size={16} color={token("sidebar-foreground")} />
+              <Text class="text-sm text-sidebar-foreground">深色模式</Text>
+            </View>
             <Separator class="bg-sidebar-border" />
             <View class="flex flex-row items-center gap-2 px-2 py-1.5">
               <Avatar size={28} name="Casey" fallback="C" />
@@ -185,21 +196,10 @@ export function GalleryApp() {
           </SidebarFooter>
         </Sidebar>
         <SidebarInset>
-          <TopBar
-            section={section()}
-            onSection={(s) => section.set(s)}
-            favOnly={favOnly()}
-            onFavOnly={(v) => favOnly.set(v)}
-            searching={searching()}
-            query={query()}
-            onToggleSearch={() => searching.set(!searching())}
-            onQuery={(t) => query.set(t)}
-            onOpenChat={() => openPage("chat")}
-          />
           {section() === "pages" ? (
             <PagesSection pageId={pageId()} onPage={(id) => pageId.set(id)} />
           ) : section() === "icons" ? (
-            <IconsSection query={query()} searching={searching()} />
+            <IconsSection query={query()} />
           ) : detailOf() ? (
             <Detail
               entry={detailOf() as CatalogEntry}
@@ -211,6 +211,17 @@ export function GalleryApp() {
             />
           ) : (
             <Scroll class="min-h-0 flex-1">
+              <View class="flex flex-row items-center px-5 pt-4">
+                <Text class="text-sm text-muted-foreground">
+                  {query() ? `搜索“${query()}”` : "全部组件"} · {visibleOf().length} 个
+                </Text>
+                <View class="ml-auto">
+                  <SegmentedControl value={favOnly()} size="sm" onChange={(v) => favOnly.set(v)}>
+                    <SegmentedControlItem value="all">全部组件</SegmentedControlItem>
+                    <SegmentedControlItem value="fav">已收藏</SegmentedControlItem>
+                  </SegmentedControl>
+                </View>
+              </View>
               <View class="flex flex-row flex-wrap gap-x-5 gap-y-7 p-5">
                 <Each of={visibleOf()} key={(en) => en.id}>
                   {(en) => (
@@ -238,63 +249,6 @@ export function GalleryApp() {
         </SidebarInset>
       </SidebarProvider>
     </ToastProvider>
-  );
-}
-
-function TopBar(props: {
-  section: Section;
-  onSection: (s: Section) => void;
-  favOnly: string;
-  onFavOnly: (v: string) => void;
-  searching: boolean;
-  query: string;
-  onToggleSearch: () => void;
-  onQuery: (t: string) => void;
-  onOpenChat: () => void;
-}) {
-  const dark = () => colorScheme() === "dark";
-  return (
-    <View class="flex h-14 shrink-0 flex-row items-center gap-3 border-b border-border px-4">
-      <Tabs value={props.section} onChange={(v) => props.onSection(v as Section)}>
-        <TabsList variant="underline">
-          <TabsTab value="components">组件</TabsTab>
-          <TabsTab value="pages">页面</TabsTab>
-          <TabsTab value="icons">图标</TabsTab>
-        </TabsList>
-      </Tabs>
-      <View class="min-w-2 flex-1" />
-      {props.section === "components" ? (
-        <SegmentedControl value={props.favOnly} size="sm" onChange={(v) => props.onFavOnly(v)}>
-          <SegmentedControlItem value="all">全部组件</SegmentedControlItem>
-          <SegmentedControlItem value="fav">已收藏</SegmentedControlItem>
-        </SegmentedControl>
-      ) : null}
-      {props.searching && props.section !== "pages" ? (
-        <View class="w-44">
-          <Input placeholder={props.section === "icons" ? "搜索图标…" : "搜索组件…"} value={props.query} onChange={(t) => props.onQuery(t)} />
-        </View>
-      ) : null}
-      {props.section !== "pages" ? (
-        <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索" onPress={props.onToggleSearch}>
-          <Icon name="search" size={16} color={token("foreground")} />
-        </Button>
-      ) : null}
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        accessibilityLabel="切换深色模式"
-        onPress={() => setColorScheme(dark() ? "light" : "dark")}
-      >
-        <Icon name={dark() ? "sun" : "moon"} size={16} color={token("foreground")} />
-      </Button>
-      <Button variant="outline" size="sm" onPress={props.onOpenChat}>
-        <Icon name="users" size={14} color={token("foreground")} />
-        加入讨论
-      </Button>
-      <Button size="sm" onPress={props.onOpenChat}>
-        打开 Chat
-      </Button>
-    </View>
   );
 }
 
@@ -338,9 +292,8 @@ function PagesSection(props: { pageId: PageId; onPage: (id: PageId) => void }) {
   );
 }
 
-function IconsSection(props: { query: string; searching: boolean }) {
+function IconsSection(props: { query: string }) {
   const visibleOf = (): string[] => {
-    if (!props.searching) return ICON_NAMES;
     const q = props.query.trim().toLowerCase();
     if (!q) return ICON_NAMES;
     return ICON_NAMES.filter((n) => n.toLowerCase().includes(q));
