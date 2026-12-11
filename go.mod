@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/nsgo-dev/nsgo v0.6.0
+	github.com/nsgo-dev/nsgo-icons-kubai v0.1.0
 	github.com/nsgo-dev/nsgo-tsx v0.0.0-20261210142458-e2aae5eb2eb7
 )
 

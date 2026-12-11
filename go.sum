@@ -53,6 +53,8 @@ github.com/modelcontextprotocol/go-sdk v1.9.0 h1:XVjBrIMg82x7ff2bqwSPgRThLp4TC1l
 github.com/modelcontextprotocol/go-sdk v1.9.0/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/nsgo-dev/nsgo v0.6.0 h1:5Yins+aMqBAfI7XCwpuHEIJqXAaijKQ9fpfmUsVCpZg=
 github.com/nsgo-dev/nsgo v0.6.0/go.mod h1:UjrZlVCNQITmBbplBdn3MW2hMjW5Ye43NNdP6ZXR4m8=
+github.com/nsgo-dev/nsgo-icons-kubai v0.1.0 h1:gy2YytnDXcFrr9BbliUhXpWi4aFkpbP0oej2VIc8Gjo=
+github.com/nsgo-dev/nsgo-icons-kubai v0.1.0/go.mod h1:iAwrUy+kX3nMPpOfI8fcPL0aWHBdZaBD617ATxBphsk=
 github.com/nsgo-dev/nsgo-tsx v0.0.0-20261210142458-e2aae5eb2eb7 h1:tZCDkKDEs2/8nfUsJlEdsL6+gAu+usz2zyMidsKr5kU=
 github.com/nsgo-dev/nsgo-tsx v0.0.0-20261210142458-e2aae5eb2eb7/go.mod h1:0jC5nGRfr8tWQ034slLczHhaE0oR3fiP1Zbu/0ICDQo=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=

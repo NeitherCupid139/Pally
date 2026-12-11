@@ -1,9 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 Image 与 token，依赖 ./icons-data 的 KUBAI_PATHS
+// [INPUT]: 依赖 nsgo 的 Image/View/token 与 Go 注册模块 "kubai"（kubai_bridge.go），依赖 ./icons-data 的 KUBAI_NAMES
 // [OUTPUT]: 导出 Icon 组件、iconUri 与图标名表
-// [POS]: components/ui 的图标层。主体为 kubai 分层彩色图标（颜色写死、明暗同形），21 枚功能描边件（勾/叉/步进/加载等）保留 currentColor 单色描边；旧 lucide 名经 ALIASES 映射至 kubai 名。所有 ui 组件取图标经此文件，不直接写 SVG。
+// [POS]: components/ui 的图标层。主体经 nsgo-icons-kubai Go 包原生渲染（分层上色、阴影高光与 hover 动效由包承载；accent 缺省包默认蓝，语义色入参作 accent、中性色回落默认蓝）；21 枚功能描边件（勾/叉/步进/加载等）保留 currentColor 单色 Image 路径；旧 lucide 名经 ALIASES 映射至 kubai 名，外壳盒放宽至整画布居中。所有 ui 组件取图标经此文件，不直接写 SVG。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Image, token } from "nsgo";
-import { KUBAI_PATHS } from "./icons-data";
+import { Image, token, View } from "nsgo";
+import { Icon as KubaiFace } from "kubai";
+import { KUBAI_NAMES } from "./icons-data";
+import { cn } from "./utils";
 
 /** 功能描边件：须随主题与前景色变化（开关勾、加载弧、步进符等），保留单色描边原文。 */
 const EXTRA_PATHS: Record<string, string> = {
@@ -320,40 +322,74 @@ const ALIASES: Record<string, string> = {
   "search-check": "search",
 };
 
-function resolveSvg(name: string): string | undefined {
-  return EXTRA_PATHS[name] ?? KUBAI_PATHS[ALIASES[name] ?? name];
+const KUBAI_SET = new Set(KUBAI_NAMES);
+
+function kubaiNameOf(name: string): string | undefined {
+  if (KUBAI_SET.has(name)) return name;
+  const target = ALIASES[name];
+  return target && KUBAI_SET.has(target) ? target : undefined;
+}
+
+function isNeutralColor(color: string): boolean {
+  const c = color.toLowerCase();
+  return (
+    c === token("foreground").toLowerCase() ||
+    c === token("muted-foreground").toLowerCase() ||
+    c === token("sidebar-foreground").toLowerCase() ||
+    c === token("sidebar-accent-foreground").toLowerCase()
+  );
 }
 
 export type IconName = string;
 
-/** 某图标在指定颜色下的 data URI（描边件的颜色入 SVG 本体适配明暗；分层件颜色写死，color 仅对描边件生效）。 */
+/** 功能描边件在指定颜色下的 data URI（kubai 图标走 Go 原生渲染，不在此列）。 */
 export function iconUri(name: string, color: string): string {
-  const svg = resolveSvg(name);
+  const svg = EXTRA_PATHS[name];
   if (!svg) return "";
   const hex = color.startsWith("#") ? color.slice(0, 7) : color;
   const colored = svg.replaceAll("currentColor", hex);
   return "data:image/svg+xml;utf8," + encodeURIComponent(colored);
 }
 
-export function Icon(props: { name: string; size?: number; color?: string; class?: string; style?: Record<string, unknown> }) {
+export function Icon(props: {
+  name: string;
+  size?: number;
+  color?: string;
+  class?: string;
+  style?: Record<string, unknown>;
+  accent?: string;
+}) {
   const size = props.size ?? 16;
-  const color = props.color ?? token("foreground");
+  if (EXTRA_PATHS[props.name]) {
+    const color = props.color ?? token("foreground");
+    return (
+      <Image
+        src={iconUri(props.name, color)}
+        alt=""
+        class={props.class}
+        style={{ width: size, height: size, ...(props.style ?? {}) }}
+      />
+    );
+  }
+  const kn = kubaiNameOf(props.name);
+  if (!kn) {
+    return <Image src="" alt="" class={props.class} style={{ width: size, height: size, ...(props.style ?? {}) }} />;
+  }
+  const accent = props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : "");
+  const box = (size * 36) / 31;
   return (
-    <Image
-      src={iconUri(props.name, color)}
-      alt=""
-      class={props.class}
-      style={{ width: size, height: size, ...(props.style ?? {}) }}
-    />
+    <View class={cn("items-center justify-center", props.class)} style={{ width: box, height: box, ...(props.style ?? {}) }}>
+      <KubaiFace name={kn} size={size} color={accent} />
+    </View>
   );
 }
 
 export function hasIcon(name: string): boolean {
-  return resolveSvg(name) !== undefined;
+  return Boolean(EXTRA_PATHS[name]) || kubaiNameOf(name) !== undefined;
 }
 
-/** 全部图标名（kubai 全集按名序 + 功能描边件），供图标画廊遍历。 */
+/** 全部图标名（kubai 包全集 + 功能描边件），供图标画廊遍历。 */
 export const ICON_NAMES: string[] = [
-  ...Object.keys(KUBAI_PATHS),
-  ...Object.keys(EXTRA_PATHS).filter((n) => !(n in KUBAI_PATHS)),
+  ...KUBAI_NAMES,
+  ...Object.keys(EXTRA_PATHS).filter((n) => !KUBAI_SET.has(n)),
 ];
