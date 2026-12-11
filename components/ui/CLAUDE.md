@@ -28,8 +28,9 @@ members:
   form.tsx: components/ui 的表单容器。承载一组 Field，提交动作由调用方接管。
   frame.tsx: components/ui 的框中框容器。外层 muted 衬底 4px 内衬，Panel 白面承载内容。
   group.tsx: components/ui 的同排控件组。子项直接相邻（内部钮须自带去角边 class），Text 段落作组内固定文本。
-  icon.tsx: components/ui 的图标层。所有 ui 组件取图标经此文件，不直接写 SVG。
+  icon.tsx: components/ui 的图标层。主体为 kubai 分层彩色图标（颜色写死、明暗同形），21 枚功能描边件保留 currentColor 单色，旧 lucide 名经别名映射；接口 Icon/iconUri/hasIcon/ICON_NAMES 不变。
   input-group.tsx: components/ui 的输入组合框。边框在外框，前/后附加件贴边，内嵌输入无边框。
+  icons-data.ts: components/ui 的图标数据源。kubai-icons-static 0.23.1 分层图标全集 3136 枚原文转写（viewBox 裁至 28 方框、去宽高），勿手改。
   input.tsx: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距。
   kbd.tsx: components/ui 的键盘键帽。快捷键提示的最小单元。
   label.tsx: components/ui 的表单标签。14px 中等字重，与输入框配对使用。

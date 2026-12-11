@@ -2,7 +2,7 @@ project: Pally - NSGo TSX 组件库与画廊调试页（macOS 原生，Web 同�
 stack: NSGo 0.6.0 + TSX + Tailwind 风格类 + Go 1.27
 
 directory:
-  components/ui/: 组件库源码（56 个 coss 组件 + DatePicker/Icon），一文件一组件（58 个文件）
+  components/ui/: 组件库源码（56 个 coss 组件 + DatePicker/Icon），一文件一组件（58 个文件 + icons-data.ts 数据文件）
   gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册四册
   chat/: Chat UI 家族（会话/消息/气泡/输入框/时间线件）与群聊演示页
   .agents/skills/nsgo/: NSGo 编程技能（agent 规范，随仓）
