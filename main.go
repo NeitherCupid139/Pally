@@ -11,8 +11,8 @@ import (
 	"embed"
 
 	"github.com/nsgo-dev/nsgo"
-	"github.com/nsgo-dev/nsgo/tsx/compiler"
-	_ "github.com/nsgo-dev/nsgo/tsx/ui"
+	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
+	_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"
 )
 
 //go:embed *.tsx components/ui/*.tsx components/ui/*.ts gallery/*.tsx chat/*.tsx chat/*.ts nsgo.yaml theme.yaml
