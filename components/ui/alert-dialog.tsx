@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal，依赖 ./button 与 ./utils
 // [OUTPUT]: 导出 AlertDialog/AlertDialogTrigger/AlertDialogClose/AlertDialogPopup/AlertDialogHeader/AlertDialogFooter/AlertDialogTitle/AlertDialogDescription
-// [POS]: components/ui 的确认框。与 Dialog 同门面（lg/5 投影）但无右上关闭钮，页脚带圆角底条，取消钮关窗、确认钮由调用方接管。
+// [POS]: components/ui 的确认框。与 Dialog 同门面（lg/5 投影）但无右上关闭钮，页脚带圆角底条，取消钮关窗、确认钮由调用方接管；平台淡入淡出进出场（200ms），居中弹出，遮罩同步淡化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
@@ -29,30 +29,32 @@ export function AlertDialog(props: {
   };
   return (
     <AlertDialogCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()) }}>
-      {props.children}
+      <View>{props.children}</View>
     </AlertDialogCtx.Provider>
   );
 }
 
 export function AlertDialogTrigger(props: ButtonProps) {
+  const ctx = AlertDialogCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        AlertDialogCtx().toggle();
+        ctx.toggle();
       }}
     />
   );
 }
 
 export function AlertDialogClose(props: ButtonProps) {
+  const ctx = AlertDialogCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        AlertDialogCtx().close();
+        ctx.close();
       }}
     />
   );
@@ -67,8 +69,9 @@ export function AlertDialogPopup(props: { class?: string; testID?: string; child
         if (!e.open) ctx.close();
       }}
       testID={props.testID}
+      animation="fade"
       class={cn(
-        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/5 outline-none",
+        "relative m-auto flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/5 outline-none",
         props.class,
       )}
       backdropClass="bg-black/32 backdrop-blur-sm"

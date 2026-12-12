@@ -1,10 +1,11 @@
 // [INPUT]: 依赖 nsgo/base 的 Popover，依赖 nsgo 的 Scroll/Text/View，依赖 ./button 与 ./utils
 // [OUTPUT]: 导出 Popover/PopoverTitle/PopoverDescription 组件
-// [POS]: components/ui 的浮层卡。白面描边圆角（lg/5 投影加顶部内高光），内边距 16px 可滚，触发元素由调用方传入。
+// [POS]: components/ui 的浮层卡。白面描边圆角（lg/5 投影加顶部内高光），内边距 16px 可滚，触发元素由调用方传入；受控 open 仅在显式传入时下发，未传保持原生非受控；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, Text, View, type JSX } from "nsgo";
 import { Popover as BasePopover } from "nsgo/base";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export interface PopoverProps {
   trigger: JSX.Element;
@@ -24,17 +25,19 @@ export interface PopoverProps {
 export function Popover(props: PopoverProps) {
   return (
     <BasePopover
+      {...(props.open !== undefined ? { open: props.open } : {})}
+      {...(props.defaultOpen !== undefined ? { defaultOpen: props.defaultOpen } : {})}
       trigger={props.trigger}
-      open={props.open}
-      defaultOpen={props.defaultOpen}
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={4}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStartingClass="opacity-0 scale-97"
+      popupEndingClass="opacity-0 scale-99"
       popupClass={cn(
-        "relative flex flex-col rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
+        "relative flex flex-col rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className,
         props.popupClass,
       )}
       class={cn(props.class)}

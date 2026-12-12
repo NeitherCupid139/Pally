@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Sheet，依赖 nsgo 的 View/Text 与 context/signal/effect，依赖 ./button 与 ./utils
 // [OUTPUT]: 导出 Drawer/DrawerTrigger/DrawerClose/DrawerPopup/DrawerBar/DrawerHeader/DrawerFooter/DrawerTitle/DrawerDescription/DrawerPanel 与 DrawerPosition 类型
-// [POS]: components/ui 的抽屉。按 position 贴边成面（默认底），抓手条绝对悬浮于对应边，根组件汇总各区存在性联动内边距，lg/5 投影。
+// [POS]: components/ui 的抽屉。按 position 贴边成面（默认底），抓手条绝对悬浮于对应边，根组件汇总各区存在性联动内边距，lg/5 投影；按贴边方向原生滑入滑出（进场 280ms、出场 200ms，基座 sheet motion 驱动）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, effect, Scroll, signal, Text, View, type JSX } from "nsgo";
 import { Sheet as BaseSheet } from "nsgo/base";
@@ -49,30 +49,32 @@ export function Drawer(props: {
   };
   return (
     <DrawerCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()), parts, mark }}>
-      {props.children}
+      <View>{props.children}</View>
     </DrawerCtx.Provider>
   );
 }
 
 export function DrawerTrigger(props: ButtonProps) {
+  const ctx = DrawerCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        DrawerCtx().toggle();
+        ctx.toggle();
       }}
     />
   );
 }
 
 export function DrawerClose(props: ButtonProps) {
+  const ctx = DrawerCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        DrawerCtx().close();
+        ctx.close();
       }}
     />
   );

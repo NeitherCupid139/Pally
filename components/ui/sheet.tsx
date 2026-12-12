@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Sheet，依赖 nsgo 的 View/Text 与 context/signal/effect/token，依赖 ./button、./icon 与 ./utils
 // [OUTPUT]: 导出 Sheet/SheetTrigger/SheetClose/SheetPopup/SheetHeader/SheetFooter/SheetTitle/SheetDescription/SheetPanel 与 SheetSide 类型
-// [POS]: components/ui 的侧滑面板。Popup 按 side 贴边成面（lg/5 投影），inset 变体四周留白圆角，根组件汇总各区存在性联动内边距。
+// [POS]: components/ui 的侧滑面板。Popup 按 side 贴边成面（lg/5 投影），inset 变体四周留白圆角，根组件汇总各区存在性联动内边距；按贴边方向原生滑入滑出（进场 280ms、出场 200ms，基座 sheet motion 驱动）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Sheet as BaseSheet } from "nsgo/base";
@@ -50,30 +50,32 @@ export function Sheet(props: {
   };
   return (
     <SheetCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()), parts, mark }}>
-      {props.children}
+      <View>{props.children}</View>
     </SheetCtx.Provider>
   );
 }
 
 export function SheetTrigger(props: ButtonProps) {
+  const ctx = SheetCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        SheetCtx().toggle();
+        ctx.toggle();
       }}
     />
   );
 }
 
 export function SheetClose(props: ButtonProps) {
+  const ctx = SheetCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        SheetCtx().close();
+        ctx.close();
       }}
     />
   );

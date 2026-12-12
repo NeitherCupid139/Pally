@@ -1,11 +1,12 @@
 // [INPUT]: 依赖 nsgo/base 的 Menu/MenuItem/Submenu，依赖 nsgo 的 View/Text 与 token({suffixIcon})，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Menu/MenuItem/MenuCheckboxItem/MenuRadioGroup/MenuRadioItem/MenuGroup/MenuGroupLabel/MenuSeparator/MenuShortcut/MenuSub/MenuSubTrigger/MenuSubPopup
-// [POS]: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾。
+// [POS]: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Text, token, View, type JSX } from "nsgo";
 import { Menu as BaseMenu, MenuItem as BaseMenuItem, MenuSeparator as BaseMenuSeparator, Submenu } from "nsgo/base";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export interface MenuProps {
   trigger: JSX.Element;
@@ -29,8 +30,10 @@ export function Menu(props: MenuProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStartingClass="opacity-0 scale-97"
+      popupEndingClass="opacity-0 scale-99"
       popupClass={cn(
-        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className,
         props.popupClass,
       )}
     >
@@ -197,8 +200,10 @@ export function MenuSub(props: { trigger: JSX.Element; class?: string; children?
   return (
     <Submenu
       trigger={props.trigger}
+      popupStartingClass="opacity-0 scale-97"
+      popupEndingClass="opacity-0 scale-99"
       popupClass={cn(
-        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
+        "relative min-w-32 rounded-lg border border-border bg-popover text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className,
         props.class,
       )}
     >

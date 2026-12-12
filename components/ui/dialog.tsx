@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal/effect，依赖 ./button 与 ./icon、./utils
 // [OUTPUT]: 导出 Dialog/DialogTrigger/DialogClose/DialogPopup(DialogContent)/DialogHeader/DialogFooter/DialogTitle/DialogDescription/DialogPanel
-// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距按存在性联动，页脚带 muted 底条。
+// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距按存在性联动，页脚带 muted 底条；平台淡入淡出进出场（200ms），居中弹出，遮罩同步淡化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
@@ -48,30 +48,32 @@ export function Dialog(props: {
   };
   return (
     <DialogCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()), parts, mark }}>
-      {props.children}
+      <View>{props.children}</View>
     </DialogCtx.Provider>
   );
 }
 
 export function DialogTrigger(props: ButtonProps) {
+  const ctx = DialogCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        DialogCtx().toggle();
+        ctx.toggle();
       }}
     />
   );
 }
 
 export function DialogClose(props: ButtonProps) {
+  const ctx = DialogCtx();
   return (
     <Button
       {...props}
       onPress={() => {
         props.onPress?.();
-        DialogCtx().close();
+        ctx.close();
       }}
     />
   );
@@ -91,8 +93,9 @@ export function DialogPopup(props: {
         if (!e.open) ctx.close();
       }}
       testID={props.testID}
+      animation="fade"
       class={cn(
-        "relative flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/5 outline-none",
+        "relative m-auto flex max-h-full min-h-0 w-full min-w-0 max-w-lg flex-col rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/5 outline-none",
         props.class,
       )}
       backdropClass="bg-black/32 backdrop-blur-sm"

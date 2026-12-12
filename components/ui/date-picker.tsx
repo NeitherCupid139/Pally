@@ -1,11 +1,12 @@
 // [INPUT]: 依赖 nsgo/base 的 DatePicker，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 DatePicker 组件
-// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历白面（xl 圆角、p-2、lg/5 投影）。
+// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历白面（xl 圆角、p-2、lg/5 投影，进场 250ms、出场 150ms 淡入淡出缩放）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { DatePicker as BaseDatePicker, type DatePickerValue } from "nsgo/base";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export interface DatePickerProps {
   value?: DatePickerValue;
@@ -49,11 +50,13 @@ export function DatePicker(props: DatePickerProps) {
       onChange={(e) => props.onChange?.(e.value)}
       class={cn("w-full min-w-44", props.class)}
       rootClass={cn(
-        "relative inline-flex min-h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-sm text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition-shadow dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
+        `relative inline-flex min-h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-sm text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,
         props.invalid && "border-destructive/36",
         props.disabled && "pointer-events-none opacity-64",
       )}
-      popupClass="overflow-hidden rounded-xl border border-border bg-popover p-2 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
+      startingClass="opacity-0 scale-97"
+      endingClass="opacity-0 scale-99"
+      popupClass={cn("overflow-hidden rounded-xl border border-border bg-popover p-2 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className)}
       calendarClass="w-auto"
       itemClass="size-9 items-center justify-center rounded-lg text-sm text-foreground"
       trigger={

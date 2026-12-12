@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./kbd 与 ./utils
-// [OUTPUT]: 导出 Command/CommandDialog/CommandDialogTrigger 与 CommandEntryItem 类型
-// [POS]: components/ui 的命令面板。顶部搜索行（lg 输入），中部分组列表（行纵距 6px），底部快捷键提示；Dialog 变体居中弹出（最大高 420px，lg/5 投影）。
+// [OUTPUT]: 导出 Command/CommandPalette/CommandDialog/CommandDialogTrigger 与 CommandEntryItem 类型
+// [POS]: components/ui 的命令面板。顶部搜索行（lg 输入），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层，Dialog 再包一个搜索触发器，均居中弹出（最大高 420px，lg/5 投影，平台淡入淡出进出场（200ms）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { effect, keymap, signal, Text, token, View, type JSX } from "nsgo";
 import { Command as BaseCommand, Dialog as BaseDialog } from "nsgo/base";
@@ -114,29 +114,44 @@ export function CommandDialogTrigger(props: { placeholder?: string; class?: stri
   );
 }
 
+export interface CommandPaletteProps extends CommandProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  shortcut?: boolean;
+}
+
+export function CommandPalette(props: CommandPaletteProps) {
+  const { onOpenChange, shortcut, ...commandProps } = props;
+  if (shortcut ?? true) {
+    effect(() => {
+      const off = keymap.bind("mod+k", () => onOpenChange(!props.open));
+      return off;
+    });
+  }
+  return (
+    <BaseDialog
+      {...{ get open() { return props.open; } }}
+      onOpenChange={(e) => onOpenChange(e.open)}
+      animation="fade"
+      class="relative m-auto flex max-h-[420px] min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(255,255,255,0.06)_inset]"
+      backdropClass="bg-black/32 backdrop-blur-sm"
+      accessibilityLabel="命令面板"
+    >
+      <Command {...commandProps} onSelect={(id) => { props.onSelect?.(id); onOpenChange(false); }} />
+    </BaseDialog>
+  );
+}
+
 export function CommandDialog(props: CommandProps & {
   triggerPlaceholder?: string;
   shortcut?: boolean;
 }) {
   const open = signal(false);
-  if (props.shortcut ?? true) {
-    effect(() => {
-      const off = keymap.bind("mod+k", () => open.set(!open()));
-      return off;
-    });
-  }
+  const { triggerPlaceholder, ...paletteProps } = props;
   return (
     <View>
-      <CommandDialogTrigger placeholder={props.triggerPlaceholder} onPress={() => open.set(true)} />
-      <BaseDialog
-        open={open()}
-        onOpenChange={(e) => open.set(e.open)}
-        class="relative flex max-h-[420px] min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
-        backdropClass="bg-black/32 backdrop-blur-sm"
-        accessibilityLabel="命令面板"
-      >
-        <Command {...props} onSelect={(id) => { props.onSelect?.(id); open.set(false); }} />
-      </BaseDialog>
+      <CommandDialogTrigger placeholder={triggerPlaceholder} onPress={() => open.set(true)} />
+      <CommandPalette {...paletteProps} open={open()} onOpenChange={(o) => open.set(o)} />
     </View>
   );
 }

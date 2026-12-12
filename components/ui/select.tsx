@@ -1,11 +1,12 @@
 // [INPUT]: 依赖 nsgo/base 的 Select，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Select 组件与 SelectOption 类型
-// [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层宽同触发器外盒、白面描边 lg/5 投影下偏 4px，选中行 accent 底带 16px 勾。
+// [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层宽同触发器外盒、白面描边 lg/5 投影下偏 4px，选中行 accent 底带 16px 勾；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { Select as BaseSelect, type SelectItem } from "nsgo/base";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type { SelectItem };
 export type SelectOption = SelectItem;
@@ -56,15 +57,17 @@ export function Select(props: SelectProps) {
       offset={4}
       class={cn("w-full min-w-36", props.class)}
       rootClass={cn(
-        "relative inline-flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-background text-left text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition-shadow dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
+        `relative inline-flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-background text-left text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,
         TRIGGER_MINH[size],
         props.invalid && "border-destructive/36",
         props.disabled && "pointer-events-none opacity-64",
       )}
-      popupClass="overflow-hidden rounded-lg border border-border bg-popover shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]"
+      startingClass="opacity-0 scale-97"
+      endingClass="opacity-0 scale-99"
+      popupClass={cn("overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className)}
       listClass="p-1"
       itemClass="min-h-7 cursor-default items-center gap-2 rounded-sm py-1 pl-2 pr-4 text-sm text-foreground selected:bg-accent hover:bg-accent"
-      searchClass="border-b border-border px-2 py-1.5"
+      searchClass="border-b border-border px-2 py-1.5 text-foreground caret-foreground placeholder:text-muted-foreground/72"
       trigger={
         <View class={cn("min-w-0 flex-1 flex-row items-center justify-between gap-2", TRIGGER_PAD[size])}>
           <Text
