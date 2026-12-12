@@ -1,11 +1,10 @@
-// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/ButtonFace/Empty/Icon/Menu/Sidebar
+// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer、./TodoPage、./IdeaPage、./LibraryPage 与 ./types，依赖 ../components/ui 的 Avatar/Button/ButtonFace/Icon/Menu/Sidebar
 // [OUTPUT]: 导出 ChatApp 应用级工作区演示页
-// [POS]: 应用工作区。左侧 Sidebar 顶部项目切换下拉、三固定页（待办/灵感/资源库占位）、总群置顶与可折叠 Agent 分组（行右加号新建会话），右侧随视图切聊天流或占位；消息按会话隔离，收发、打字中与回复聚焦（FLIP 浮层）流程保留。
+// [POS]: 应用工作区。左侧 Sidebar 顶部项目切换下拉、三固定页（待办/灵感/资源库）、总群置顶与可折叠 Agent 分组（行右加号新建会话），右侧随视图切待办看板/灵感画板/资源库或聊天流；消息按会话隔离。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal, Text, token, View, type YNode } from "nsgo";
 import { Avatar, AvatarGroup, AvatarGroupCount } from "../components/ui/avatar";
 import { Button, ButtonFace } from "../components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/ui/empty";
 import { Icon } from "../components/ui/icon";
 import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator } from "../components/ui/menu";
 import { Separator } from "../components/ui/separator";
@@ -42,6 +41,9 @@ import {
 import { ChatMessage, ChatMessageText } from "./ChatMessage";
 import { ChatReplyPreview, type ChatReplyDismissal } from "./ChatReplyPreview";
 import { Composer } from "./Composer";
+import { IdeaPage } from "./IdeaPage";
+import { LibraryPage } from "./LibraryPage";
+import { TodoPage } from "./TodoPage";
 import type { ChatMemberData, ChatMessageData } from "./types";
 
 const MEMBERS: ChatMemberData[] = [
@@ -67,10 +69,10 @@ interface AgentGroup {
   sessions: Session[];
 }
 
-const FIXED_PAGES: { id: PageId; name: string; icon: string; description: string }[] = [
-  { id: "todo", name: "待办", icon: "list-checks", description: "任务清单将在此呈现。" },
-  { id: "idea", name: "灵感", icon: "lightbulb", description: "灵感卡片将在此呈现。" },
-  { id: "library", name: "资源库", icon: "folder-open", description: "资料与链接将在此呈现。" },
+const FIXED_PAGES: { id: PageId; name: string; icon: string }[] = [
+  { id: "todo", name: "待办", icon: "list-checks" },
+  { id: "idea", name: "灵感", icon: "lightbulb" },
+  { id: "library", name: "资源库", icon: "folder-open" },
 ];
 
 const PROJECTS = [
@@ -304,7 +306,7 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
       />
       <SidebarInset>
         {view().kind === "page" ? (
-          <PlaceholderPage page={FIXED_PAGES.find((p) => p.id === view().id) ?? FIXED_PAGES[0]} />
+          view().id === "todo" ? <TodoPage /> : view().id === "idea" ? <IdeaPage /> : <LibraryPage />
         ) : (
     <View class={cn("flex min-h-0 flex-1 flex-col bg-popover", props.class)}>
       <View class="flex flex-row items-center gap-3 px-4 py-3">
@@ -427,20 +429,6 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
         )}
       </SidebarInset>
     </SidebarProvider>
-  );
-}
-
-function PlaceholderPage(props: { page: (typeof FIXED_PAGES)[number] }) {
-  return (
-    <View class="flex min-h-0 flex-1 items-center justify-center bg-background">
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon"><Icon name={props.page.icon} size={20} color={token("foreground")} /></EmptyMedia>
-          <EmptyTitle>{props.page.name}</EmptyTitle>
-          <EmptyDescription>{props.page.description}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    </View>
   );
 }
 
