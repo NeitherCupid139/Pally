@@ -24,6 +24,7 @@ export function PreviewCard(props: PreviewCardProps) {
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={4}
+      margin={8}
       openDelay={props.openDelay ?? 400}
       closeDelay={props.closeDelay ?? 200}
       popupStartingClass="opacity-0 scale-97"

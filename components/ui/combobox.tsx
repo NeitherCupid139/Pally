@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Combobox，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Combobox 组件
-// [POS]: components/ui 的可搜索下拉。输入框形态触发（xs/5 投影加顶部内高光），弹出列表选中行带勾，支持多选；空结果仅 8px 内边距；进场 250ms、出场 150ms 淡入淡出缩放。
+// [POS]: components/ui 的可搜索下拉。输入框形态触发（xs/5 投影加顶部内高光），弹出列表在输入框下方 4px 打开不遮挡、选中行带勾，支持多选；空结果仅 8px 内边距；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { Combobox as BaseCombobox, type SelectItem } from "nsgo/base";
@@ -40,6 +40,10 @@ export function Combobox(props: ComboboxProps) {
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
       onQueryChange={(e) => props.onQueryChange?.(e.query)}
+      placement="bottom"
+      align="start"
+      offset={4}
+      margin={8}
       class={cn("relative w-full", props.class)}
       inputClass={cn(
         `min-h-8 min-w-0 flex-1 rounded-lg border border-input bg-background pl-2 pr-7 text-sm text-foreground caret-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} placeholder:text-muted-foreground/72 focus:border-ring focus:ring-[3px] focus:ring-ring/24 dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,

@@ -55,7 +55,10 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
+      placement="bottom"
+      align="start"
       offset={4}
+      margin={8}
       class={cn("w-full min-w-36", props.class)}
       rootClass={cn(
         `relative inline-flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-background text-left text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,

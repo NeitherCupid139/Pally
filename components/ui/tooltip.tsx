@@ -24,6 +24,7 @@ export function Tooltip(props: TooltipProps) {
       placement={props.placement ?? "top"}
       align={props.align ?? "center"}
       offset={4}
+      margin={8}
       delay={props.delay ?? 80}
       disabled={props.disabled}
       startingClass="opacity-0 scale-98"

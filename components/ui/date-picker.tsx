@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 DatePicker，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 DatePicker 组件
-// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历白面（xl 圆角、p-2、lg/5 投影，进场 250ms、出场 150ms 淡入淡出缩放）。
+// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方 4px 打开不遮挡（252px 定宽），白面（xl 圆角、p-2、lg/5 投影，进场 250ms、出场 150ms 淡入淡出缩放）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { DatePicker as BaseDatePicker, type DatePickerValue } from "nsgo/base";
@@ -48,6 +48,10 @@ export function DatePicker(props: DatePickerProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
+      placement="bottom"
+      align="start"
+      offset={4}
+      margin={8}
       class={cn("w-full min-w-44", props.class)}
       rootClass={cn(
         `relative inline-flex min-h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-sm text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,
@@ -57,7 +61,7 @@ export function DatePicker(props: DatePickerProps) {
       startingClass="opacity-0 scale-97"
       endingClass="opacity-0 scale-99"
       popupClass={cn("overflow-hidden rounded-xl border border-border bg-popover p-2 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className)}
-      calendarClass="w-auto"
+      calendarClass="w-[252px]"
       itemClass="size-9 items-center justify-center rounded-lg text-sm text-foreground"
       trigger={
         <View class="min-w-0 flex-1 flex-row items-center gap-2">

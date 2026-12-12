@@ -10,7 +10,7 @@ members:
   badge.tsx: components/ui 的状态小标。纯展示容器，可带 onPress 作可点标记。
   breadcrumb.tsx: components/ui 的路径导航。muted-foreground 小字，当前页前景色，分隔符为右箭头图标。
   button.tsx: components/ui 的动作入口。触发型控件的默认形态，loading 时以 Spinner 覆盖内容保持宽度；ButtonFace 同形无按压，供 Menu/Popover 触发面。
-  calendar.tsx: components/ui 的日历。36px 格，选中日主色底白字，范围态中段 accent 底。
+  calendar.tsx: components/ui 的日历。按月份数定宽（252px/月），36px 格，选中日主色底白字，范围态中段 accent 底。
   card.tsx: components/ui 的内容容器。16px 圆角、描边、xs/5 投影与顶部内高光（暗色转顶部白光）；各区内边距按同卡存在性联动收紧，CardFrame 为 muted 衬底承载叠放卡片。
   checkbox-group.tsx: components/ui 的勾选组入口文件，与 Checkbox 本体同源。
   checkbox.tsx: components/ui 的勾选框。16px 方框，选中填主色白勾，不确定态为横杠；Group 纵向间距 12px。
@@ -19,7 +19,7 @@ members:
   command.tsx: components/ui 的命令面板。顶部搜索行（共用无框字段类），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层并独占 ⌘K，Dialog 在其外包搜索触发器。
   composer.tsx: components/ui 的富文本输入框。14px 圆角边框面，@/# 触发词建议浮层贴框上方，stacked/adaptive 双布局，含提交钮与 Token 展示件。
   context-menu.tsx: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
-  date-picker.tsx: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历白面（xl 圆角、lg/5 投影）。
+  date-picker.tsx: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方打开，白面（xl 圆角、lg/5 投影）。
   dialog.tsx: components/ui 的模态框。根组件管开关并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距联动，页脚带 muted 底条。
   drawer.tsx: components/ui 的抽屉。按 position 四向贴边（默认底），抓手条绝对悬浮对应边，各区内边距联动。
   empty.tsx: components/ui 的空状态。容器纵距 80px；Media icon 变体带两页展开（旋转 10°、缩放 84%）的衬底方块。

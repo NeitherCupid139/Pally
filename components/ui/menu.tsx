@@ -27,6 +27,7 @@ export function Menu(props: MenuProps) {
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={4}
+      margin={8}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
