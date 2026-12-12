@@ -45,32 +45,23 @@ import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "../compo
 
 export function TabsDemo() {
   const tab = signal("docs");
-  const underline = signal("overview");
   return (
-    <View class="flex-col gap-5">
-      <Tabs value={tab()} onChange={(v) => tab.set(v)}>
-        <TabsList>
-          <TabsTab value="docs">文档</TabsTab>
-          <TabsTab value="components">组件</TabsTab>
-          <TabsTab value="chat">Chat</TabsTab>
-        </TabsList>
-        <TabsPanel value="docs">
-          <Text class="text-sm text-muted-foreground">文档面板内容。</Text>
-        </TabsPanel>
-        <TabsPanel value="components">
-          <Text class="text-sm text-muted-foreground">组件面板内容。</Text>
-        </TabsPanel>
-        <TabsPanel value="chat">
-          <Text class="text-sm text-muted-foreground">Chat 面板内容。</Text>
-        </TabsPanel>
-      </Tabs>
-      <Tabs value={underline()} onChange={(v) => underline.set(v)}>
-        <TabsList variant="underline">
-          <TabsTab value="overview">概览</TabsTab>
-          <TabsTab value="specs">规格</TabsTab>
-        </TabsList>
-      </Tabs>
-    </View>
+    <Tabs value={tab()} onChange={(v) => tab.set(v)}>
+      <TabsList>
+        <TabsTab value="docs">文档</TabsTab>
+        <TabsTab value="components">组件</TabsTab>
+        <TabsTab value="chat">Chat</TabsTab>
+      </TabsList>
+      <TabsPanel value="docs">
+        <Text class="text-sm text-muted-foreground">文档面板内容。</Text>
+      </TabsPanel>
+      <TabsPanel value="components">
+        <Text class="text-sm text-muted-foreground">组件面板内容。</Text>
+      </TabsPanel>
+      <TabsPanel value="chat">
+        <Text class="text-sm text-muted-foreground">Chat 面板内容。</Text>
+      </TabsPanel>
+    </Tabs>
   );
 }
 

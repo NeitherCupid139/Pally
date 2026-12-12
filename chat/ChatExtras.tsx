@@ -137,8 +137,8 @@ export function ChatTypingIndicator(props: { label: string; visible?: boolean; c
           style={{ transform: [{ scale: bubbleScale }], transformOrigin: "bottom left" }}
         >
           <TypingDot delay={0} />
-          <TypingDot delay={160} />
-          <TypingDot delay={320} />
+          <TypingDot delay={40} />
+          <TypingDot delay={80} />
         </View>
         <Text class="min-w-0 text-xs text-muted-foreground">{props.label}</Text>
       </View>

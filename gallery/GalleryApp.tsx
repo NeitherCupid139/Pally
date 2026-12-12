@@ -1,15 +1,18 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、../chat/ChatApp 与 ./catalog、./pages
-// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 导航 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
-// [POS]: 应用根。左侧 Sidebar 组件导航（首页置顶、组件按类分组、页面组、图标），右侧内容随选中项切换；详情页左栏全幅舞台展示组件，右栏文档为标题标签与设计与实现。
+// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列页面项，图标段只留分组标题；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View } from "nsgo";
+import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
 import { ChatApp } from "../chat/ChatApp";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { CommandPalette, type CommandEntryItem } from "../components/ui/command";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
-import { ICON_NAMES, Icon } from "../components/ui/icon";
+import { ICON_ACCENTS, ICON_NAMES, Icon } from "../components/ui/icon";
 import { Input } from "../components/ui/input";
+import { Popover } from "../components/ui/popover";
+import { Slider } from "../components/ui/slider";
 import {
   Sidebar,
   SidebarGroupLabel,
@@ -29,7 +32,7 @@ type PageId = "chat" | "settings" | "dashboard";
 
 interface SideRow {
   key: string;
-  kind: "home" | "header" | "component";
+  kind: "home" | "header" | "component" | "page";
   label: string;
   id: string;
   icon?: string;
@@ -45,6 +48,14 @@ const CAT_LABEL: Record<CategoryId, string> = {
 
 const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay", "chat"];
 
+const CAT_ICON: Record<CategoryId, string> = {
+  basic: "shapes",
+  form: "app-window",
+  nav: "compass",
+  overlay: "layers",
+  chat: "message-circle",
+};
+
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [
   { id: "chat", name: "Chat", zh: "聊天页面", icon: "message-circle", blurb: "完整会话：分组消息、回复、表情与 @提及输入。" },
   { id: "settings", name: "Settings", zh: "设置页面", icon: "settings", blurb: "表单拼装页：字段、开关、单选与保存动作。" },
@@ -58,9 +69,12 @@ export function GalleryApp() {
   const query = signal("");
   const searching = signal(false);
   const sidebarOpen = signal(true);
+  const paletteOpen = signal(false);
 
 
   const openComponent = (id: string) => {
+    searching.set(false);
+    query.set("");
     if (id === "chat") {
       section.set("pages");
       pageId.set("chat");
@@ -71,11 +85,20 @@ export function GalleryApp() {
   };
   const goHome = () => {
     section.set("components");
+    searching.set(false);
+    query.set("");
     detailId.set(null);
   };
   const openPage = (id: PageId) => {
     section.set("pages");
+    searching.set(false);
+    query.set("");
     pageId.set(id);
+  };
+  const onPaletteSelect = (id: string) => {
+    if (id === "home") goHome();
+    else if (id.startsWith("page:")) openPage(id.slice(5) as PageId);
+    else openComponent(id);
   };
 
   const detailOf = (): CatalogEntry | null =>
@@ -98,15 +121,40 @@ export function GalleryApp() {
     });
   });
 
-  const sideRows: SideRow[] = [
-    { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
-    ...CAT_ORDER.flatMap((cat) => [
-      { key: `h-${cat}`, kind: "header" as const, label: CAT_LABEL[cat], id: cat },
-      ...CATALOG.filter((en) => en.cat === cat).map(
-        (en): SideRow => ({ key: en.id, kind: "component", label: en.name, id: en.id }),
-      ),
-    ]),
-  ];
+  const paletteItems = computed((): CommandEntryItem[] => [
+    { id: "home", label: "首页", description: "回到组件总览", icon: "house", group: "导航" },
+    ...PAGES.map((p) => ({ id: `page:${p.id}`, label: `${p.name} · ${p.zh}`, description: p.blurb, icon: p.icon, group: "页面" })),
+    ...CATALOG.map((en) => ({
+      id: en.id,
+      label: `${en.name} · ${en.zh}`,
+      description: en.blurb,
+      icon: CAT_ICON[en.cat],
+      group: CAT_LABEL[en.cat],
+    })),
+  ]);
+
+  const sideRows = computed((): SideRow[] => {
+    if (section() === "pages") {
+      return [
+        { key: "h-pages", kind: "header", label: "页面", id: "pages" },
+        ...PAGES.map(
+          (p): SideRow => ({ key: `page-${p.id}`, kind: "page", label: `${p.name} · ${p.zh}`, id: p.id, icon: p.icon }),
+        ),
+      ];
+    }
+    if (section() === "icons") {
+      return [{ key: "h-icons", kind: "header", label: "图标库", id: "icons" }];
+    }
+    return [
+      { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
+      ...CAT_ORDER.filter((cat) => cat !== "chat").flatMap((cat) => [
+        { key: `h-${cat}`, kind: "header" as const, label: CAT_LABEL[cat], id: cat },
+        ...CATALOG.filter((en) => en.cat === cat).map(
+          (en): SideRow => ({ key: en.id, kind: "component", label: en.name, id: en.id }),
+        ),
+      ]),
+    ];
+  });
 
   return (
     <ToastProvider>
@@ -129,14 +177,14 @@ export function GalleryApp() {
                 )
               ) : null}
               {sidebarOpen() ? (
-                <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索" onPress={() => searching.set(!searching())}>
+                <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索" onPress={() => paletteOpen.set(true)}>
                   <Icon name="search" size={16} color={token("foreground")} />
                 </Button>
               ) : null}
             </View>
           </SidebarHeader>
           <List
-            each={sideRows}
+            each={sideRows()}
             keyExtractor={(r) => r.key}
             estimatedItemSize={32}
             class="min-h-0 flex-1"
@@ -149,12 +197,14 @@ export function GalleryApp() {
                   const r = row();
                   if (r.kind === "home") return section() === "components" && detailId() === null;
                   if (r.kind === "component") return section() === "components" && detailId() === r.id;
+                  if (r.kind === "page") return section() === "pages" && pageId() === r.id;
                   return false;
                 }}
                 onPressRow={() => {
                   const r = row();
                   if (r.kind === "home") goHome();
                   else if (r.kind === "component") openComponent(r.id);
+                  else if (r.kind === "page") openPage(r.id as PageId);
                 }}
               />
             )}
@@ -163,12 +213,12 @@ export function GalleryApp() {
         <SidebarInset>
           <TopBar
             section={section()}
-            onSection={(s) => section.set(s)}
+            onSection={(s) => { section.set(s); searching.set(s === "icons"); query.set(""); }}
             sidebarOpen={sidebarOpen()}
             onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
           />
           {section() === "pages" ? (
-            <PagesSection pageId={pageId()} onPage={(id) => pageId.set(id)} />
+            <PageStage pageId={pageId()} />
           ) : section() === "icons" ? (
             <IconsSection query={query()} searching={searching()} />
           ) : detailOf() ? (
@@ -210,6 +260,13 @@ export function GalleryApp() {
           )}
         </SidebarInset>
       </SidebarProvider>
+      <CommandPalette
+        open={paletteOpen()}
+        onOpenChange={(o) => paletteOpen.set(o)}
+        items={paletteItems()}
+        placeholder="搜索组件、页面或命令…"
+        onSelect={onPaletteSelect}
+      />
     </ToastProvider>
   );
 }
@@ -268,53 +325,23 @@ function TopBar(props: {
   );
 }
 
-function PagesSection(props: { pageId: PageId; onPage: (id: PageId) => void }) {
+function PageStage(props: { pageId: PageId }) {
   return (
-    <View class="flex min-h-0 flex-1 flex-col">
-      <View class="flex flex-row gap-3 px-4 pt-4">
-        {PAGES.map((p) => (
-          <View
-            role="button"
-            accessibilityLabel={p.zh}
-            accessibilityState={{ selected: props.pageId === p.id }}
-            onPress={() => props.onPage(p.id)}
-            class={cn(
-              "flex w-56 cursor-pointer flex-col gap-1.5 rounded-xl border bg-background p-4 shadow-xs",
-              props.pageId === p.id ? "border-foreground/40 ring-1 ring-foreground/20" : "border-border hover:bg-accent/60",
-            )}
-          >
-            <View class="flex flex-row items-center gap-2">
-              <Icon name={p.icon} size={16} color={token("foreground")} />
-              <Text class="text-sm font-semibold text-foreground">
-                {p.name} · {p.zh}
-              </Text>
-            </View>
-            <Text class="text-xs leading-relaxed text-muted-foreground">{p.blurb}</Text>
-          </View>
-        ))}
-      </View>
-      <View class="min-h-0 flex-1 p-4">
-        <View class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
-          {props.pageId === "chat" ? (
-            <ChatApp />
-          ) : props.pageId === "settings" ? (
-            <SettingsPage />
-          ) : (
-            <DashboardPage />
-          )}
-        </View>
+    <View class="min-h-0 flex-1 p-4">
+      <View class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
+        {props.pageId === "chat" ? (
+          <ChatApp />
+        ) : props.pageId === "settings" ? (
+          <SettingsPage />
+        ) : (
+          <DashboardPage />
+        )}
       </View>
     </View>
   );
 }
 
-const ACCENTS: { label: string; hex: string }[] = [
-  { label: "蓝", hex: "#5393FF" },
-  { label: "靛", hex: "#6366F1" },
-  { label: "粉", hex: "#EC4899" },
-  { label: "绿", hex: "#10B981" },
-  { label: "琥珀", hex: "#F59E0B" },
-];
+const ACCENTS = ICON_ACCENTS;
 
 function IconsSection(props: { query: string; searching: boolean }) {
   const accent = signal("");
@@ -351,13 +378,13 @@ function IconsSection(props: { query: string; searching: boolean }) {
             <View class="size-4 rounded-full" style={{ backgroundColor: a.hex }} />
           </View>
         ))}
-        <Text class="text-xs text-muted-foreground">{ACCENTS.find((a) => a.hex === accent())?.label ?? "包默认蓝"}</Text>
+        <Text class="text-xs text-muted-foreground">{ACCENTS.find((a) => a.hex === accent())?.label ?? "按名多彩"}</Text>
       </View>
       <List
         each={visibleIcons()}
         keyExtractor={(n) => n}
         numColumns={8}
-        estimatedItemSize={84}
+        estimatedItemSize={136}
         class="min-h-0 flex-1"
         contentStyle={{ gap: 8, columnGap: 8 }}
         empty={() => (
@@ -375,9 +402,9 @@ function IconsSection(props: { query: string; searching: boolean }) {
             accessibilityLabel={`复制 ${n()}`}
             testID={`icon-${n()}`}
             onPress={() => copy(n())}
-            class="flex h-[76px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-1 hover:bg-accent"
+            class="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[28px] border border-border bg-background px-1 hover:bg-accent"
           >
-            <Icon name={n()} size={20} accent={accent() || undefined} />
+            <Icon name={n()} size={48} accent={accent() || undefined} />
             <Text class="w-full text-center text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
               {n()}
             </Text>
@@ -486,12 +513,71 @@ function Detail(props: {
   const groups = enumGroupsOf(entry);
   const states = statePropsOf(entry);
   const blocks = buildBlocks(entry, groups, states);
+  const pressScale = signal(0.95);
+  const pressMs = signal(150);
+  const numOverrides = signal<Record<string, number>>({});
+  const fmtNum = (v: number) => String(Math.round(v * 10) / 10);
+  const numValue = (key: string, parsed: number, isScale: boolean, isMs: boolean) => {
+    if (isScale) return pressScale() * 100;
+    if (isMs) return pressMs();
+    return numOverrides()[key] ?? parsed;
+  };
+  const bodyParts = (block: [string, string], bi: number) => {
+    const parts = block[1].split(/(\d+(?:\.\d+)?)(%|ms|px)/g);
+    const nodes: JSX.Element[] = [];
+    let numIdx = 0;
+    const pushText = (t: string) => {
+      if (t) nodes.push(<Text class="min-w-0 shrink text-sm leading-relaxed text-muted-foreground">{t}</Text>);
+    };
+    for (let p = 1; p < parts.length; p += 3) {
+      pushText(parts[p - 1]);
+      const parsed = parseFloat(parts[p]);
+      const unit = parts[p + 1];
+      const key = `${entry.id}:${bi}:${numIdx}`;
+      const isScale = entry.id === "button" && block[0] === "按压缩放" && unit === "%";
+      const isMs = entry.id === "button" && block[0] === "按压缩放" && unit === "ms";
+      const range = unit === "%" ? { min: 0, max: 100, step: 1 } : unit === "ms" ? { min: 0, max: 500, step: 10 } : { min: 0, max: 48, step: 1 };
+      nodes.push(
+        <Popover
+          trigger={
+            <View role="button" accessibilityLabel="调节数值" class="cursor-pointer rounded-md bg-accent px-1.5 py-0.5 hover:bg-accent/70">
+              <Text class="text-sm font-medium leading-none text-foreground">{`${fmtNum(numValue(key, parsed, isScale, isMs))}${unit}`}</Text>
+            </View>
+          }
+          placement="bottom"
+          align="start"
+          popupClass="w-56"
+        >
+          <View class="flex flex-col gap-2">
+            <Text class="text-xs font-medium text-muted-foreground">{block[0]} · 数值调节</Text>
+            <Slider
+              value={numValue(key, parsed, isScale, isMs)}
+              min={range.min}
+              max={range.max}
+              step={range.step}
+              accessibilityLabel="数值调节"
+              onChange={(v) => {
+                const n = Array.isArray(v) ? v[0] : v;
+                numOverrides.set({ ...numOverrides(), [key]: n });
+                if (isScale) pressScale.set(n / 100);
+                if (isMs) pressMs.set(n);
+              }}
+            />
+            <Text class="text-sm text-foreground">{`${fmtNum(numValue(key, parsed, isScale, isMs))}${unit}`}</Text>
+          </View>
+        </Popover>,
+      );
+      numIdx++;
+    }
+    pushText(parts[parts.length - 1]);
+    return nodes;
+  };
   const Demo = entry.Demo;
   return (
     <View class="flex min-h-0 flex-1 flex-row">
       <View class="flex min-w-0 flex-1 flex-col">
         <View class="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden bg-background p-8">
-          <Demo />
+          <Demo pressScale={pressScale()} durationMs={pressMs()} />
         </View>
       </View>
       <View class="flex w-[400px] shrink-0 flex-col border-l border-border bg-background">
@@ -513,7 +599,7 @@ function Detail(props: {
                   <Text class="w-5 shrink-0 text-sm text-muted-foreground">{i + 1}.</Text>
                   <View class="flex min-w-0 flex-1 flex-col gap-0.5">
                     <Text class="text-sm font-semibold text-foreground">{block[0]}</Text>
-                    <Text class="text-sm leading-relaxed text-muted-foreground">{block[1]}</Text>
+                    <View class="flex flex-row flex-wrap items-center gap-x-1">{bodyParts(block, i)}</View>
                   </View>
                 </View>
               ))}

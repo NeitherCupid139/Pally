@@ -18,7 +18,7 @@ import {
 } from "../components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/ui/empty";
 import { Frame, FrameDescription, FrameFooter, FrameHeader, FramePanel, FrameTitle } from "../components/ui/frame";
-import { Group, GroupSeparator, GroupText } from "../components/ui/group";
+import { Group } from "../components/ui/group";
 import { Input } from "../components/ui/input";
 import { Kbd, KbdGroup } from "../components/ui/kbd";
 import { Label } from "../components/ui/label";
@@ -26,18 +26,20 @@ import { Separator } from "../components/ui/separator";
 import { Skeleton } from "../components/ui/skeleton";
 import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
+import { toastManager } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
 
-export function ButtonDemo() {
+export function ButtonDemo(props: Record<string, unknown>) {
   const loading = signal(false);
   return (
     <View class="flex-row flex-wrap items-center justify-center gap-2">
-      <Button onPress={() => {}}>默认</Button>
-      <Button variant="secondary" onPress={() => {}}>次级</Button>
-      <Button variant="outline" onPress={() => {}}>描边</Button>
-      <Button variant="ghost" onPress={() => {}}>幽灵</Button>
+      <Button class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("默认按钮", "演示：点击已响应")}>默认</Button>
+      <Button variant="secondary" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("次级按钮", "演示：点击已响应")}>次级</Button>
+      <Button variant="outline" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("描边按钮", "演示：点击已响应")}>描边</Button>
+      <Button variant="ghost" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("幽灵按钮", "演示：点击已响应")}>幽灵</Button>
       <Button
         variant="default"
+        class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`}
         loading={loading()}
         onPress={() => {
           loading.set(true);
@@ -46,12 +48,12 @@ export function ButtonDemo() {
       >
         {loading() ? "提交中" : "加载"}
       </Button>
-      <Button variant="destructive" onPress={() => {}}>删除</Button>
-      <Button variant="link" onPress={() => {}}>链接样式</Button>
-      <Button icon="plus" onPress={() => {}}>新建</Button>
-      <Button variant="outline" icon="download" onPress={() => {}}>导出</Button>
-      <Button variant="destructive" icon="trash-2" onPress={() => {}}>删除</Button>
-      <Button icon="search" size="icon" accessibilityLabel="搜索" onPress={() => {}} />
+      <Button variant="destructive" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("已删除", "演示：未删除真实数据")}>删除</Button>
+      <Button variant="link" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("链接样式", "演示：点击已响应")}>链接样式</Button>
+      <Button icon="plus" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.success("已新建", "演示：未创建真实数据")}>新建</Button>
+      <Button variant="outline" icon="download" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.success("已导出", "演示：未生成真实文件")}>导出</Button>
+      <Button variant="destructive" icon="trash-2" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} onPress={() => toastManager.info("已删除", "演示：未删除真实数据")}>删除</Button>
+      <Button icon="search" size="icon" class={`active:scale-[${String(props.pressScale ?? 0.95)}] duration-[${String(props.durationMs ?? 150)}ms]`} accessibilityLabel="搜索" onPress={() => toastManager.info("搜索", "演示：点击已响应")} />
     </View>
   );
 }
@@ -112,11 +114,11 @@ export function SkeletonDemo() {
       <View class="flex flex-row items-center gap-3">
         <Skeleton class="size-10 rounded-full" phase={0} />
         <View class="flex flex-1 flex-col gap-2">
-          <Skeleton class="h-3.5 w-32" phase={0.12} />
-          <Skeleton class="h-3.5 w-48" phase={0.24} />
+          <Skeleton class="h-3.5 w-32" phase={0.02} />
+          <Skeleton class="h-3.5 w-48" phase={0.04} />
         </View>
       </View>
-      <Skeleton class="h-24 w-full rounded-xl" phase={0.36} />
+      <Skeleton class="h-24 w-full rounded-xl" phase={0.06} />
     </View>
   );
 }
@@ -229,7 +231,7 @@ export function AlertDemo() {
         <AlertTitle>配额提醒</AlertTitle>
         <AlertDescription>本月用量已达 80%。</AlertDescription>
         <AlertAction>
-          <Button size="xs" variant="outline" onPress={() => {}}>升级</Button>
+          <Button size="xs" variant="outline" onPress={() => toastManager.info("升级专业版", "演示：未接付费")}>升级</Button>
         </AlertAction>
       </Alert>
     </View>
@@ -247,7 +249,7 @@ export function EmptyDemo() {
         <EmptyDescription>创建第一个项目后会显示在这里。</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button size="sm" onPress={() => {}}>新建项目</Button>
+        <Button size="sm" onPress={() => toastManager.success("已新建项目", "演示：未创建真实数据")}>新建项目</Button>
       </EmptyContent>
     </Empty>
   );
@@ -272,16 +274,9 @@ export function FrameDemo() {
 
 export function GroupDemo() {
   return (
-    <View class="flex-col items-center gap-3">
-      <Group>
-        <Button variant="outline" class="rounded-r-none border-r-0" onPress={() => {}}>前项</Button>
-        <Button variant="outline" class="rounded-l-none border-l-0" onPress={() => {}}>后项</Button>
-      </Group>
-      <Group>
-        <GroupText>前缀</GroupText>
-        <GroupSeparator />
-        <Button variant="outline" onPress={() => {}}>动作</Button>
-      </Group>
-    </View>
+    <Group>
+      <Button variant="outline" class="rounded-r-none border-r-0" onPress={() => toastManager.info("前项", "演示：点击已响应")}>前项</Button>
+      <Button variant="outline" class="rounded-l-none border-l-0" onPress={() => toastManager.info("后项", "演示：点击已响应")}>后项</Button>
+    </Group>
   );
 }

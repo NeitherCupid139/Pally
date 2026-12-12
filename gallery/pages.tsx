@@ -64,7 +64,7 @@ export function SettingsPage() {
             <Text class="text-sm font-medium text-foreground">头像</Text>
             <View class="flex flex-row gap-2">
               <Button size="sm" variant="outline" onPress={() => toastManager.info("更换头像", "演示：未接真实上传")}>更换</Button>
-              <Button size="sm" variant="ghost" onPress={() => {}}>移除</Button>
+              <Button size="sm" variant="ghost" onPress={() => toastManager.info("移除头像", "演示：未接真实删除")}>移除</Button>
             </View>
           </View>
         </View>
@@ -113,7 +113,14 @@ export function SettingsPage() {
         </View>
         <View class="flex flex-row gap-2">
           <Button onPress={() => toastManager.success("已保存", "设置已同步到云端")}>保存更改</Button>
-          <Button variant="outline" onPress={() => {}}>取消</Button>
+          <Button variant="outline" onPress={() => {
+            name.set("Casey");
+            bio.set("设计负责人，关注设计系统与动效规范。");
+            emailNotify.set(true);
+            pushNotify.set(false);
+            theme.set("system");
+            toastManager.info("已取消", "未保存的更改已丢弃");
+          }}>取消</Button>
         </View>
       </View>
     </View>
@@ -145,7 +152,7 @@ export function DashboardPage() {
           <Text class="text-sm text-muted-foreground">本周运营概况，本页由卡片/表格/进度条拼装。</Text>
         </View>
         <View class="ml-auto flex flex-row gap-2">
-          <Button variant="outline" size="sm" onPress={() => {}}>导出报表</Button>
+          <Button variant="outline" size="sm" onPress={() => toastManager.success("报表已导出", "演示：未生成真实文件")}>导出报表</Button>
           <Button size="sm" onPress={() => toastManager.success("报表已生成", "已发送到你的邮箱")}>生成报表</Button>
         </View>
       </View>

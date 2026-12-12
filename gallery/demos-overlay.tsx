@@ -204,12 +204,7 @@ export function PopoverDemo() {
 }
 
 export function TooltipDemo() {
-  return (
-    <View class="flex-row items-center gap-2">
-      <Tooltip content="这是一个提示" trigger={<Button variant="outline" size="sm">悬停查看</Button>} />
-      <Tooltip content="已保存到云端" placement="bottom" trigger={<Button variant="ghost" size="icon-sm" accessibilityLabel="保存状态"><Icon name="check" size={16} color={token("success")} /></Button>} />
-    </View>
-  );
+  return <Tooltip content="这是一个提示" trigger={<Button variant="outline" size="sm">悬停查看</Button>} />;
 }
 
 export function PreviewCardDemo() {
@@ -247,14 +242,14 @@ export function MenuDemo() {
     >
       <MenuGroup>
         <MenuGroupLabel>文件</MenuGroupLabel>
-        <MenuItem icon="file-text" onSelect={() => {}}>新建文档</MenuItem>
-        <MenuItem icon="copy" onSelect={() => {}}>
+        <MenuItem icon="file-text" onSelect={() => toastManager.success("已新建文档", "演示：未创建真实文档")}>新建文档</MenuItem>
+        <MenuItem icon="copy" onSelect={() => toastManager.success("已复制", "演示：未写入真实剪贴板")}>
           <View class="flex flex-1 flex-row items-center justify-between">
             <Text class="text-sm text-foreground">复制</Text>
             <MenuShortcut>⌘C</MenuShortcut>
           </View>
         </MenuItem>
-        <MenuItem icon="download" onSelect={() => {}}>导出</MenuItem>
+        <MenuItem icon="download" onSelect={() => toastManager.success("已导出", "演示：未生成真实文件")}>导出</MenuItem>
       </MenuGroup>
       <MenuSeparator />
       <MenuCheckboxItem checked={dark()} onSelect={() => dark.set(!dark())}>深色模式</MenuCheckboxItem>
@@ -264,7 +259,7 @@ export function MenuDemo() {
         <MenuRadioItem value="compact">紧凑</MenuRadioItem>
       </MenuRadioGroup>
       <MenuSeparator />
-      <MenuItem variant="destructive" icon="trash-2" onSelect={() => {}}>删除</MenuItem>
+      <MenuItem variant="destructive" icon="trash-2" onSelect={() => toastManager.info("已删除", "演示：未删除真实数据")}>删除</MenuItem>
     </Menu>
   );
 }
@@ -278,15 +273,15 @@ export function ContextMenuDemo() {
         </View>
       }
     >
-      <ContextMenuItem icon="copy" onSelect={() => {}}>复制</ContextMenuItem>
-      <ContextMenuItem icon="pencil" onSelect={() => {}}>
+      <ContextMenuItem icon="copy" onSelect={() => toastManager.success("已复制", "演示：未写入真实剪贴板")}>复制</ContextMenuItem>
+      <ContextMenuItem icon="pencil" onSelect={() => toastManager.success("已重命名", "演示：未改真实名称")}>
           <View class="flex flex-1 flex-row items-center justify-between">
             <Text class="text-sm text-foreground">重命名</Text>
             <ContextMenuShortcut>⌘R</ContextMenuShortcut>
           </View>
         </ContextMenuItem>
       <ContextMenuSeparator />
-      <ContextMenuItem variant="destructive" icon="trash-2" onSelect={() => {}}>删除</ContextMenuItem>
+      <ContextMenuItem variant="destructive" icon="trash-2" onSelect={() => toastManager.info("已删除", "演示：未删除真实数据")}>删除</ContextMenuItem>
     </ContextMenu>
   );
 }
@@ -304,7 +299,11 @@ export function CommandDemo() {
     <CommandDialog
       items={COMMAND_ITEMS}
       placeholder="输入命令或搜索…"
-      onSelect={() => {}}
+      shortcut={false}
+      onSelect={(id) => {
+        const item = COMMAND_ITEMS.find((i) => i.id === id);
+        toastManager.success(item?.label ?? id, "演示：命令已触发");
+      }}
     />
   );
 }
