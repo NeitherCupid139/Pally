@@ -1,4 +1,4 @@
-// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡。
+// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡 + 画廊侧栏结构。
 // 规则：
 //   1. empty-handler：onPress/onSelect/onChange/onSubmit/onQueryChange/onOpenChange 的空回调 `() => {}` 判失败（演示面假交互）；
 //      行内含 loading 的豁免——Button loading 态被 disabledOf 锁死永不触发，属静态展示件（SpinnerDemo 处理中钮）。
@@ -9,6 +9,8 @@
 //   4. partial-transition-style：popupStyle/style 只带 transitionTimingFunction 判失败——Style.Merge 对 Transition 整结构体替换，
 //      半套过渡会冲掉类里的时长与属性面令动画归零；缓动只能与 transitionProperty/transitionDuration 同对象给出（内联完整三件套），
 //      弹层缓动不设、回落主题默认曲线。
+//   5. gallery-sidebar-structure：画廊侧栏三段结构——图标段 SidebarHeader 禁搜索 Input（须以 section() !== "icons" 排除，过滤由图标行点击驱动）；
+//      页面段禁首页行（kind: "home"）；页面条目只用英文名（label: p.name，分支禁拼 p.zh 中文名）。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -65,9 +67,37 @@ for (const dir of ["components", "gallery", "chat"]) {
   }
 }
 
+// 画廊侧栏结构门禁：图标段无搜索框、页面段无首页行、页面条目英文名。
+{
+  const rel = "gallery/GalleryApp.tsx";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  const headerStart = text.indexOf("<SidebarHeader>");
+  const headerEnd = text.indexOf("</SidebarHeader>", headerStart);
+  const headerRegion = headerStart >= 0 && headerEnd > headerStart ? text.slice(headerStart, headerEnd) : "";
+  if (text.includes("搜索图标")) {
+    findings.push(`${rel} gallery-icons-search 图标段侧栏禁搜索框：删除图标搜索 Input（过滤由图标行点击驱动）`);
+  }
+  if (headerRegion.includes("<Input") && !headerRegion.includes('section() !== "icons"')) {
+    findings.push(`${rel} gallery-icons-search 侧栏头部搜索 Input 须排除图标段（searching() && section() !== "icons"）`);
+  }
+  const pagesStart = text.indexOf('if (section() === "pages")');
+  const iconsStart = text.indexOf('if (section() === "icons")', pagesStart);
+  const pagesBranch = pagesStart >= 0 && iconsStart > pagesStart ? text.slice(pagesStart, iconsStart) : "";
+  if (!pagesBranch) {
+    findings.push(`${rel} gallery-sidebar-structure 未定位到页面段分支，门禁失效`);
+  } else {
+    if (pagesBranch.includes('kind: "home"')) {
+      findings.push(`${rel} gallery-pages-home 页面段侧栏禁首页行：删除 pages 分支的 home 行`);
+    }
+    if (pagesBranch.includes("p.zh")) {
+      findings.push(`${rel} gallery-sidebar-english 页面条目只用英文名（label: p.name）：侧栏禁拼中文名`);
+    }
+  }
+}
+
 if (findings.length > 0) {
   console.error(`静态门禁失败，共 ${findings.length} 条：`);
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规。");

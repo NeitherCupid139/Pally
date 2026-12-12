@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、../chat/ChatApp 与 ./catalog、./pages
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列首页与页面项，图标段列首页与全部图标名（点击以名过滤图标墙）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（无首页行），图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
@@ -136,10 +136,9 @@ export function GalleryApp() {
   const sideRows = computed((): SideRow[] => {
     if (section() === "pages") {
       return [
-        { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
         { key: "h-pages", kind: "header", label: "页面", id: "pages" },
         ...PAGES.map(
-          (p): SideRow => ({ key: `page-${p.id}`, kind: "page", label: `${p.name} · ${p.zh}`, id: p.id, icon: p.icon }),
+          (p): SideRow => ({ key: `page-${p.id}`, kind: "page", label: p.name, id: p.id, icon: p.icon }),
         ),
       ];
     }
@@ -189,9 +188,9 @@ export function GalleryApp() {
               style={{ paddingLeft: sidebarOpen() ? 8 + titleBar().left : 6 }}
             >
               {sidebarOpen() ? (
-                searching() ? (
+                searching() && section() !== "icons" ? (
                   <View class="min-w-0 flex-1 pr-1">
-                    <Input placeholder={section() === "icons" ? "搜索图标…" : "搜索组件…"} value={query()} onChange={(t) => query.set(t)} />
+                    <Input placeholder="搜索组件…" value={query()} onChange={(t) => query.set(t)} />
                   </View>
                 ) : (
                   <Text class="min-w-0 flex-1 text-[15px] font-semibold text-sidebar-foreground" style={{ numberOfLines: 1 }}>
