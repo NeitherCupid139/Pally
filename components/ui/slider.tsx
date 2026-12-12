@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo/base 的 Slider，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Slider，依赖 ./utils 与 ./motion
 // [OUTPUT]: 导出 Slider 与 SliderValue 组件
-// [POS]: components/ui 的滑杆。4px 输入色轨道、info 蓝已选段、20x16 圆角矩形白拇指（无描边，与开关拇指同形）。
+// [POS]: components/ui 的滑杆。6px 输入色轨道带灰描边并内嵌 4px info 指示条，悬浮描边加深、按压再加深；20x16 白拇指带灰描边，悬浮与按压加深阴影；状态变化走 150ms 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
 import { Slider as BaseSlider } from "nsgo/base";
+import { MOTION } from "./motion";
 import { cn } from "./utils";
 
 export interface SliderProps {
@@ -36,9 +37,15 @@ export function Slider(props: SliderProps) {
       onChange={(e) => props.onChange?.(e.value)}
       onChangeEnd={(e) => props.onChangeEnd?.(e.value)}
       class={cn("w-full min-w-44", props.disabled && "opacity-64", props.class)}
-      trackClass="h-1 rounded-full bg-input"
+      trackClass={cn(
+        "h-1.5 rounded-full border border-border bg-input transition-colors", MOTION.quick.className,
+        "hover:border-ring/48 hover:bg-input/72 active:border-ring/72",
+      )}
       indicatorClass="h-1 rounded-full bg-info"
-      thumbClass="h-4 w-[20px] rounded-full bg-white shadow-xs outline-none"
+      thumbClass={cn(
+        "h-4 w-[20px] rounded-full border border-border bg-white shadow-xs outline-none transition-all", MOTION.quick.className,
+        "hover:border-ring hover:shadow-md active:border-ring active:shadow-lg",
+      )}
     />
   );
 }
