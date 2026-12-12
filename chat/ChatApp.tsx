@@ -1,13 +1,13 @@
-// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/Empty/Icon/Menu/Sidebar
+// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/ButtonFace/Empty/Icon/Menu/Sidebar
 // [OUTPUT]: 导出 ChatApp 应用级工作区演示页
-// [POS]: 应用工作区。左侧 Sidebar 三固定页（待办/灵感/资源库，占位）与 Agent 分组会话（可新建），右侧随视图切聊天流或占位；消息按会话隔离，收发、打字中与回复聚焦（FLIP 浮层）流程保留。
+// [POS]: 应用工作区。左侧 Sidebar 顶部项目切换下拉、三固定页（待办/灵感/资源库占位）、总群置顶与可折叠 Agent 分组（行右加号新建会话），右侧随视图切聊天流或占位；消息按会话隔离，收发、打字中与回复聚焦（FLIP 浮层）流程保留。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal, Text, token, View, type YNode } from "nsgo";
 import { Avatar, AvatarGroup, AvatarGroupCount } from "../components/ui/avatar";
-import { Button } from "../components/ui/button";
+import { Button, ButtonFace } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/ui/empty";
 import { Icon } from "../components/ui/icon";
-import { MenuItem, MenuSeparator } from "../components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator } from "../components/ui/menu";
 import { Separator } from "../components/ui/separator";
 import {
   Sidebar,
@@ -19,6 +19,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -71,6 +72,14 @@ const FIXED_PAGES: { id: PageId; name: string; icon: string; description: string
   { id: "idea", name: "灵感", icon: "lightbulb", description: "灵感卡片将在此呈现。" },
   { id: "library", name: "资源库", icon: "folder-open", description: "资料与链接将在此呈现。" },
 ];
+
+const PROJECTS = [
+  { id: "pally", name: "Pally 工作台", icon: "layers" },
+  { id: "client", name: "客户门户", icon: "briefcase" },
+  { id: "lab", name: "实验室", icon: "wrench" },
+];
+
+const GENERAL_SESSION: Session = { id: "general", name: "总群", meta: "全员 · 20 位成员" };
 
 const INITIAL_AGENTS: AgentGroup[] = [
   {
@@ -161,12 +170,16 @@ function briefMessages(name: string): ChatMessageData[] {
 }
 
 export function ChatApp(props: { onBack?: () => void; class?: string }) {
-  const view = signal<View>({ kind: "session", id: "product" });
+  const view = signal<View>({ kind: "session", id: "general" });
   const agents = signal<AgentGroup[]>(INITIAL_AGENTS);
+  const projectId = signal(PROJECTS[0].id);
+  const expandedAgents = signal<Record<string, boolean>>({ design: true, engineering: true, research: false });
+  const projectOf = () => PROJECTS.find((p) => p.id === projectId()) ?? PROJECTS[0];
   const sessionId = () => (view().kind === "session" ? view().id : "");
-  const sessionList = () => agents().flatMap((a) => a.sessions);
+  const sessionList = () => [GENERAL_SESSION, ...agents().flatMap((a) => a.sessions)];
   const sessionOf = () => sessionList().find((s) => s.id === sessionId()) ?? sessionList()[0];
   const messagesBySession = signal<Record<string, ChatMessageData[]>>({
+    general: INITIAL_MESSAGES,
     product: INITIAL_MESSAGES,
     review: briefMessages("设计走查"),
     api: briefMessages("接口联调"),
@@ -195,12 +208,20 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
     dismissal.set(null);
     typing.set(false);
   };
+  const switchProject = (id: string) => {
+    if (id === projectId()) return;
+    projectId.set(id);
+    view.set({ kind: "session", id: "general" });
+    toastManager.success("已切换项目", PROJECTS.find((p) => p.id === id)?.name ?? id);
+  };
+  const toggleAgent = (id: string) => expandedAgents.set({ ...expandedAgents(), [id]: !expandedAgents()[id] });
   const newSession = (agentId: string) => {
     const id = `session-${Date.now()}`;
     agents.set(agents().map((a) => a.id === agentId
       ? { ...a, sessions: [...a.sessions, { id, name: `新会话 ${a.sessions.length + 1}`, meta: "刚刚创建" }] }
       : a));
     messagesBySession.set({ ...messagesBySession(), [id]: briefMessages("新会话") });
+    expandedAgents.set({ ...expandedAgents(), [agentId]: true });
     openSession(id);
     toastManager.success("已新建会话", "演示：会话仅存在于本地状态");
   };
@@ -271,10 +292,15 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
     <SidebarProvider>
       <WorkspaceSidebar
         view={view()}
+        project={projectOf()}
+        projects={PROJECTS}
         agents={agents()}
+        expandedAgents={expandedAgents()}
         onPage={(id) => view.set({ kind: "page", id })}
         onSession={openSession}
         onNewSession={newSession}
+        onSwitchProject={switchProject}
+        onToggleAgent={toggleAgent}
       />
       <SidebarInset>
         {view().kind === "page" ? (
@@ -420,10 +446,15 @@ function PlaceholderPage(props: { page: (typeof FIXED_PAGES)[number] }) {
 
 function WorkspaceSidebar(props: {
   view: View;
+  project: (typeof PROJECTS)[number];
+  projects: (typeof PROJECTS)[number][];
   agents: AgentGroup[];
+  expandedAgents: Record<string, boolean>;
   onPage: (id: PageId) => void;
   onSession: (id: string) => void;
   onNewSession: (agentId: string) => void;
+  onSwitchProject: (id: string) => void;
+  onToggleAgent: (id: string) => void;
 }) {
   const { collapsed } = useSidebar();
   return (
@@ -431,9 +462,27 @@ function WorkspaceSidebar(props: {
       <SidebarHeader>
         <View class="flex flex-row items-center gap-2 px-2 py-1">
           {collapsed() ? null : (
-            <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-              工作区
-            </Text>
+            <Menu
+              placement="bottom"
+              align="start"
+              popupClass="w-56"
+              accessibilityLabel="切换项目"
+              trigger={
+                <ButtonFace variant="ghost" class="min-w-0 flex-1 justify-start gap-2 px-1.5">
+                  <Icon name={props.project.icon} size={16} color={token("sidebar-foreground")} />
+                  <Text class="min-w-0 flex-1 text-left text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+                    {props.project.name}
+                  </Text>
+                  <Icon name="chevron-down" size={14} color={token("sidebar-foreground")} style={{ opacity: 0.7 }} />
+                </ButtonFace>
+              }
+            >
+              {props.projects.map((p) => (
+                <MenuCheckboxItem checked={p.id === props.project.id} onSelect={() => props.onSwitchProject(p.id)}>
+                  {p.name}
+                </MenuCheckboxItem>
+              ))}
+            </Menu>
           )}
           <SidebarTrigger />
         </View>
@@ -452,24 +501,39 @@ function WorkspaceSidebar(props: {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        {props.agents.map((agent) => (
-          <SidebarGroup>
-            <SidebarGroupLabel>{agent.name}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {agent.sessions.map((s) => (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton icon="message-circle" label={s.name} isActive={props.view.kind === "session" && props.view.id === s.id} onPress={() => props.onSession(s.id)} />
-                    {s.badge ? <SidebarMenuBadge>{s.badge}</SidebarMenuBadge> : null}
-                  </SidebarMenuItem>
-                ))}
-                <SidebarMenuItem>
-                  <SidebarMenuButton icon="circle-plus" label="新建会话" onPress={() => props.onNewSession(agent.id)} />
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+        <SidebarGroup>
+          <SidebarGroupLabel>会话</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton icon="messages-square" label={GENERAL_SESSION.name} isActive={props.view.kind === "session" && props.view.id === GENERAL_SESSION.id} onPress={() => props.onSession(GENERAL_SESSION.id)} />
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        {props.agents.map((agent) => {
+          const expanded = Boolean(props.expandedAgents[agent.id]);
+          return (
+            <SidebarGroup>
+              <SidebarMenuItem>
+                <SidebarMenuButton icon={expanded ? "chevron-down" : "chevron-right"} label={agent.name} onPress={() => props.onToggleAgent(agent.id)} />
+                <SidebarMenuAction icon="circle-plus" onPress={() => props.onNewSession(agent.id)} />
+              </SidebarMenuItem>
+              {expanded ? (
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {agent.sessions.map((sess) => (
+                      <SidebarMenuItem>
+                        <SidebarMenuButton icon="message-circle" label={sess.name} isActive={props.view.kind === "session" && props.view.id === sess.id} onPress={() => props.onSession(sess.id)} />
+                        {sess.badge ? <SidebarMenuBadge>{sess.badge}</SidebarMenuBadge> : null}
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              ) : null}
+            </SidebarGroup>
+          );
+        })}
       </SidebarContent>
       <SidebarFooter>
         <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
