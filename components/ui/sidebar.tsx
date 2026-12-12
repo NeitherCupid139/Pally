@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/Scroll 与 context/signal/token，依赖 ./icon、./input、./separator、./skeleton 与 ./utils
 // [OUTPUT]: 导出 SidebarProvider/Sidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton
-// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标，宽度 200ms 线性过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
+// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -8,6 +8,7 @@ import { Input } from "./input";
 import { Separator } from "./separator";
 import { Skeleton } from "./skeleton";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface SidebarState {
   collapsedOf: () => boolean;
@@ -68,7 +69,7 @@ export function Sidebar(props: {
           "w-12": collapsed() && collapsible === "icon",
           "w-0 overflow-hidden border-transparent": collapsed() && collapsible === "offcanvas",
         }}
-        style={{ transitionProperty: "width", transitionDuration: "200ms", transitionTimingFunction: "linear" }}
+        style={{ transitionProperty: "width", transitionDuration: MOTION.panel.ms, transitionTimingFunction: MOTION.smoothOut }}
       >
         {props.children}
       </View>
@@ -172,8 +173,8 @@ export function SidebarGroupLabel(props: BoxProps) {
         marginTop: collapsed() ? -32 : 0,
         opacity: collapsed() ? 0 : 1,
         transitionProperty: "margin-top, opacity",
-        transitionDuration: "200ms",
-        transitionTimingFunction: "linear",
+        transitionDuration: MOTION.panel.ms,
+        transitionTimingFunction: MOTION.smoothOut,
       }}
     >
       <Text class="text-xs font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>

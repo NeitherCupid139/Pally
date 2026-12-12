@@ -6,6 +6,7 @@ import { colorScheme, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { Spinner } from "./spinner";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type ButtonVariant =
   | "default"
@@ -182,7 +183,7 @@ export function Button(props: ButtonProps) {
       style={{ boxShadow: baseShadow(variantOf(), disabledOf()) }}
       pressedStyle={{ boxShadow: pressedShadow(variantOf()) }}
       class={cn(
-        "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium outline-none transition-all duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        `relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium outline-none transition ${MOTION.quick.className} active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64`,
         SIZE_CLASS[sizeOf()],
         SIZE_TEXT[sizeOf()],
         VARIANT_CLASS[variantOf()],

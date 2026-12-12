@@ -1,9 +1,10 @@
 // [INPUT]: 依赖 nsgo 的 View，依赖 ./utils
 // [OUTPUT]: 导出 Switch 组件
-// [POS]: components/ui 的开关。30x18 轨道，16px 圆拇指（sm/5 投影），选中主色，未选输入色；拇指 150ms 位移。
+// [POS]: components/ui 的开关。36x18 轨道，20x16 椭圆拇指（sm/5 投影），选中 info 蓝、未选输入色，白拇指以 transform 250ms 位移。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export interface SwitchProps {
   checked?: boolean;
@@ -27,21 +28,22 @@ export function Switch(props: SwitchProps) {
         if (!props.disabled) props.onChange?.(!isOn());
       }}
       class={cn(
-        "inline-flex h-[18px] w-[30px] shrink-0 cursor-pointer items-center rounded-full p-px outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+        `inline-flex h-[18px] w-[36px] shrink-0 cursor-pointer items-center rounded-full p-px outline-none transition-colors ${MOTION.fast.className} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background`,
         props.disabled && "cursor-not-allowed opacity-64",
         props.class,
       )}
       classList={{
-        "bg-primary": isOn(),
+        "bg-info": isOn(),
         "bg-input": !isOn(),
       }}
     >
       <View
-        class="size-4 rounded-full bg-background"
+        class="h-4 w-[20px] shrink-0 rounded-full bg-white"
         style={{
-          marginLeft: isOn() ? 12 : 0,
-          transitionProperty: "margin-left",
-          transitionDuration: "150ms",
+          transform: [{ translateX: isOn() ? 14 : 0 }],
+          transitionProperty: "transform",
+          transitionDuration: MOTION.fast.ms,
+          transitionTimingFunction: MOTION.smoothOut,
           boxShadow: "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05)",
         }}
       />

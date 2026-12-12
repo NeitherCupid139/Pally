@@ -4,6 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface BoxProps {
   class?: string;
@@ -56,7 +57,7 @@ export function MeterIndicator(props: { percent?: number; class?: string }) {
   return (
     <View
       class={cn("h-full bg-primary", props.class)}
-      style={{ width: `${props.percent ?? 0}%`, transitionProperty: "width", transitionDuration: "500ms" }}
+      style={{ width: `${props.percent ?? 0}%`, transitionProperty: "width", transitionDuration: MOTION.fill.ms, transitionTimingFunction: MOTION.smoothOut }}
     />
   );
 }

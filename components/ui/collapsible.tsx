@@ -1,9 +1,10 @@
 // [INPUT]: 依赖 nsgo 的 View 与 signal、context，依赖 ./utils
 // [OUTPUT]: 导出 Collapsible/CollapsibleTrigger/CollapsiblePanel(CollapsibleContent)
-// [POS]: components/ui 的折叠容器。受控优先，未控内建信号；面板高度 200ms 过渡，禁用时触发钮不可按。
+// [POS]: components/ui 的折叠容器。受控优先，未控内建信号；面板高度 250ms 过渡，禁用时触发钮不可按。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface CollapsibleState {
   openOf: () => boolean;
@@ -64,8 +65,8 @@ export function CollapsiblePanel(props: { class?: string; children?: JSX.Element
         overflow: "hidden",
         height: ctx.openOf() ? contentHeight() : 0,
         transitionProperty: "height",
-        transitionDuration: "200ms",
-        transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
+        transitionDuration: MOTION.fast.ms,
+        transitionTimingFunction: MOTION.smoothOut,
       }}
       class={cn(props.class)}
     >

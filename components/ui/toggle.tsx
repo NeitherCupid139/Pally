@@ -1,10 +1,11 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 token({suffixIcon})/colorScheme、context({suffixGroup})，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Toggle 与 ToggleGroup、ToggleGroupItem 组件及 ToggleVariant/ToggleSize 类型
-// [POS]: components/ui 的双态钮。描边可选（outline 带 xs/5 投影与顶部内高光），悬停 accent、按下填 input/64 并转前景字；Group 拼接成组并管理多/单选集合。
+// [POS]: components/ui 的双态钮。描边可选（outline 带 xs/5 投影与顶部内高光），悬停 accent、按下填 input/64 并转前景字；Group 拼接成组并管理多/单选集合；按下整钮缩至 95%。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, context, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type ToggleVariant = "default" | "outline";
 export type ToggleSize = "sm" | "default" | "lg";
@@ -73,7 +74,7 @@ export function Toggle(props: ToggleProps) {
       testID={props.testID}
       onPress={flip}
       class={cn(
-        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium text-foreground outline-none transition-shadow hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        `relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium text-foreground outline-none transition ${MOTION.quick.className} hover:bg-accent active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64`,
         props.class,
       )}
       classList={{

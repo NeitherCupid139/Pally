@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Slider，依赖 ./utils
 // [OUTPUT]: 导出 Slider 与 SliderValue 组件
-// [POS]: components/ui 的滑杆。4px 输入色轨道、主色已选段、16px 白拇指描边。
+// [POS]: components/ui 的滑杆。4px 输入色轨道、info 蓝已选段、20x16 圆角矩形白拇指（无描边，与开关拇指同形）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
 import { Slider as BaseSlider } from "nsgo/base";
@@ -37,8 +37,8 @@ export function Slider(props: SliderProps) {
       onChangeEnd={(e) => props.onChangeEnd?.(e.value)}
       class={cn("w-full min-w-44", props.disabled && "opacity-64", props.class)}
       trackClass="h-1 rounded-full bg-input"
-      indicatorClass="h-1 rounded-full bg-primary"
-      thumbClass="size-4 rounded-full border border-input bg-white shadow-xs outline-none dark:border-background"
+      indicatorClass="h-1 rounded-full bg-info"
+      thumbClass="h-4 w-[20px] rounded-full bg-white shadow-xs outline-none"
     />
   );
 }

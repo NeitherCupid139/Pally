@@ -1,10 +1,11 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/signal/context/token 与 ./icon、./utils
 // [OUTPUT]: 导出 Accordion/AccordionItem/AccordionTrigger/AccordionPanel(AccordionContent)
-// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板高度 200ms 过渡，展开箭头旋转 180°。
+// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板高度 250ms 过渡，展开箭头旋转 180°。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface AccordionState {
   isOpen: (v: string) => boolean;
@@ -74,8 +75,8 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
           transform: [{ translateY: 2 }, { rotate: isOpen() ? "180deg" : "0deg" }],
           opacity: 0.8,
           transitionProperty: "transform",
-          transitionDuration: "200ms",
-          transitionTimingFunction: "ease-in-out",
+          transitionDuration: MOTION.fast.ms,
+          transitionTimingFunction: MOTION.smoothOut,
         }}
       >
         <Icon name="chevron-down" size={16} color={token("foreground")} />
@@ -93,8 +94,8 @@ export function AccordionPanel(props: { class?: string; children?: JSX.Element }
         overflow: "hidden",
         height: isOpen() ? contentHeight() : 0,
         transitionProperty: "height",
-        transitionDuration: "200ms",
-        transitionTimingFunction: "ease-in-out",
+        transitionDuration: MOTION.fast.ms,
+        transitionTimingFunction: MOTION.smoothOut,
       }}
       class="text-sm text-muted-foreground"
     >
