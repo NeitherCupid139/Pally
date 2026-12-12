@@ -2,7 +2,7 @@
 // [OUTPUT]: 导出 SettingsPage 整页演示组件与 ChatApp 再导出
 // [POS]: 画廊“页面”段的组合页。设置页与 Chat 会话页均以 Sidebar 组件搭侧边栏壳（菜单切换、底部头像菜单、折叠只留图标），非单组件演示。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { signal, Text, View } from "nsgo";
+import { colorScheme, setColorScheme, signal, Text, View } from "nsgo";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field";
@@ -36,10 +36,15 @@ import { toastManager } from "../components/ui/toast";
 export { ChatApp } from "../chat/ChatApp";
 
 const SETTINGS_NAV = [
-  { id: "profile", label: "个人资料", icon: "user" },
-  { id: "notify", label: "通知", icon: "bell" },
-  { id: "security", label: "安全", icon: "lock" },
-  { id: "appearance", label: "外观", icon: "palette" },
+  { id: "profile", label: "个人资料", icon: "user", desc: "管理账号资料与偏好。" },
+  { id: "notify", label: "通知", icon: "bell", desc: "控制邮件与设备推送。" },
+  { id: "security", label: "安全", icon: "lock", desc: "密码、两步验证与登录设备。" },
+  { id: "appearance", label: "外观", icon: "palette", desc: "界面主题即时生效于整个画廊。" },
+];
+
+const DEVICES = [
+  { name: "MacBook Pro", meta: "上海 · 刚刚活跃", current: true },
+  { name: "iPhone 15", meta: "上海 · 2 小时前活跃", current: false },
 ];
 
 export function SettingsPage() {
@@ -56,7 +61,27 @@ function SettingsBody() {
   const bio = signal("设计负责人，关注设计系统与动效规范。");
   const emailNotify = signal(true);
   const pushNotify = signal(false);
-  const theme = signal("system");
+  const curPwd = signal("");
+  const newPwd = signal("");
+  const confirmPwd = signal("");
+  const twoFactor = signal(true);
+  const theme = signal(colorScheme());
+  const tabLabel = () => SETTINGS_NAV.find((n) => n.id === tab())?.label ?? "设置";
+  const tabDesc = () => SETTINGS_NAV.find((n) => n.id === tab())?.desc ?? "";
+  const savePassword = () => {
+    if (!curPwd() || !newPwd()) {
+      toastManager.error("更新失败", "请填写完整密码");
+      return;
+    }
+    if (newPwd() !== confirmPwd()) {
+      toastManager.error("更新失败", "两次输入的新密码不一致");
+      return;
+    }
+    curPwd.set("");
+    newPwd.set("");
+    confirmPwd.set("");
+    toastManager.success("密码已更新", "其他设备将需要重新登录");
+  };
   const { collapsed } = useSidebar();
   return (
     <>
@@ -98,10 +123,12 @@ function SettingsBody() {
       <SidebarInset>
       <View class="min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6">
         <View class="flex flex-col gap-1">
-          <Text class="text-lg font-semibold text-foreground">设置</Text>
-          <Text class="text-sm text-muted-foreground">管理账号资料与偏好，本页由表单组件拼装。</Text>
+          <Text class="text-lg font-semibold text-foreground">{tabLabel()}</Text>
+          <Text class="text-sm text-muted-foreground">{tabDesc()}</Text>
         </View>
         <Separator />
+        {tab() === "profile" ? (
+        <View class="flex flex-col gap-5">
         <View class="flex flex-row items-center gap-4">
           <Avatar size={56} name="Casey" fallback="C" />
           <View class="flex flex-col gap-1.5">
@@ -134,27 +161,6 @@ function SettingsBody() {
             <Textarea value={bio()} onChange={(t) => bio.set(t)} />
           </Field>
         </View>
-        <Separator />
-        <View class="flex max-w-md flex-col gap-3">
-          <Text class="text-sm font-medium text-foreground">通知</Text>
-          <View class="flex flex-row items-center justify-between">
-            <Label>邮件通知</Label>
-            <Switch checked={emailNotify()} onChange={(v) => emailNotify.set(v)} />
-          </View>
-          <View class="flex flex-row items-center justify-between">
-            <Label>推送通知</Label>
-            <Switch checked={pushNotify()} onChange={(v) => pushNotify.set(v)} />
-          </View>
-        </View>
-        <Separator />
-        <View class="flex flex-col gap-2.5">
-          <Text class="text-sm font-medium text-foreground">外观主题</Text>
-          <RadioGroup value={theme()} onChange={(v) => theme.set(v)}>
-            <Radio value="light" label="浅色" />
-            <Radio value="dark" label="深色" />
-            <Radio value="system" label="跟随系统" />
-          </RadioGroup>
-        </View>
         <View class="flex flex-row gap-2">
           <Button onPress={() => toastManager.success("已保存", "设置已同步到云端")}>保存更改</Button>
           <Button variant="outline" onPress={() => {
@@ -162,10 +168,85 @@ function SettingsBody() {
             bio.set("设计负责人，关注设计系统与动效规范。");
             emailNotify.set(true);
             pushNotify.set(false);
-            theme.set("system");
             toastManager.info("已取消", "未保存的更改已丢弃");
           }}>取消</Button>
         </View>
+        </View>
+        ) : tab() === "notify" ? (
+        <View class="flex max-w-md flex-col gap-3">
+          <View class="flex flex-row items-center justify-between">
+            <View class="flex flex-col gap-0.5">
+              <Label>邮件通知</Label>
+              <Text class="text-xs text-muted-foreground">账单、提醒与周报发到邮箱</Text>
+            </View>
+            <Switch checked={emailNotify()} onChange={(v) => emailNotify.set(v)} />
+          </View>
+          <View class="flex flex-row items-center justify-between">
+            <View class="flex flex-col gap-0.5">
+              <Label>推送通知</Label>
+              <Text class="text-xs text-muted-foreground">实时推送到当前设备</Text>
+            </View>
+            <Switch checked={pushNotify()} onChange={(v) => pushNotify.set(v)} />
+          </View>
+        </View>
+        ) : tab() === "security" ? (
+        <View class="flex max-w-md flex-col gap-4">
+          <Field>
+            <FieldLabel>当前密码</FieldLabel>
+            <InputGroup>
+              <InputGroupInput masked placeholder="输入当前密码" value={curPwd()} onChange={(t) => curPwd.set(t)} />
+            </InputGroup>
+          </Field>
+          <Field>
+            <FieldLabel>新密码</FieldLabel>
+            <InputGroup>
+              <InputGroupInput masked placeholder="输入新密码" value={newPwd()} onChange={(t) => newPwd.set(t)} />
+            </InputGroup>
+          </Field>
+          <Field>
+            <FieldLabel>确认新密码</FieldLabel>
+            <InputGroup invalid={confirmPwd() !== "" && newPwd() !== confirmPwd()}>
+              <InputGroupInput masked placeholder="再次输入新密码" value={confirmPwd()} onChange={(t) => confirmPwd.set(t)} />
+            </InputGroup>
+            <FieldDescription>两次输入不一致时会标记无效。</FieldDescription>
+          </Field>
+          <View class="flex flex-row">
+            <Button onPress={savePassword}>更新密码</Button>
+          </View>
+          <Separator />
+          <View class="flex flex-row items-center justify-between">
+            <View class="flex flex-col gap-0.5">
+              <Label>两步验证</Label>
+              <Text class="text-xs text-muted-foreground">登录时除密码外再验一次动态码</Text>
+            </View>
+            <Switch checked={twoFactor()} onChange={(v) => twoFactor.set(v)} />
+          </View>
+          <Separator />
+          <Text class="text-sm font-medium text-foreground">登录设备</Text>
+          {DEVICES.map((d) => (
+            <View class="flex flex-row items-center justify-between">
+              <View class="flex flex-col gap-0.5">
+                <Text class="text-sm text-foreground">{d.name}</Text>
+                <Text class="text-xs text-muted-foreground">{d.meta}</Text>
+              </View>
+              {d.current ? (
+                <Text class="text-xs text-muted-foreground">当前会话</Text>
+              ) : (
+                <Button size="sm" variant="outline" onPress={() => toastManager.info("已退出设备", `${d.name} 已下线，演示：未接真实会话管理`)}>退出</Button>
+              )}
+            </View>
+          ))}
+        </View>
+        ) : (
+        <View class="flex max-w-md flex-col gap-3">
+          <Text class="text-sm text-muted-foreground">主题即时生效于整个画廊，明暗令牌随全局同步切换。</Text>
+          <RadioGroup value={theme()} onChange={(v) => { theme.set(v); if (v === "light" || v === "dark" || v === "system") setColorScheme(v); }}>
+            <Radio value="light" label="浅色" />
+            <Radio value="dark" label="深色" />
+            <Radio value="system" label="跟随系统" />
+          </RadioGroup>
+        </View>
+        )}
       </View>
       </SidebarInset>
     </>

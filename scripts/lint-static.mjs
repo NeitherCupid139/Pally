@@ -18,6 +18,8 @@
 //      sidebar-user-menu 为 sidebar.tsx 子组件单独立条）。纯令牌/数据 .ts（motion/overlay/utils/icons-data）不是组件文件，不入目录。
 //   8. pages-use-sidebar：画廊页面模式的整页（gallery/pages.tsx 的 SettingsPage、chat/ChatApp.tsx 的 ChatApp）必须以 Sidebar 组件搭侧边栏壳
 //      （SidebarProvider + Sidebar 缺一判失败），禁止手搓左导航或无侧边栏整页。
+//   9. settings-tabs-real：设置页四选项须有真实内容分支——profile/notify/security 三段显式 tab() === "<id>" 分支，
+//      appearance 为末段 else 且必须接线 setColorScheme；禁只高亮不切页。新增设置选项须同步补分支与本规则清单。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -146,9 +148,23 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
+// 设置页选项门禁：四选项须各有内容分支。
+{
+  const rel = "gallery/pages.tsx";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  for (const id of ["profile", "notify", "security"]) {
+    if (!text.includes(`tab() === "${id}"`)) {
+      findings.push(`${rel} settings-tabs-real 设置选项 ${id} 无内容分支：点击只高亮不切页，须补 tab() === "${id}" 分支`);
+    }
+  }
+  if (!text.includes("setColorScheme")) {
+    findings.push(`${rel} settings-tabs-real 外观选项无真实接线：末段分支须调用 setColorScheme`);
+  }
+}
+
 if (findings.length > 0) {
   console.error(`静态门禁失败，共 ${findings.length} 条：`);
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、设置选项真实切换。");
