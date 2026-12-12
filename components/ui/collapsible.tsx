@@ -1,77 +1,59 @@
-// [INPUT]: 依赖 nsgo 的 View 与 signal、context，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Accordion/AccordionItem/AccordionTrigger/AccordionPanel，依赖 nsgo 的 View 与 signal，依赖 ./utils
 // [OUTPUT]: 导出 Collapsible/CollapsibleTrigger/CollapsiblePanel(CollapsibleContent)
-// [POS]: components/ui 的折叠容器。受控优先，未控内建信号；面板高度 250ms 过渡，禁用时触发钮不可按。
+// [POS]: components/ui 的折叠容器。受控优先，未控内建信号；单项 Accordion 引擎驱动，面板走原生 Reveal 布局弹簧展开/收起，禁用时触发钮不可按。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { context, signal, View, type JSX } from "nsgo";
+import { signal, View, type JSX } from "nsgo";
+import {
+  Accordion as BaseAccordion,
+  AccordionItem as BaseAccordionItem,
+  AccordionPanel as BaseAccordionPanel,
+  AccordionTrigger as BaseAccordionTrigger,
+} from "nsgo/base";
 import { cn } from "./utils";
-import { MOTION } from "./motion";
 
-interface CollapsibleState {
-  openOf: () => boolean;
-  disabledOf: () => boolean;
-  toggle: () => void;
-}
-
-const CollapsibleCtx = context<CollapsibleState>({
-  openOf: () => false,
-  disabledOf: () => false,
-  toggle: () => {},
-});
+const ITEM_VALUE = "collapsible";
 
 export function Collapsible(props: {
   open?: boolean;
   defaultOpen?: boolean;
   disabled?: boolean;
   class?: string;
+  testID?: string;
   onOpenChange?: (open: boolean) => void;
   children?: JSX.Element;
 }) {
   const internal = signal(props.defaultOpen ?? false);
   const openOf = () => props.open ?? internal();
-  const toggle = () => {
-    if (props.disabled) return;
-    const next = !openOf();
-    internal.set(next);
-    props.onOpenChange?.(next);
+  const setOpen = (v: boolean) => {
+    internal.set(v);
+    props.onOpenChange?.(v);
   };
   return (
-    <CollapsibleCtx.Provider value={{ openOf, disabledOf: () => Boolean(props.disabled), toggle }}>
-      <View class={cn(props.class)}>{props.children}</View>
-    </CollapsibleCtx.Provider>
+    <BaseAccordion
+      class={cn(props.class)}
+      testID={props.testID}
+      value={openOf() ? [ITEM_VALUE] : []}
+      disabled={props.disabled}
+      onChange={(e) => setOpen(e.value.includes(ITEM_VALUE))}
+    >
+      <BaseAccordionItem value={ITEM_VALUE}>{props.children}</BaseAccordionItem>
+    </BaseAccordion>
   );
 }
 
 export function CollapsibleTrigger(props: { class?: string; children?: JSX.Element }) {
-  const ctx = CollapsibleCtx();
   return (
-    <View
-      role="button"
-      disabled={ctx.disabledOf()}
-      accessibilityState={{ expanded: ctx.openOf(), disabled: ctx.disabledOf() }}
-      onPress={() => ctx.toggle()}
-      class={cn("cursor-pointer", props.class)}
-    >
+    <BaseAccordionTrigger class={cn("cursor-pointer", props.class)}>
       {props.children}
-    </View>
+    </BaseAccordionTrigger>
   );
 }
 
 export function CollapsiblePanel(props: { class?: string; children?: JSX.Element }) {
-  const ctx = CollapsibleCtx();
-  const contentHeight = signal(0);
   return (
-    <View
-      style={{
-        overflow: "hidden",
-        height: ctx.openOf() ? contentHeight() : 0,
-        transitionProperty: "height",
-        transitionDuration: MOTION.fast.ms,
-        transitionTimingFunction: MOTION.smoothOut,
-      }}
-      class={cn(props.class)}
-    >
-      <View onLayout={(e) => contentHeight.set(e.bounds.size.height)}>{props.children}</View>
-    </View>
+    <BaseAccordionPanel reveal class={cn(props.class)}>
+      <View>{props.children}</View>
+    </BaseAccordionPanel>
   );
 }
 

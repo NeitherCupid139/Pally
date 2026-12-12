@@ -1,18 +1,23 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/signal/context/token 与 ./icon、./utils
+// [INPUT]: 依赖 nsgo/base 的 Accordion/AccordionItem/AccordionTrigger/AccordionPanel，依赖 nsgo 的 View/Text/signal/context/token 与 ./icon、./utils
 // [OUTPUT]: 导出 Accordion/AccordionItem/AccordionTrigger/AccordionPanel(AccordionContent)
-// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板高度 250ms 过渡，展开箭头旋转 180°。
+// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板走原生 Reveal 布局弹簧展开/收起，展开箭头旋转 180°。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, token, View, type JSX } from "nsgo";
+import {
+  Accordion as BaseAccordion,
+  AccordionItem as BaseAccordionItem,
+  AccordionPanel as BaseAccordionPanel,
+  AccordionTrigger as BaseAccordionTrigger,
+} from "nsgo/base";
 import { Icon } from "./icon";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
 interface AccordionState {
   isOpen: (v: string) => boolean;
-  toggle: (v: string) => void;
 }
 
-const AccordionCtx = context<AccordionState>({ isOpen: () => false, toggle: () => {} });
+const AccordionCtx = context<AccordionState>({ isOpen: () => false });
 const ItemCtx = context<string>("");
 
 export function Accordion(props: {
@@ -21,25 +26,27 @@ export function Accordion(props: {
   multiple?: boolean;
   disabled?: boolean;
   class?: string;
+  testID?: string;
   onChange?: (value: string[]) => void;
   children?: JSX.Element;
 }) {
   const internal = signal<string[]>(props.defaultValue ?? []);
   const valueOf = () => props.value ?? internal();
-  const toggle = (v: string) => {
-    if (props.disabled) return;
-    const cur = valueOf();
-    const next = cur.includes(v)
-      ? cur.filter((x) => x !== v)
-      : props.multiple
-        ? [...cur, v]
-        : [v];
-    internal.set(next);
-    props.onChange?.(next);
-  };
   return (
-    <AccordionCtx.Provider value={{ isOpen: (v) => valueOf().includes(v), toggle }}>
-      <View class={cn(props.class)}>{props.children}</View>
+    <AccordionCtx.Provider value={{ isOpen: (v) => valueOf().includes(v) }}>
+      <BaseAccordion
+        class={cn(props.class)}
+        testID={props.testID}
+        value={valueOf()}
+        multiple={props.multiple}
+        disabled={props.disabled}
+        onChange={(e) => {
+          internal.set(e.value);
+          props.onChange?.(e.value);
+        }}
+      >
+        {props.children}
+      </BaseAccordion>
     </AccordionCtx.Provider>
   );
 }
@@ -47,7 +54,13 @@ export function Accordion(props: {
 export function AccordionItem(props: { value: string; disabled?: boolean; class?: string; children?: JSX.Element }) {
   return (
     <ItemCtx.Provider value={props.value}>
-      <View class={cn("border-b border-border last:border-b-0", props.class)}>{props.children}</View>
+      <BaseAccordionItem
+        value={props.value}
+        disabled={props.disabled}
+        class={cn("border-b border-border last:border-b-0", props.class)}
+      >
+        {props.children}
+      </BaseAccordionItem>
     </ItemCtx.Provider>
   );
 }
@@ -56,10 +69,7 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
   const isOpen = () => AccordionCtx().isOpen(ItemCtx());
   const child = props.children;
   return (
-    <View
-      role="button"
-      accessibilityState={{ expanded: isOpen() }}
-      onPress={() => AccordionCtx().toggle(ItemCtx())}
+    <BaseAccordionTrigger
       class={cn(
         "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left font-medium text-sm outline-none transition-all focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
         props.class,
@@ -81,31 +91,15 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
       >
         <Icon name="chevron-down" size={16} color={token("foreground")} />
       </View>
-    </View>
+    </BaseAccordionTrigger>
   );
 }
 
 export function AccordionPanel(props: { class?: string; children?: JSX.Element }) {
-  const isOpen = () => AccordionCtx().isOpen(ItemCtx());
-  const contentHeight = signal(0);
   return (
-    <View
-      style={{
-        overflow: "hidden",
-        height: isOpen() ? contentHeight() : 0,
-        transitionProperty: "height",
-        transitionDuration: MOTION.fast.ms,
-        transitionTimingFunction: MOTION.smoothOut,
-      }}
-      class="text-sm text-muted-foreground"
-    >
-      <View
-        onLayout={(e) => contentHeight.set(e.bounds.size.height)}
-        class={cn("pt-0 pb-4", props.class)}
-      >
-        {props.children}
-      </View>
-    </View>
+    <BaseAccordionPanel reveal class="text-sm text-muted-foreground">
+      <View class={cn("pt-0 pb-4", props.class)}>{props.children}</View>
+    </BaseAccordionPanel>
   );
 }
 

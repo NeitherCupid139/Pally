@@ -2,7 +2,7 @@ module: components/ui/
 level: L2
 parent: CLAUDE.md
 members:
-  accordion.tsx: components/ui 的折叠组。每项底边线，触发行 16px 纵距，展开箭头旋转 180°。
+  accordion.tsx: components/ui 的折叠组。每项底边线，触发行 16px 纵距，面板走原生 Reveal 弹簧，展开箭头旋转 180°。
   alert-dialog.tsx: components/ui 的确认框。与 Dialog 同门面但无右上关闭钮，取消钮关窗、确认钮由调用方接管。
   alert.tsx: components/ui 的行内提示条。图标单独着色，标题在上、描述在下、动作靠右。
   autocomplete.tsx: components/ui 的自动补全。自由输入加建议列表，是 Combobox 的单选自由形态。
@@ -14,7 +14,7 @@ members:
   card.tsx: components/ui 的内容容器。16px 圆角、描边、xs/5 投影与顶部内高光（暗色转顶部白光）；各区内边距按同卡存在性联动收紧，CardFrame 为 muted 衬底承载叠放卡片。
   checkbox-group.tsx: components/ui 的勾选组入口文件，与 Checkbox 本体同源。
   checkbox.tsx: components/ui 的勾选框。16px 方框，选中填主色白勾，不确定态为横杠；Group 纵向间距 12px。
-  collapsible.tsx: components/ui 的折叠容器。受控优先，未控内建信号；面板高度以默认缓动 200ms 过渡。
+  collapsible.tsx: components/ui 的折叠容器。受控优先，未控内建信号；单项 Accordion 引擎驱动，面板走原生 Reveal 弹簧。
   combobox.tsx: components/ui 的可搜索下拉。输入框形态触发（内高光投影），行内边距右 16px，弹出列表选中行带勾，支持多选。
   command.tsx: components/ui 的命令面板。顶部搜索行，中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层并独占 ⌘K，Dialog 在其外包搜索触发器。
   composer.tsx: components/ui 的富文本输入框。14px 圆角边框面，@/# 触发词建议浮层贴框上方，stacked/adaptive 双布局，含提交钮与 Token 展示件。
