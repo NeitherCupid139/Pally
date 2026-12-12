@@ -9,7 +9,7 @@ members:
   avatar.tsx: components/ui 的人像。图片缺失时回落首字母（name 取首字或 fallback 文本）。
   badge.tsx: components/ui 的状态小标。纯展示容器，可带 onPress 作可点标记。
   breadcrumb.tsx: components/ui 的路径导航。muted-foreground 小字，当前页前景色，分隔符为右箭头图标。
-  button.tsx: components/ui 的动作入口。触发型控件的默认形态，loading 时以 Spinner 覆盖内容保持宽度。
+  button.tsx: components/ui 的动作入口。触发型控件的默认形态，loading 时以 Spinner 覆盖内容保持宽度；ButtonFace 同形无按压，供 Menu/Popover 触发面。
   calendar.tsx: components/ui 的日历。36px 格，选中日主色底白字，范围态中段 accent 底。
   card.tsx: components/ui 的内容容器。16px 圆角、描边、xs/5 投影与顶部内高光（暗色转顶部白光）；各区内边距按同卡存在性联动收紧，CardFrame 为 muted 衬底承载叠放卡片。
   checkbox-group.tsx: components/ui 的勾选组入口文件，与 Checkbox 本体同源。
@@ -34,13 +34,13 @@ members:
   input.tsx: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距。
   kbd.tsx: components/ui 的键盘键帽。快捷键提示的最小单元。
   label.tsx: components/ui 的表单标签。14px 中等字重，与输入框配对使用。
-  menu.tsx: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾。
+  menu.tsx: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾；触发面须为 ButtonFace 被动面。
   meter.tsx: components/ui 的计量条。8px 输入色轨道、主色填充（按值比例），500ms 宽度过渡（MOTION.fill）。
   motion.ts: components/ui 的动效令牌源。quick 150ms（关闭/微反馈）、fast 250ms（打开/对称运动）、panel 200ms（侧栏尺寸）、panelOpen 400/panelClose 350（侧滑抽屉）、fill 500ms、indicatorMs 280ms 锚点；缓动 smoothOut/bounce/easeOut。
   number-field.tsx: components/ui 的数字输入。减/值/加同行成框，值居中，步进行为在组件内钳制。
   otp-field.tsx: components/ui 的验证码输入。单格 32px 圆角方框，整组横排；填数 200ms 弹入高亮，无效时整组抖动。
   pagination.tsx: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline，其余 ghost），上一/下一页为 default 尺寸钮，含省略号收拢。
-  popover.tsx: components/ui 的浮层卡。白面描边圆角，内边距 16px，触发元素由调用方传入；受控 open 显式传入时下发，未传保持原生非受控。
+  popover.tsx: components/ui 的浮层卡。白面描边圆角，内边距 16px，触发面由调用方传入且须为 ButtonFace 被动面；受控 open 显式传入时下发，未传保持原生非受控。
   preview-card.tsx: components/ui 的悬停卡片。hover 延迟打开，白面描边，内容由调用方排版。
   progress.tsx: components/ui 的进度条。6px 圆角轨道、主色填充（按值比例），500ms 宽度过渡。
   radio-group.tsx: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框选中点。

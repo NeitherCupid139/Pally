@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/token，依赖 ./icon 与 ./spinner、./utils
-// [OUTPUT]: 导出 Button 组件与 ButtonVariant/ButtonSize 类型
-// [POS]: components/ui 的动作入口。全圆角 pill，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影并整钮缩放，loading 时 Spinner 覆盖保持宽度；文本与图标混合 children 时字符串自动包 Text。
+// [OUTPUT]: 导出 Button/ButtonFace 组件与 ButtonVariant/ButtonSize 类型
+// [POS]: components/ui 的动作入口。全圆角 pill，default/destructive 顶部白色内高光 + 投影，按下转黑色内阴影并整钮缩放，loading 时 Spinner 覆盖保持宽度；文本与图标混合 children 时字符串自动包 Text。ButtonFace 与 Button 同形但无按压与按钮角色，供 Menu/Popover 这类外层接管按压的弹层作触发面。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -155,7 +155,17 @@ export interface ButtonProps {
   children?: JSX.Element;
 }
 
+export type ButtonFaceProps = Omit<ButtonProps, "onPress">;
+
 export function Button(props: ButtonProps) {
+  return buttonRoot(props, false);
+}
+
+export function ButtonFace(props: ButtonFaceProps) {
+  return buttonRoot(props, true);
+}
+
+function buttonRoot(props: ButtonProps, face: boolean) {
   const variantOf = () => props.variant ?? "default";
   const sizeOf = () => props.size ?? "default";
   const disabledOf = () => Boolean(props.loading || props.disabled);
@@ -173,15 +183,15 @@ export function Button(props: ButtonProps) {
       : child;
   return (
     <View
-      role="button"
+      role={face ? undefined : "button"}
       disabled={disabledOf()}
-      onPress={() => {
+      onPress={face ? undefined : () => {
         if (!disabledOf()) props.onPress?.();
       }}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       style={{ boxShadow: baseShadow(variantOf(), disabledOf()) }}
-      pressedStyle={{ boxShadow: pressedShadow(variantOf()) }}
+      pressedStyle={face ? undefined : { boxShadow: pressedShadow(variantOf()) }}
       class={cn(
         `relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium outline-none transition ${MOTION.quick.className} active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64`,
         SIZE_CLASS[sizeOf()],

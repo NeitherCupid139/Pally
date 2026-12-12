@@ -5,7 +5,7 @@
 import { signal, Text, View } from "nsgo";
 import { Avatar } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
+import { Button, ButtonFace } from "../components/ui/button";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -185,10 +185,10 @@ export function PopoverDemo() {
   return (
     <Popover
       trigger={
-        <Button variant="outline">
+        <ButtonFace variant="outline">
           <Icon name="user" size={16} color={token("foreground")} />
           查看资料
-        </Button>
+        </ButtonFace>
       }
     >
       <View class="flex flex-row items-center gap-3">
@@ -234,10 +234,10 @@ export function MenuDemo() {
   return (
     <Menu
       trigger={
-        <Button variant="outline">
+        <ButtonFace variant="outline">
           更多操作
           <Icon name="chevron-down" size={16} color={token("foreground")} />
-        </Button>
+        </ButtonFace>
       }
     >
       <MenuGroup>

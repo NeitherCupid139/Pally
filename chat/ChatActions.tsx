@@ -3,7 +3,7 @@
 // [POS]: Chat 交互件。反应签选中瞬间按压缩放旋转（1→1.55→1.12→1，440ms）、入场 0.55 弹性浮现并可悬停列出回应者；反应选择器圆角浮层；消息操作条仅在悬浮/聚焦时浮现（带 1px 边框）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { createAnimatedValue, effect, reduceMotion, Text, token, View, type JSX } from "nsgo";
-import { Button } from "../components/ui/button";
+import { Button, ButtonFace } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
 import { Popover } from "../components/ui/popover";
 import { PreviewCard } from "../components/ui/preview-card";
@@ -120,14 +120,9 @@ export function ChatReactionPicker(props: {
       contentClass="p-1"
       accessibilityLabel={props.popupLabel ?? props.triggerLabel}
       trigger={
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          class="rounded-full"
-          accessibilityLabel={props.triggerLabel}
-        >
+        <ButtonFace size="icon-xs" variant="ghost" class="rounded-full">
           <Icon name="smile-plus" size={14} color={token("foreground")} />
-        </Button>
+        </ButtonFace>
       }
     >
       <View class="flex flex-row items-center">
