@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、../chat/ChatApp 与 ./catalog、./pages
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列页面项，图标段只留分组标题；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；右侧直接呈现当前段选中项。
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列首页与页面项，图标段列首页与全部图标名（点击以名过滤图标墙）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
@@ -32,7 +32,7 @@ type PageId = "chat" | "settings" | "dashboard";
 
 interface SideRow {
   key: string;
-  kind: "home" | "header" | "component" | "page";
+  kind: "home" | "header" | "component" | "page" | "icon";
   label: string;
   id: string;
   icon?: string;
@@ -136,6 +136,7 @@ export function GalleryApp() {
   const sideRows = computed((): SideRow[] => {
     if (section() === "pages") {
       return [
+        { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
         { key: "h-pages", kind: "header", label: "页面", id: "pages" },
         ...PAGES.map(
           (p): SideRow => ({ key: `page-${p.id}`, kind: "page", label: `${p.name} · ${p.zh}`, id: p.id, icon: p.icon }),
@@ -143,7 +144,12 @@ export function GalleryApp() {
       ];
     }
     if (section() === "icons") {
-      return [{ key: "h-icons", kind: "header", label: "图标库", id: "icons" }];
+      return [
+        { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
+        ...ICON_NAMES.map(
+          (n): SideRow => ({ key: `icon-${n}`, kind: "icon", label: n, id: n }),
+        ),
+      ];
     }
     return [
       { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
@@ -155,6 +161,23 @@ export function GalleryApp() {
       ]),
     ];
   });
+
+  const activeOf = (r: SideRow): boolean => {
+    if (r.kind === "home") return section() === "components" && detailId() === null;
+    if (r.kind === "component") return section() === "components" && detailId() === r.id;
+    if (r.kind === "page") return section() === "pages" && pageId() === r.id;
+    if (r.kind === "icon") return section() === "icons" && searching() && query() === r.id;
+    return false;
+  };
+  const pressRow = (r: SideRow) => {
+    if (r.kind === "home") goHome();
+    else if (r.kind === "component") openComponent(r.id);
+    else if (r.kind === "page") openPage(r.id as PageId);
+    else if (r.kind === "icon") {
+      searching.set(true);
+      query.set(r.id);
+    }
+  };
 
   return (
     <ToastProvider>
@@ -191,22 +214,15 @@ export function GalleryApp() {
             contentStyle={{ padding: 8, gap: 4 }}
           >
             {(row) => (
-              <SideRowView
-                row={row()}
-                isActive={() => {
-                  const r = row();
-                  if (r.kind === "home") return section() === "components" && detailId() === null;
-                  if (r.kind === "component") return section() === "components" && detailId() === r.id;
-                  if (r.kind === "page") return section() === "pages" && pageId() === r.id;
-                  return false;
-                }}
-                onPressRow={() => {
-                  const r = row();
-                  if (r.kind === "home") goHome();
-                  else if (r.kind === "component") openComponent(r.id);
-                  else if (r.kind === "page") openPage(r.id as PageId);
-                }}
-              />
+              <Each of={[{ r: row(), active: activeOf(row()) }]} key={(it) => `${it.r.key}:${it.active ? 1 : 0}`}>
+                {(it) => (
+                  <SideRowView
+                    row={it().r}
+                    isActive={() => it().active}
+                    onPressRow={() => pressRow(row())}
+                  />
+                )}
+              </Each>
             )}
           </List>
         </Sidebar>
@@ -253,7 +269,9 @@ export function GalleryApp() {
                 )}
               >
                 {(en) => (
-                  <GalleryCard entry={en()} onOpen={() => openComponent(en().id)} />
+                  <Each of={[en()]} key={(e) => e.id}>
+                    {(e) => <GalleryCard entry={e()} onOpen={() => openComponent(en().id)} />}
+                  </Each>
                 )}
               </List>
             </View>
@@ -397,18 +415,22 @@ function IconsSection(props: { query: string; searching: boolean }) {
         )}
       >
         {(n) => (
-          <View
-            role="button"
-            accessibilityLabel={`复制 ${n()}`}
-            testID={`icon-${n()}`}
-            onPress={() => copy(n())}
-            class="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[28px] border border-border bg-background px-1 hover:bg-accent"
-          >
-            <Icon name={n()} size={48} accent={accent() || undefined} />
-            <Text class="w-full text-center text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {n()}
-            </Text>
-          </View>
+          <Each of={[{ name: n(), accent: accent() }]} key={(it) => `${it.name}:${it.accent}`}>
+            {(it) => (
+              <View
+                role="button"
+                accessibilityLabel={`复制 ${it().name}`}
+                testID={`icon-${it().name}`}
+                onPress={() => copy(n())}
+                class="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[28px] border border-border bg-background px-1 hover:bg-accent"
+              >
+                <Icon name={it().name} size={48} accent={it().accent || undefined} />
+                <Text class="w-full text-center text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {it().name}
+                </Text>
+              </View>
+            )}
+          </Each>
         )}
       </List>
     </View>
