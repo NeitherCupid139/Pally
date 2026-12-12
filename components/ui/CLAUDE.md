@@ -49,7 +49,7 @@ members:
   select.tsx: components/ui 的下拉单选。触发器为输入框形态（内高光投影），弹出层白面描边 lg/5 投影，选中行带 16px 勾，右侧双向箭头图标收 4px。
   separator.tsx: components/ui 的分隔线。横向占满宽，纵向拉满高。
   sheet.tsx: components/ui 的侧滑面板。Popup 按 side 贴边成面（lg/5 投影），inset 变体四周留白圆角，各区内边距联动。
-  sidebar.tsx: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标，宽度 200ms 线性过渡；MenuButton 为导航行主体，GroupLabel 折叠上收淡出。
+  sidebar.tsx: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行与头尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠上收淡出，useSidebar 供调用方按折叠态排版。
   skeleton.tsx: components/ui 的加载占位。muted 底以平台内置 pulse 键帧 2s 往返呼吸，phase 换算延迟错峰成波浪，尺寸由 class 给定。
   slider.tsx: components/ui 的滑杆。4px 输入色轨道、info 蓝已选段、20x16 圆角矩形白拇指（与开关同形）。
   spinner.tsx: components/ui 加载态。Button 的 loading 指示器与各处等待态取用。

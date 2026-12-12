@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、../chat/ChatApp 与 ./catalog、./pages
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列首页与页面项，图标段列首页与全部图标名（点击以名过滤图标墙）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；右侧直接呈现当前段选中项。
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列首页与页面项，图标段列首页与全部图标名（点击以名过滤图标墙）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
@@ -204,6 +204,11 @@ export function GalleryApp() {
                   <Icon name="search" size={16} color={token("foreground")} />
                 </Button>
               ) : null}
+              {sidebarOpen() ? (
+                <Button size="icon-sm" variant="ghost" accessibilityLabel="收起侧栏" onPress={() => sidebarOpen.set(false)}>
+                  <Icon name="panel-left" size={16} color={token("foreground")} />
+                </Button>
+              ) : null}
             </View>
           </SidebarHeader>
           <List
@@ -315,14 +320,11 @@ function TopBar(props: {
       style={{ paddingRight: 16 + titleBar().right, paddingLeft: props.sidebarOpen ? 16 : titleBar().left + 8 }}
       desktop={{ windowDrag: true }}
     >
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        accessibilityLabel={props.sidebarOpen ? "收起侧栏" : "展开侧栏"}
-        onPress={props.onToggleSidebar}
-      >
-        <Icon name="panel-left" size={16} color={token("foreground")} />
-      </Button>
+      {props.sidebarOpen ? null : (
+        <Button size="icon-sm" variant="ghost" accessibilityLabel="展开侧栏" onPress={props.onToggleSidebar}>
+          <Icon name="panel-left" size={16} color={token("foreground")} />
+        </Button>
+      )}
       <Tabs value={props.section} onChange={(v) => props.onSection(v as Section)}>
         <TabsList variant="text">
           <TabsTab value="components">组件</TabsTab>

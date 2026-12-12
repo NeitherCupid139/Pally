@@ -86,6 +86,7 @@ import {
   SidebarProvider,
   SidebarSeparator,
   SidebarTrigger,
+  useSidebar,
 } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { Tooltip } from "../components/ui/tooltip";
@@ -320,15 +321,32 @@ export function ToastDemo() {
 }
 
 export function SidebarDemo() {
-  const active = signal("inbox");
   return (
     <View class="min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-border">
       <SidebarProvider>
+        <SidebarDemoBody />
+      </SidebarProvider>
+    </View>
+  );
+}
+
+function SidebarDemoBody() {
+  const active = signal("inbox");
+  const { collapsed } = useSidebar();
+  return (
+    <>
         <Sidebar collapsible="icon">
           <SidebarHeader>
             <View class="flex flex-row items-center gap-2 px-2 py-1">
-              <Avatar size={24} name="Pally" fallback="P" />
-              <Text class="text-sm font-medium text-sidebar-foreground">Pally</Text>
+              {collapsed() ? null : (
+                <>
+                  <Avatar size={24} name="Pally" fallback="P" />
+                  <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+                    Pally
+                  </Text>
+                </>
+              )}
+              <SidebarTrigger />
             </View>
           </SidebarHeader>
           <SidebarSeparator />
@@ -354,18 +372,20 @@ export function SidebarDemo() {
           <SidebarFooter>
             <View class="flex flex-row items-center gap-2 px-2 py-1">
               <Avatar size={24} name="Casey" fallback="C" />
-              <Text class="flex-1 text-sm text-sidebar-foreground">Casey</Text>
-              <SidebarTrigger />
+              {collapsed() ? null : (
+                <Text class="flex-1 text-sm text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+                  Casey
+                </Text>
+              )}
             </View>
           </SidebarFooter>
         </Sidebar>
         <SidebarInset>
           <View class="flex flex-1 flex-col items-center justify-center gap-2 p-4">
             <Badge variant="secondary">主内容区</Badge>
-            <Text class="text-sm text-muted-foreground">点侧栏切换图标试试折叠。</Text>
+            <Text class="text-sm text-muted-foreground">点侧栏右上角图标折叠/展开，折叠后图标水平居中。</Text>
           </View>
         </SidebarInset>
-      </SidebarProvider>
-    </View>
+    </>
   );
 }

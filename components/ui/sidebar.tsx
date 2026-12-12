@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/Scroll 与 context/signal/token，依赖 ./icon、./input、./separator、./skeleton 与 ./utils
-// [OUTPUT]: 导出 SidebarProvider/Sidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton
-// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
+// [OUTPUT]: 导出 SidebarProvider/Sidebar/useSidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton
+// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行/头/尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出，useSidebar 供调用方按折叠态隐藏文字；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
@@ -23,6 +23,12 @@ const SidebarCtx = context<SidebarState>({
 });
 
 const SidebarVariantCtx = context<string>("sidebar");
+
+/** 读当前侧栏折叠态与切换器，供调用方按折叠态隐藏文字、只留居中图标。 */
+export function useSidebar() {
+  const state = SidebarCtx();
+  return { collapsed: state.collapsedOf, toggle: state.toggle, setOpen: state.setOpen };
+}
 
 export function SidebarProvider(props: {
   defaultOpen?: boolean;
@@ -78,12 +84,15 @@ export function Sidebar(props: {
 }
 
 export function SidebarTrigger(props: { class?: string }) {
+  const collapsed = () => SidebarCtx().collapsedOf();
   return (
     <View
       role="button"
-      accessibilityLabel="切换侧栏"
+      accessibilityLabel={collapsed() ? "展开侧栏" : "收起侧栏"}
+      accessibilityState={{ expanded: !collapsed() }}
       onPress={() => SidebarCtx().toggle()}
       class={cn("inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-foreground hover:bg-sidebar-accent", props.class)}
+      classList={{ "self-center": collapsed() }}
     >
       <Icon name="panel-left" size={16} color={token("foreground")} />
     </View>
@@ -136,11 +145,21 @@ interface BoxProps {
 }
 
 export function SidebarHeader(props: BoxProps) {
-  return <View class={cn("flex flex-col gap-2 p-2", props.class)}>{props.children}</View>;
+  const collapsed = () => SidebarCtx().collapsedOf();
+  return (
+    <View class={cn("flex flex-col gap-2 p-2", props.class)} classList={{ "items-center": collapsed() }}>
+      {props.children}
+    </View>
+  );
 }
 
 export function SidebarFooter(props: BoxProps) {
-  return <View class={cn("flex flex-col gap-2 p-2", props.class)}>{props.children}</View>;
+  const collapsed = () => SidebarCtx().collapsedOf();
+  return (
+    <View class={cn("flex flex-col gap-2 p-2", props.class)} classList={{ "items-center": collapsed() }}>
+      {props.children}
+    </View>
+  );
 }
 
 export function SidebarSeparator(props: { class?: string }) {
@@ -185,12 +204,14 @@ export function SidebarGroupLabel(props: BoxProps) {
 }
 
 export function SidebarGroupAction(props: { class?: string; icon?: string; onPress?: () => void }) {
+  const collapsed = () => SidebarCtx().collapsedOf();
   return (
     <View
       role="button"
       accessibilityLabel="组操作"
       onPress={props.onPress}
       class={cn("absolute right-3 top-3.5 aspect-square w-5 cursor-pointer items-center justify-center rounded-lg text-sidebar-foreground hover:bg-sidebar-accent", props.class)}
+      classList={{ hidden: collapsed() }}
     >
       {props.icon ? <Icon name={props.icon} size={16} color={token("sidebar-foreground")} /> : null}
     </View>
@@ -206,7 +227,12 @@ export function SidebarMenu(props: BoxProps) {
 }
 
 export function SidebarMenuItem(props: BoxProps) {
-  return <View class={cn("group relative", props.class)}>{props.children}</View>;
+  const collapsed = () => SidebarCtx().collapsedOf();
+  return (
+    <View class={cn("group relative flex flex-col", props.class)} classList={{ "items-center": collapsed() }}>
+      {props.children}
+    </View>
+  );
 }
 
 export interface SidebarMenuButtonProps {
@@ -240,7 +266,7 @@ export function SidebarMenuButton(props: SidebarMenuButtonProps) {
         "peer flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-lg p-2 text-left text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-50",
         sizeClass,
         props.isActive && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
-        collapsed() && (props.size === "lg" ? "size-8 justify-center p-0" : "size-8 justify-center p-2"),
+        collapsed() && (props.size === "lg" ? "size-8 justify-center self-center p-0" : "size-8 justify-center self-center p-2"),
         props.class,
       )}
     >
@@ -295,11 +321,12 @@ export function SidebarMenuBadge(props: { class?: string; children?: JSX.Element
 }
 
 export function SidebarMenuSkeleton(props: { class?: string; showIcon?: boolean }) {
+  const collapsed = () => SidebarCtx().collapsedOf();
   const width = `${Math.floor(Math.random() * 40) + 50}%`;
   return (
-    <View class={cn("flex h-8 flex-row items-center gap-2 rounded-lg px-2", props.class)}>
-      {props.showIcon ? <Skeleton class="size-4 rounded-lg" /> : null}
-      <Skeleton class="h-4 flex-1" style={{ maxWidth: width }} />
+    <View class={cn("flex h-8 flex-row items-center gap-2 rounded-lg px-2", props.class)} classList={{ "justify-center": collapsed() }}>
+      {props.showIcon ? <Skeleton class="size-4 shrink-0 rounded-lg" /> : null}
+      {collapsed() ? null : <Skeleton class="h-4 flex-1" style={{ maxWidth: width }} />}
     </View>
   );
 }
