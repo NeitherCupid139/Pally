@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo/base 的 Input（multiline）与 nsgo 的 colorScheme，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input（multiline）与 nsgo 的 colorScheme/token，依赖 ./utils
 // [OUTPUT]: 导出 Textarea 组件
-// [POS]: components/ui 的多行输入。最小高度按尺寸档 66/70/74px；外框 xs/5 投影在聚焦/无效/禁用时消失，留顶部内高光。
+// [POS]: components/ui 的多行输入。最小高度按尺寸档 66/70/74px；外框 xs/5 投影在聚焦/无效/禁用时消失，留顶部内高光，光标色取 foreground 令牌；边框与底色 150ms 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
-import { colorScheme } from "nsgo";
+import { colorScheme, token } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type TextareaSize = "sm" | "default" | "lg";
 
@@ -53,7 +54,7 @@ export function Textarea(props: TextareaProps) {
       class={cn(
         props.unstyled
           ? "w-full rounded-lg bg-transparent text-foreground text-sm outline-none placeholder:text-muted-foreground/72"
-          : "w-full rounded-lg border bg-background text-foreground text-sm outline-none transition-shadow placeholder:text-muted-foreground/72 dark:bg-input/32",
+          : `w-full rounded-lg border bg-background text-foreground text-sm outline-none transition ${MOTION.quick.className} placeholder:text-muted-foreground/72 dark:bg-input/32`,
         !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
         !props.unstyled &&
           (props.invalid
@@ -63,7 +64,7 @@ export function Textarea(props: TextareaProps) {
         SIZE_CLASS[size],
         props.class,
       )}
-      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow }}
+      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow, caretColor: token("foreground") }}
       focusStyle={{ boxShadow: "none" }}
     />
   );

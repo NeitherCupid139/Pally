@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text 与 token，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Pagination 与 PaginationContent/PaginationItem/PaginationLink/PaginationPrevious/PaginationNext/PaginationEllipsis
-// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline、其余 ghost，32px 方钮），上一页/下一页为 default 尺寸钮（图标内收 4px），含省略号收拢。
+// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline、其余 ghost，32px 方钮），上一页/下一页为 default 尺寸钮（图标内收 4px），含省略号收拢；仅投影过渡，不随按压缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";

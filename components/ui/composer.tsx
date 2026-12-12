@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 View/Text 与 context/signal/effect/colorScheme，依赖 ./button、./icon 与 ./utils
 // [OUTPUT]: 导出 Composer/ComposerInput/ComposerActions/ComposerActionGroup/ComposerSubmit/ComposerPopup/ComposerList/ComposerItem/ComposerStatus/ComposerToken 与 useComposer
-// [POS]: components/ui 的富文本输入框。14px 圆角边框面（xs/5 投影加顶部内高光，聚焦环 3px ring/24），输入区桌面最小两行，触发词（@/#）建议浮层贴框上方，stacked 纵排与 adaptive 单行横排双布局。
+// [POS]: components/ui 的富文本输入框。14px 圆角边框面（xs/5 投影加顶部内高光，聚焦环 3px ring/24），输入区桌面最小两行且光标取 foreground 令牌，触发词（@/#）建议浮层贴框上方，stacked 纵排与 adaptive 单行横排双布局。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
@@ -156,6 +156,7 @@ export function ComposerInput(props: {
         )}
         style={{
           minHeight: (props.minRows ?? (adaptiveSingle() ? 1 : 2)) * 20 + 8,
+          caretColor: token("foreground"),
         }}
       />
     </View>

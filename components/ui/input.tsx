@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme/token，依赖 ./utils
 // [OUTPUT]: 导出 Input 组件
-// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距。
+// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距，光标色取 foreground 令牌；边框、底色与阴影 150ms 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
-import { colorScheme } from "nsgo";
+import { colorScheme, token } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type InputSize = "sm" | "default" | "lg";
 
@@ -61,7 +62,7 @@ export function Input(props: InputProps) {
       class={cn(
         props.unstyled
           ? "w-full rounded-lg bg-transparent text-foreground outline-none placeholder:text-muted-foreground/72"
-          : "w-full rounded-lg border bg-background text-foreground text-sm outline-none transition-shadow placeholder:text-muted-foreground/72 dark:bg-input/32",
+          : `w-full rounded-lg border bg-background text-foreground text-sm outline-none transition ${MOTION.quick.className} placeholder:text-muted-foreground/72 dark:bg-input/32`,
         !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
         !props.unstyled &&
           (props.invalid
@@ -71,7 +72,7 @@ export function Input(props: InputProps) {
         props.unstyled ? cn(OUTER_SIZE[size], "px-2 text-sm") : cn(OUTER_SIZE[size], X_SIZE[size]),
         props.class,
       )}
-      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow }}
+      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow, caretColor: token("foreground") }}
       focusStyle={{ boxShadow: "none" }}
     />
   );

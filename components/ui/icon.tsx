@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Image/View/token 与 Go 注册模块 "kubai"（kubai_bridge.go），依赖 ./icons-data 的 KUBAI_NAMES
 // [OUTPUT]: 导出 Icon 组件、iconUri 与图标名表
-// [POS]: components/ui 的图标层。主体经 nsgo-icons-kubai Go 包原生渲染（分层上色、阴影高光与 hover 动效由包承载；accent 缺省包默认蓝，语义色入参作 accent、中性色回落默认蓝）；21 枚功能描边件（勾/叉/步进/加载等）保留 currentColor 单色 Image 路径；旧 lucide 名经 ALIASES 映射至 kubai 名，外壳盒放宽至整画布居中。所有 ui 组件取图标经此文件，不直接写 SVG。
+// [POS]: components/ui 的图标层。主体经 nsgo-icons-kubai Go 包原生渲染（分层上色、阴影高光与 hover 动效由包承载；accent 入参优先，语义色入参作 accent，中性色按 kubai 名哈希轮换官方六色 ICON_ACCENTS）；21 枚功能描边件（勾/叉/步进/加载等）保留 currentColor 单色 Image 路径；旧 lucide 名经 ALIASES 映射至 kubai 名，外壳盒放宽至整画布居中。所有 ui 组件取图标经此文件，不直接写 SVG。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Image, token, View } from "nsgo";
 import { Icon as KubaiFace } from "kubai";
@@ -330,13 +330,35 @@ function kubaiNameOf(name: string): string | undefined {
   return target && KUBAI_SET.has(target) ? target : undefined;
 }
 
+/** 官方六色强调色板：上游画廊同款蓝/靛/粉/绿/琥珀 + 红，图标按名哈希轮换取色。 */
+export const ICON_ACCENTS: { label: string; hex: string }[] = [
+  { label: "蓝", hex: "#5393FF" },
+  { label: "靛", hex: "#6366F1" },
+  { label: "粉", hex: "#EC4899" },
+  { label: "绿", hex: "#10B981" },
+  { label: "琥珀", hex: "#F59E0B" },
+  { label: "红", hex: "#EF4444" },
+];
+
+/** 按 kubai 名确定性取色：同一图标在任何位置同色。 */
+function nameAccent(kn: string): string {
+  let h = 5381;
+  for (let i = 0; i < kn.length; i++) h = ((h * 33) ^ kn.charCodeAt(i)) >>> 0;
+  return ICON_ACCENTS[h % ICON_ACCENTS.length].hex;
+}
+
+/** 中性前景色令牌：命中者不作 accent，改按名轮换六色（语义色/白字令牌不在此列）。 */
 function isNeutralColor(color: string): boolean {
   const c = color.toLowerCase();
   return (
     c === token("foreground").toLowerCase() ||
     c === token("muted-foreground").toLowerCase() ||
+    c === token("secondary-foreground").toLowerCase() ||
+    c === token("accent-foreground").toLowerCase() ||
     c === token("sidebar-foreground").toLowerCase() ||
-    c === token("sidebar-accent-foreground").toLowerCase()
+    c === token("sidebar-accent-foreground").toLowerCase() ||
+    c === token("popover-foreground").toLowerCase() ||
+    c === token("card-foreground").toLowerCase()
   );
 }
 
@@ -380,7 +402,7 @@ export function Icon(props: {
       <KubaiFace
         name={kubaiNameOf(props.name) ?? ""}
         size={size}
-        color={props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : "")}
+        color={props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : nameAccent(kn))}
       />
     </View>
   );

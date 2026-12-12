@@ -1,11 +1,12 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./input 与 ./textarea、./utils
 // [OUTPUT]: 导出 InputGroup/InputGroupAddon/InputGroupText/InputGroupInput/InputGroupTextarea
-// [POS]: components/ui 的输入组合框。边框在外框，xs/5 投影聚焦时消失（留顶部内高光），前/后附加件贴边，内嵌输入无边框；附加件按 JSX 书写顺序排布（NSGo 无 flex order）。
+// [POS]: components/ui 的输入组合框。边框在外框，xs/5 投影聚焦时消失（留顶部内高光），前/后附加件贴边，内嵌输入无边框；附加件按 JSX 书写顺序排布（NSGo 无 flex order）；边框与底色 150ms 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, View, type JSX } from "nsgo";
 import { Input, type InputProps } from "./input";
 import { Textarea, type TextareaProps } from "./textarea";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type InputGroupAddonAlign = "inline-start" | "inline-end" | "block-start" | "block-end";
 
@@ -30,7 +31,7 @@ export function InputGroup(props: {
     <View
       role="group"
       class={cn(
-        "relative inline-flex w-full min-w-0 items-center rounded-lg border border-input bg-background text-foreground text-sm transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24 dark:bg-input/32",
+        `relative inline-flex w-full min-w-0 items-center rounded-lg border border-input bg-background text-foreground text-sm transition ${MOTION.quick.className} focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24 dark:bg-input/32`,
         props.invalid && "border-destructive/36 focus-within:border-destructive/64 focus-within:ring-destructive/16",
         props.disabled && "opacity-64",
         props.class,

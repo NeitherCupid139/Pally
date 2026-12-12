@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 View/token/colorScheme，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 NumberField 组件
-// [POS]: components/ui 的数字输入。减/值/加同行成框，值居中等宽数字，xs/5 投影聚焦时消失（留顶部内高光），步进行为在组件内钳制。
+// [POS]: components/ui 的数字输入。减/值/加同行成框，值居中等宽数字，xs/5 投影聚焦时消失（留顶部内高光），步进钮随尺寸档 28/32/36px 宽，步进行为在组件内钳制，光标色取 foreground 令牌。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, token, View } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
@@ -39,6 +39,7 @@ export function NumberField(props: NumberFieldProps) {
   const size = props.size ?? "default";
   const height = size === "sm" ? "h-[26px]" : size === "lg" ? "h-[34px]" : "h-[30px]";
   const inputPx = size === "sm" ? "px-[9px]" : "px-[11px]";
+  const stepW = size === "sm" ? "w-7" : size === "lg" ? "w-9" : "w-8";
   const shadow =
     colorScheme() === "dark"
       ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
@@ -60,7 +61,7 @@ export function NumberField(props: NumberFieldProps) {
         disabled={props.disabled}
         accessibilityLabel="减少"
         onPress={() => bump(-1)}
-        class={cn("cursor-pointer items-center justify-center rounded-s-[9px] transition-colors hover:bg-accent", inputPx)}
+        class={cn("flex shrink-0 cursor-pointer items-center justify-center rounded-s-[9px] transition-colors hover:bg-accent", stepW)}
       >
         <Icon name="minus" size={16} color={token("foreground")} />
       </View>
@@ -77,13 +78,14 @@ export function NumberField(props: NumberFieldProps) {
           props.onChange?.(e.value.trim() === "" || Number.isNaN(n) ? null : clamp(n));
         }}
         class={cn("min-w-0 flex-1 bg-transparent text-center text-sm tabular-nums text-foreground outline-none", inputPx)}
+        style={{ caretColor: token("foreground") }}
       />
       <View
         role="button"
         disabled={props.disabled}
         accessibilityLabel="增加"
         onPress={() => bump(1)}
-        class={cn("cursor-pointer items-center justify-center rounded-e-[9px] transition-colors hover:bg-accent", inputPx)}
+        class={cn("flex shrink-0 cursor-pointer items-center justify-center rounded-e-[9px] transition-colors hover:bg-accent", stepW)}
       >
         <Icon name="plus" size={16} color={token("foreground")} />
       </View>
