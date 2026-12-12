@@ -1,0 +1,73 @@
+// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡。
+// 规则：
+//   1. empty-handler：onPress/onSelect/onChange/onSubmit/onQueryChange/onOpenChange 的空回调 `() => {}` 判失败（演示面假交互）；
+//      行内含 loading 的豁免——Button loading 态被 disabledOf 锁死永不触发，属静态展示件（SpinnerDemo 处理中钮）。
+//   2. popup-motion-pair：components/ui 内每文件的 StartingClass 出现次数须等于 EndingClass（弹层进场须配出场，
+//      含 popup/backdrop 变体子串）；只进不出或只出不进判失败。
+//   3. popup-transition-all：popupClass/backdropClass 行含 transition-all 判失败（布局过渡会插值宽高，弹层错位与卡顿源头），
+//      弹层过渡一律普通 transition（opacity/transform 等）+ MOTION 档时长类。
+//   4. partial-transition-style：popupStyle/style 只带 transitionTimingFunction 判失败——Style.Merge 对 Transition 整结构体替换，
+//      半套过渡会冲掉类里的时长与属性面令动画归零；缓动只能与 transitionProperty/transitionDuration 同对象给出（内联完整三件套），
+//      弹层缓动不设、回落主题默认曲线。
+// 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function fromRoot(p) {
+  return join(root, p);
+}
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    const st = statSync(p);
+    if (st.isDirectory()) walk(p, out);
+    else if (/\.(tsx|ts)$/.test(name)) out.push(p);
+  }
+  return out;
+}
+
+const findings = [];
+const EMPTY = /on(Press|Select|Change|Submit|QueryChange|OpenChange|ValueChange)=\{\(\) => \{\}\}/g;
+const PARTIAL_TRANSITION = /(popupStyle|style)=\{\{ transitionTimingFunction:/;
+
+for (const dir of ["components", "gallery", "chat"]) {
+  for (const file of walk(fromRoot(dir))) {
+    const rel = relative(root, file);
+    const text = readFileSync(file, "utf8");
+    const lines = text.split("\n");
+
+    lines.forEach((line, i) => {
+      if (EMPTY.test(line)) {
+        EMPTY.lastIndex = 0;
+        if (!line.includes("loading")) {
+          findings.push(`${rel}:${i + 1} empty-handler 空回调：${line.trim()}`);
+        }
+      }
+      if ((line.includes("popupClass") || line.includes("backdropClass")) && line.includes("transition-all")) {
+        findings.push(`${rel}:${i + 1} popup-transition-all 弹层禁布局过渡（改普通 transition + MOTION 档）：${line.trim()}`);
+      }
+      if (PARTIAL_TRANSITION.test(line)) {
+        findings.push(`${rel}:${i + 1} partial-transition-style 半套过渡冲掉类过渡（删此行或三件套同给）：${line.trim()}`);
+      }
+    });
+
+    if (rel.startsWith("components/ui/")) {
+      const starting = (text.match(/StartingClass/g) ?? []).length;
+      const ending = (text.match(/EndingClass/g) ?? []).length;
+      if (starting !== ending) {
+        findings.push(`${rel} popup-motion-pair 进出场类不配平：StartingClass ×${starting} ≠ EndingClass ×${ending}`);
+      }
+    }
+  }
+}
+
+if (findings.length > 0) {
+  console.error(`静态门禁失败，共 ${findings.length} 条：`);
+  for (const f of findings) console.error("  " + f);
+  process.exit(1);
+}
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡。");
