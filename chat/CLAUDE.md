@@ -2,7 +2,7 @@ module: chat/
 level: L2
 parent: CLAUDE.md
 members:
-  ChatApp.tsx: Chat UI 调试面，由画廊的 Chat 卡进入。左侧 Sidebar 会话栏（切换会话、底部头像菜单、折叠）加右侧会话列；本地状态模拟收发、打字中与回复流程。
+  ChatApp.tsx: 应用工作区。左侧 Sidebar 三固定页（待办/灵感/资源库占位）与 Agent 分组会话（可新建），右侧切聊天流或占位；消息按会话隔离，收发、打字中与回复流程保留。
   ChatActions.tsx: Chat 交互件。反应签选中按压缩放旋转（440ms）并可悬停列出回应者，反应选择器圆角浮层带笑脸加号触发，消息操作条悬浮时浮现。
   ChatBubble.tsx: Chat 气泡。入向前景色 4%、出向 12%，首条在发送侧收小圆角，组内四角皆大圆角；入场 0.92 弹簧放大，高亮时 1→1.05→1 脉冲并叠渐隐描边。
   ChatConversation.tsx: Chat 会话滚动面。内容左右与底部 16px，上下 24px 渐隐遮罩随滚动浮现，距底 64px 以上浮现回最新按钮，贴底时新消息自动跟随。
