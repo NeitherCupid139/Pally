@@ -25,10 +25,10 @@ import { Tabs, TabsList, TabsTab } from "../components/ui/tabs";
 import { toastManager, ToastProvider } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
 import { CATALOG, type CatalogEntry, type CategoryId } from "./catalog";
-import { DashboardPage, SettingsPage } from "./pages";
+import { SettingsPage } from "./pages";
 
 type Section = "components" | "pages" | "icons";
-type PageId = "chat" | "settings" | "dashboard";
+type PageId = "chat" | "settings";
 
 interface SideRow {
   key: string;
@@ -59,7 +59,6 @@ const CAT_ICON: Record<CategoryId, string> = {
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [
   { id: "chat", name: "Chat", zh: "聊天页面", icon: "message-circle", blurb: "完整会话：分组消息、回复、表情与 @提及输入。" },
   { id: "settings", name: "Settings", zh: "设置页面", icon: "settings", blurb: "表单拼装页：字段、开关、单选与保存动作。" },
-  { id: "dashboard", name: "Dashboard", zh: "工作台页面", icon: "activity", blurb: "数据页：统计卡、趋势柱图、进度条与订单表。" },
 ];
 
 export function GalleryApp() {
@@ -348,13 +347,7 @@ function PageStage(props: { pageId: PageId }) {
   return (
     <View class="min-h-0 flex-1 p-4">
       <View class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
-        {props.pageId === "chat" ? (
-          <ChatApp />
-        ) : props.pageId === "settings" ? (
-          <SettingsPage />
-        ) : (
-          <DashboardPage />
-        )}
+        {props.pageId === "chat" ? <ChatApp /> : <SettingsPage />}
       </View>
     </View>
   );
