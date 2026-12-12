@@ -1,4 +1,4 @@
-// [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./kbd 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./input、./kbd 与 ./utils
 // [OUTPUT]: 导出 Command/CommandPalette/CommandDialog/CommandDialogTrigger 与 CommandEntryItem 类型
 // [POS]: components/ui 的命令面板。顶部搜索行（lg 输入），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层，Dialog 再包一个搜索触发器，均居中弹出（最大高 420px，lg/5 投影，平台淡入淡出进出场（200ms）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -6,6 +6,7 @@ import { effect, keymap, signal, Text, token, View, type JSX } from "nsgo";
 import { Command as BaseCommand, Dialog as BaseDialog } from "nsgo/base";
 import { Button } from "./button";
 import { Icon } from "./icon";
+import { UNSTYLED_FIELD_CLASS } from "./input";
 import { Kbd } from "./kbd";
 import { cn } from "./utils";
 
@@ -44,6 +45,7 @@ export function Command(props: CommandProps) {
         onSelect={(e) => props.onSelect?.(e.id)}
         onQueryChange={(e) => props.onQueryChange?.(e.query)}
         searchBarClass="flex flex-row items-center gap-2 border-b border-border px-2.5 py-1.5"
+        searchClass={cn("min-w-0 flex-1 outline-none", UNSTYLED_FIELD_CLASS)}
         searchPrefix={<Icon name="search" size={16} color={token("muted-foreground")} />}
         listClass="max-h-[320px] p-2"
         itemClass="flex min-h-7 cursor-default flex-row items-center gap-2 rounded-sm py-1.5 pl-2 pr-4 text-sm text-foreground"

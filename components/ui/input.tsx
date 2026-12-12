@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme/token，依赖 ./utils
-// [OUTPUT]: 导出 Input 组件
+// [OUTPUT]: 导出 Input 组件与 UNSTYLED_FIELD_CLASS 共用无框字段类
 // [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距，光标色取 foreground 令牌；边框、底色与阴影 150ms 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
@@ -8,6 +8,10 @@ import { cn } from "./utils";
 import { MOTION } from "./motion";
 
 export type InputSize = "sm" | "default" | "lg";
+
+/** 无框字段面：边框/底色/内边距由容器承担（Command 搜索行、Select 搜索行共用），与 Input 的文字、占位与光标色同轨。 */
+export const UNSTYLED_FIELD_CLASS =
+  "bg-transparent text-sm text-foreground caret-foreground placeholder:text-muted-foreground/72";
 
 export interface InputProps {
   value?: string;

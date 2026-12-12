@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo/base 的 Select，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Select，依赖 ./icon、./input 与 ./utils
 // [OUTPUT]: 导出 Select 组件与 SelectOption 类型
 // [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层宽同触发器外盒、白面描边 lg/5 投影下偏 4px，选中行 accent 底带 16px 勾；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { Select as BaseSelect, type SelectItem } from "nsgo/base";
 import { Icon } from "./icon";
+import { UNSTYLED_FIELD_CLASS } from "./input";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -67,7 +68,7 @@ export function Select(props: SelectProps) {
       popupClass={cn("overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] transition dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]", MOTION.fast.className)}
       listClass="p-1"
       itemClass="min-h-7 cursor-default items-center gap-2 rounded-sm py-1 pl-2 pr-4 text-sm text-foreground selected:bg-accent hover:bg-accent"
-      searchClass="border-b border-border px-2 py-1.5 text-foreground caret-foreground placeholder:text-muted-foreground/72"
+      searchClass={cn("border-b border-border px-2 py-1.5 outline-none", UNSTYLED_FIELD_CLASS)}
       trigger={
         <View class={cn("min-w-0 flex-1 flex-row items-center justify-between gap-2", TRIGGER_PAD[size])}>
           <Text
