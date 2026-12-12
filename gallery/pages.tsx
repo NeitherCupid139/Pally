@@ -65,7 +65,7 @@ function SettingsBody() {
   const newPwd = signal("");
   const confirmPwd = signal("");
   const twoFactor = signal(true);
-  const theme = signal(colorScheme());
+  const theme = signal<"light" | "dark" | "system">(colorScheme());
   const tabLabel = () => SETTINGS_NAV.find((n) => n.id === tab())?.label ?? "设置";
   const tabDesc = () => SETTINGS_NAV.find((n) => n.id === tab())?.desc ?? "";
   const savePassword = () => {
@@ -240,7 +240,7 @@ function SettingsBody() {
         ) : (
         <View class="flex max-w-md flex-col gap-3">
           <Text class="text-sm text-muted-foreground">主题即时生效于整个画廊，明暗令牌随全局同步切换。</Text>
-          <RadioGroup value={theme()} onChange={(v) => { theme.set(v); if (v === "light" || v === "dark" || v === "system") setColorScheme(v); }}>
+          <RadioGroup value={theme()} onChange={(v) => { if (v === "light" || v === "dark" || v === "system") { theme.set(v); setColorScheme(v); } }}>
             <Radio value="light" label="浅色" />
             <Radio value="dark" label="深色" />
             <Radio value="system" label="跟随系统" />
