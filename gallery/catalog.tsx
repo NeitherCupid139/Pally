@@ -170,7 +170,7 @@ export const CATALOG: CatalogEntry[] = [
   e("context-menu", "ContextMenu", "右键菜单", "overlay", "右键唤出的上下文动作菜单，与 Menu 共行形态。", [["disabled", "boolean", "false"]], "<ContextMenu trigger={…}>…</ContextMenu>", ContextMenuDemo),
   e("command", "Command", "命令面板", "overlay", "⌘K 命令面板：搜索行、分组列表、底部按键提示。", [["items", "CommandEntryItem[]", "[]"], ["onSelect", "(id)=>void", "—"]], "<CommandDialog items={items} />", CommandDemo),
   e("toast", "Toast", "通知", "overlay", "右下角通知栈：语义图标、标题、描述与动作钮；相同内容原地刷新不排队。", [["id", "string", "内容派生"], ["type", "plain | info | success | warning | error", "plain"], ["position", "ToastPosition", "bottom-right"]], "toastManager.success(\"已保存\")", ToastDemo),
-  e("sidebar", "Sidebar", "侧栏系统", "overlay", "256px 侧栏与 48px 图标折叠态，菜单行/徽章/子菜单齐备。", [["collapsible", "icon | offcanvas | none", "icon"], ["variant", "sidebar | floating | inset", "sidebar"]], "<SidebarProvider><Sidebar>…</Sidebar></SidebarProvider>", SidebarDemo),
+  e("sidebar", "Sidebar", "侧栏系统", "overlay", "256px 侧栏与 48px 图标折叠态，菜单行/徽章/子菜单与底部头像菜单齐备。", [["collapsible", "icon | offcanvas | none", "icon"], ["variant", "sidebar | floating | inset", "sidebar"]], "<SidebarProvider><Sidebar>…<SidebarUserMenu/></Sidebar></SidebarProvider>", SidebarDemo),
 
   e("chat", "Chat", "聊天界面", "chat", "完整会话面：分组消息、时间线、回复引用、表情回应与 @ 提及输入。进入看完整演示。", [["messages", "ChatMessageData[]", "—"], ["onSubmit", "(text)=>void", "—"]], "<ChatApp />", () => null),
 ];

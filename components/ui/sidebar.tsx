@@ -1,10 +1,12 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/Scroll 与 context/signal/token，依赖 ./icon、./input、./separator、./skeleton 与 ./utils
-// [OUTPUT]: 导出 SidebarProvider/Sidebar/useSidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton
-// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行/头/尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出，useSidebar 供调用方按折叠态隐藏文字；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
+// [INPUT]: 依赖 nsgo 的 View/Text/Scroll 与 context/signal/token，依赖 ./avatar、./icon、./input、./menu、./separator、./skeleton 与 ./utils
+// [OUTPUT]: 导出 SidebarProvider/Sidebar/useSidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton/SidebarUserMenu
+// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行/头/尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出，useSidebar 供调用方按折叠态隐藏文字；SidebarUserMenu 为底部头像菜单（折叠态只留头像、菜单向上弹出）；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Scroll, signal, Text, token, View, type JSX } from "nsgo";
+import { Avatar } from "./avatar";
 import { Icon } from "./icon";
 import { Input } from "./input";
+import { Menu } from "./menu";
 import { Separator } from "./separator";
 import { Skeleton } from "./skeleton";
 import { cn } from "./utils";
@@ -159,6 +161,62 @@ export function SidebarFooter(props: BoxProps) {
     <View class={cn("flex flex-col gap-2 p-2", props.class)} classList={{ "items-center": collapsed() }}>
       {props.children}
     </View>
+  );
+}
+
+export interface SidebarUserMenuProps {
+  name: string;
+  subtitle?: string;
+  src?: string;
+  fallback?: string;
+  placement?: "top" | "bottom" | "left" | "right";
+  align?: "start" | "center" | "end";
+  class?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+  onOpenChange?: (open: boolean) => void;
+  children?: JSX.Element;
+}
+
+/** 头像菜单：被动触发面（头像、名称、副标题与双向箭头）外包 Menu，折叠态只留居中头像；菜单项由调用方以 MenuItem 等子件排版。 */
+export function SidebarUserMenu(props: SidebarUserMenuProps) {
+  const collapsed = () => SidebarCtx().collapsedOf();
+  return (
+    <Menu
+      placement={props.placement ?? "top"}
+      align={props.align ?? "start"}
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel ?? props.name}
+      onOpenChange={(open) => props.onOpenChange?.(open)}
+      trigger={
+        <View
+          class={cn(
+            "flex w-full cursor-pointer flex-row items-center gap-2 rounded-lg p-2 text-left text-sidebar-foreground outline-none hover:bg-sidebar-accent",
+            collapsed() && "justify-center",
+            props.class,
+          )}
+        >
+          <Avatar size={32} name={props.name} src={props.src} fallback={props.fallback} />
+          {collapsed() ? null : (
+            <>
+              <View class="min-w-0 flex-1 flex-col">
+                <Text class="text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+                  {props.name}
+                </Text>
+                {props.subtitle ? (
+                  <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {props.subtitle}
+                  </Text>
+                ) : null}
+              </View>
+              <Icon name="chevrons-up-down" size={16} color={token("sidebar-foreground")} style={{ opacity: 0.7 }} />
+            </>
+          )}
+        </View>
+      }
+    >
+      {props.children}
+    </Menu>
   );
 }
 

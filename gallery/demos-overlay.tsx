@@ -86,6 +86,7 @@ import {
   SidebarProvider,
   SidebarSeparator,
   SidebarTrigger,
+  SidebarUserMenu,
   useSidebar,
 } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
@@ -370,14 +371,13 @@ function SidebarDemoBody() {
             </SidebarGroup>
           </SidebarContent>
           <SidebarFooter>
-            <View class="flex flex-row items-center gap-2 px-2 py-1">
-              <Avatar size={24} name="Casey" fallback="C" />
-              {collapsed() ? null : (
-                <Text class="flex-1 text-sm text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-                  Casey
-                </Text>
-              )}
-            </View>
+            <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
+              <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：未接真实账户体系")}>个人资料</MenuItem>
+              <MenuItem icon="settings" onSelect={() => toastManager.info("设置", "演示：未接真实设置")}>设置</MenuItem>
+              <MenuItem icon="bell" onSelect={() => toastManager.info("通知", "演示：暂无新通知")}>通知</MenuItem>
+              <MenuSeparator />
+              <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未结束真实会话")}>退出登录</MenuItem>
+            </SidebarUserMenu>
           </SidebarFooter>
         </Sidebar>
         <SidebarInset>
