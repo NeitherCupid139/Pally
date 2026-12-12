@@ -16,6 +16,8 @@
 //   7. catalog-mount：画廊目录与组件文件必须一一对称——components/ui 每个 .tsx 组件文件在 gallery/catalog.tsx 须有同名条目，
 //      每条目录条目须有对应组件文件；豁免必须在门禁内显式登记并注明原因（icon 由图标段独立页承载、chat 单独成卡、
 //      sidebar-user-menu 为 sidebar.tsx 子组件单独立条）。纯令牌/数据 .ts（motion/overlay/utils/icons-data）不是组件文件，不入目录。
+//   8. pages-use-sidebar：画廊页面模式的整页（gallery/pages.tsx 的 SettingsPage、chat/ChatApp.tsx 的 ChatApp）必须以 Sidebar 组件搭侧边栏壳
+//      （SidebarProvider + Sidebar 缺一判失败），禁止手搓左导航或无侧边栏整页。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -136,9 +138,17 @@ for (const dir of ["components", "gallery", "chat"]) {
   }
 }
 
+// 页面模式侧边栏门禁：SettingsPage 与 ChatApp 必须用 Sidebar 组件。
+for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
+  const text = readFileSync(fromRoot(rel), "utf8");
+  if (!text.includes("<SidebarProvider") || !text.includes("<Sidebar ") || !text.includes("<SidebarInset")) {
+    findings.push(`${rel} pages-use-sidebar 页面必须用 Sidebar 组件搭侧边栏壳（SidebarProvider + Sidebar + SidebarInset）`);
+  }
+}
+
 if (findings.length > 0) {
   console.error(`静态门禁失败，共 ${findings.length} 条：`);
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规。");

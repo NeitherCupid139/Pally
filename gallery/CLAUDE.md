@@ -9,5 +9,5 @@ members:
   demos-form.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
   demos-nav.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
   demos-overlay.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
-  pages.tsx: 画廊“页面”段的组合页。SettingsPage 用表单组件拼装设置页，并再导出 ChatApp，非单组件演示。
+  pages.tsx: 画廊“页面”段的组合页。SettingsPage 以 Sidebar 组件搭侧边栏壳（菜单、底部头像菜单、折叠）加表单内容，并再导出 ChatApp，非单组件演示。
 protocol: 变更时更新此头部，然后检查 CLAUDE.md

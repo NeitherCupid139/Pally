@@ -1,12 +1,33 @@
-// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/Icon
+// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer 与 ./types，依赖 ../components/ui 的 Avatar/Button/Icon/Menu/Sidebar
 // [OUTPUT]: 导出 ChatApp 群聊演示页
-// [POS]: Chat UI 调试面，由画廊的 Chat 卡进入。本地状态模拟收发、打字中与回复聚焦（FLIP 浮层）流程。
+// [POS]: Chat UI 调试面，由画廊的 Chat 卡进入。左侧会话侧边栏（Sidebar 组件：会话菜单切换、底部头像菜单、折叠只留图标）加右侧会话列；本地状态模拟收发、打字中与回复聚焦（FLIP 浮层）流程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal, Text, token, View, type YNode } from "nsgo";
 import { Avatar, AvatarGroup, AvatarGroupCount } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
+import { MenuItem, MenuSeparator } from "../components/ui/menu";
 import { Separator } from "../components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarSeparator,
+  SidebarTrigger,
+  SidebarUserMenu,
+  useSidebar,
+} from "../components/ui/sidebar";
+import { toastManager } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
 import { ChatConversation } from "./ChatConversation";
 import { ChatMessageActionToolbar } from "./ChatActions";
@@ -26,6 +47,12 @@ const MEMBERS: ChatMemberData[] = [
   { id: "you", name: "You", initials: "Y", role: "我", online: true },
   { id: "mara", name: "Mara", initials: "M", role: "工程", online: true },
   { id: "jonas", name: "Jonas", initials: "J", role: "产品", online: false },
+];
+
+const SESSIONS = [
+  { id: "product", name: "产品讨论组", meta: "12 位成员 · 3 人在线", badge: "" },
+  { id: "design", name: "设计走查", meta: "6 位成员 · 全部在线", badge: "2" },
+  { id: "release", name: "发布通知", meta: "公告频道", badge: "" },
 ];
 
 const REPLIES = [
@@ -88,6 +115,8 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
       grouped: true,
     },
   ]);
+  const sessionId = signal("product");
+  const sessionOf = () => SESSIONS.find((s) => s.id === sessionId()) ?? SESSIONS[0];
   const draft = signal("");
   const typing = signal(false);
   const replyFocus = signal<{ message: ChatMessageData; node: YNode | null } | null>(null);
@@ -174,6 +203,9 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
   );
 
   return (
+    <SidebarProvider>
+      <ChatSessionSidebar active={sessionId} onSelect={(id) => sessionId.set(id)} />
+      <SidebarInset>
     <View class={cn("flex min-h-0 flex-1 flex-col bg-popover", props.class)}>
       <View class="flex flex-row items-center gap-3 px-4 py-3">
         {props.onBack ? (
@@ -188,8 +220,8 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
           <AvatarGroupCount size={32}>+9</AvatarGroupCount>
         </AvatarGroup>
         <View class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>产品讨论组</Text>
-          <Text class="text-xs text-muted-foreground">12 位成员 · 3 人在线</Text>
+          <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>{sessionOf().name}</Text>
+          <Text class="text-xs text-muted-foreground">{sessionOf().meta}</Text>
         </View>
         <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索消息">
           <Icon name="search" size={16} color={token("foreground")} />
@@ -203,7 +235,7 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
       </View>
       <Separator />
       <ChatConversation
-        label="产品讨论组对话"
+        label={`${sessionOf().name}对话`}
         jumpLabel="跳到最新"
         class="min-h-0 flex-1"
         overlay={
@@ -292,5 +324,49 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
         <Text class="text-right text-xs text-muted-foreground">Enter 发送 · Shift + Enter 换行</Text>
       </View>
     </View>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
+function ChatSessionSidebar(props: { active: () => string; onSelect: (id: string) => void }) {
+  const { collapsed } = useSidebar();
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <View class="flex flex-row items-center gap-2 px-2 py-1">
+          {collapsed() ? null : (
+            <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+              会话
+            </Text>
+          )}
+          <SidebarTrigger />
+        </View>
+      </SidebarHeader>
+      <SidebarSeparator />
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>对话</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {SESSIONS.map((s) => (
+                <SidebarMenuItem>
+                  <SidebarMenuButton icon="message-circle" label={s.name} isActive={props.active() === s.id} onPress={() => props.onSelect(s.id)} />
+                  {s.badge ? <SidebarMenuBadge>{s.badge}</SidebarMenuBadge> : null}
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
+          <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：未接真实账户体系")}>个人资料</MenuItem>
+          <MenuItem icon="settings" onSelect={() => toastManager.info("设置", "演示：未接真实设置")}>设置</MenuItem>
+          <MenuSeparator />
+          <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未结束真实会话")}>退出登录</MenuItem>
+        </SidebarUserMenu>
+      </SidebarFooter>
+    </Sidebar>
   );
 }

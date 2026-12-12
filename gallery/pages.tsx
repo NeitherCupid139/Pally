@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 ../components/ui 的表单与展示组件、../chat/ChatApp 与 nsgo 运行时
+// [INPUT]: 依赖 ../components/ui 的表单、展示与 Sidebar 组件、../chat/ChatApp 与 nsgo 运行时
 // [OUTPUT]: 导出 SettingsPage 整页演示组件与 ChatApp 再导出
-// [POS]: 画廊“页面”段的组合页。用表单组件拼装设置页与 Chat 会话页，非单组件演示。
+// [POS]: 画廊“页面”段的组合页。设置页与 Chat 会话页均以 Sidebar 组件搭侧边栏壳（菜单切换、底部头像菜单、折叠只留图标），非单组件演示。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal, Text, View } from "nsgo";
 import { Avatar } from "../components/ui/avatar";
@@ -8,8 +8,27 @@ import { Button } from "../components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../components/ui/input-group";
 import { Label } from "../components/ui/label";
+import { MenuItem, MenuSeparator } from "../components/ui/menu";
 import { Radio, RadioGroup } from "../components/ui/radio-group";
 import { Separator } from "../components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarSeparator,
+  SidebarTrigger,
+  SidebarUserMenu,
+  useSidebar,
+} from "../components/ui/sidebar";
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { toastManager } from "../components/ui/toast";
@@ -17,36 +36,66 @@ import { toastManager } from "../components/ui/toast";
 export { ChatApp } from "../chat/ChatApp";
 
 const SETTINGS_NAV = [
-  { id: "profile", label: "个人资料" },
-  { id: "notify", label: "通知" },
-  { id: "security", label: "安全" },
-  { id: "appearance", label: "外观" },
+  { id: "profile", label: "个人资料", icon: "user" },
+  { id: "notify", label: "通知", icon: "bell" },
+  { id: "security", label: "安全", icon: "lock" },
+  { id: "appearance", label: "外观", icon: "palette" },
 ];
 
 export function SettingsPage() {
+  return (
+    <SidebarProvider>
+      <SettingsBody />
+    </SidebarProvider>
+  );
+}
+
+function SettingsBody() {
   const tab = signal("profile");
   const name = signal("Casey");
   const bio = signal("设计负责人，关注设计系统与动效规范。");
   const emailNotify = signal(true);
   const pushNotify = signal(false);
   const theme = signal("system");
+  const { collapsed } = useSidebar();
   return (
-    <View class="flex min-h-0 flex-1 flex-row">
-      <View class="flex w-52 shrink-0 flex-col gap-1 border-r border-border p-3">
-        {SETTINGS_NAV.map((n) => (
-          <View
-            role="button"
-            accessibilityLabel={n.label}
-            onPress={() => tab.set(n.id)}
-            class="cursor-pointer rounded-lg px-3 py-2 hover:bg-accent"
-            classList={{ "bg-accent": tab() === n.id }}
-          >
-            <Text class="text-sm" classList={{ "font-medium text-foreground": tab() === n.id, "text-muted-foreground": tab() !== n.id }}>
-              {n.label}
-            </Text>
+    <>
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <View class="flex flex-row items-center gap-2 px-2 py-1">
+            {collapsed() ? null : (
+              <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+                设置
+              </Text>
+            )}
+            <SidebarTrigger />
           </View>
-        ))}
-      </View>
+        </SidebarHeader>
+        <SidebarSeparator />
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>偏好</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {SETTINGS_NAV.map((n) => (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton icon={n.icon} label={n.label} isActive={tab() === n.id} onPress={() => tab.set(n.id)} />
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
+            <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：已在设置页")}>个人资料</MenuItem>
+            <MenuItem icon="bell" onSelect={() => tab.set("notify")}>通知设置</MenuItem>
+            <MenuSeparator />
+            <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未接真实账户体系")}>退出登录</MenuItem>
+          </SidebarUserMenu>
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset>
       <View class="min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6">
         <View class="flex flex-col gap-1">
           <Text class="text-lg font-semibold text-foreground">设置</Text>
@@ -118,6 +167,7 @@ export function SettingsPage() {
           }}>取消</Button>
         </View>
       </View>
-    </View>
+      </SidebarInset>
+    </>
   );
 }
