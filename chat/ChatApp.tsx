@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer、./TodoPage、./IdeaPage、./LibraryPage 与 ./types，依赖 ../components/ui 的 Avatar/Button/ButtonFace/Icon/Menu/Sidebar
+// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer、./TodoPage、./IdeaPage、./LibraryPage 与 ./types，依赖 ../components/ui 的 Avatar/Button/ButtonFace/CommandPalette/Icon/Menu/Sidebar
 // [OUTPUT]: 导出 ChatApp 应用级工作区演示页
-// [POS]: 应用工作区。左侧 Sidebar 顶部项目切换下拉、三固定页（待办/灵感/资源库）、总群置顶与可折叠 Agent 分组（行右加号新建会话），右侧随视图切待办看板/灵感画板/资源库或聊天流；消息按会话隔离。
+// [POS]: 应用工作区。左侧 Sidebar 顶部项目切换、搜索与收起三钮并列，三固定页（待办/灵感/资源库）、总群置顶与可折叠 Agent 分组（行右加号新建会话）；顶栏与侧栏搜索共用命令面板检索页面和会话，不抢画廊 ⌘K；右侧随视图切看板/画板/资源库或聊天流，消息按会话隔离。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { signal, Text, token, View, type YNode } from "nsgo";
+import { computed, signal, Text, token, View, type YNode } from "nsgo";
 import { Avatar, AvatarGroup, AvatarGroupCount } from "../components/ui/avatar";
 import { Button, ButtonFace } from "../components/ui/button";
+import { CommandPalette, type CommandEntryItem } from "../components/ui/command";
 import { Icon } from "../components/ui/icon";
 import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator } from "../components/ui/menu";
 import { Separator } from "../components/ui/separator";
@@ -176,10 +177,26 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
   const agents = signal<AgentGroup[]>(INITIAL_AGENTS);
   const projectId = signal(PROJECTS[0].id);
   const expandedAgents = signal<Record<string, boolean>>({ design: true, engineering: true, research: false });
+  const paletteOpen = signal(false);
   const projectOf = () => PROJECTS.find((p) => p.id === projectId()) ?? PROJECTS[0];
   const sessionId = () => (view().kind === "session" ? view().id : "");
   const sessionList = () => [GENERAL_SESSION, ...agents().flatMap((a) => a.sessions)];
   const sessionOf = () => sessionList().find((s) => s.id === sessionId()) ?? sessionList()[0];
+  const paletteItems = computed((): CommandEntryItem[] => [
+    ...FIXED_PAGES.map((p) => ({ id: `page:${p.id}`, label: p.name, description: "页面", icon: p.icon, group: "页面" })),
+    { id: `session:${GENERAL_SESSION.id}`, label: GENERAL_SESSION.name, description: GENERAL_SESSION.meta, icon: "messages-square", group: "会话" },
+    ...agents().flatMap((a) => a.sessions.map((s) => ({
+      id: `session:${s.id}`,
+      label: s.name,
+      description: `${a.name} · ${s.meta}`,
+      icon: "message-circle",
+      group: "会话",
+    }))),
+  ]);
+  const onPaletteSelect = (id: string) => {
+    if (id.startsWith("page:")) view.set({ kind: "page", id: id.slice(5) as PageId });
+    else if (id.startsWith("session:")) openSession(id.slice(8));
+  };
   const messagesBySession = signal<Record<string, ChatMessageData[]>>({
     general: INITIAL_MESSAGES,
     product: INITIAL_MESSAGES,
@@ -303,6 +320,7 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
         onNewSession={newSession}
         onSwitchProject={switchProject}
         onToggleAgent={toggleAgent}
+        onSearch={() => paletteOpen.set(true)}
       />
       <SidebarInset>
         {view().kind === "page" ? (
@@ -325,7 +343,7 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
           <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>{sessionOf().name}</Text>
           <Text class="text-xs text-muted-foreground">{sessionOf().meta}</Text>
         </View>
-        <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索消息">
+        <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索消息" onPress={() => paletteOpen.set(true)}>
           <Icon name="search" size={16} color={token("foreground")} />
         </Button>
         <Button size="icon-sm" variant="ghost" accessibilityLabel="语音通话">
@@ -427,6 +445,14 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
     </View>
         )}
       </SidebarInset>
+      <CommandPalette
+        open={paletteOpen()}
+        onOpenChange={(o) => paletteOpen.set(o)}
+        items={paletteItems()}
+        placeholder="搜索页面或会话…"
+        shortcut={false}
+        onSelect={onPaletteSelect}
+      />
     </SidebarProvider>
   );
 }
@@ -442,6 +468,7 @@ function WorkspaceSidebar(props: {
   onNewSession: (agentId: string) => void;
   onSwitchProject: (id: string) => void;
   onToggleAgent: (id: string) => void;
+  onSearch: () => void;
 }) {
   const { collapsed } = useSidebar();
   return (
@@ -471,6 +498,9 @@ function WorkspaceSidebar(props: {
               ))}
             </Menu>
           )}
+          <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索消息" onPress={props.onSearch}>
+            <Icon name="search" size={16} color={token("sidebar-foreground")} />
+          </Button>
           <SidebarTrigger />
         </View>
       </SidebarHeader>
