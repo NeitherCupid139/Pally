@@ -1,91 +1,223 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/Text/View/signal，依赖 ../components/ui 的 Avatar/Badge/Button/toast 与 utils
-// [OUTPUT]: 导出 IdeaPage 灵感画板页
-// [POS]: 工作区灵感页。Figma 风格画板集合：分类筛选、卡片网格、色块预览与作者署名；点卡片提示打开画板。
+// [INPUT]: 依赖 nsgo 的 signal/Text/View，依赖 pally/agent.askAgent 的 ACP Agent 桥，依赖 ../components/ui 的 Button/Icon/Select/SegmentedControl/toast 与 ./Composer、./idea-* 工作台件
+// [OUTPUT]: 导出 IdeaPage 灵感工作台页
+// [POS]: 工作区灵感页。左侧画板列表可新建与切换，中央三色画板随 Agent 改稿刷新，右侧角色阵容、会话与目标栈实现代码按画板隔离；底部指令框选中角色直发 ACP Agent，顶部切换公司模式、目标技术栈与 Agent 后端。设计层固定 TSX，NSGo 档直接落地，其它档只生成 UI 层。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Scroll, signal, Text, View } from "nsgo";
-import { Avatar } from "../components/ui/avatar";
-import { Badge } from "../components/ui/badge";
+import { Scroll, signal, Text, token, View } from "nsgo";
+import { askAgent } from "pally/agent";
 import { Button } from "../components/ui/button";
+import { Icon } from "../components/ui/icon";
+import { Select, type SelectOption } from "../components/ui/select";
+import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
 import { toastManager } from "../components/ui/toast";
+import { Composer } from "./Composer";
+import { IdeaAgentPanel } from "./idea-agent-panel";
+import { IdeaCanvas } from "./idea-canvas";
+import { AGENT_BACKENDS, INITIAL_ARTBOARDS, INITIAL_CONVERSATIONS, MODES, TECH_STACKS } from "./idea-data";
+import type { IdeaAgentResult, IdeaArtboard, IdeaMessage, IdeaModeId, IdeaStackId } from "./idea-types";
+import type { ChatMemberData } from "./types";
 
-type Category = "all" | "ui" | "brand" | "motion";
+const STACK_OPTIONS: SelectOption[] = TECH_STACKS.map((s) => ({ value: s.id, title: s.name }));
 
-interface Idea {
-  id: string;
-  title: string;
-  category: Exclude<Category, "all">;
-  author: string;
-  initials: string;
-  colors: string[];
-  likes: number;
+function nowTime(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-const CATEGORIES: { id: Category; name: string }[] = [
-  { id: "all", name: "全部" },
-  { id: "ui", name: "界面" },
-  { id: "brand", name: "品牌" },
-  { id: "motion", name: "动效" },
-];
-
-const CAT_LABEL: Record<Idea["category"], string> = { ui: "界面", brand: "品牌", motion: "动效" };
-
-const IDEAS: Idea[] = [
-  { id: "i1", title: "画廊首页探索", category: "ui", author: "Casey", initials: "C", colors: ["#E7E9F5", "#A8B4F0", "#5566C9"], likes: 18 },
-  { id: "i2", title: "工作台数据卡", category: "ui", author: "Mara", initials: "M", colors: ["#F2EDE7", "#D8BFA8", "#9A6B45"], likes: 12 },
-  { id: "i3", title: "品牌标识草稿", category: "brand", author: "Jonas", initials: "J", colors: ["#E6F3EE", "#9AD5BC", "#2F8A66"], likes: 25 },
-  { id: "i4", title: "配色情绪板", category: "brand", author: "Casey", initials: "C", colors: ["#F5E9EF", "#E3A8C0", "#A23462"], likes: 9 },
-  { id: "i5", title: "抽屉转场节奏", category: "motion", author: "Mara", initials: "M", colors: ["#E8EDF5", "#A9BEDF", "#3C639E"], likes: 14 },
-  { id: "i6", title: "微交互集", category: "motion", author: "Jonas", initials: "J", colors: ["#F5F1E5", "#E0CE93", "#9A822A"], likes: 21 },
-];
-
 export function IdeaPage() {
-  const category = signal<Category>("all");
-  const visible = () => category() === "all" ? IDEAS : IDEAS.filter((i) => i.category === category());
+  const mode = signal<IdeaModeId>("design");
+  const stack = signal<IdeaStackId>("nsgo");
+  const backend = signal("pi");
+  const roleId = signal("design-h");
+  const pageId = signal("i1");
+  const pages = signal<IdeaArtboard[]>(INITIAL_ARTBOARDS);
+  const conversations = signal<Record<string, IdeaMessage[]>>(INITIAL_CONVERSATIONS);
+  const draft = signal("");
+  const busy = signal(false);
+
+  const modeOf = () => MODES.find((m) => m.id === mode()) ?? MODES[0];
+  const stackOf = () => TECH_STACKS.find((s) => s.id === stack()) ?? TECH_STACKS[0];
+  const roleOf = () => modeOf().roles.find((r) => r.id === roleId()) ?? modeOf().roles[0];
+  const pageOf = () => pages().find((p) => p.id === pageId()) ?? pages()[0];
+  const feedOf = (id: string) => conversations()[id] ?? [];
+  const setFeed = (id: string, next: IdeaMessage[]) => conversations.set({ ...conversations(), [id]: next });
+  const members = (): ChatMemberData[] => modeOf().roles.map((r) => ({ id: r.id, name: r.name, initials: r.initials, role: r.title }));
+
+  const switchMode = (id: IdeaModeId) => {
+    if (id === mode()) return;
+    const next = MODES.find((m) => m.id === id) ?? MODES[0];
+    mode.set(next.id);
+    roleId.set(next.roles[0].id);
+    toastManager.info(`已切到${next.name}模式`, "角色阵容与建议指令已同步");
+  };
+
+  const newPage = () => {
+    const page: IdeaArtboard = {
+      id: `p-${Date.now()}`,
+      title: "未命名画板",
+      summary: "等待 Agent 创作",
+      colors: ["#E7E9F5", "#A8B4F0", "#5566C9"],
+      tags: ["新页面"],
+      author: roleOf().name,
+      likes: 0,
+    };
+    pages.set([...pages(), page]);
+    pageId.set(page.id);
+    conversations.set({ ...conversations(), [page.id]: [] });
+    toastManager.success("已新建画板", "在底部输入指令，让角色开始创作");
+  };
+
+  const sendPrompt = (text: string) => {
+    const prompt = text.trim();
+    if (!prompt || busy()) return;
+    const target = pageId();
+    const page = pageOf();
+    const role = roleOf();
+    const config = modeOf();
+    const userId = `u-${Date.now()}`;
+    const pendingId = `a-${Date.now()}`;
+    setFeed(target, [
+      ...feedOf(target),
+      { id: userId, roleId: "me", roleName: "我", text: prompt, time: nowTime() },
+      { id: pendingId, roleId: role.id, roleName: role.name, text: "正在创作…", time: nowTime(), pending: true },
+    ]);
+    draft.set("");
+    busy.set(true);
+
+    askAgent({
+      backend: backend(),
+      mode: config.name,
+      modeDescription: config.description,
+      stack: stackOf().name,
+      stackDescription: stackOf().description,
+      role: role.name,
+      roleTitle: role.title,
+      prompt,
+      pageTitle: page.title,
+      colors: page.colors,
+      tags: page.tags,
+    })
+      .then((result) => {
+        const safe: IdeaAgentResult = {
+          title: result.title ?? page.title,
+          summary: result.summary ?? "已更新画板",
+          reply: result.reply ?? "已完成。",
+          colors: result.colors ?? page.colors,
+          tags: result.tags ?? page.tags,
+          code: result.code ?? "",
+        };
+        pages.set(pages().map((p) => p.id === target
+          ? { ...p, title: safe.title, summary: safe.summary, colors: safe.colors, tags: safe.tags, author: role.name, code: safe.code || p.code }
+          : p));
+        setFeed(target, feedOf(target).map((m) => m.id === pendingId
+          ? { ...m, text: safe.reply, pending: false, time: nowTime() }
+          : m));
+        toastManager.success(`${role.name} 已改稿`, safe.summary);
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        setFeed(target, feedOf(target).map((m) => m.id === pendingId
+          ? { ...m, roleName: "系统", text: detail, pending: false, time: nowTime() }
+          : m));
+        toastManager.error("Agent 调用失败", detail);
+      })
+      .finally(() => busy.set(false));
+  };
 
   return (
     <View class="flex min-h-0 flex-1 flex-col bg-background">
-      <View class="flex shrink-0 flex-row items-center gap-3 border-b border-border px-6 py-4">
-        <View class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Text class="text-lg font-semibold text-foreground">灵感</Text>
-          <Text class="text-xs text-muted-foreground">设计探索与情绪板集合。</Text>
-        </View>
-        <View class="flex flex-row gap-1.5">
-          {CATEGORIES.map((c) => (
-            <Button size="sm" variant={category() === c.id ? "default" : "outline"} onPress={() => category.set(c.id)}>
-              {c.name}
-            </Button>
-          ))}
+      <View class="shrink-0 border-b border-border px-5 py-3">
+        <View class="flex flex-row items-center gap-4">
+          <View class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <Text class="text-base font-semibold text-foreground">灵感工作台</Text>
+            <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{modeOf().description}</Text>
+          </View>
+          <Select
+            items={STACK_OPTIONS}
+            value={stack()}
+            size="sm"
+            class="w-36"
+            accessibilityLabel="选择目标技术栈"
+            onChange={(v) => stack.set((v as IdeaStackId) ?? "nsgo")}
+          />
+          <Select
+            items={AGENT_BACKENDS}
+            value={backend()}
+            size="sm"
+            class="w-32"
+            accessibilityLabel="选择 Agent 后端"
+            onChange={(v) => backend.set(v ?? "pi")}
+          />
+          <SegmentedControl value={mode()} onChange={(v) => switchMode(v as IdeaModeId)}>
+            {MODES.map((m) => (
+              <SegmentedControlItem value={m.id}>{m.name}</SegmentedControlItem>
+            ))}
+          </SegmentedControl>
         </View>
       </View>
-      <Scroll class="min-h-0 flex-1" contentClass="flex flex-row flex-wrap items-start gap-4 p-6">
-        <Each of={visible()} key={(idea) => idea.id}>
-          {(idea) => (
-            <View
-              role="button"
-              accessibilityLabel={`打开画板 ${idea().title}`}
-              onPress={() => toastManager.info("打开画板", `${idea().title} · 演示：未接真实画布`)}
-              class="w-[236px] cursor-pointer overflow-hidden rounded-xl border border-border bg-popover shadow-xs transition-shadow hover:shadow-md"
-            >
-              <View class="flex h-32 flex-row items-end gap-1 px-3 pb-3" style={{ backgroundColor: idea().colors[0] }}>
-                <View class="h-16 flex-1 rounded-md" style={{ backgroundColor: idea().colors[1] }} />
-                <View class="h-10 w-8 rounded-md" style={{ backgroundColor: idea().colors[2] }} />
-                <View class="h-20 w-6 rounded-md border border-background/32" style={{ backgroundColor: idea().colors[2] }} />
-              </View>
-              <View class="flex flex-col gap-2 p-3">
-                <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>{idea().title}</Text>
-                <View class="flex flex-row items-center gap-2">
-                  <Badge variant="secondary" size="sm">{CAT_LABEL[idea().category]}</Badge>
-                  <Text class="text-[11px] text-muted-foreground">♥ {idea().likes}</Text>
-                  <View class="ml-auto flex flex-row items-center gap-1.5">
-                    <Avatar size={20} name={idea().author} fallback={idea().initials} />
-                    <Text class="text-[11px] text-muted-foreground">{idea().author}</Text>
+      <View class="flex min-h-0 flex-1 flex-row">
+        <View class="flex w-52 shrink-0 flex-col border-r border-border bg-muted/20">
+          <View class="flex shrink-0 flex-row items-center justify-between px-3 py-3">
+            <Text class="text-xs font-medium text-muted-foreground">画板</Text>
+            <Button size="icon-sm" variant="ghost" accessibilityLabel="新建画板" onPress={newPage}>
+              <Icon name="plus" size={16} color={token("foreground")} />
+            </Button>
+          </View>
+          <Scroll class="min-h-0 flex-1" contentClass="flex flex-col gap-1 p-2">
+            <Each of={pages()} key={(p) => p.id}>
+              {(p) => (
+                <View
+                  role="button"
+                  accessibilityLabel={`打开画板 ${p().title}`}
+                  onPress={() => pageId.set(p().id)}
+                  class={`flex cursor-pointer flex-row items-center gap-2 rounded-lg px-2 py-1.5 ${p().id === pageId() ? "bg-accent" : "hover:bg-muted"}`}
+                >
+                  <View class="size-8 shrink-0 rounded-md" style={{ backgroundColor: p().colors[1] }} />
+                  <View class="min-w-0 flex-1 flex-col">
+                    <Text class="text-xs font-medium text-foreground" style={{ numberOfLines: 1 }}>{p().title}</Text>
+                    <Text class="text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>{p().tags.join(" · ")}</Text>
                   </View>
                 </View>
-              </View>
+              )}
+            </Each>
+          </Scroll>
+        </View>
+        <View class="flex min-w-0 flex-1 flex-col">
+          <View class="flex min-h-0 flex-1 flex-row">
+            <IdeaCanvas artboard={pageOf()} roleName={roleOf().name} busy={busy()} />
+            <IdeaAgentPanel
+              roles={modeOf().roles}
+              activeRoleId={roleId()}
+              messages={feedOf(pageId())}
+              suggestions={modeOf().suggestions}
+              code={pageOf().code ?? ""}
+              stackName={stackOf().name}
+              busy={busy()}
+              onSelectRole={(id) => roleId.set(id)}
+            />
+          </View>
+          <View class="shrink-0 flex-col gap-2 border-t border-border px-4 py-3">
+            <View class="flex flex-row items-center gap-1.5">
+              {modeOf().roles.map((r) => (
+                <Button
+                  size="sm"
+                  variant={r.id === roleId() ? "default" : "outline"}
+                  onPress={() => roleId.set(r.id)}
+                >
+                  {r.name}
+                </Button>
+              ))}
             </View>
-          )}
-        </Each>
-      </Scroll>
+            <Composer
+              value={draft()}
+              onChange={(t) => draft.set(t)}
+              onSubmit={sendPrompt}
+              disabled={busy()}
+              placeholder={`把需求告诉 ${roleOf().name}…`}
+              members={members()}
+            />
+          </View>
+        </View>
+      </View>
     </View>
   );
 }
