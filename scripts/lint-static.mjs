@@ -13,6 +13,9 @@
 //      页面段禁首页行（kind: "home"）；页面条目只用英文名（label: p.name，分支禁拼 p.zh 中文名）。
 //   6. overlay-token：components/ui 内锚定弹层的 offset/margin 禁数字字面量、placement/align 禁方向字面量，一律引 ./overlay 令牌组
 //      （OVERLAY_DROPDOWN/DATE_PICKER/POPUP/TOOLTIP，间距 GAP 8px、边距 EDGE 8px），令牌源文件自身豁免。
+//   7. catalog-mount：画廊目录与组件文件必须一一对称——components/ui 每个 .tsx 组件文件在 gallery/catalog.tsx 须有同名条目，
+//      每条目录条目须有对应组件文件；豁免必须在门禁内显式登记并注明原因（icon 由图标段独立页承载、chat 单独成卡、
+//      sidebar-user-menu 为 sidebar.tsx 子组件单独立条）。纯令牌/数据 .ts（motion/overlay/utils/icons-data）不是组件文件，不入目录。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -107,9 +110,35 @@ for (const dir of ["components", "gallery", "chat"]) {
   }
 }
 
+// 组件目录对称门禁：新组件文件未挂画廊目录、或目录留死条目，均拦截。
+{
+  const uiIds = new Set(
+    readdirSync(fromRoot("components/ui"))
+      .filter((n) => n.endsWith(".tsx"))
+      .map((n) => n.slice(0, -".tsx".length)),
+  );
+  const catalogText = readFileSync(fromRoot("gallery/catalog.tsx"), "utf8");
+  const catalogIds = new Set([...catalogText.matchAll(/\be\("([a-z0-9-]+)"/g)].map((m) => m[1]));
+  const UI_EXEMPT = new Map([["icon", "icon.tsx 由画廊图标段独立页承载，不入组件目录"]]);
+  const CATALOG_EXTRA = new Map([
+    ["chat", "chat 会话页入口单独成卡，非 components/ui 组件文件"],
+    ["sidebar-user-menu", "sidebar.tsx 子组件 SidebarUserMenu 单独立条，见其条目 blocks 说明"],
+  ]);
+  for (const id of uiIds) {
+    if (!catalogIds.has(id) && !UI_EXEMPT.has(id)) {
+      findings.push(`components/ui/${id}.tsx catalog-mount 组件未挂画廊目录：到 gallery/catalog.tsx 增加 ${id} 条目并提供演示`);
+    }
+  }
+  for (const id of catalogIds) {
+    if (!uiIds.has(id) && !CATALOG_EXTRA.has(id)) {
+      findings.push(`gallery/catalog.tsx catalog-mount 死条目 ${id} 无对应组件文件：删除条目或在此登记豁免并注明原因`);
+    }
+  }
+}
+
 if (findings.length > 0) {
   console.error(`静态门禁失败，共 ${findings.length} 条：`);
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称。");

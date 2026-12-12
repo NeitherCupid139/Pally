@@ -40,6 +40,7 @@ import {
   ProgressDemo,
   RadioGroupDemo,
   ScrollAreaDemo,
+  SegmentedControlDemo,
   SelectDemo,
   SeparatorDemo,
   SheetDemo,
@@ -146,6 +147,7 @@ export const CATALOG: CatalogEntry[] = [
   e("input-group", "InputGroup", "输入组合", "form", "边框在外框、前后附加件贴边的输入组合。", [["align(附加件)", "inline-start | inline-end | block-start | block-end", "inline-start"]], "<InputGroup><InputGroupInput /></InputGroup>", InputGroupDemo),
 
   e("tabs", "Tabs", "标签页", "nav", "胶囊轨道或纯文字两种形态，组管当前值。", [["variant", "default | text", "default"], ["size", "sm | default | lg", "default"]], "<Tabs><TabsList><TabsTab value=\"a\">A</TabsTab></TabsList></Tabs>", TabsDemo),
+  e("segmented-control", "SegmentedControl", "分段选择", "nav", "muted 轨道上的分段滑块，基座 Tabs 指示层滑移，三档尺寸。", [["value/onChange", "string", "—"], ["size", "sm | default | lg", "default"]], "<SegmentedControl value={v()} onChange={set}><SegmentedControlItem value=\"day\">日</SegmentedControlItem></SegmentedControl>", SegmentedControlDemo),
   e("breadcrumb", "Breadcrumb", "面包屑", "nav", "路径导航：链接、当前页、分隔箭头与省略位。", [["—", "—", "—"]], "<Breadcrumb><BreadcrumbList>…</BreadcrumbList></Breadcrumb>", BreadcrumbDemo),
   e("pagination", "Pagination", "分页", "nav", "页码导航，上/下页 + 省略收拢。", [["page/totalPages", "number", "1"], ["onChange", "(page)=>void", "—"]], "<PaginationNav page={p()} totalPages={12} />", PaginationDemo),
   e("table", "Table", "表格", "nav", "外框描边圆角、表头灰底、页脚汇总，横向可滚。", [["variant", "default | card", "default"]], "<Table><TableHeader>…</TableHeader></Table>", TableDemo),

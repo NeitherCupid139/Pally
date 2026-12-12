@@ -65,7 +65,7 @@ export function TabsDemo() {
   );
 }
 
-export function SegmentedDemo() {
+export function SegmentedControlDemo() {
   const v = signal("day");
   return (
     <View class="flex-col items-center gap-3">
