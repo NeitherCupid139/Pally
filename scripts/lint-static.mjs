@@ -1,4 +1,4 @@
-// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡 + 画廊侧栏结构。
+// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡 + 画廊侧栏结构 + Chat 侧栏搜索双挂。
 // 规则：
 //   1. empty-handler：onPress/onSelect/onChange/onSubmit/onQueryChange/onOpenChange 的空回调 `() => {}` 判失败（演示面假交互）；
 //      行内含 loading 的豁免——Button loading 态被 disabledOf 锁死永不触发，属静态展示件（SpinnerDemo 处理中钮）。
@@ -20,6 +20,9 @@
 //      （SidebarProvider + Sidebar 缺一判失败），禁止手搓左导航或无侧边栏整页。
 //   9. settings-tabs-real：设置页四选项须有真实内容分支——profile/notify/security 三段显式 tab() === "<id>" 分支，
 //      appearance 为末段 else 且必须接线 setColorScheme；禁只高亮不切页。新增设置选项须同步补分支与本规则清单。
+//  10. chat-sidebar-search：ChatApp 侧栏头部搜索按钮须接线并与顶栏共用 CommandPalette；禁抢画廊 ⌘K。
+//  11. idea-workbench：灵感页须具备模式、目标技术栈、Agent 后端、画板画布、角色侧栏、实现代码与底部指令，并经 pally/agent 走 ACP stdio；禁 HTTP 与密钥。
+//  12. todo-drag-edit：待办页须支持触摸拖动换列与弹窗编辑，列布局测量和编辑保存缺一判失败。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -148,6 +151,70 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
+// Chat 侧栏搜索门禁：搜索入口双挂顶栏与侧栏，共用命令面板且不抢画廊 ⌘K。
+{
+  const rel = "chat/ChatApp.tsx";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  const sidebarAt = text.indexOf("function WorkspaceSidebar");
+  const headerStart = text.indexOf("<SidebarHeader>", sidebarAt);
+  const headerEnd = text.indexOf("</SidebarHeader>", headerStart);
+  const headerRegion = headerStart >= 0 && headerEnd > headerStart ? text.slice(headerStart, headerEnd) : "";
+  if (!headerRegion.includes('name="search"') || !headerRegion.includes("props.onSearch")) {
+    findings.push(`${rel} chat-sidebar-search 侧栏头部搜索按钮缺失或未接线：补 Button 并 onPress={props.onSearch}`);
+  }
+  if ((text.match(/paletteOpen\.set\(true\)/g) ?? []).length < 2) {
+    findings.push(`${rel} chat-sidebar-search 搜索入口未双挂：顶栏与侧栏须共用 paletteOpen 打开命令面板`);
+  }
+  if (!text.includes("<CommandPalette")) {
+    findings.push(`${rel} chat-sidebar-search 命令面板缺失：搜索按钮须打开 CommandPalette`);
+  }
+  if (!text.includes("shortcut={false}")) {
+    findings.push(`${rel} chat-sidebar-search 命令面板禁抢画廊 ⌘K：须显式 shortcut={false}`);
+  }
+}
+
+// 灵感工作台门禁：模式切换、画布、角色侧栏、底部指令与真实模型桥缺一不可；密钥不得入库。
+{
+  const rel = "chat/IdeaPage.tsx";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  for (const marker of ["<SegmentedControl", "TECH_STACKS", "stackDescription", "<Select", "<IdeaCanvas", "<IdeaAgentPanel", "code: safe.code", "<Composer", "askAgent("]) {
+    if (!text.includes(marker)) {
+      findings.push(`${rel} idea-workbench 灵感工作台缺结构：${marker}`);
+    }
+  }
+  const bridge = readFileSync(fromRoot("agent_bridge.go"), "utf8");
+  if (!bridge.includes('RegisterFunctions("pally/agent"')) {
+    findings.push("agent_bridge.go idea-workbench 未注册 pally/agent.askAgent ACP 桥");
+  }
+  if (bridge.includes("net/http")) {
+    findings.push("agent_bridge.go idea-workbench 禁 HTTP 后端：改走 ACP stdio");
+  }
+  for (const marker of ["acp.NewClientSideConnection", "acp.ProtocolVersionNumber", "_ACP_CMD", "StackDescription", "\"code\""]) {
+    if (!bridge.includes(marker)) {
+      findings.push(`agent_bridge.go idea-workbench 缺 ACP 契约：${marker}`);
+    }
+  }
+  for (const backend of ["pi", "opencode", "claude", "codex"]) {
+    if (!bridge.includes(`case "${backend}"`)) {
+      findings.push(`agent_bridge.go idea-workbench 缺 Agent 后端 ${backend}`);
+    }
+  }
+  if (/sk-[A-Za-z0-9_-]{12,}/.test(bridge)) {
+    findings.push("agent_bridge.go idea-workbench 禁止写入 API Key：只从环境变量读取");
+  }
+}
+
+// 待办拖拽编辑门禁：拖动换列与编辑保存必须同时存在。
+{
+  const rel = "chat/TodoPage.tsx";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  for (const marker of ["onTouchStart", "onTouchEnd", "columnNameOf", "onLayout", "DialogPopup", "openEditor", "saveEdit"]) {
+    if (!text.includes(marker)) {
+      findings.push(`${rel} todo-drag-edit 待办交互缺结构：${marker}`);
+    }
+  }
+}
+
 // 设置页选项门禁：四选项须各有内容分支。
 {
   const rel = "gallery/pages.tsx";
@@ -167,4 +234,4 @@ if (findings.length > 0) {
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、设置选项真实切换。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 侧栏搜索双挂合规、灵感工作台与技术栈合规、待办拖拽编辑合规、设置选项真实切换。");
