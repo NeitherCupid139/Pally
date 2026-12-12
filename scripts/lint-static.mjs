@@ -11,6 +11,8 @@
 //      弹层缓动不设、回落主题默认曲线。
 //   5. gallery-sidebar-structure：画廊侧栏三段结构——图标段 SidebarHeader 禁搜索 Input（须以 section() !== "icons" 排除，过滤由图标行点击驱动）；
 //      页面段禁首页行（kind: "home"）；页面条目只用英文名（label: p.name，分支禁拼 p.zh 中文名）。
+//   6. overlay-token：components/ui 内锚定弹层的 offset/margin 禁数字字面量、placement/align 禁方向字面量，一律引 ./overlay 令牌组
+//      （OVERLAY_DROPDOWN/DATE_PICKER/POPUP/TOOLTIP，间距 GAP 8px、边距 EDGE 8px），令牌源文件自身豁免。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -35,6 +37,8 @@ function walk(dir, out = []) {
 const findings = [];
 const EMPTY = /on(Press|Select|Change|Submit|QueryChange|OpenChange|ValueChange)=\{\(\) => \{\}\}/g;
 const PARTIAL_TRANSITION = /(popupStyle|style)=\{\{ transitionTimingFunction:/;
+const OVERLAY_NUM = /\b(offset|margin)=\{\d/;
+const OVERLAY_DIR = /\b(placement|align)="/;
 
 for (const dir of ["components", "gallery", "chat"]) {
   for (const file of walk(fromRoot(dir))) {
@@ -54,6 +58,14 @@ for (const dir of ["components", "gallery", "chat"]) {
       }
       if (PARTIAL_TRANSITION.test(line)) {
         findings.push(`${rel}:${i + 1} partial-transition-style 半套过渡冲掉类过渡（删此行或三件套同给）：${line.trim()}`);
+      }
+      if (rel.startsWith("components/ui/") && rel !== "components/ui/overlay.ts") {
+        if (OVERLAY_NUM.test(line)) {
+          findings.push(`${rel}:${i + 1} overlay-token 定位间距禁数字字面量（引 ./overlay 的 OVERLAY_GAP/OVERLAY_EDGE）：${line.trim()}`);
+        }
+        if (OVERLAY_DIR.test(line)) {
+          findings.push(`${rel}:${i + 1} overlay-token 定位方向禁字面量（引 ./overlay 令牌组）：${line.trim()}`);
+        }
       }
     });
 

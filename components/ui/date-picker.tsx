@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo/base 的 DatePicker，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 DatePicker，依赖 ./icon、./overlay 与 ./utils
 // [OUTPUT]: 导出 DatePicker 组件
-// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方 4px 打开不遮挡（252px 定宽），白面（xl 圆角、p-2、lg/5 投影，进场 250ms、出场 150ms 淡入淡出缩放）。
+// [POS]: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方 8px 打开、水平居中于触发框不遮挡（252px 定宽），白面（xl 圆角、p-2、lg/5 投影，进场 250ms、出场 150ms 淡入淡出缩放）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { DatePicker as BaseDatePicker, type DatePickerValue } from "nsgo/base";
 import { Icon } from "./icon";
+import { OVERLAY_DATE_PICKER } from "./overlay";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -48,10 +49,7 @@ export function DatePicker(props: DatePickerProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
-      placement="bottom"
-      align="start"
-      offset={4}
-      margin={8}
+      {...OVERLAY_DATE_PICKER}
       class={cn("w-full min-w-44", props.class)}
       rootClass={cn(
         `relative inline-flex min-h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-[11px] text-left text-sm text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,

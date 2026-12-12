@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo/base 的 Menu/MenuItem/Submenu，依赖 nsgo 的 View/Text 与 token({suffixIcon})，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Menu/MenuItem/Submenu，依赖 nsgo 的 View/Text 与 token({suffixIcon})，依赖 ./icon、./overlay 与 ./utils
 // [OUTPUT]: 导出 Menu/MenuItem/MenuCheckboxItem/MenuRadioGroup/MenuRadioItem/MenuGroup/MenuGroupLabel/MenuSeparator/MenuShortcut/MenuSub/MenuSubTrigger/MenuSubPopup
 // [POS]: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾，悬停/键盘焦点行 accent 底；触发面由调用方传入且须为被动面（如 ButtonFace），原生外层触发 View 接管按压开关，内层 Button 自带按压会截走点击；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Text, token, View, type JSX } from "nsgo";
 import { Menu as BaseMenu, MenuItem as BaseMenuItem, MenuSeparator as BaseMenuSeparator, Submenu } from "nsgo/base";
 import { Icon } from "./icon";
+import { OVERLAY_POPUP } from "./overlay";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -24,10 +25,10 @@ export function Menu(props: MenuProps) {
   return (
     <BaseMenu
       trigger={props.trigger}
-      placement={props.placement ?? "bottom"}
-      align={props.align ?? "start"}
-      offset={4}
-      margin={8}
+      placement={props.placement ?? OVERLAY_POPUP.placement}
+      align={props.align ?? OVERLAY_POPUP.align}
+      offset={OVERLAY_POPUP.offset}
+      margin={OVERLAY_POPUP.margin}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}

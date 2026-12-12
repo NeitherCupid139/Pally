@@ -39,6 +39,7 @@ members:
   motion.ts: components/ui 的动效令牌源。quick 150ms（关闭/微反馈）、fast 250ms（打开/对称运动）、panel 200ms（侧栏尺寸）、panelOpen 400/panelClose 350（侧滑抽屉）、fill 500ms、indicatorMs 280ms 锚点；缓动 smoothOut/bounce/easeOut。
   number-field.tsx: components/ui 的数字输入。减/值/加同行成框，值居中，步进行为在组件内钳制。
   otp-field.tsx: components/ui 的验证码输入。单格 32px 圆角方框，整组横排；填数 200ms 弹入高亮，无效时整组抖动。
+  overlay.ts: components/ui 的浮层定位令牌源。GAP/EDGE 各 8px；下拉齐左、日历居中、浮层卡默认下方齐左、提示上方居中四组定位默认。
   pagination.tsx: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline，其余 ghost），上一/下一页为 default 尺寸钮，含省略号收拢。
   popover.tsx: components/ui 的浮层卡。白面描边圆角，内边距 16px，触发面由调用方传入且须为 ButtonFace 被动面；受控 open 显式传入时下发，未传保持原生非受控。
   preview-card.tsx: components/ui 的悬停卡片。hover 延迟打开，白面描边，内容由调用方排版。

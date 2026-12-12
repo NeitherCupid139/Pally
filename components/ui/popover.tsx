@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo/base 的 Popover，依赖 nsgo 的 Scroll/Text/View，依赖 ./button 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Popover，依赖 nsgo 的 Scroll/Text/View，依赖 ./button、./overlay 与 ./utils
 // [OUTPUT]: 导出 Popover/PopoverTitle/PopoverDescription 组件
 // [POS]: components/ui 的浮层卡。白面描边圆角（lg/5 投影加顶部内高光），内边距 16px 可滚；触发面由调用方传入且须为被动面（如 ButtonFace），原生外层触发 View 接管按压开关，内层 Button 自带按压会截走点击；受控 open 仅在显式传入时下发，未传保持原生非受控；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, Text, View, type JSX } from "nsgo";
 import { Popover as BasePopover } from "nsgo/base";
+import { OVERLAY_POPUP } from "./overlay";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -28,10 +29,10 @@ export function Popover(props: PopoverProps) {
       {...(props.open !== undefined ? { open: props.open } : {})}
       {...(props.defaultOpen !== undefined ? { defaultOpen: props.defaultOpen } : {})}
       trigger={props.trigger}
-      placement={props.placement ?? "bottom"}
-      align={props.align ?? "start"}
-      offset={4}
-      margin={8}
+      placement={props.placement ?? OVERLAY_POPUP.placement}
+      align={props.align ?? OVERLAY_POPUP.align}
+      offset={OVERLAY_POPUP.offset}
+      margin={OVERLAY_POPUP.margin}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}

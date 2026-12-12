@@ -1,11 +1,12 @@
-// [INPUT]: 依赖 nsgo/base 的 Select，依赖 ./icon、./input 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Select，依赖 ./icon、./input、./overlay 与 ./utils
 // [OUTPUT]: 导出 Select 组件与 SelectOption 类型
-// [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层宽同触发器外盒、白面描边 lg/5 投影下偏 4px，选中行 accent 底带 16px 勾；进场 250ms、出场 150ms 淡入淡出缩放。
+// [POS]: components/ui 的下拉单选。触发器为输入框形态（xs/5 投影加顶部内高光，图标 16px 八成透明右收 4px），弹出层宽同触发器外盒、在触发框下方 8px 打开不遮挡，白面描边 lg/5 投影，选中行 accent 底带 16px 勾；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View } from "nsgo";
 import { Select as BaseSelect, type SelectItem } from "nsgo/base";
 import { Icon } from "./icon";
 import { UNSTYLED_FIELD_CLASS } from "./input";
+import { OVERLAY_DROPDOWN } from "./overlay";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -55,10 +56,7 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
-      placement="bottom"
-      align="start"
-      offset={4}
-      margin={8}
+      {...OVERLAY_DROPDOWN}
       class={cn("w-full min-w-36", props.class)}
       rootClass={cn(
         `relative inline-flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-background text-left text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,

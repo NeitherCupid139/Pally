@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo/base 的 Tooltip，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Tooltip，依赖 ./overlay 与 ./utils
 // [OUTPUT]: 导出 Tooltip 组件
 // [POS]: components/ui 的提示浮层。小字白面描边（md/5 投影加顶部内高光），悬停 80ms 触发，内边距 8px 横向、4px 纵向；进出场 150ms 淡化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, type JSX } from "nsgo";
 import { Tooltip as BaseTooltip } from "nsgo/base";
+import { OVERLAY_TOOLTIP } from "./overlay";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -21,10 +22,10 @@ export function Tooltip(props: TooltipProps) {
   return (
     <BaseTooltip
       trigger={props.trigger}
-      placement={props.placement ?? "top"}
-      align={props.align ?? "center"}
-      offset={4}
-      margin={8}
+      placement={props.placement ?? OVERLAY_TOOLTIP.placement}
+      align={props.align ?? OVERLAY_TOOLTIP.align}
+      offset={OVERLAY_TOOLTIP.offset}
+      margin={OVERLAY_TOOLTIP.margin}
       delay={props.delay ?? 80}
       disabled={props.disabled}
       startingClass="opacity-0 scale-98"

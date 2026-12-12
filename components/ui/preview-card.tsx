@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo/base 的 HoverCard，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 HoverCard，依赖 ./overlay 与 ./utils
 // [OUTPUT]: 导出 PreviewCard 组件（悬停预览卡）
 // [POS]: components/ui 的悬停卡片。hover 延迟打开，256px 白面描边（lg/5 投影加顶部内高光），内容由调用方排版；进场 250ms、出场 150ms 淡入淡出缩放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { View, type JSX } from "nsgo";
 import { HoverCard } from "nsgo/base";
+import { OVERLAY_POPUP } from "./overlay";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -21,10 +22,10 @@ export function PreviewCard(props: PreviewCardProps) {
   return (
     <HoverCard
       trigger={props.trigger}
-      placement={props.placement ?? "bottom"}
-      align={props.align ?? "start"}
-      offset={4}
-      margin={8}
+      placement={props.placement ?? OVERLAY_POPUP.placement}
+      align={props.align ?? OVERLAY_POPUP.align}
+      offset={OVERLAY_POPUP.offset}
+      margin={OVERLAY_POPUP.margin}
       openDelay={props.openDelay ?? 400}
       closeDelay={props.closeDelay ?? 200}
       popupStartingClass="opacity-0 scale-97"
