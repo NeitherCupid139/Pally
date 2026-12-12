@@ -389,3 +389,52 @@ function SidebarDemoBody() {
     </>
   );
 }
+
+export function SidebarUserMenuDemo() {
+  return (
+    <View class="w-60 overflow-hidden rounded-lg border border-border">
+      <SidebarProvider>
+        <SidebarUserMenuDemoBody />
+      </SidebarProvider>
+    </View>
+  );
+}
+
+function SidebarUserMenuDemoBody() {
+  const { collapsed } = useSidebar();
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <View class="flex flex-row items-center gap-2 px-2 py-1">
+          {collapsed() ? null : (
+            <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+              Pally
+            </Text>
+          )}
+          <SidebarTrigger />
+        </View>
+      </SidebarHeader>
+      <SidebarSeparator />
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>导航</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton icon="house" label="首页" isActive />
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
+          <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：未接真实账户体系")}>个人资料</MenuItem>
+          <MenuItem icon="settings" onSelect={() => toastManager.info("设置", "演示：未接真实设置")}>设置</MenuItem>
+          <MenuSeparator />
+          <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未结束真实会话")}>退出登录</MenuItem>
+        </SidebarUserMenu>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 ./demos-basic、./demos-form、./demos-nav、./demos-overlay 的演示组件
 // [OUTPUT]: 导出 CatalogEntry 类型、CATEGORIES 与 CATALOG 组件目录
-// [POS]: 画廊的数据层。条目顺序与 coss 组件文档一致，Chat 单独成卡。
+// [POS]: 画廊的数据层。条目顺序与 coss 组件文档一致，Chat 单独成卡；SidebarUserMenu 为 Sidebar 子组件单独立条，置于 Sidebar 条目之后以便按名搜索直达。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { JSX } from "nsgo";
 import {
@@ -44,6 +44,7 @@ import {
   SeparatorDemo,
   SheetDemo,
   SidebarDemo,
+  SidebarUserMenuDemo,
   SkeletonDemo,
   SliderDemo,
   SpinnerDemo,
@@ -170,7 +171,11 @@ export const CATALOG: CatalogEntry[] = [
   e("context-menu", "ContextMenu", "右键菜单", "overlay", "右键唤出的上下文动作菜单，与 Menu 共行形态。", [["disabled", "boolean", "false"]], "<ContextMenu trigger={…}>…</ContextMenu>", ContextMenuDemo),
   e("command", "Command", "命令面板", "overlay", "⌘K 命令面板：搜索行、分组列表、底部按键提示。", [["items", "CommandEntryItem[]", "[]"], ["onSelect", "(id)=>void", "—"]], "<CommandDialog items={items} />", CommandDemo),
   e("toast", "Toast", "通知", "overlay", "右下角通知栈：语义图标、标题、描述与动作钮；相同内容原地刷新不排队。", [["id", "string", "内容派生"], ["type", "plain | info | success | warning | error", "plain"], ["position", "ToastPosition", "bottom-right"]], "toastManager.success(\"已保存\")", ToastDemo),
-  e("sidebar", "Sidebar", "侧栏系统", "overlay", "256px 侧栏与 48px 图标折叠态，菜单行/徽章/子菜单与底部头像菜单齐备。", [["collapsible", "icon | offcanvas | none", "icon"], ["variant", "sidebar | floating | inset", "sidebar"]], "<SidebarProvider><Sidebar>…<SidebarUserMenu/></Sidebar></SidebarProvider>", SidebarDemo),
+  e("sidebar", "Sidebar", "侧栏系统", "overlay", "256px 侧栏与 48px 图标折叠态，菜单行/徽章/子菜单齐备；底部头像菜单见 SidebarUserMenu 条目。", [["collapsible", "icon | offcanvas | none", "icon"], ["variant", "sidebar | floating | inset", "sidebar"]], "<SidebarProvider><Sidebar>…</Sidebar></SidebarProvider>", SidebarDemo),
+  e("sidebar-user-menu", "SidebarUserMenu", "底部头像菜单", "overlay", "侧栏底部用户区：头像、名称与副标题整行触发，菜单向上弹出；折叠态只留居中头像。", [["name/subtitle", "string", "—"], ["src/fallback", "string", "—"], ["placement", "top | bottom | left | right", "top"]], "<SidebarFooter><SidebarUserMenu name=\"Casey\">…</SidebarUserMenu></SidebarFooter>", SidebarUserMenuDemo, [
+    ["结构", "入口 components/ui/sidebar.tsx 的 SidebarUserMenu，属侧栏系统子组件；触发面为被动整行（头像、名称、副标题与双向箭头），外包 Menu 向上弹出，菜单项由调用方以 MenuItem 等子件排版。"],
+    ["折叠态", "进入 48px 图标折叠态只留居中头像，名称、副标题与箭头隐藏，点击头像仍可打开同一菜单。"],
+  ]),
 
   e("chat", "Chat", "聊天界面", "chat", "完整会话面：分组消息、时间线、回复引用、表情回应与 @ 提及输入。进入看完整演示。", [["messages", "ChatMessageData[]", "—"], ["onSubmit", "(text)=>void", "—"]], "<ChatApp />", () => null),
 ];
