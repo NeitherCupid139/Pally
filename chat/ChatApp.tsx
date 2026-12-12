@@ -423,7 +423,6 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
             </>
           }
         />
-        <Text class="text-right text-xs text-muted-foreground">Enter 发送 · Shift + Enter 换行</Text>
       </View>
     </View>
         )}
