@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 View/Text/Scroll 与 context/signal/token，依赖 ./avatar、./icon、./input、./menu、./separator、./skeleton 与 ./utils
 // [OUTPUT]: 导出 SidebarProvider/Sidebar/useSidebar/SidebarTrigger/SidebarRail/SidebarInset/SidebarInput/SidebarHeader/SidebarFooter/SidebarSeparator/SidebarContent/SidebarGroup/SidebarGroupLabel/SidebarGroupAction/SidebarGroupContent/SidebarMenu/SidebarMenuItem/SidebarMenuButton/SidebarMenuAction/SidebarMenuBadge/SidebarMenuSkeleton/SidebarMenuSub/SidebarMenuSubItem/SidebarMenuSubButton/SidebarUserMenu
-// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行/头/尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出，useSidebar 供调用方按折叠态隐藏文字；SidebarUserMenu 为底部头像菜单（折叠态只留头像、菜单向上弹出）；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
+// [POS]: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行/头/尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠时上收淡出，useSidebar 供调用方按折叠态隐藏文字；SidebarUserMenu 为底部头像菜单（折叠态只留头像、菜单向上弹出且与触发行同宽，测宽经 onLayout 回填、128px 下限保折叠态可读）；side=right 只翻转边框侧，左右排序由父级布局决定（NSGo 无 flex order）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Avatar } from "./avatar";
@@ -178,18 +178,24 @@ export interface SidebarUserMenuProps {
   children?: JSX.Element;
 }
 
-/** 头像菜单：被动触发面（头像、名称、副标题与双向箭头）外包 Menu，折叠态只留居中头像；菜单项由调用方以 MenuItem 等子件排版。 */
+/** 头像菜单：被动触发面（头像、名称、副标题与双向箭头）外包 Menu，折叠态只留居中头像；菜单项由调用方以 MenuItem 等子件排版。弹出菜单与触发行同宽：onLayout 测行宽回填 popupStyle.width（Menu 的 min-w-32 为下限，折叠态仍保可读） */
 export function SidebarUserMenu(props: SidebarUserMenuProps) {
   const collapsed = () => SidebarCtx().collapsedOf();
+  const rowWidth = signal(0);
   return (
     <Menu
       placement={props.placement ?? "top"}
       align={props.align ?? "start"}
+      popupStyle={rowWidth() ? { width: rowWidth() } : undefined}
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel ?? props.name}
       onOpenChange={(open) => props.onOpenChange?.(open)}
       trigger={
         <View
+          onLayout={(e) => {
+            const w = Math.round(e.bounds.size.width);
+            if (w > 0 && w !== rowWidth()) rowWidth.set(w);
+          }}
           class={cn(
             "flex w-full cursor-pointer flex-row items-center gap-2 rounded-lg p-2 text-left text-sidebar-foreground outline-none hover:bg-sidebar-accent",
             collapsed() && "justify-center",
