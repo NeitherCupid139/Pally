@@ -322,7 +322,7 @@ export function ToastDemo() {
 export function SidebarDemo() {
   const active = signal("inbox");
   return (
-    <View class="h-64 w-full overflow-hidden rounded-lg border border-border">
+    <View class="min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-border">
       <SidebarProvider>
         <Sidebar collapsible="icon">
           <SidebarHeader>
