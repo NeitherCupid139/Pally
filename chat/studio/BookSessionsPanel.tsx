@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Each/Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Button/Dialog/Icon/Input 与 ./types
 // [OUTPUT]: 导出 BookSessionsPanel 书籍内左栏「历史会话」面板
-// [POS]: 书籍左翼历史会话栏。集中管理本书全部探究 Session，支持关键词实时筛选、点击切换会话上下文与新建会话；章节目录已上移至最左书架各书下方。
+// [POS]: 书籍左翼历史会话栏。集中管理本书全部探究 Session，支持关键词实时筛选、点击切换会话上下文、新建、重命名与删除会话；章节目录已上移至最左书架各书下方。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
 import { Button } from "../../components/ui/button";
@@ -25,9 +25,12 @@ export function BookSessionsPanel(props: {
   class?: string;
   onSelectSession: (id: string) => void;
   onCreateSession: (title: string) => void;
+  onRenameSession?: (id: string, title: string) => void;
+  onDeleteSession?: (id: string) => void;
 }) {
   const query = signal("");
-  const createOpen = signal(false);
+  const dialogOpen = signal(false);
+  const editingId = signal<string | null>(null);
   const draftTitle = signal("");
 
   const filtered = (): BookSession[] => {
@@ -50,17 +53,44 @@ export function BookSessionsPanel(props: {
     return last ? last.text.replace(/\s+/g, " ").trim() : "暂无对话记录，在底部输入框开始提问";
   };
 
-  const submitCreate = () => {
-    const clean = draftTitle().trim() || `新会话 ${props.sessions.length + 1}`;
-    props.onCreateSession(clean);
+  const openCreate = () => {
+    editingId.set(null);
     draftTitle.set("");
-    createOpen.set(false);
+    dialogOpen.set(true);
+  };
+
+  const openRename = (s: BookSession) => {
+    editingId.set(s.id);
+    draftTitle.set(s.title);
+    dialogOpen.set(true);
+  };
+
+  const submitDialog = () => {
+    const id = editingId();
+    if (id) {
+      const clean = draftTitle().trim();
+      if (clean && props.onRenameSession) props.onRenameSession(id, clean);
+    } else {
+      const clean = draftTitle().trim() || `新会话 ${props.sessions.length + 1}`;
+      props.onCreateSession(clean);
+    }
+    draftTitle.set("");
+    editingId.set(null);
+    dialogOpen.set(false);
+  };
+
+  const deleteEditing = () => {
+    const id = editingId();
+    if (!id || !props.onDeleteSession) return;
+    props.onDeleteSession(id);
+    editingId.set(null);
+    dialogOpen.set(false);
   };
 
   return (
     <Dialog
-      open={createOpen()}
-      onOpenChange={(open) => { if (!open) createOpen.set(false); }}
+      open={dialogOpen()}
+      onOpenChange={(open) => { if (!open) { dialogOpen.set(false); editingId.set(null); } }}
       class={cn("flex min-h-0 w-72 shrink-0 flex-col", props.class)}
     >
       <View class="flex min-h-0 flex-1 flex-col border-r border-border bg-popover">
@@ -73,7 +103,7 @@ export function BookSessionsPanel(props: {
             size="icon-xs"
             variant="ghost"
             accessibilityLabel="新建会话"
-            onPress={() => createOpen.set(true)}
+            onPress={openCreate}
           >
             <Icon name="plus" size={14} color={token("foreground")} />
           </Button>
@@ -100,7 +130,7 @@ export function BookSessionsPanel(props: {
                   清空筛选
                 </Button>
               ) : (
-                <Button size="xs" variant="outline" onPress={() => createOpen.set(true)}>
+                <Button size="xs" variant="outline" onPress={openCreate}>
                   新建会话
                 </Button>
               )}
@@ -130,6 +160,16 @@ export function BookSessionsPanel(props: {
                       <Text class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
                         {session().updatedAt}
                       </Text>
+                      {props.onRenameSession ? (
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          accessibilityLabel={`管理会话 ${session().title}`}
+                          onPress={() => openRename(session())}
+                        >
+                          <Icon name="pencil" size={11} color={token("muted-foreground")} />
+                        </Button>
+                      ) : null}
                     </View>
                     <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 2 }}>
                       {previewOf(session().id)}
@@ -152,7 +192,7 @@ export function BookSessionsPanel(props: {
 
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>新建历史会话</DialogTitle>
+          <DialogTitle>{editingId() ? "管理历史会话" : "新建历史会话"}</DialogTitle>
         </DialogHeader>
         <DialogPanel class="flex flex-col gap-3">
           <Input
@@ -162,8 +202,11 @@ export function BookSessionsPanel(props: {
           />
         </DialogPanel>
         <DialogFooter>
+          {editingId() && props.onDeleteSession && props.sessions.length > 1 ? (
+            <Button size="sm" variant="destructive" onPress={deleteEditing}>删除</Button>
+          ) : null}
           <DialogClose size="sm" variant="outline">取消</DialogClose>
-          <Button size="sm" onPress={submitCreate}>创建并进入</Button>
+          <Button size="sm" onPress={submitDialog}>{editingId() ? "保存" : "创建并进入"}</Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

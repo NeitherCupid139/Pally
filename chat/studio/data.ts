@@ -94,6 +94,7 @@ export const INITIAL_NOTEBOOKS: Notebook[] = [
     id: "nb-english",
     title: "英语口语练习",
     icon: "book",
+    spaceId: "language",
     summary: "按真实生活与职场场景编排的口语书。左栏目录全是场景文稿（内含插图与示范音视频），底部悬浮框可直接语音开口练习并即时评分。",
     prompts: [
       "请先给我示范一段更地道的开场表达",
@@ -106,6 +107,7 @@ export const INITIAL_NOTEBOOKS: Notebook[] = [
     id: "nb-transformer",
     title: "Transformer 原理与演进",
     icon: "book-open",
+    spaceId: "research",
     summary: "围绕自注意力机制、RoPE 与 FlashAttention 编排的图文专题书，底部随时追问并在右侧沉淀播客与演示 PPT。",
     prompts: [
       "对比自注意力与 RNN 在长距离依赖上的核心差异",
@@ -118,6 +120,7 @@ export const INITIAL_NOTEBOOKS: Notebook[] = [
     id: "nb-urban",
     title: "步行城市与街区尺度",
     icon: "globe",
+    spaceId: "research",
     summary: "聚焦步行友好街区健康收益与混合用地规划争议，正文含街区插图与实地导览视频。",
     prompts: [
       "总结步行街区对社区健康与商业活力的双重影响",
@@ -130,6 +133,7 @@ export const INITIAL_NOTEBOOKS: Notebook[] = [
     id: "nb-pally",
     title: "Pally 产品架构手记",
     icon: "notebook",
+    spaceId: "product",
     summary: "像一本书一样组织知识：左栏纯文稿目录、中间图文音视正文 + 底部悬浮提问框、右下角按需展开右侧栏查看探究与生成成果。",
     prompts: [
       "讲清左栏纯文稿目录 + 底部悬浮提问框 + 右侧生成栏的体验优势",

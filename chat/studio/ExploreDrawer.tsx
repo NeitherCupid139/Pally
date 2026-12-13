@@ -1,16 +1,26 @@
-// [INPUT]: 依赖 nsgo 的 Each/Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/ButtonFace/Icon/Menu/Select，依赖 ./data、./types
-// [OUTPUT]: 导出 ExploreDrawer 书籍右侧边栏（生成物 + 探究）
-// [POS]: 书籍右翼侧边栏（默认收起，由底部右侧按钮或底部悬浮框提问唤起）。顶部切换「生成物」与「探究」：生成物集中列出本书已生成的 PPT、播客、视频、简报与插画并支持一键打开预览或新建生成；探究呈现问答记录、语音评分卡片与「转为…」生成入口。
+// [INPUT]: 依赖 nsgo 的 Clipboard/Each/Scroll/signal/Text/token/View，依赖 pally/studio.FilePicker，依赖 ../../components/ui 的 Badge/Button/ButtonFace/Icon/Menu/Select/toast，依赖 ./data、./types
+// [OUTPUT]: 导出 ExploreDrawer 书籍右侧边栏（生成物 + 探究 + 资料）
+// [POS]: 书籍右翼侧边栏（默认收起，由顶栏右侧按钮或底部悬浮框提问唤起）。顶部切换「生成物」「探究」与「资料」：生成物支持按类筛选与删除；探究呈现当前会话问答、语音评分、复制与「转为…」生成入口；资料呈现本书导入文献并支持勾选控制 AI 引用上下文。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Scroll, signal, Text, token, View } from "nsgo";
+import { Clipboard, Scroll, signal, Text, token, View } from "nsgo";
+import { FilePicker } from "pally/studio";
 import { Badge } from "../../components/ui/badge";
 import { Button, ButtonFace } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
 import { Menu, MenuItem, MenuSeparator } from "../../components/ui/menu";
 import { Select, type SelectOption } from "../../components/ui/select";
+import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../components/ui/utils";
-import { OUTPUT_CATEGORIES, SKILLS } from "./data";
-import type { BookChapter, Notebook, NotebookMessage, StudioArtifact, StudioSkill } from "./types";
+import { OUTPUT_CATEGORIES, SKILLS, SOURCE_KIND_META } from "./data";
+import type {
+  BookChapter,
+  Notebook,
+  NotebookMessage,
+  NotebookSource,
+  OutputCategory,
+  StudioArtifact,
+  StudioSkill,
+} from "./types";
 
 const BACKENDS: SelectOption[] = [
   { value: "pi", title: "Pi" },
@@ -42,22 +52,40 @@ const KIND_TAG: Record<StudioArtifact["kind"], string> = {
 export function ExploreDrawer(props: {
   notebook: Notebook;
   activeChapter: BookChapter | null;
+  sessionTitle?: string;
   messages: NotebookMessage[];
   artifacts: StudioArtifact[];
+  sources: NotebookSource[];
   previewArtifactId: string | null;
-  tab: "outputs" | "explore";
-  onTabChange: (tab: "outputs" | "explore") => void;
+  tab: "outputs" | "explore" | "sources";
+  onTabChange: (tab: "outputs" | "explore" | "sources") => void;
   backend: string;
   busy: boolean;
   onBackendChange: (next: string) => void;
   onQuickPrompt: (prompt: string) => void;
   onGenerate: (skill: StudioSkill, customTitle?: string, seedText?: string) => void;
   onSelectArtifact: (id: string) => void;
+  onDeleteArtifact?: (id: string) => void;
+  onAddFiles?: (files: { name?: string; path?: string; mime?: string; size: number }[]) => void;
+  onToggleSource?: (id: string) => void;
+  onDeleteSource?: (id: string) => void;
   onSaveIdea: (input: { title: string; content: string; sourceTitle?: string }) => void;
   onSaveTodo: (input: { title: string; detail: string; tag?: string }) => void;
   onClose: () => void;
 }) {
+  const catFilter = signal<"all" | OutputCategory>("all");
   const artifactById = (id?: string) => (id ? props.artifacts.find((a) => a.id === id) ?? null : null);
+  const filteredArtifacts = () => {
+    const f = catFilter();
+    return f === "all" ? props.artifacts : props.artifacts.filter((a) => a.category === f);
+  };
+  const checkedSourceCount = () => props.sources.filter((s) => s.checked).length;
+
+  const copyMessage = (text: string) => {
+    Clipboard.writeText(text)
+      .then(() => toastManager.success("已复制回复", "内容已写入剪贴板"))
+      .catch(() => toastManager.error("复制失败", "请重试"));
+  };
 
   return (
     <View class="flex min-h-0 w-96 shrink-0 flex-col border-l border-border bg-background">
@@ -77,6 +105,13 @@ export function ExploreDrawer(props: {
           >
             探究
           </Button>
+          <Button
+            size="xs"
+            variant={props.tab === "sources" ? "default" : "ghost"}
+            onPress={() => props.onTabChange("sources")}
+          >
+            资料 {props.sources.length}
+          </Button>
         </View>
 
         <View class="ml-auto w-24">
@@ -95,8 +130,21 @@ export function ExploreDrawer(props: {
 
       {props.tab === "outputs" ? (
         <View class="flex min-h-0 flex-1 flex-col">
-          <View class="flex shrink-0 flex-row items-center justify-between border-b border-border/70 px-3.5 py-2">
-            <Text class="text-xs text-muted-foreground">本书生成的 PPT、播客、视频与简报</Text>
+          <View class="flex shrink-0 flex-row items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+            <View class="flex flex-row items-center gap-1">
+              <Button size="xs" variant={catFilter() === "all" ? "secondary" : "ghost"} onPress={() => catFilter.set("all")}>
+                全部
+              </Button>
+              {OUTPUT_CATEGORIES.map((cat) => (
+                <Button
+                  size="xs"
+                  variant={catFilter() === cat.id ? "secondary" : "ghost"}
+                  onPress={() => catFilter.set(cat.id)}
+                >
+                  {cat.name}
+                </Button>
+              ))}
+            </View>
             <Menu
               placement="bottom"
               align="end"
@@ -123,13 +171,17 @@ export function ExploreDrawer(props: {
           </View>
 
           <Scroll class="min-h-0 flex-1" contentClass="flex flex-col gap-2 p-3">
-            {props.artifacts.length === 0 ? (
+            {filteredArtifacts().length === 0 ? (
               <View class="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border px-4 py-8">
                 <Icon name="sparkles" size={20} color={token("muted-foreground")} />
-                <Text class="text-xs text-muted-foreground">暂无生成物，可在底部悬浮框输入 /PPT 或点击右上角生成</Text>
+                <Text class="text-xs text-muted-foreground">
+                  {catFilter() === "all"
+                    ? "暂无生成物，可在底部悬浮框输入 /PPT 或点击右上角生成"
+                    : "该分类暂无生成物，可切换全部或新建"}
+                </Text>
               </View>
             ) : (
-              <Each of={props.artifacts} key={(a) => a.id}>
+              <Each of={filteredArtifacts()} key={(a) => a.id}>
                 {(artifact) => (
                   <View
                     role="button"
@@ -160,7 +212,87 @@ export function ExploreDrawer(props: {
                         <Text class="text-[10px] text-muted-foreground">{artifact().updatedAt}</Text>
                       </View>
                     </View>
+                    {props.onDeleteArtifact ? (
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        accessibilityLabel={`删除 ${artifact().title}`}
+                        onPress={() => props.onDeleteArtifact?.(artifact().id)}
+                      >
+                        <Icon name="trash" size={12} color={token("muted-foreground")} />
+                      </Button>
+                    ) : null}
                     <Icon name="chevron-right" size={14} color={token("muted-foreground")} />
+                  </View>
+                )}
+              </Each>
+            )}
+          </Scroll>
+        </View>
+      ) : props.tab === "sources" ? (
+        <View class="flex min-h-0 flex-1 flex-col">
+          <View class="flex shrink-0 flex-row items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2">
+            <Text class="text-xs text-muted-foreground">
+              已启用 {checkedSourceCount()} / {props.sources.length} 份参与问答
+            </Text>
+            {props.onAddFiles ? (
+              <FilePicker
+                accessibilityLabel="+ 导入"
+                accept="application/pdf,text/plain,text/markdown,audio/*,video/*,image/*"
+                multiple
+                onPick={(e) => props.onAddFiles?.(e.files)}
+              />
+            ) : null}
+          </View>
+          <Scroll class="min-h-0 flex-1" contentClass="flex flex-col gap-2 p-3">
+            {props.sources.length === 0 ? (
+              <View class="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border px-4 py-8">
+                <Icon name="folder-open" size={20} color={token("muted-foreground")} />
+                <Text class="text-xs text-muted-foreground">本书暂未挂载参考资料，点击右上角或底部导入文件</Text>
+              </View>
+            ) : (
+              <Each of={props.sources} key={(s) => s.id}>
+                {(src) => (
+                  <View
+                    class={cn(
+                      "flex flex-col gap-1.5 rounded-xl border p-3 transition-colors",
+                      src().checked ? "border-primary/40 bg-popover" : "border-border bg-muted/24 opacity-70",
+                    )}
+                  >
+                    <View class="flex flex-row items-center gap-2">
+                      <Button
+                        size="icon-xs"
+                        variant={src().checked ? "default" : "outline"}
+                        accessibilityLabel={src().checked ? "停用该资料上下文" : "启用该资料上下文"}
+                        onPress={() => props.onToggleSource?.(src().id)}
+                      >
+                        <Icon
+                          name="circle-check"
+                          size={12}
+                          color={token(src().checked ? "primary-foreground" : "muted-foreground")}
+                        />
+                      </Button>
+                      <Text class="min-w-0 flex-1 text-xs font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                        {src().title}
+                      </Text>
+                      {props.onDeleteSource ? (
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          accessibilityLabel={`移除资料 ${src().title}`}
+                          onPress={() => props.onDeleteSource?.(src().id)}
+                        >
+                          <Icon name="trash" size={12} color={token("muted-foreground")} />
+                        </Button>
+                      ) : null}
+                    </View>
+                    <Text class="text-[11px] leading-relaxed text-muted-foreground" style={{ numberOfLines: 2 }}>
+                      {src().excerpt}
+                    </Text>
+                    <View class="flex flex-row items-center gap-1.5">
+                      <Badge variant="outline" size="sm">{SOURCE_KIND_META[src().kind].label}</Badge>
+                      <Text class="text-[10px] text-muted-foreground">{src().meta}</Text>
+                    </View>
                   </View>
                 )}
               </Each>
@@ -170,7 +302,14 @@ export function ExploreDrawer(props: {
       ) : (
         <Scroll class="min-h-0 flex-1" contentClass="flex min-h-full w-full flex-col justify-end gap-3.5 px-3.5 py-4">
           <View class="flex flex-col gap-2 rounded-2xl border border-border bg-muted/24 p-3">
-            <Text class="text-xs font-semibold text-foreground">{props.activeChapter?.title ?? props.notebook.title}</Text>
+            <View class="flex flex-row items-center justify-between gap-2">
+              <Text class="min-w-0 flex-1 text-xs font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                {props.activeChapter?.title ?? props.notebook.title}
+              </Text>
+              {props.sessionTitle ? (
+                <Badge variant="outline" size="sm">{props.sessionTitle}</Badge>
+              ) : null}
+            </View>
             <View class="flex flex-row flex-wrap gap-1.5">
               {props.notebook.prompts.map((prompt) => (
                 <View
@@ -252,6 +391,14 @@ export function ExploreDrawer(props: {
                               );
                             })}
                           </Menu>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            accessibilityLabel="复制回复"
+                            onPress={() => copyMessage(msg().text)}
+                          >
+                            <Icon name="copy" size={12} color={token("muted-foreground")} />
+                          </Button>
                           <Button
                             size="icon-xs"
                             variant="ghost"

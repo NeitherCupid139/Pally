@@ -49,6 +49,7 @@ export interface Notebook {
   title: string;
   icon: string;
   summary: string;
+  spaceId?: string;
   prompts: string[];
   updatedAt: string;
 }

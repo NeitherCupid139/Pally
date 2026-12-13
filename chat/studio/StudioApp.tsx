@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 effect/signal/Speech/Text/token/View，依赖 pally/agent.askAgent，依赖 pally/studio.FilePicker，依赖 ../../components/ui 的 Button/ButtonFace/Dialog/Icon/Menu/Select/toast，依赖 ../Composer、./ArtifactStage、./BookSessionsPanel、./ExploreDrawer、./data、./types
 // [OUTPUT]: 导出 StudioApp 书籍工作台主舞台
-// [POS]: 书籍主舞台。左栏历史会话（BookSessionsPanel，支持筛选与切换 Session）；中栏正面富媒体正文阅读（ArtifactStage，由最左书架目录切换章节）叠加底部绝对定位悬浮输入框（支持直接提问、语音输入评分与生成 PPT/播客/视频）；顶栏右侧按钮按需展开右栏侧边栏（ExploreDrawer）集中查看生成物与探究对话。
+// [POS]: 书籍主舞台。顶栏左上角按需以悬浮浮层展开历史会话（BookSessionsPanel）；中栏正面富媒体正文阅读与章节编辑翻页（ArtifactStage）叠加底部居中悬浮输入框（支持直接提问、中英双语语音评分、文件导入与生成 PPT/播客/视频）；顶栏右侧按需展开右栏（ExploreDrawer）管理生成物、探究对话与本书资料上下文。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { effect, signal, Speech, Text, token, View } from "nsgo";
 import { askAgent } from "pally/agent";
@@ -29,6 +29,7 @@ import type {
   BookSession,
   Notebook,
   NotebookMessage,
+  NotebookSource,
   StudioArtifact,
   StudioSkill,
 } from "./types";
@@ -46,27 +47,43 @@ export function StudioApp(props: {
   sessions: BookSession[];
   chapters: BookChapter[];
   activeChapterId: string | null;
+  initialArtifactId?: string | null;
+  defaultBackend?: string;
+  defaultVoiceLang?: "en-US" | "zh-CN";
   messages: NotebookMessage[];
   allBookMessages: NotebookMessage[];
   artifacts: StudioArtifact[];
+  sources: NotebookSource[];
+  onSelectChapter: (chapterId: string) => void;
+  onUpdateChapter: (chapter: BookChapter) => void;
+  onDeleteChapter: (chapterId: string) => void;
   onSelectSession: (sessionId: string) => void;
   onCreateSession: (title: string) => void;
+  onRenameSession: (id: string, title: string) => void;
+  onDeleteSession: (id: string) => void;
   onAddFiles: (files: { name?: string; path?: string; mime?: string; size: number }[]) => void;
+  onToggleSource: (id: string) => void;
+  onDeleteSource: (id: string) => void;
   onAppendMessage: (msg: NotebookMessage) => void;
   onReplaceMessage: (id: string, patch: Partial<NotebookMessage>) => void;
   onAddArtifact: (artifact: StudioArtifact) => void;
   onUpdateArtifact: (artifact: StudioArtifact) => void;
+  onDeleteArtifact: (id: string) => void;
+  onPromoteArtifactToChapter: (artifact: StudioArtifact) => void;
   onSaveIdea: (input: { title: string; content: string; sourceTitle?: string }) => void;
   onSaveTodo: (input: { title: string; detail: string; tag?: string }) => void;
   onOpenSearch: () => void;
 }) {
   const leftOpen = signal(false);
   const rightOpen = signal(false);
-  const rightTab = signal<"outputs" | "explore">("outputs");
-  const previewArtifactId = signal<string | null>(null);
+  const rightTab = signal<"outputs" | "explore" | "sources">("outputs");
+  const previewArtifactId = signal<string | null>(props.initialArtifactId ?? null);
   const pinnedPodcastId = signal<string | null>(null);
   const miniPlaying = signal(true);
-  const backend = signal("pi");
+  const backend = signal(props.defaultBackend ?? "pi");
+  const voiceLang = signal<"en-US" | "zh-CN">(
+    props.defaultVoiceLang ?? (props.notebook.spaceId === "language" ? "en-US" : "zh-CN"),
+  );
   const draft = signal("");
   const listening = signal(false);
   const speechSession = signal<ReturnType<typeof Speech.start> | null>(null);
@@ -76,7 +93,23 @@ export function StudioApp(props: {
 
   effect(() => {
     void props.activeChapterId;
-    previewArtifactId.set(null);
+    if (!props.initialArtifactId) {
+      previewArtifactId.set(null);
+    }
+  });
+
+  effect(() => {
+    const initArt = props.initialArtifactId;
+    if (initArt) {
+      previewArtifactId.set(initArt);
+      rightOpen.set(true);
+      rightTab.set("outputs");
+    }
+  });
+
+  effect(() => {
+    if (props.notebook.spaceId === "language") voiceLang.set("en-US");
+    else if (props.defaultVoiceLang) voiceLang.set(props.defaultVoiceLang);
   });
 
   const activeChapter = (): BookChapter | null => {
@@ -113,6 +146,11 @@ export function StudioApp(props: {
     return SKILLS.filter((s) => !q || s.slashKey.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.id.includes(q));
   };
 
+  const sourceContextSummary = (): string => {
+    const activeSources = props.sources.filter((s) => s.checked);
+    if (activeSources.length === 0) return "";
+    return `\n参考资料：${activeSources.map((s) => `《${s.title}》${s.excerpt.slice(0, 60)}`).join("；")}`;
+  };
 
   const generateArtifact = (skill: StudioSkill, customTitle?: string, seedText?: string) => {
     const artifact = buildLocalArtifact(props.notebook, skill, seedText, customTitle);
@@ -175,7 +213,7 @@ export function StudioApp(props: {
       mode: "书籍探究助手",
       modeDescription: "基于当前书籍与打开章节进行清晰探究，并支持沉淀为 PPT、播客、视频与简报。",
       stack: "Markdown",
-      stackDescription: `书籍：《${props.notebook.title}》 · 当前章节：${ch?.title ?? "概览"}。摘要：${ch?.summary ?? props.notebook.summary}`,
+      stackDescription: `书籍：《${props.notebook.title}》 · 当前章节：${ch?.title ?? "概览"}。摘要：${ch?.summary ?? props.notebook.summary}${sourceContextSummary()}`,
       role: "研究协作者",
       roleTitle: "深度探究",
       prompt,
@@ -235,7 +273,9 @@ export function StudioApp(props: {
       return;
     }
     try {
-      const s = Speech.start({ lang: "en-US", interim: false });
+      const ch = activeChapter();
+      const lang = ch?.practicePrompt ? "en-US" : voiceLang();
+      const s = Speech.start({ lang, interim: false });
       speechSession.set(s);
       listening.set(true);
       let finalText = "";
@@ -260,6 +300,12 @@ export function StudioApp(props: {
     }
   };
 
+  const toggleVoiceLang = () => {
+    const next = voiceLang() === "en-US" ? "zh-CN" : "en-US";
+    voiceLang.set(next);
+    toastManager.info("语音识别语言已切换", next === "en-US" ? "English (en-US)" : "中文 (zh-CN)");
+  };
+
   const runDeepenWithACP = () => {
     const target = previewArtifact();
     if (!target || busy()) return;
@@ -273,7 +319,7 @@ export function StudioApp(props: {
       mode: skill.name,
       modeDescription: skill.systemPrompt,
       stack: tpl?.name ?? skill.name,
-      stackDescription: `书籍：《${props.notebook.title}》 · 生成物：${target.title}\n${target.content.slice(0, 600)}`,
+      stackDescription: `书籍：《${props.notebook.title}》 · 生成物：${target.title}\n${target.content.slice(0, 600)}${sourceContextSummary()}`,
       role: skill.roles[0]?.name ?? "作者",
       roleTitle: skill.roles[0]?.title ?? "深化",
       prompt: `围绕《${props.notebook.title}》深化「${target.title}」，输出完整、高质量的 ${skill.name}。`,
@@ -383,6 +429,8 @@ export function StudioApp(props: {
                   rightTab.set("explore");
                   leftOpen.set(false);
                 }}
+                onRenameSession={props.onRenameSession}
+                onDeleteSession={props.onDeleteSession}
               />
             </>
           ) : null}
@@ -408,9 +456,16 @@ export function StudioApp(props: {
 
             <ArtifactStage
               chapter={activeChapter()}
+              chapters={props.chapters}
               previewArtifact={previewArtifact()}
               busy={busy()}
               onClosePreview={() => previewArtifactId.set(null)}
+              onSelectChapter={props.onSelectChapter}
+              onUpdateChapter={props.onUpdateChapter}
+              onDeleteChapter={props.onDeleteChapter}
+              onDeleteArtifact={props.onDeleteArtifact}
+              onPromoteArtifactToChapter={props.onPromoteArtifactToChapter}
+              onSaveChapterIdea={props.onSaveIdea}
               onPinPodcast={(a) => {
                 pinnedPodcastId.set(a.id);
                 miniPlaying.set(true);
@@ -420,6 +475,18 @@ export function StudioApp(props: {
             />
 
             <View class="absolute bottom-4 left-6 right-6 flex flex-col gap-2">
+              {listening() ? (
+                <View class="mx-auto flex w-full max-w-2xl flex-row items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-popover px-3.5 py-2 shadow-sm">
+                  <View class="flex flex-row items-center gap-2">
+                    <Icon name="mic" size={13} color={token("destructive")} />
+                    <Text class="text-xs font-medium text-foreground">
+                      正在聆听语音（{voiceLang() === "en-US" ? "English" : "中文"}）… 说完自动评分
+                    </Text>
+                  </View>
+                  <Button size="xs" variant="destructive" onPress={toggleVoice}>停止录音</Button>
+                </View>
+              ) : null}
+
               {slashMatches().length > 0 ? (
                 <View class="mx-auto flex w-full max-w-2xl flex-row flex-wrap items-center gap-1.5 rounded-xl border border-border bg-popover p-2 shadow-sm">
                   {slashMatches().map((sk) => (
@@ -450,7 +517,11 @@ export function StudioApp(props: {
                         accessibilityLabel="导入"
                         accept="application/pdf,text/plain,text/markdown,audio/*,video/*,image/*"
                         multiple
-                        onPick={(e) => props.onAddFiles(e.files)}
+                        onPick={(e) => {
+                          props.onAddFiles(e.files);
+                          rightOpen.set(true);
+                          rightTab.set("sources");
+                        }}
                       />
                       <Menu
                         placement="top"
@@ -478,18 +549,28 @@ export function StudioApp(props: {
                     </>
                   }
                   rightActions={
-                    <Button
-                      size="icon-xs"
-                      variant={listening() ? "destructive" : "ghost"}
-                      accessibilityLabel={listening() ? "停止语音输入" : "语音输入并评分"}
-                      onPress={toggleVoice}
-                    >
-                      <Icon
-                        name={listening() ? "square" : "mic"}
-                        size={14}
-                        color={token(listening() ? "destructive-foreground" : "foreground")}
-                      />
-                    </Button>
+                    <>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        accessibilityLabel="切换语音识别语言"
+                        onPress={toggleVoiceLang}
+                      >
+                        {voiceLang() === "en-US" ? "EN" : "中"}
+                      </Button>
+                      <Button
+                        size="icon-xs"
+                        variant={listening() ? "destructive" : "ghost"}
+                        accessibilityLabel={listening() ? "停止语音输入" : "语音输入并评分"}
+                        onPress={toggleVoice}
+                      >
+                        <Icon
+                          name={listening() ? "square" : "mic"}
+                          size={14}
+                          color={token(listening() ? "destructive-foreground" : "foreground")}
+                        />
+                      </Button>
+                    </>
                   }
                 />
               </View>
@@ -500,8 +581,10 @@ export function StudioApp(props: {
             <ExploreDrawer
               notebook={props.notebook}
               activeChapter={activeChapter()}
+              sessionTitle={props.session.title}
               messages={props.messages}
               artifacts={props.artifacts}
+              sources={props.sources}
               previewArtifactId={previewArtifact()?.id ?? null}
               tab={rightTab()}
               onTabChange={(t) => rightTab.set(t)}
@@ -511,6 +594,10 @@ export function StudioApp(props: {
               onQuickPrompt={sendText}
               onGenerate={generateArtifact}
               onSelectArtifact={(id) => previewArtifactId.set(id)}
+              onDeleteArtifact={props.onDeleteArtifact}
+              onAddFiles={props.onAddFiles}
+              onToggleSource={props.onToggleSource}
+              onDeleteSource={props.onDeleteSource}
               onSaveIdea={props.onSaveIdea}
               onSaveTodo={props.onSaveTodo}
               onClose={() => rightOpen.set(false)}

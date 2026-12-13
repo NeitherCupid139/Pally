@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Each/Scroll/signal/Text/token/View，依赖 ../components/ui 的 Badge/Button/Dialog/Icon/Input/Select/Textarea/toast 与 ./studio/data、./studio/types
 // [OUTPUT]: 导出 IdeaPage 全局灵感卡片页
-// [POS]: 全局知识灵感总览。聚合全部书籍沉淀与未归书的随手灵感，支持按书/未归书筛选、新建编辑与一键加入书籍参考文献。
+// [POS]: 全局知识灵感总览。聚合全部书籍沉淀与未归书的随手灵感，支持关键词检索、按书/未归书筛选、新建编辑与一键转为书籍章节。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
 import { Badge } from "../components/ui/badge";
@@ -33,6 +33,7 @@ export function IdeaPage(props: {
   onOpenNotebook: (notebookId: string) => void;
 }) {
   const filterNb = signal<string>("all");
+  const query = signal("");
   const dialogOpen = signal(false);
   const editingId = signal<string | null>(null);
   const title = signal("");
@@ -48,9 +49,13 @@ export function IdeaPage(props: {
   ];
   const visible = () => {
     const f = filterNb();
-    if (f === "all") return props.ideas;
-    if (f === "none") return props.ideas.filter((i) => i.notebookId === null);
-    return props.ideas.filter((i) => i.notebookId === f);
+    const q = query().trim().toLowerCase();
+    return props.ideas.filter((i) => {
+      if (f === "none" && i.notebookId !== null) return false;
+      if (f !== "all" && f !== "none" && i.notebookId !== f) return false;
+      if (q && !`${i.title} ${i.content} ${i.tags.join(" ")}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
   };
 
   const openNew = () => {
@@ -126,10 +131,20 @@ export function IdeaPage(props: {
           <View class="flex flex-row items-center gap-2.5">
             <Text class="text-lg font-semibold text-foreground">灵感</Text>
             <Badge variant="secondary">{visible().length}</Badge>
-            <Button size="sm" class="ml-auto" onPress={openNew}>
-              <Icon name="plus" size={14} color={token("primary-foreground")} />
-              新建卡片
-            </Button>
+            <View class="ml-auto flex flex-row items-center gap-2">
+              <View class="w-48">
+                <Input
+                  size="sm"
+                  placeholder="搜索灵感或标签…"
+                  value={query()}
+                  onChange={(t) => query.set(t)}
+                />
+              </View>
+              <Button size="sm" onPress={openNew}>
+                <Icon name="plus" size={14} color={token("primary-foreground")} />
+                新建卡片
+              </Button>
+            </View>
           </View>
           <View class="flex flex-row flex-wrap gap-1.5">
             <Button size="sm" variant={filterNb() === "all" ? "default" : "outline"} onPress={() => filterNb.set("all")}>
@@ -147,64 +162,79 @@ export function IdeaPage(props: {
         </View>
 
         <Scroll class="min-h-0 flex-1" contentClass="flex flex-row flex-wrap items-start gap-4 p-6">
-          <Each of={visible()} key={(i) => i.id}>
-            {(idea) => (
-              <View class="flex w-[300px] flex-col gap-2.5 rounded-xl border border-border bg-popover p-4 shadow-xs">
-                <View class="flex flex-row items-start gap-2">
-                  <Text class="min-w-0 flex-1 text-sm font-semibold text-foreground" style={{ numberOfLines: 2 }}>
-                    {idea().title}
-                  </Text>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    accessibilityLabel={`编辑卡片 ${idea().title}`}
-                    onPress={() => openEdit(idea())}
-                  >
-                    <Icon name="pencil" size={13} color={token("muted-foreground")} />
-                  </Button>
-                </View>
-
-                <Text class="text-xs leading-relaxed text-foreground/82" style={{ numberOfLines: 4 }}>
-                  {idea().content}
-                </Text>
-
-                {idea().sourceTitle ? (
-                  <View class="flex flex-row items-center gap-1.5 rounded-lg bg-muted/48 px-2 py-1">
-                    <Icon name="file-text" size={12} color={token("muted-foreground")} />
-                    <Text class="min-w-0 flex-1 text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {idea().sourceTitle}
+          {visible().length === 0 ? (
+            <View class="mx-auto flex w-full max-w-md flex-col items-center gap-2.5 rounded-2xl border border-dashed border-border px-6 py-12">
+              <Icon name="lightbulb" size={22} color={token("muted-foreground")} />
+              <Text class="text-sm font-medium text-foreground">没有匹配的灵感卡片</Text>
+              <Text class="text-xs text-muted-foreground">试试切换书籍筛选、清空关键词，或新建一条灵感</Text>
+              {filterNb() !== "all" || query().trim() ? (
+                <Button size="xs" variant="outline" onPress={() => { filterNb.set("all"); query.set(""); }}>
+                  重置筛选
+                </Button>
+              ) : (
+                <Button size="xs" onPress={openNew}>新建卡片</Button>
+              )}
+            </View>
+          ) : (
+            <Each of={visible()} key={(i) => i.id}>
+              {(idea) => (
+                <View class="flex w-[300px] flex-col gap-2.5 rounded-xl border border-border bg-popover p-4 shadow-xs">
+                  <View class="flex flex-row items-start gap-2">
+                    <Text class="min-w-0 flex-1 text-sm font-semibold text-foreground" style={{ numberOfLines: 2 }}>
+                      {idea().title}
                     </Text>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      accessibilityLabel={`编辑卡片 ${idea().title}`}
+                      onPress={() => openEdit(idea())}
+                    >
+                      <Icon name="pencil" size={13} color={token("muted-foreground")} />
+                    </Button>
                   </View>
-                ) : null}
 
-                <View class="flex flex-row flex-wrap items-center gap-1.5 pt-0.5">
-                  <Badge
-                    variant={idea().notebookId ? "secondary" : "warning"}
-                    size="sm"
-                    onPress={idea().notebookId ? () => props.onOpenNotebook(idea().notebookId!) : undefined}
-                  >
-                    {notebookName(idea().notebookId)}
-                  </Badge>
-                  {idea().tags.map((tag) => (
-                    <Badge variant="outline" size="sm">{tag}</Badge>
-                  ))}
-                </View>
+                  <Text class="text-xs leading-relaxed text-foreground/82" style={{ numberOfLines: 4 }}>
+                    {idea().content}
+                  </Text>
 
-                <View class="flex flex-row items-center gap-1.5 border-t border-border/60 pt-2.5">
-                  <Text class="text-[10px] text-muted-foreground">{idea().updatedAt}</Text>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    class="ml-auto"
-                    onPress={() => props.onPromoteToSource(idea())}
-                  >
-                    <Icon name="plus" size={12} color={token("foreground")} />
-                    加入文献
-                  </Button>
+                  {idea().sourceTitle ? (
+                    <View class="flex flex-row items-center gap-1.5 rounded-lg bg-muted/48 px-2 py-1">
+                      <Icon name="file-text" size={12} color={token("muted-foreground")} />
+                      <Text class="min-w-0 flex-1 text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {idea().sourceTitle}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <View class="flex flex-row flex-wrap items-center gap-1.5 pt-0.5">
+                    <Badge
+                      variant={idea().notebookId ? "secondary" : "warning"}
+                      size="sm"
+                      onPress={idea().notebookId ? () => props.onOpenNotebook(idea().notebookId!) : undefined}
+                    >
+                      {notebookName(idea().notebookId)}
+                    </Badge>
+                    {idea().tags.map((tag) => (
+                      <Badge variant="outline" size="sm">{tag}</Badge>
+                    ))}
+                  </View>
+
+                  <View class="flex flex-row items-center gap-1.5 border-t border-border/60 pt-2.5">
+                    <Text class="text-[10px] text-muted-foreground">{idea().updatedAt}</Text>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      class="ml-auto"
+                      onPress={() => props.onPromoteToSource(idea())}
+                    >
+                      <Icon name="plus" size={12} color={token("foreground")} />
+                      转为章节
+                    </Button>
+                  </View>
                 </View>
-              </View>
-            )}
-          </Each>
+              )}
+            </Each>
+          )}
         </Scroll>
       </View>
 

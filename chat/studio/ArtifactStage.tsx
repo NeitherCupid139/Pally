@@ -1,12 +1,25 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/Icon 与 ./types
+// [INPUT]: 依赖 nsgo 的 Clipboard/effect/Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/Dialog/Icon/Input/Textarea/toast 与 ./data、./types
 // [OUTPUT]: 导出 ArtifactStage 书籍正面阅读与生成物预览舞台
-// [POS]: 书籍正面主舞台。默认沉浸呈现左侧目录选中的富媒体文稿（正文 + 内嵌插画/视频/音频块 + 口语场景示范条）；当用户从右侧边栏点开生成的 PPT/播客/视频/简报时，临时在正面展开完整预览并支持一键返回正文。
+// [POS]: 书籍正面主舞台。默认沉浸呈现左侧目录选中的富媒体文稿（增强 Markdown 排版 + 内嵌可播放插画/视频/音频块 + 口语场景示范条 + 章节编辑/复制与上一章下一章翻页）；点开右侧生成物时展开完整预览并支持真实进度播放、复制、转为章节或删除。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Scroll, signal, Text, token, View } from "nsgo";
+import { Clipboard, effect, Scroll, signal, Text, token, View } from "nsgo";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
+import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
+import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../components/ui/utils";
+import { nowTime } from "./data";
 import type { BookChapter, ChapterMedia, StudioArtifact } from "./types";
 
 const KIND_LABEL: Record<StudioArtifact["kind"], string> = {
@@ -43,15 +56,45 @@ function parseSlides(content: string): ParsedSlide[] {
   return slides.length > 0 ? slides : [{ title: "演示文稿", points: ["等待生成页面内容"] }];
 }
 
+function parseDurationSec(raw?: string): number {
+  if (!raw) return 60;
+  const parts = raw.split(":").map((n) => parseInt(n, 10));
+  if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+    return Math.max(10, parts[0] * 60 + parts[1]);
+  }
+  return 60;
+}
+
+function formatSec(sec: number): string {
+  const clamped = Math.max(0, Math.floor(sec));
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 function MarkdownView(props: { content: string }) {
   return (
     <View class="flex flex-col gap-2">
-      {props.content.split("\n").filter((line) => line.trim() !== "").map((line) => {
+      {props.content.split("\n").filter((line) => line.trim() !== "").map((raw) => {
+        const line = raw.trim();
+        if (line.startsWith("### ")) {
+          return <Text class="pt-2 text-sm font-semibold text-foreground">{line.slice(4)}</Text>;
+        }
         if (line.startsWith("## ")) {
           return <Text class="pt-3 text-base font-semibold text-foreground">{line.slice(3)}</Text>;
         }
+        if (line.startsWith("> ")) {
+          return (
+            <View class="border-l-2 border-primary/50 bg-muted/28 py-1.5 pl-3 pr-2">
+              <Text class="text-sm leading-relaxed text-foreground/85">{line.slice(2)}</Text>
+            </View>
+          );
+        }
         if (line.startsWith("- ")) {
           return <Text class="pl-3 text-sm leading-relaxed text-foreground/90">• {line.slice(2)}</Text>;
+        }
+        if (/^\d+\.\s/.test(line)) {
+          return <Text class="pl-2 text-sm leading-relaxed text-foreground/90">{line}</Text>;
         }
         return <Text class="text-sm leading-relaxed text-foreground/88">{line}</Text>;
       })}
@@ -61,7 +104,23 @@ function MarkdownView(props: { content: string }) {
 
 function ChapterMediaBlock(props: { item: ChapterMedia }) {
   const playing = signal(false);
+  const elapsed = signal(0);
+  const totalSec = () => parseDurationSec(props.item.duration);
   const colors = () => props.item.colors ?? ["#E7E9F5", "#A8B4F0", "#5566C9"];
+
+  effect(() => {
+    if (!playing()) return;
+    const timer = setInterval(() => {
+      const next = elapsed() + 1;
+      if (next >= totalSec()) {
+        elapsed.set(0);
+        playing.set(false);
+      } else {
+        elapsed.set(next);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  });
 
   if (props.item.kind === "illustration") {
     return (
@@ -87,22 +146,33 @@ function ChapterMediaBlock(props: { item: ChapterMedia }) {
     );
   }
 
+  const pct = () => Math.min(100, Math.round((elapsed() / totalSec()) * 100));
+
   return (
-    <View class="flex flex-row items-center gap-3 rounded-2xl border border-border bg-muted/28 px-4 py-3">
-      <Button size="sm" variant={playing() ? "default" : "outline"} onPress={() => playing.set(!playing())}>
-        <Icon
-          name={playing() ? "square" : (props.item.kind === "video" ? "video" : "headphones")}
-          size={13}
-          color={token(playing() ? "primary-foreground" : "foreground")}
-        />
-        {playing() ? "暂停" : (props.item.kind === "video" ? "播放视频" : "播放音频")}
-      </Button>
-      <View class="min-w-0 flex-1 flex-col gap-0.5">
-        <Text class="text-xs font-semibold text-foreground" style={{ numberOfLines: 1 }}>{props.item.title}</Text>
-        <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.item.caption}</Text>
+    <View class="flex flex-col gap-2.5 rounded-2xl border border-border bg-muted/28 px-4 py-3">
+      <View class="flex flex-row items-center gap-3">
+        <Button size="sm" variant={playing() ? "default" : "outline"} onPress={() => playing.set(!playing())}>
+          <Icon
+            name={playing() ? "pause" : (props.item.kind === "video" ? "video" : "headphones")}
+            size={13}
+            color={token(playing() ? "primary-foreground" : "foreground")}
+          />
+          {playing() ? "暂停" : (props.item.kind === "video" ? "播放视频" : "播放音频")}
+        </Button>
+        <View class="min-w-0 flex-1 flex-col gap-0.5">
+          <Text class="text-xs font-semibold text-foreground" style={{ numberOfLines: 1 }}>{props.item.title}</Text>
+          <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.item.caption}</Text>
+        </View>
+        {props.item.duration ? (
+          <Badge variant="outline" size="sm">
+            {playing() || elapsed() > 0 ? `${formatSec(elapsed())} / ${props.item.duration}` : props.item.duration}
+          </Badge>
+        ) : null}
       </View>
-      {props.item.duration ? (
-        <Badge variant="outline" size="sm">{props.item.duration}</Badge>
+      {playing() || elapsed() > 0 ? (
+        <View class="h-1 w-full overflow-hidden rounded-full bg-border">
+          <View class="h-full rounded-full bg-primary" style={{ width: `${Math.max(4, pct())}%` }} />
+        </View>
       ) : null}
     </View>
   );
@@ -112,33 +182,54 @@ function PodcastPlayerView(props: {
   artifact: StudioArtifact;
   onPinPodcast?: (artifact: StudioArtifact) => void;
 }) {
+  const totalSec = 200;
   const playing = signal(false);
+  const elapsed = signal(24);
   const speedIdx = signal(0);
-  const speeds = ["1.0x", "1.25x", "1.5x"];
+  const speeds = [1, 1.25, 1.5];
+  const speedLabels = ["1.0x", "1.25x", "1.5x"];
   const cycleSpeed = () => speedIdx.set((speedIdx() + 1) % speeds.length);
   const togglePlay = () => {
     const next = !playing();
     playing.set(next);
     if (next) props.onPinPodcast?.(props.artifact);
   };
+
+  effect(() => {
+    if (!playing()) return;
+    const stepMs = Math.round(1000 / speeds[speedIdx()]);
+    const timer = setInterval(() => {
+      const next = elapsed() + 1;
+      if (next >= totalSec) {
+        elapsed.set(0);
+        playing.set(false);
+      } else {
+        elapsed.set(next);
+      }
+    }, stepMs);
+    return () => clearInterval(timer);
+  });
+
+  const pct = () => Math.min(100, Math.round((elapsed() / totalSec) * 100));
+
   return (
     <View class="flex flex-col gap-4">
       <View class="flex flex-col gap-3 rounded-2xl border border-border bg-muted/32 p-4">
         <View class="flex flex-row items-center gap-3">
           <Button size="sm" onPress={togglePlay}>
-            <Icon name={playing() ? "headphones" : "play"} size={14} color={token("primary-foreground")} />
+            <Icon name={playing() ? "pause" : "play"} size={14} color={token("primary-foreground")} />
             {playing() ? "暂停播客" : "播放播客"}
           </Button>
           <View class="flex min-w-0 flex-1 flex-col gap-1.5">
             <View class="h-1.5 w-full overflow-hidden rounded-full bg-border">
-              <View class={cn("h-full rounded-full bg-primary transition-all", playing() ? "w-2/5" : "w-1/6")} />
+              <View class="h-full rounded-full bg-primary" style={{ width: `${Math.max(3, pct())}%` }} />
             </View>
             <View class="flex flex-row items-center justify-between">
-              <Text class="text-[10px] tabular-nums text-muted-foreground">{playing() ? "01:18" : "00:24"}</Text>
-              <Text class="text-[10px] tabular-nums text-muted-foreground">03:20</Text>
+              <Text class="text-[10px] tabular-nums text-muted-foreground">{formatSec(elapsed())}</Text>
+              <Text class="text-[10px] tabular-nums text-muted-foreground">{formatSec(totalSec)}</Text>
             </View>
           </View>
-          <Button size="xs" variant="outline" onPress={cycleSpeed}>{speeds[speedIdx()]}</Button>
+          <Button size="xs" variant="outline" onPress={cycleSpeed}>{speedLabels[speedIdx()]}</Button>
           {props.onPinPodcast ? (
             <Button size="xs" variant="ghost" onPress={() => props.onPinPodcast?.(props.artifact)}>
               吸顶播放
@@ -196,7 +287,9 @@ function SlidesDeckView(props: { content: string; colors: string[] }) {
               i === safeIdx() ? "border-primary bg-accent" : "border-border bg-popover hover:bg-muted/48",
             )}
           >
-            <Text class="text-[10px] font-semibold tabular-nums text-muted-foreground">0{i + 1}</Text>
+            <Text class="text-[10px] font-semibold tabular-nums text-muted-foreground">
+              {String(i + 1).padStart(2, "0")}
+            </Text>
             <Text class="text-xs font-medium text-foreground" style={{ numberOfLines: 1 }}>{s.title}</Text>
           </View>
         ))}
@@ -226,12 +319,66 @@ function PreviewView(props: { artifact: StudioArtifact }) {
 
 export function ArtifactStage(props: {
   chapter: BookChapter | null;
+  chapters?: BookChapter[];
   previewArtifact: StudioArtifact | null;
   busy: boolean;
   onClosePreview: () => void;
+  onSelectChapter?: (chapterId: string) => void;
+  onUpdateChapter?: (chapter: BookChapter) => void;
+  onDeleteChapter?: (chapterId: string) => void;
+  onDeleteArtifact?: (artifactId: string) => void;
+  onPromoteArtifactToChapter?: (artifact: StudioArtifact) => void;
+  onSaveChapterIdea?: (input: { title: string; content: string; sourceTitle?: string }) => void;
   onPinPodcast?: (artifact: StudioArtifact) => void;
   onStartVoicePractice?: () => void;
 }) {
+  const editOpen = signal(false);
+  const editTitle = signal("");
+  const editSummary = signal("");
+  const editPrompt = signal("");
+  const editContent = signal("");
+
+  const copyText = (text: string, label: string) => {
+    Clipboard.writeText(text)
+      .then(() => toastManager.success(`已复制${label}`, "可直接粘贴使用"))
+      .catch(() => toastManager.error("复制失败", label));
+  };
+
+  const openChapterEditor = (ch: BookChapter) => {
+    editTitle.set(ch.title);
+    editSummary.set(ch.summary);
+    editPrompt.set(ch.practicePrompt ?? "");
+    editContent.set(ch.content);
+    editOpen.set(true);
+  };
+
+  const saveChapterEdit = () => {
+    const ch = props.chapter;
+    if (!ch || !props.onUpdateChapter) return;
+    const cleanTitle = editTitle().trim();
+    if (!cleanTitle) {
+      toastManager.error("章节标题不能为空", "请填写章节名称");
+      return;
+    }
+    props.onUpdateChapter({
+      ...ch,
+      title: cleanTitle,
+      summary: editSummary().trim() || ch.summary,
+      practicePrompt: editPrompt().trim() || undefined,
+      content: editContent().trim() || ch.content,
+      updatedAt: nowTime(),
+    });
+    editOpen.set(false);
+    toastManager.success("章节已更新", cleanTitle);
+  };
+
+  const deleteCurrentChapter = () => {
+    const ch = props.chapter;
+    if (!ch || !props.onDeleteChapter) return;
+    props.onDeleteChapter(ch.id);
+    editOpen.set(false);
+  };
+
   if (props.previewArtifact) {
     const artifact = () => props.previewArtifact!;
     return (
@@ -246,7 +393,36 @@ export function ArtifactStage(props: {
             <Text class="min-w-0 flex-1 text-base font-semibold text-foreground" style={{ numberOfLines: 1 }}>
               {artifact().title}
             </Text>
-            <Text class="text-[11px] text-muted-foreground">{artifact().updatedAt}</Text>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              accessibilityLabel="复制生成物内容"
+              onPress={() => copyText(artifact().content, "生成物")}
+            >
+              <Icon name="copy" size={13} color={token("muted-foreground")} />
+            </Button>
+            {props.onPromoteArtifactToChapter ? (
+              <Button
+                size="xs"
+                variant="outline"
+                onPress={() => props.onPromoteArtifactToChapter?.(artifact())}
+              >
+                转为章节
+              </Button>
+            ) : null}
+            {props.onDeleteArtifact ? (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                accessibilityLabel="删除生成物"
+                onPress={() => {
+                  props.onDeleteArtifact?.(artifact().id);
+                  props.onClosePreview();
+                }}
+              >
+                <Icon name="trash" size={13} color={token("muted-foreground")} />
+              </Button>
+            ) : null}
           </View>
 
           {props.busy ? <Text class="text-xs text-primary">ACP Agent 正在深化生成物…</Text> : null}
@@ -281,40 +457,127 @@ export function ArtifactStage(props: {
   }
 
   const ch = () => props.chapter!;
+  const chapterList = () => props.chapters ?? [];
+  const currentIdx = () => chapterList().findIndex((c) => c.id === ch().id);
+  const prevChapter = () => (currentIdx() > 0 ? chapterList()[currentIdx() - 1] : null);
+  const nextChapter = () => (currentIdx() >= 0 && currentIdx() < chapterList().length - 1 ? chapterList()[currentIdx() + 1] : null);
+
   return (
-    <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl px-8 py-6 pb-36">
-      <View class="flex flex-col gap-5">
-        <View class="flex flex-col gap-1.5 border-b border-border pb-4">
-          <Text class="text-2xl font-semibold leading-snug text-foreground">{ch().title}</Text>
-          <View class="flex flex-row items-center gap-2">
-            <Text class="text-xs text-muted-foreground">{ch().summary}</Text>
-            <Text class="ml-auto text-[11px] text-muted-foreground">更新于 {ch().updatedAt}</Text>
-          </View>
-        </View>
-
-        {ch().practicePrompt ? (
-          <View class="flex flex-row items-center gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] px-4 py-3">
-            <View class="min-w-0 flex-1 flex-col gap-0.5">
-              <Text class="text-[11px] font-medium text-primary">本节口语示范句（点下方悬浮输入框的语音键即可开口评分）</Text>
-              <Text class="text-xs leading-relaxed text-foreground">{ch().practicePrompt}</Text>
+    <Dialog
+      open={editOpen()}
+      onOpenChange={(open) => { if (!open) editOpen.set(false); }}
+      class="flex min-h-0 flex-1 flex-col"
+    >
+      <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl px-8 py-6 pb-36">
+        <View class="flex flex-col gap-5">
+          <View class="flex flex-col gap-1.5 border-b border-border pb-4">
+            <View class="flex flex-row items-start justify-between gap-3">
+              <Text class="min-w-0 flex-1 text-2xl font-semibold leading-snug text-foreground">{ch().title}</Text>
+              <View class="flex shrink-0 flex-row items-center gap-1 pt-1">
+                {props.onUpdateChapter ? (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    accessibilityLabel="编辑本章"
+                    onPress={() => openChapterEditor(ch())}
+                  >
+                    <Icon name="pencil" size={14} color={token("muted-foreground")} />
+                  </Button>
+                ) : null}
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  accessibilityLabel="复制本章正文"
+                  onPress={() => copyText(`# ${ch().title}\n\n${ch().content}`, "章节正文")}
+                >
+                  <Icon name="copy" size={14} color={token("muted-foreground")} />
+                </Button>
+                {props.onSaveChapterIdea ? (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    accessibilityLabel="摘录本章为灵感"
+                    onPress={() => props.onSaveChapterIdea?.({
+                      title: ch().title,
+                      content: ch().summary || ch().content.slice(0, 140),
+                      sourceTitle: ch().title,
+                    })}
+                  >
+                    <Icon name="lightbulb" size={14} color={token("muted-foreground")} />
+                  </Button>
+                ) : null}
+              </View>
             </View>
-            {props.onStartVoicePractice ? (
-              <Button size="sm" onPress={props.onStartVoicePractice}>
-                <Icon name="mic" size={13} color={token("primary-foreground")} />
-                开始练习
-              </Button>
-            ) : null}
+            <View class="flex flex-row items-center gap-2">
+              <Text class="text-xs text-muted-foreground">{ch().summary}</Text>
+              <Text class="ml-auto text-[11px] text-muted-foreground">更新于 {ch().updatedAt}</Text>
+            </View>
           </View>
-        ) : null}
 
-        {ch().media && ch().media!.length > 0 ? (
-          <View class="flex flex-col gap-3">
-            {ch().media!.map((m) => <ChapterMediaBlock item={m} />)}
-          </View>
-        ) : null}
+          {ch().practicePrompt ? (
+            <View class="flex flex-row items-center gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] px-4 py-3">
+              <View class="min-w-0 flex-1 flex-col gap-0.5">
+                <Text class="text-[11px] font-medium text-primary">本节口语示范句（点下方悬浮输入框的语音键即可开口评分）</Text>
+                <Text class="text-xs leading-relaxed text-foreground">{ch().practicePrompt}</Text>
+              </View>
+              {props.onStartVoicePractice ? (
+                <Button size="sm" onPress={props.onStartVoicePractice}>
+                  <Icon name="mic" size={13} color={token("primary-foreground")} />
+                  开始练习
+                </Button>
+              ) : null}
+            </View>
+          ) : null}
 
-        <MarkdownView content={ch().content} />
-      </View>
-    </Scroll>
+          {ch().media && ch().media!.length > 0 ? (
+            <View class="flex flex-col gap-3">
+              {ch().media!.map((m) => <ChapterMediaBlock item={m} />)}
+            </View>
+          ) : null}
+
+          <MarkdownView content={ch().content} />
+
+          {props.onSelectChapter && (prevChapter() || nextChapter()) ? (
+            <View class="mt-4 flex flex-row items-center justify-between gap-3 border-t border-border pt-4">
+              {prevChapter() ? (
+                <Button size="sm" variant="outline" onPress={() => props.onSelectChapter?.(prevChapter()!.id)}>
+                  <Icon name="chevron-left" size={14} color={token("foreground")} />
+                  上一章 · {prevChapter()!.title}
+                </Button>
+              ) : (
+                <View />
+              )}
+              {nextChapter() ? (
+                <Button size="sm" variant="outline" onPress={() => props.onSelectChapter?.(nextChapter()!.id)}>
+                  下一章 · {nextChapter()!.title}
+                  <Icon name="chevron-right" size={14} color={token("foreground")} />
+                </Button>
+              ) : (
+                <View />
+              )}
+            </View>
+          ) : null}
+        </View>
+      </Scroll>
+
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>编辑章节文稿</DialogTitle>
+        </DialogHeader>
+        <DialogPanel class="flex flex-col gap-3">
+          <Input placeholder="章节标题" value={editTitle()} onChange={(t) => editTitle.set(t)} />
+          <Input placeholder="一句话简介" value={editSummary()} onChange={(t) => editSummary.set(t)} />
+          <Input placeholder="口语练习示范句（可选）" value={editPrompt()} onChange={(t) => editPrompt.set(t)} />
+          <Textarea placeholder="正文内容（支持 ## / ### / - / >）" value={editContent()} onChange={(t) => editContent.set(t)} />
+        </DialogPanel>
+        <DialogFooter>
+          {props.onDeleteChapter && chapterList().length > 1 ? (
+            <Button size="sm" variant="destructive" onPress={deleteCurrentChapter}>删除章节</Button>
+          ) : null}
+          <DialogClose size="sm" variant="outline">取消</DialogClose>
+          <Button size="sm" onPress={saveChapterEdit}>保存修改</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }

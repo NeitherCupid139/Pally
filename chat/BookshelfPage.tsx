@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Each/Scroll/signal/Text/token/View，依赖 ../components/ui 的 Button/Icon/Input 与 ./studio/types
-// [OUTPUT]: 导出 BookshelfPage 独立全部书籍管理页（支持网格 / 列表双模式切换）
-// [POS]: 右侧主舞台独立书架页。当书籍数量增多时，由左侧侧栏「书架」右侧切换入口直达，支持关键词检索、网格视图与列表视图自由切换、新建书籍以及点击直达具体书籍或章节。
+// [OUTPUT]: 导出 BookshelfPage 独立全部书籍管理页（支持网格 / 列表双模式切换与编辑）
+// [POS]: 右侧主舞台独立书架页。当书籍数量增多时，由左侧侧栏「书架」右侧切换入口直达，支持关键词检索、网格视图与列表视图自由切换、新建或编辑书籍以及点击直达具体书籍或章节。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
 import { Button } from "../components/ui/button";
@@ -16,6 +16,7 @@ export function BookshelfPage(props: {
   artifactCountOf: (nbId: string) => number;
   onOpenBook: (nbId: string) => void;
   onOpenChapter: (nbId: string, chapterId: string) => void;
+  onEditBook?: (nb: Notebook) => void;
   onNewNotebook: () => void;
 }) {
   const layout = signal<"grid" | "list">("grid");
@@ -113,7 +114,19 @@ export function BookshelfPage(props: {
                       <View class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40">
                         <Icon name={nb().icon} size={18} color={token("foreground")} />
                       </View>
-                      <Text class="text-[11px] tabular-nums text-muted-foreground">{nb().updatedAt}</Text>
+                      <View class="flex flex-row items-center gap-1">
+                        <Text class="text-[11px] tabular-nums text-muted-foreground">{nb().updatedAt}</Text>
+                        {props.onEditBook ? (
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            accessibilityLabel={`编辑书籍 ${nb().title}`}
+                            onPress={() => props.onEditBook?.(nb())}
+                          >
+                            <Icon name="pencil" size={12} color={token("muted-foreground")} />
+                          </Button>
+                        ) : null}
+                      </View>
                     </View>
 
                     <View class="flex flex-col gap-1">
@@ -187,11 +200,21 @@ export function BookshelfPage(props: {
                       </Text>
                     </View>
 
-                    <View class="flex shrink-0 flex-row items-center gap-4">
+                    <View class="flex shrink-0 flex-row items-center gap-3">
                       <Text class="text-xs tabular-nums text-muted-foreground">{chList().length} 章节</Text>
                       <Text class="text-xs tabular-nums text-muted-foreground">{sesCount()} 会话</Text>
                       <Text class="text-xs tabular-nums text-muted-foreground">{artCount()} 生成物</Text>
                       <Text class="w-11 text-right text-[11px] tabular-nums text-muted-foreground">{nb().updatedAt}</Text>
+                      {props.onEditBook ? (
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          accessibilityLabel={`编辑书籍 ${nb().title}`}
+                          onPress={() => props.onEditBook?.(nb())}
+                        >
+                          <Icon name="pencil" size={12} color={token("muted-foreground")} />
+                        </Button>
+                      ) : null}
                       <Icon name="chevron-right" size={14} color={token("muted-foreground")} />
                     </View>
                   </View>
