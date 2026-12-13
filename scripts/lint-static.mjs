@@ -21,8 +21,12 @@
 //   9. settings-tabs-real：设置页四选项须有真实内容分支——profile/notify/security 三段显式 tab() === "<id>" 分支，
 //      appearance 为末段 else 且必须接线 setColorScheme；禁只高亮不切页。新增设置选项须同步补分支与本规则清单。
 //  10. chat-sidebar-search：ChatApp 侧栏头部搜索按钮须接线并与顶栏共用 CommandPalette；禁抢画廊 ⌘K。
-//  11. idea-workbench：灵感页须具备模式、目标技术栈、Agent 后端、画板画布、角色侧栏、实现代码与底部指令，并经 pally/agent 走 ACP stdio；禁 HTTP 与密钥。
+//  11. acp-bridge-contract：pally/agent.askAgent 走 ACP stdio，支持四后端，禁 HTTP 与密钥入库。
 //  12. todo-drag-edit：待办页须支持触摸拖动换列与弹窗编辑，列布局测量和编辑保存缺一判失败。
+//  13. notebook-tri-pane：ChatApp 首屏为探索主页，书架可折叠展开历史会话；翻书进入三栏（左绑定文献/灵感/待办 · 中阅读/探究/精华 · 右四类目录）。
+//  14. composer-unified：Composer 须换行自适应、图标发送钮、附件常驻且无聚焦环。
+//  15. studio-core：九类精华形态齐全，右栏「目录」按文稿/音视/演练/展示四类归档，零按钮墙，生成入口由 `/` 指令、单个生成菜单与回复底部转为…承担。
+//  16. studio-loops：须有系统文件导入、文献阅读器、参考文献勾选控制、词卡间隔复习、Quiz 批改与语音跟读评分。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -173,34 +177,110 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
-// 灵感工作台门禁：模式切换、画布、角色侧栏、底部指令与真实模型桥缺一不可；密钥不得入库。
+// ACP 桥门禁：走 stdio 驱动四后端，禁止 HTTP 与密钥入库。
 {
-  const rel = "chat/IdeaPage.tsx";
-  const text = readFileSync(fromRoot(rel), "utf8");
-  for (const marker of ["<SegmentedControl", "TECH_STACKS", "stackDescription", "<Select", "<IdeaCanvas", "<IdeaAgentPanel", "code: safe.code", "<Composer", "askAgent("]) {
-    if (!text.includes(marker)) {
-      findings.push(`${rel} idea-workbench 灵感工作台缺结构：${marker}`);
-    }
-  }
   const bridge = readFileSync(fromRoot("agent_bridge.go"), "utf8");
   if (!bridge.includes('RegisterFunctions("pally/agent"')) {
-    findings.push("agent_bridge.go idea-workbench 未注册 pally/agent.askAgent ACP 桥");
+    findings.push("agent_bridge.go acp-bridge-contract 未注册 pally/agent.askAgent ACP 桥");
   }
   if (bridge.includes("net/http")) {
-    findings.push("agent_bridge.go idea-workbench 禁 HTTP 后端：改走 ACP stdio");
+    findings.push("agent_bridge.go acp-bridge-contract 禁 HTTP 后端：改走 ACP stdio");
   }
   for (const marker of ["acp.NewClientSideConnection", "acp.ProtocolVersionNumber", "_ACP_CMD", "StackDescription", "\"code\""]) {
     if (!bridge.includes(marker)) {
-      findings.push(`agent_bridge.go idea-workbench 缺 ACP 契约：${marker}`);
+      findings.push(`agent_bridge.go acp-bridge-contract 缺 ACP 契约：${marker}`);
     }
   }
   for (const backend of ["pi", "opencode", "claude", "codex"]) {
     if (!bridge.includes(`case "${backend}"`)) {
-      findings.push(`agent_bridge.go idea-workbench 缺 Agent 后端 ${backend}`);
+      findings.push(`agent_bridge.go acp-bridge-contract 缺 Agent 后端 ${backend}`);
     }
   }
   if (/sk-[A-Za-z0-9_-]{12,}/.test(bridge)) {
-    findings.push("agent_bridge.go idea-workbench 禁止写入 API Key：只从环境变量读取");
+    findings.push("agent_bridge.go acp-bridge-contract 禁止写入 API Key：只从环境变量读取");
+  }
+}
+
+// 书籍三栏闭环门禁：ChatApp 首屏探索主页 + 可折叠书架会话树，三栏含左绑定资产、中阅读/探究/精华、右四类目录。
+{
+  const app = readFileSync(fromRoot("chat/ChatApp.tsx"), "utf8");
+  for (const marker of ["<ExploreHomePage", "<StudioApp", "expandedBooks", "createSessionInBook", "<TodoPage", "<LibraryPage", "<IdeaPage"]) {
+    if (!app.includes(marker)) {
+      findings.push(`chat/ChatApp.tsx notebook-tri-pane 缺工作区结构：${marker}`);
+    }
+  }
+  const sources = readFileSync(fromRoot("chat/studio/SourcesPanel.tsx"), "utf8");
+  for (const marker of ["<Checkbox", "FilePicker", "onToggleAll", "onReadSource"]) {
+    if (!sources.includes(marker)) {
+      findings.push(`chat/studio/SourcesPanel.tsx notebook-tri-pane 缺左栏绑定结构：${marker}`);
+    }
+  }
+  const panel = readFileSync(fromRoot("chat/studio/StudioPanel.tsx"), "utf8");
+  for (const marker of ["OUTPUT_CATEGORIES", "CATEGORY_FILTERS", "onGenerate", "onSelectArtifact"]) {
+    if (!panel.includes(marker)) {
+      findings.push(`chat/studio/StudioPanel.tsx notebook-tri-pane 缺四类目录结构：${marker}`);
+    }
+  }
+}
+
+// Studio 学习闭环门禁：文件导入、间隔复习、Quiz 批改与语音跟读评分必须齐全。
+{
+  const studio = readFileSync(fromRoot("chat/studio/StudioApp.tsx"), "utf8");
+  for (const marker of ["FilePicker", "addRefs", "reviewWord", "onReview"]) {
+    if (!studio.includes(marker)) {
+      findings.push(`chat/studio/StudioApp.tsx studio-loops 缺结构：${marker}`);
+    }
+  }
+  const views = readFileSync(fromRoot("chat/studio/LearningViews.tsx"), "utf8");
+  for (const marker of ["VocabularyView", "ReadingQuizView", "SpeechPracticeView", "Speech.start", "overlapScore"]) {
+    if (!views.includes(marker)) {
+      findings.push(`chat/studio/LearningViews.tsx studio-loops 缺结构：${marker}`);
+    }
+  }
+  const bridge = readFileSync(fromRoot("studio_picker_bridge.go"), "utf8");
+  if (!bridge.includes("PickFiles") || !bridge.includes('Register("pally/studio"')) {
+    findings.push("studio_picker_bridge.go studio-loops 文件选择器未接系统面板");
+  }
+}
+
+// Studio 内核门禁：九类 Skill/Artifact、三栏装配与 ACP 深化链路完整。
+{
+  const main = readFileSync(fromRoot("main.go"), "utf8");
+  if (!main.includes("chat/studio/*.tsx")) {
+    findings.push("main.go studio-core embed 缺 chat/studio/*.tsx");
+  }
+  const studio = readFileSync(fromRoot("chat/studio/StudioApp.tsx"), "utf8");
+  for (const marker of ["<SourcesPanel", "<SourceReaderView", "<ArtifactStage", "<StudioPanel", "<Composer", "slashMatches", "askAgent(", "implOpen"]) {
+    if (!studio.includes(marker)) {
+      findings.push(`chat/studio/StudioApp.tsx studio-core 缺结构：${marker}`);
+    }
+  }
+  const data = readFileSync(fromRoot("chat/studio/data.ts"), "utf8");
+  for (const skill of ["paper", "speaking", "vocabulary", "reading", "broadcast", "video", "slides", "image", "board"]) {
+    if (!data.includes(`id: "${skill}"`)) {
+      findings.push(`chat/studio/data.ts studio-core 缺 Skill ${skill}`);
+    }
+  }
+}
+
+// Composer 统一形态门禁：换行自适应、图标发送、附件常驻、聚焦无环。
+{
+  const uiPath = "components/ui/composer.tsx";
+  const ui = readFileSync(fromRoot(uiPath), "utf8");
+  if (ui.includes("focus-within:ring")) {
+    findings.push(`${uiPath} composer-unified 聚焦禁加环，只保留光标`);
+  }
+  for (const marker of ["setWrapped", "rounded-full", "setLeftSlot", "role=\"button\""]) {
+    if (!ui.includes(marker)) {
+      findings.push(`${uiPath} composer-unified 缺结构：${marker}`);
+    }
+  }
+  const chat = readFileSync(fromRoot("chat/Composer.tsx"), "utf8");
+  if (chat.includes("minRows={")) {
+    findings.push("chat/Composer.tsx composer-unified 禁固定行数，交给自适应换行");
+  }
+  if (!chat.includes("<ComposerActionGroup>")) {
+    findings.push("chat/Composer.tsx composer-unified 缺左侧附件动作组");
   }
 }
 
@@ -234,4 +314,4 @@ if (findings.length > 0) {
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 侧栏搜索双挂合规、灵感工作台与技术栈合规、待办拖拽编辑合规、设置选项真实切换。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、Composer 统一形态合规、Studio 九类工件与学习闭环合规、待办拖拽编辑合规、设置选项真实切换。");
