@@ -1,8 +1,8 @@
 // [INPUT]: 依赖 ../components/ui/composer 的 Composer 家族，依赖 ../components/ui/avatar 与 ./types
 // [OUTPUT]: 导出 Composer 组件
-// [POS]: Chat 输入框。自适应单行（桌面最小两行）边框面，输入 @ 弹出成员建议（16px 头像行），选中插入提及；左侧附加动作、右侧圆形发送钮，提交后清空。
+// [POS]: Chat 输入框。同一自适应组件按换行在胶囊单行与圆角多行间切换，@ 弹出成员建议并插入提及；左侧附件动作常驻，右侧发送只保留图标本体，聚焦仅显示光标，提交后清空。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { signal, Text, token, View, type JSX } from "nsgo";
+import { signal, Text, View, type JSX } from "nsgo";
 import { Avatar } from "../components/ui/avatar";
 import {
   Composer as UiComposer,
@@ -15,7 +15,6 @@ import {
   ComposerSubmit,
   useComposer,
 } from "../components/ui/composer";
-import { Icon } from "../components/ui/icon";
 import type { ChatMemberData } from "./types";
 
 export interface ComposerProps {
@@ -85,7 +84,6 @@ export function Composer(props: ComposerProps) {
       <MentionSuggestions members={props.members} />
       <ComposerInput
         placeholder={props.placeholder ?? "写一条消息…"}
-        minRows={2}
         accessibilityLabel="输入消息"
       />
       <ComposerActions>
@@ -94,9 +92,7 @@ export function Composer(props: ComposerProps) {
         ) : null}
         <ComposerActionGroup align="end">
           {props.rightActions}
-          <ComposerSubmit class="rounded-full">
-            <Icon name="arrow-up" size={18} color={token("primary-foreground")} />
-          </ComposerSubmit>
+          <ComposerSubmit />
         </ComposerActionGroup>
       </ComposerActions>
     </UiComposer>

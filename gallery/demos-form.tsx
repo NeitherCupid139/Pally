@@ -202,6 +202,7 @@ export function ComposerDemo() {
         <ComposerInput placeholder="输入消息，@ 提及成员…" />
         <ComposerActions>
           <ComposerActionGroup>
+            <Icon name="image" size={16} color={token("muted-foreground")} />
             <Icon name="paperclip" size={16} color={token("muted-foreground")} />
           </ComposerActionGroup>
           <ComposerActionGroup align="end">
@@ -210,8 +211,12 @@ export function ComposerDemo() {
         </ComposerActions>
       </Composer>
       <Composer layout="adaptive" value={adaptiveText()} onValueChange={(t) => adaptiveText.set(t)}>
-        <ComposerInput placeholder="自适应单行…" />
+        <ComposerInput placeholder="自适应单行，换行后展开…" />
         <ComposerActions>
+          <ComposerActionGroup>
+            <Icon name="image" size={16} color={token("muted-foreground")} />
+            <Icon name="paperclip" size={16} color={token("muted-foreground")} />
+          </ComposerActionGroup>
           <ComposerActionGroup align="end">
             <ComposerSubmit />
           </ComposerActionGroup>

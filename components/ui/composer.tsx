@@ -1,10 +1,9 @@
-// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 View/Text 与 context/signal/effect/colorScheme，依赖 ./button、./icon 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 View/Text 与 context/signal/effect/colorScheme，依赖 ./icon 与 ./utils
 // [OUTPUT]: 导出 Composer/ComposerInput/ComposerActions/ComposerActionGroup/ComposerSubmit/ComposerPopup/ComposerList/ComposerItem/ComposerStatus/ComposerToken 与 useComposer
-// [POS]: components/ui 的富文本输入框。14px 圆角边框面（xs/5 投影加顶部内高光，聚焦环 3px ring/24），输入区桌面最小两行且光标取 foreground 令牌，触发词（@/#）建议浮层贴框上方，stacked 纵排与 adaptive 单行横排双布局。
+// [POS]: components/ui 的富文本输入框。adaptive 形态按内容换行在胶囊单行与圆角多行间切换，聚焦只保留 foreground 光标；左侧附件动作两种形态常驻，右侧发送为图标本体可点，触发词建议浮层贴框上方。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
-import { Button } from "./button";
 import { Icon } from "./icon";
 import { cn } from "./utils";
 
@@ -24,6 +23,7 @@ interface ComposerState {
   readOnlyOf: () => boolean;
   layoutOf: () => ComposerLayout;
   multilineOf: () => boolean;
+  setWrapped: (wrapped: boolean) => void;
   submit: () => void;
   queryOf: () => ComposerQuery | null;
   insertTriggerValue: (label: string) => void;
@@ -68,7 +68,8 @@ export function Composer(props: ComposerProps) {
     internal.set(text);
     props.onValueChange?.(text);
   };
-  const multilineOf = () => textOf().includes("\n");
+  const wrapped = signal(false);
+  const multilineOf = () => textOf().includes("\n") || wrapped();
   const layoutOf = () => props.layout ?? "stacked";
   const adaptiveSingleOf = () => layoutOf() === "adaptive" && !multilineOf();
   const queryOf = (): ComposerQuery | null => {
@@ -99,6 +100,7 @@ export function Composer(props: ComposerProps) {
         readOnlyOf: () => Boolean(props.readOnly),
         layoutOf,
         multilineOf,
+        setWrapped: (v) => wrapped.set(v),
         submit,
         queryOf,
         insertTriggerValue,
@@ -108,19 +110,20 @@ export function Composer(props: ComposerProps) {
       <View
         testID={props.testID}
         class={cn(
-          "relative flex min-w-0 rounded-[14px] border border-input bg-background pb-[7px] text-foreground transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24 dark:bg-input/32",
-          props.invalid && "border-destructive/36 focus-within:border-destructive/64 focus-within:ring-destructive/16",
+          "relative flex min-w-0 border border-input bg-background pb-[7px] text-foreground dark:bg-input/32",
+          props.invalid && "border-destructive/36",
           props.disabled && "opacity-64",
           props.class,
         )}
         classList={{
-          "flex-row items-center pl-[7px] pt-[7px]": adaptiveSingleOf(),
+          "rounded-full": adaptiveSingleOf(),
+          "rounded-[18px]": !adaptiveSingleOf(),
+          "flex-row items-center pl-[7px] pr-[7px] pt-[7px]": adaptiveSingleOf(),
           "flex-col": !adaptiveSingleOf(),
         }}
         style={{
           boxShadow: props.disabled || props.invalid ? "none" : frameShadow(colorScheme() === "dark"),
         }}
-        focusWithinStyle={{ boxShadow: "none" }}
       >
         <View classList={{ hidden: !adaptiveSingleOf() }}>{leftSlot()}</View>
         {props.children}
@@ -137,7 +140,6 @@ export function ComposerInput(props: {
   accessibilityLabel?: string;
 }) {
   const ctx = useComposer();
-  const adaptiveSingle = () => ctx.layoutOf() === "adaptive" && !ctx.multilineOf();
   return (
     <View class="min-w-0 flex-1">
       <BaseInput
@@ -150,12 +152,16 @@ export function ComposerInput(props: {
         testID={props.testID}
         onChange={(e) => ctx.setText(e.value)}
         onSubmit={() => ctx.submit()}
+        onLayout={(e) => {
+          if (ctx.layoutOf() !== "adaptive") return;
+          ctx.setWrapped(e.bounds.size.height > 30);
+        }}
         class={cn(
           "w-full min-w-0 bg-transparent px-[11px] py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/72",
           props.class,
         )}
         style={{
-          minHeight: (props.minRows ?? (adaptiveSingle() ? 1 : 2)) * 20 + 8,
+          minHeight: (ctx.layoutOf() === "adaptive" ? 1 : (props.minRows ?? 2)) * 20 + 8,
           caretColor: token("foreground"),
         }}
       />
@@ -219,19 +225,23 @@ export function ComposerSubmit(props: {
   const disabledOf = () =>
     Boolean(props.disabled || ctx?.disabledOf() || (ctx ? ctx.textOf().trim() === "" : false));
   return (
-    <Button
-      size="icon"
+    <View
+      role="button"
       disabled={disabledOf()}
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel ?? "发送"}
-      class={props.class}
+      class={cn(
+        "size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-72",
+        disabledOf() && "pointer-events-none opacity-40",
+        props.class,
+      )}
       onPress={() => {
         props.onPress?.();
         ctx?.submit();
       }}
     >
-      {props.children ?? <Icon name={props.icon ?? "arrow-up"} size={16} color={token("primary-foreground")} />}
-    </Button>
+      {props.children ?? <Icon name={props.icon ?? "arrow-up"} size={22} color={token("foreground")} />}
+    </View>
   );
 }
 

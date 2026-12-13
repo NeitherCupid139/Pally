@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 ../components/ui 导航与展示组件与 nsgo 运行时
-// [OUTPUT]: 导出导航类演示组件（标签/分段/面包屑/分页/表格/滚动/手风琴/折叠/工具栏/切换/计量/进度/日历/日期）
+// [OUTPUT]: 导出导航类演示组件（标签/面包屑/分页/表格/滚动/手风琴/折叠/工具栏/切换/计量/进度/日历/日期）
 // [POS]: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal, Text, View } from "nsgo";
@@ -28,7 +28,6 @@ import { PaginationNav } from "../components/ui/pagination";
 import { Progress } from "../components/ui/progress";
 import { Radio, RadioGroup } from "../components/ui/radio-group";
 import { ScrollArea } from "../components/ui/scroll-area";
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
 import {
   Table,
   TableBody,
@@ -62,20 +61,6 @@ export function TabsDemo() {
         <Text class="text-sm text-muted-foreground">Chat 面板内容。</Text>
       </TabsPanel>
     </Tabs>
-  );
-}
-
-export function SegmentedControlDemo() {
-  const v = signal("day");
-  return (
-    <View class="flex-col items-center gap-3">
-      <SegmentedControl value={v()} onChange={(x) => v.set(x)}>
-        <SegmentedControlItem value="day">日</SegmentedControlItem>
-        <SegmentedControlItem value="week">周</SegmentedControlItem>
-        <SegmentedControlItem value="month">月</SegmentedControlItem>
-      </SegmentedControl>
-      <Text class="text-xs text-muted-foreground">当前：{v()}</Text>
-    </View>
   );
 }
 

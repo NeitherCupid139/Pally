@@ -17,7 +17,7 @@ members:
   collapsible.tsx: components/ui 的折叠容器。受控优先，未控内建信号；单项 Accordion 引擎驱动，面板走原生 Reveal 弹簧。
   combobox.tsx: components/ui 的可搜索下拉。输入框形态触发（内高光投影），行内边距右 16px，弹出列表选中行带勾，支持多选。
   command.tsx: components/ui 的命令面板。顶部搜索行（共用无框字段类），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层并独占 ⌘K，Dialog 在其外包搜索触发器。
-  composer.tsx: components/ui 的富文本输入框。14px 圆角边框面，@/# 触发词建议浮层贴框上方，stacked/adaptive 双布局，含提交钮与 Token 展示件。
+  composer.tsx: components/ui 的富文本输入框。adaptive 按换行在胶囊单行与圆角多行间切换，左侧附件常驻、发送只留图标本体，聚焦仅光标，@/# 建议浮层贴框上方。
   context-menu.tsx: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
   date-picker.tsx: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方打开，白面（xl 圆角、lg/5 投影）。
   dialog.tsx: components/ui 的模态框。根组件管开关并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距联动，页脚带 muted 底条。
@@ -46,7 +46,6 @@ members:
   progress.tsx: components/ui 的进度条。6px 圆角轨道、主色填充（按值比例），500ms 宽度过渡。
   radio-group.tsx: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框选中点。
   scroll-area.tsx: components/ui 的滚动区。原生滚动面加细滚动条，内容最小宽为 0 防溢出。
-  segmented-control.tsx: components/ui 的分段选择。muted 轨道上基座 Tabs/Tab 原生指示层滑块（280ms 弹性滑移），尺寸档独立三档。
   select.tsx: components/ui 的下拉单选。触发器为输入框形态（内高光投影），弹出层白面描边 lg/5 投影，选中行带 16px 勾，右侧双向箭头图标收 4px。
   separator.tsx: components/ui 的分隔线。横向占满宽，纵向拉满高。
   sheet.tsx: components/ui 的侧滑面板。Popup 按 side 贴边成面（lg/5 投影），inset 变体四周留白圆角，各区内边距联动。
