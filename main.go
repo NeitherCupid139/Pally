@@ -16,7 +16,7 @@ import (
 	_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"
 )
 
-//go:embed *.tsx components/ui/*.tsx components/ui/*.ts gallery/*.tsx chat/*.tsx chat/*.ts nsgo.yaml theme.yaml
+//go:embed *.tsx components/ui/*.tsx components/ui/*.ts gallery/*.tsx chat/*.tsx chat/*.ts chat/studio/*.tsx chat/studio/*.ts nsgo.yaml theme.yaml
 var src embed.FS
 
 // Root is the app: what App.tsx mounts.

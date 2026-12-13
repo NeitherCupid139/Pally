@@ -1,14 +1,23 @@
-// [INPUT]: 依赖 ./ChatConversation、./ChatMessage、./ChatExtras、./ChatActions、./ChatReplyPreview、./Composer、./TodoPage、./IdeaPage、./LibraryPage 与 ./types，依赖 ../components/ui 的 Avatar/Button/ButtonFace/CommandPalette/Icon/Menu/Sidebar
-// [OUTPUT]: 导出 ChatApp 应用级工作区演示页
-// [POS]: 应用工作区。左侧 Sidebar 顶部项目切换、搜索与收起三钮并列，三固定页（待办/灵感/资源库）、总群置顶与可折叠 Agent 分组（行右加号新建会话）；顶栏与侧栏搜索共用命令面板检索页面和会话，不抢画廊 ⌘K；右侧随视图切看板/画板/资源库或聊天流，消息按会话隔离。
+// [INPUT]: 依赖 nsgo 的 computed/Each/signal/Text/token/View，依赖 ../components/ui 的 Button/ButtonFace/CommandPalette/Dialog/Icon/Input/Menu/Select/Sidebar/toast，依赖 ./ExploreHomePage、./studio/StudioApp、./studio/data、./studio/types、./TodoPage、./IdeaPage、./LibraryPage
+// [OUTPUT]: 导出 ChatApp 书籍研究工作区
+// [POS]: 应用根工作区壳。最左轻侧栏顶区为无约束全局入口（探索主页/待办/资源库/灵感），下区为可折叠书架（每本书可展开多条历史探究会话并支持新建会话）；翻开书籍进入三栏工作台，全局与单书资产共享统一响应式数据源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { computed, signal, Text, token, View, type YNode } from "nsgo";
-import { Avatar, AvatarGroup, AvatarGroupCount } from "../components/ui/avatar";
+import { computed, signal, Text, token, View } from "nsgo";
 import { Button, ButtonFace } from "../components/ui/button";
 import { CommandPalette, type CommandEntryItem } from "../components/ui/command";
+import {
+  Dialog,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { Icon } from "../components/ui/icon";
+import { Input } from "../components/ui/input";
 import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator } from "../components/ui/menu";
-import { Separator } from "../components/ui/separator";
+import { Select, type SelectOption } from "../components/ui/select";
 import {
   Sidebar,
   SidebarContent,
@@ -31,443 +40,581 @@ import {
 } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
-import { ChatConversation } from "./ChatConversation";
-import { ChatMessageActionToolbar } from "./ChatActions";
-import {
-  ChatDatePill,
-  ChatDeliveryIndicator,
-  ChatTypingIndicator,
-  ChatUnreadDivider,
-} from "./ChatExtras";
-import { ChatMessage, ChatMessageText } from "./ChatMessage";
-import { ChatReplyPreview, type ChatReplyDismissal } from "./ChatReplyPreview";
-import { Composer } from "./Composer";
+import { ExploreHomePage } from "./ExploreHomePage";
 import { IdeaPage } from "./IdeaPage";
 import { LibraryPage } from "./LibraryPage";
+import {
+  INITIAL_ARTIFACTS,
+  INITIAL_IDEAS,
+  INITIAL_MESSAGES,
+  INITIAL_NOTEBOOKS,
+  INITIAL_SESSIONS,
+  INITIAL_SOURCES,
+  INITIAL_TODOS,
+  nowTime,
+} from "./studio/data";
+import { StudioApp } from "./studio/StudioApp";
+import type {
+  BookSession,
+  KnowledgeIdea,
+  Notebook,
+  NotebookMessage,
+  NotebookSource,
+  ResearchTodo,
+  SourceKind,
+  StudioArtifact,
+  TodoStatus,
+} from "./studio/types";
 import { TodoPage } from "./TodoPage";
-import type { ChatMemberData, ChatMessageData } from "./types";
 
-const MEMBERS: ChatMemberData[] = [
-  { id: "casey", name: "Casey", initials: "C", role: "设计", online: true },
-  { id: "you", name: "You", initials: "Y", role: "我", online: true },
-  { id: "mara", name: "Mara", initials: "M", role: "工程", online: true },
-  { id: "jonas", name: "Jonas", initials: "J", role: "产品", online: false },
+type PageId = "todo" | "library" | "idea";
+type WorkspaceView =
+  | { kind: "explore" }
+  | { kind: "notebook"; id: string; sessionId: string; mode: "read" | "explore" }
+  | { kind: "page"; id: PageId };
+
+const SPACES = [
+  { id: "research", name: "个人书房", icon: "book-open" },
+  { id: "product", name: "产品研习社", icon: "layers" },
+  { id: "language", name: "语言精读库", icon: "headphones" },
 ];
 
-type PageId = "todo" | "idea" | "library";
-type View = { kind: "page"; id: PageId } | { kind: "session"; id: string };
-
-interface Session {
-  id: string;
-  name: string;
-  meta: string;
-  badge?: string;
-}
-
-interface AgentGroup {
-  id: string;
-  name: string;
-  sessions: Session[];
-}
-
-const FIXED_PAGES: { id: PageId; name: string; icon: string }[] = [
-  { id: "todo", name: "待办", icon: "list-checks" },
-  { id: "idea", name: "灵感", icon: "lightbulb" },
-  { id: "library", name: "资源库", icon: "folder-open" },
+const NOTEBOOK_ICONS: SelectOption[] = [
+  { value: "book-open", title: "学术专著" },
+  { value: "book", title: "学习手册" },
+  { value: "globe", title: "调研报告" },
+  { value: "notebook", title: "产品手记" },
+  { value: "brain", title: "思维模型" },
 ];
 
-const PROJECTS = [
-  { id: "pally", name: "Pally 工作台", icon: "layers" },
-  { id: "client", name: "客户门户", icon: "briefcase" },
-  { id: "lab", name: "实验室", icon: "wrench" },
-];
-
-const GENERAL_SESSION: Session = { id: "general", name: "总群", meta: "全员 · 20 位成员" };
-
-const INITIAL_AGENTS: AgentGroup[] = [
-  {
-    id: "design",
-    name: "设计 Agent",
-    sessions: [
-      { id: "product", name: "产品讨论组", meta: "12 位成员 · 3 人在线" },
-      { id: "review", name: "设计走查", meta: "6 位成员 · 全部在线", badge: "2" },
-    ],
-  },
-  {
-    id: "engineering",
-    name: "工程 Agent",
-    sessions: [{ id: "api", name: "接口联调", meta: "4 位成员 · 2 人在线" }],
-  },
-  {
-    id: "research",
-    name: "调研 Agent",
-    sessions: [{ id: "feedback", name: "用户反馈", meta: "资料收集" }],
-  },
-];
-
-const INITIAL_MESSAGES: ChatMessageData[] = [
-    {
-      id: "m1",
-      side: "incoming",
-      author: "Casey",
-      initials: "C",
-      text: "新版的设计走查排在今天下午三点，麻烦大家提前看下走查清单。",
-      time: "09:41",
-      reactions: [{ emoji: "👍", count: 2, selected: true, label: "赞同" }],
-    },
-    {
-      id: "m2",
-      side: "incoming",
-      author: "Casey",
-      initials: "C",
-      text: "另外首页的动效规范更新了一版，@Mara 你看下对组件库的影响。",
-      time: "09:42",
-      grouped: true,
-      mentions: ["Mara"],
-    },
-    {
-      id: "m3",
-      side: "outgoing",
-      text: "收到，我先把清单过一遍，动效那部分下午对齐。",
-      time: "09:44",
-      status: "read",
-    },
-    {
-      id: "m4",
-      side: "incoming",
-      author: "Mara",
-      initials: "M",
-      text: "影响不大，token 层加了两个动效变量就够了，其余组件不动。",
-      time: "09:47",
-    },
-    {
-      id: "m5",
-      side: "incoming",
-      author: "Mara",
-      initials: "M",
-      text: "走查前我把 PR 提上来，你们 review 一下就可以合。",
-      time: "09:47",
-      grouped: true,
-    },
-  ];
-
-const REPLIES = [
-  "收到，我晚点看一下。",
-  "这个方案可以，就按你说的推进。",
-  "+1，顺手把边界条件也补上。",
-  "已更新到文档里了，你们看下。",
-];
-
-function nowTime(): string {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
-function briefMessages(name: string): ChatMessageData[] {
-  return [
-    { id: `${name}-1`, side: "incoming", author: "Casey", initials: "C", text: `欢迎来到「${name}」，这条是演示消息。`, time: "09:30" },
-    { id: `${name}-2`, side: "outgoing", text: "收到，稍后处理。", time: "09:31", status: "read" },
-  ];
+function inferSourceKind(mime?: string, name?: string): SourceKind {
+  const m = (mime ?? "").toLowerCase();
+  const n = (name ?? "").toLowerCase();
+  if (m.startsWith("audio/") || /\.(mp3|m4a|wav)$/.test(n)) return "audio";
+  if (m.startsWith("video/") || /\.(mp4|mov|webm)$/.test(n)) return "video";
+  if (m.includes("pdf") || n.endsWith(".pdf")) return "pdf";
+  return "note";
 }
 
 export function ChatApp(props: { onBack?: () => void; class?: string }) {
-  const view = signal<View>({ kind: "session", id: "general" });
-  const agents = signal<AgentGroup[]>(INITIAL_AGENTS);
-  const projectId = signal(PROJECTS[0].id);
-  const expandedAgents = signal<Record<string, boolean>>({ design: true, engineering: true, research: false });
-  const paletteOpen = signal(false);
-  const projectOf = () => PROJECTS.find((p) => p.id === projectId()) ?? PROJECTS[0];
-  const sessionId = () => (view().kind === "session" ? view().id : "");
-  const sessionList = () => [GENERAL_SESSION, ...agents().flatMap((a) => a.sessions)];
-  const sessionOf = () => sessionList().find((s) => s.id === sessionId()) ?? sessionList()[0];
-  const paletteItems = computed((): CommandEntryItem[] => [
-    ...FIXED_PAGES.map((p) => ({ id: `page:${p.id}`, label: p.name, description: "页面", icon: p.icon, group: "页面" })),
-    { id: `session:${GENERAL_SESSION.id}`, label: GENERAL_SESSION.name, description: GENERAL_SESSION.meta, icon: "messages-square", group: "会话" },
-    ...agents().flatMap((a) => a.sessions.map((s) => ({
-      id: `session:${s.id}`,
-      label: s.name,
-      description: `${a.name} · ${s.meta}`,
-      icon: "message-circle",
-      group: "会话",
-    }))),
-  ]);
-  const onPaletteSelect = (id: string) => {
-    if (id.startsWith("page:")) view.set({ kind: "page", id: id.slice(5) as PageId });
-    else if (id.startsWith("session:")) openSession(id.slice(8));
-  };
-  const messagesBySession = signal<Record<string, ChatMessageData[]>>({
-    general: INITIAL_MESSAGES,
-    product: INITIAL_MESSAGES,
-    review: briefMessages("设计走查"),
-    api: briefMessages("接口联调"),
-    feedback: briefMessages("用户反馈"),
+  const spaceId = signal(SPACES[0].id);
+  const notebooks = signal<Notebook[]>(INITIAL_NOTEBOOKS);
+  const sessions = signal<BookSession[]>(INITIAL_SESSIONS);
+  const sources = signal<NotebookSource[]>(INITIAL_SOURCES);
+  const messages = signal<NotebookMessage[]>(INITIAL_MESSAGES);
+  const artifacts = signal<StudioArtifact[]>(INITIAL_ARTIFACTS);
+  const ideas = signal<KnowledgeIdea[]>(INITIAL_IDEAS);
+  const todos = signal<ResearchTodo[]>(INITIAL_TODOS);
+
+  const expandedBooks = signal<Record<string, boolean>>({
+    [INITIAL_NOTEBOOKS[0].id]: true,
+    [INITIAL_NOTEBOOKS[1].id]: false,
+    [INITIAL_NOTEBOOKS[2].id]: false,
+    [INITIAL_NOTEBOOKS[3].id]: false,
   });
-  const messages = () => messagesBySession()[sessionId()] ?? [];
-  const setMessages = (next: ChatMessageData[]) => messagesBySession.set({ ...messagesBySession(), [sessionId()]: next });
-  const draft = signal("");
-  const typing = signal(false);
-  const replyFocus = signal<{ message: ChatMessageData; node: YNode | null } | null>(null);
-  const dismissal = signal<ChatReplyDismissal | null>(null);
-  const replyCount = signal(0);
-  const bubbleRefs = new Map<string, { current: YNode | null }>();
-  const holderFor = (id: string) => {
-    let holder = bubbleRefs.get(id);
-    if (!holder) {
-      holder = { current: null };
-      bubbleRefs.set(id, holder);
-    }
-    return holder;
-  };
-  const openSession = (id: string) => {
-    view.set({ kind: "session", id });
-    draft.set("");
-    replyFocus.set(null);
-    dismissal.set(null);
-    typing.set(false);
-  };
-  const switchProject = (id: string) => {
-    if (id === projectId()) return;
-    projectId.set(id);
-    view.set({ kind: "session", id: "general" });
-    toastManager.success("已切换项目", PROJECTS.find((p) => p.id === id)?.name ?? id);
-  };
-  const toggleAgent = (id: string) => expandedAgents.set({ ...expandedAgents(), [id]: !expandedAgents()[id] });
-  const newSession = (agentId: string) => {
-    const id = `session-${Date.now()}`;
-    agents.set(agents().map((a) => a.id === agentId
-      ? { ...a, sessions: [...a.sessions, { id, name: `新会话 ${a.sessions.length + 1}`, meta: "刚刚创建" }] }
-      : a));
-    messagesBySession.set({ ...messagesBySession(), [id]: briefMessages("新会话") });
-    expandedAgents.set({ ...expandedAgents(), [agentId]: true });
-    openSession(id);
-    toastManager.success("已新建会话", "演示：会话仅存在于本地状态");
-  };
-  const startReply = (m: ChatMessageData) => {
-    dismissal.set(null);
-    replyFocus.set({ message: m, node: holderFor(m.id).current });
-  };
-  const append = (msg: ChatMessageData) => setMessages([...messages(), msg]);
-  const toggleReaction = (id: string) => {
-    setMessages(messages().map((m) => {
-      if (m.id !== id) return m;
-      const reactions = [...(m.reactions ?? [])];
-      const idx = reactions.findIndex((r) => r.emoji === "👍");
-      if (idx >= 0) {
-        const r = reactions[idx];
-        reactions[idx] = { ...r, count: r.selected ? r.count - 1 : r.count + 1, selected: !r.selected };
-        if (reactions[idx].count <= 0) reactions.splice(idx, 1);
-      } else {
-        reactions.push({ emoji: "👍", count: 1, selected: true, label: "赞同" });
-      }
-      return { ...m, reactions };
-    }));
-  };
-  const send = (text: string) => {
-    const focus = replyFocus();
-    append({
-      id: `m-${Date.now()}`,
-      side: "outgoing",
-      text,
-      time: nowTime(),
-      status: "sent",
-      replyTo: focus ? { author: focus.message.author ?? "我", preview: focus.message.text } : undefined,
-    });
-    if (focus) dismissal.set("send");
-    typing.set(true);
-    const fire = () => {
-      typing.set(false);
-      const n = replyCount();
-      replyCount.set(n + 1);
-      const author = n % 2 === 0 ? "Casey" : "Mara";
-      const last = messages()[messages().length - 1];
-      append({
-        id: `r-${Date.now()}`,
-        side: "incoming",
-        author,
-        initials: author[0],
-        text: REPLIES[n % REPLIES.length],
-        time: nowTime(),
-        grouped: Boolean(last && last.side === "incoming" && last.author === author),
-      });
+  const lastNotebookId = signal(INITIAL_NOTEBOOKS[0].id);
+  const view = signal<WorkspaceView>({ kind: "explore" });
+  const paletteOpen = signal(false);
+  const newNbOpen = signal(false);
+  const newNbTitle = signal("");
+  const newNbSummary = signal("");
+  const newNbIcon = signal("book-open");
+
+  const spaceOf = () => SPACES.find((s) => s.id === spaceId()) ?? SPACES[0];
+  const activeNotebookId = () => (view().kind === "notebook" ? (view() as { kind: "notebook"; id: string }).id : lastNotebookId());
+  const activeNotebook = () =>
+    notebooks().find((n) => n.id === activeNotebookId()) ?? notebooks()[0];
+
+  const sessionsOf = (nbId: string) => sessions().filter((s) => s.notebookId === nbId);
+
+  const ensureSession = (nbId: string): BookSession => {
+    const existing = sessionsOf(nbId)[0];
+    if (existing) return existing;
+    const created: BookSession = {
+      id: `ses-${Date.now()}`,
+      notebookId: nbId,
+      title: "初始探究",
+      updatedAt: nowTime(),
     };
-    try {
-      setTimeout(fire, 1100);
-    } catch {
-      fire();
+    sessions.set([created, ...sessions()]);
+    return created;
+  };
+
+  const openBook = (nbId: string, mode: "read" | "explore" = "read") => {
+    const ses = ensureSession(nbId);
+    lastNotebookId.set(nbId);
+    expandedBooks.set({ ...expandedBooks(), [nbId]: true });
+    view.set({ kind: "notebook", id: nbId, sessionId: ses.id, mode });
+  };
+
+  const openSession = (nbId: string, sessionId: string) => {
+    lastNotebookId.set(nbId);
+    expandedBooks.set({ ...expandedBooks(), [nbId]: true });
+    view.set({ kind: "notebook", id: nbId, sessionId, mode: "explore" });
+  };
+
+  const createSessionInBook = (nbId: string) => {
+    const count = sessionsOf(nbId).length + 1;
+    const created: BookSession = {
+      id: `ses-${Date.now()}`,
+      notebookId: nbId,
+      title: `探究会话 ${count}`,
+      updatedAt: nowTime(),
+    };
+    sessions.set([created, ...sessions()]);
+    openSession(nbId, created.id);
+    toastManager.success("已新建会话", created.title);
+  };
+
+  const toggleBookFold = (nbId: string) => {
+    expandedBooks.set({ ...expandedBooks(), [nbId]: !expandedBooks()[nbId] });
+  };
+
+  const openPage = (id: PageId) => view.set({ kind: "page", id });
+  const openExplore = () => view.set({ kind: "explore" });
+
+  const switchSpace = (id: string) => {
+    if (id === spaceId()) return;
+    spaceId.set(id);
+    const label = SPACES.find((s) => s.id === id)?.name ?? id;
+    toastManager.success("已切换空间", label);
+  };
+
+  const createBookWithStarter = (
+    title: string,
+    summary: string,
+    icon: string,
+    initialFiles: { name?: string; path?: string; mime?: string; size: number }[] = [],
+  ) => {
+    const nbId = `nb-${Date.now()}`;
+    const nb: Notebook = {
+      id: nbId,
+      title,
+      icon,
+      summary: summary || `围绕《${title}》通读文献、持续探究，并把精华浓缩沉淀到目录。`,
+      prompts: [
+        `先梳理《${title}》最核心的 3 个基础概念`,
+        `对比已有参考文献中的关键观点与分歧`,
+        `把当前脉络提炼成一版精华简报或 PPT`,
+      ],
+      updatedAt: nowTime(),
+    };
+    const starterSource: NotebookSource = {
+      id: `src-start-${Date.now()}`,
+      notebookId: nbId,
+      title: `${title} · 探索导览`,
+      kind: "note",
+      meta: "初始导览 · 自动生成",
+      excerpt: nb.summary,
+      overview: [
+        `主题锚点：${title}`,
+        "可先在左栏继续导入 PDF、网页或摘录，再在当前阅读态通览原文。",
+        "阅读任意段落后点「问这段」，即可带着原文进入探究会话。",
+      ],
+      sections: [
+        {
+          id: `sec-start-${Date.now()}`,
+          heading: "1. 探索起点",
+          body: nb.summary + " 建议先导入 1–3 份关键一手资料，在阅读态通览核心章节，再带着具体问题展开多会话深挖。",
+        },
+      ],
+      checked: true,
+      addedAt: nowTime(),
+    };
+    const fileSources: NotebookSource[] = initialFiles.map((file) => {
+      const kind = inferSourceKind(file.mime, file.name);
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      return {
+        id: `src-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        notebookId: nbId,
+        title: file.name ?? "未命名文献",
+        kind,
+        meta: `${file.mime || kind.toUpperCase()} · ${kb} KB`,
+        excerpt: `本地导入文件（${file.path ?? file.name ?? "本地路径"}），已加入《${title}》参考文献。`,
+        overview: [`本地导入文献：${file.name ?? "未命名文献"}`],
+        sections: [{ id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, heading: "文献摘要", body: `已关联本地文件 ${file.path ?? file.name ?? ""}，可在阅读或探究中直接引用。` }],
+        checked: true,
+        addedAt: nowTime(),
+      };
+    });
+    const firstSession: BookSession = {
+      id: `ses-${Date.now()}`,
+      notebookId: nbId,
+      title: `${title.slice(0, 12)} · 初始探究`,
+      updatedAt: nowTime(),
+    };
+
+    notebooks.set([nb, ...notebooks()]);
+    sources.set([...fileSources, starterSource, ...sources()]);
+    sessions.set([firstSession, ...sessions()]);
+    expandedBooks.set({ ...expandedBooks(), [nbId]: true });
+    lastNotebookId.set(nbId);
+    view.set({ kind: "notebook", id: nbId, sessionId: firstSession.id, mode: "read" });
+    toastManager.success("已在书架建书", nb.title);
+  };
+
+  const submitNewBookDialog = () => {
+    const title = newNbTitle().trim();
+    if (!title) {
+      toastManager.error("书名不能为空", "请填写书籍名称");
+      return;
+    }
+    createBookWithStarter(title, newNbSummary().trim(), newNbIcon() || "book-open");
+    newNbTitle.set("");
+    newNbSummary.set("");
+    newNbIcon.set("book-open");
+    newNbOpen.set(false);
+  };
+
+  const toggleSource = (id: string) => {
+    sources.set(sources().map((s) => (s.id === id ? { ...s, checked: !s.checked } : s)));
+  };
+
+  const toggleAllSources = (notebookId: string, checked: boolean) => {
+    sources.set(sources().map((s) => (s.notebookId === notebookId ? { ...s, checked } : s)));
+  };
+
+  const addFilesToNotebook = (
+    notebookId: string | null,
+    files: { name?: string; path?: string; mime?: string; size: number }[],
+  ) => {
+    const added: NotebookSource[] = files.map((file) => {
+      const kind = inferSourceKind(file.mime, file.name);
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      return {
+        id: `src-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        notebookId,
+        title: file.name ?? "未命名文献",
+        kind,
+        meta: `${file.mime || kind.toUpperCase()} · ${kb} KB`,
+        excerpt: `本地导入文件（${file.path ?? file.name ?? "本地路径"}），可点击阅读并参与上下文探究。`,
+        overview: [`本地导入文献：${file.name ?? "未命名文献"}`],
+        sections: [{ id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, heading: "导入内容", body: `文件路径：${file.path ?? file.name ?? "本地文件"}。可在阅读态摘录灵感或直接带入探究。` }],
+        checked: true,
+        addedAt: nowTime(),
+      };
+    });
+    sources.set([...added, ...sources()]);
+    toastManager.success("已导入文献", `${added.length} 份资料`);
+  };
+
+  const addTextSourceToNotebook = (
+    notebookId: string | null,
+    input: { title: string; kind: SourceKind; excerpt: string },
+  ) => {
+    const src: NotebookSource = {
+      id: `src-${Date.now()}`,
+      notebookId,
+      title: input.title,
+      kind: input.kind,
+      meta: `${input.kind.toUpperCase()} · 手动录入`,
+      excerpt: input.excerpt,
+      overview: [input.excerpt.slice(0, 72)],
+      sections: [{ id: `sec-${Date.now()}`, heading: input.title, body: input.excerpt }],
+      checked: true,
+      addedAt: nowTime(),
+    };
+    sources.set([src, ...sources()]);
+    toastManager.success("已添加文献", src.title);
+  };
+
+  const assignOrCopySource = (source: NotebookSource, targetNotebookId: string) => {
+    if (source.notebookId === null) {
+      sources.set(sources().map((s) => (s.id === source.id ? { ...s, notebookId: targetNotebookId } : s)));
+      const nbName = notebooks().find((n) => n.id === targetNotebookId)?.title ?? "书籍";
+      toastManager.success("已归入书籍", `${source.title} → 《${nbName}》`);
+      return;
+    }
+    const copy: NotebookSource = {
+      ...source,
+      id: `src-${Date.now()}`,
+      notebookId: targetNotebookId,
+      checked: true,
+      addedAt: nowTime(),
+    };
+    sources.set([copy, ...sources()]);
+    const nbName = notebooks().find((n) => n.id === targetNotebookId)?.title ?? "当前书籍";
+    toastManager.success("已引用到书籍", `${source.title} → 《${nbName}》`);
+  };
+
+  const removeSource = (id: string) => {
+    sources.set(sources().filter((s) => s.id !== id));
+    toastManager.info("已移除文献", "仅从当前列表移除");
+  };
+
+  const appendMessage = (msg: NotebookMessage) => messages.set([...messages(), msg]);
+  const replaceMessage = (id: string, patch: Partial<NotebookMessage>) => {
+    messages.set(messages().map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  };
+
+  const addArtifact = (artifact: StudioArtifact) => artifacts.set([artifact, ...artifacts()]);
+  const updateArtifact = (artifact: StudioArtifact) => {
+    artifacts.set(artifacts().map((a) => (a.id === artifact.id ? artifact : a)));
+  };
+
+  const saveIdea = (
+    notebookId: string | null,
+    input: { title: string; content: string; sourceTitle?: string },
+  ) => {
+    const idea: KnowledgeIdea = {
+      id: `idea-${Date.now()}`,
+      notebookId,
+      title: input.title || "研究灵感",
+      content: input.content,
+      sourceTitle: input.sourceTitle,
+      tags: [notebookId ? "书内沉淀" : "未归书"],
+      updatedAt: nowTime(),
+    };
+    ideas.set([idea, ...ideas()]);
+    toastManager.success("已存为灵感", idea.title);
+  };
+
+  const saveTodo = (
+    notebookId: string | null,
+    input: { title: string; detail: string; tag?: string },
+  ) => {
+    const todo: ResearchTodo = {
+      id: `t-${Date.now()}`,
+      notebookId,
+      title: input.title || "跟进研究问题",
+      detail: input.detail,
+      status: "planned",
+      tag: input.tag ?? "精读",
+      owner: "Casey",
+    };
+    todos.set([todo, ...todos()]);
+    toastManager.success("已加入待办", todo.title);
+  };
+
+  const moveTodo = (id: string, status: TodoStatus) => {
+    const item = todos().find((t) => t.id === id);
+    if (!item || item.status === status) return;
+    todos.set(todos().map((t) => (t.id === id ? { ...t, status } : t)));
+  };
+
+  const promoteIdeaToSource = (idea: KnowledgeIdea) => {
+    const targetNb = idea.notebookId ?? activeNotebookId();
+    addTextSourceToNotebook(targetNb, {
+      title: idea.title,
+      kind: "note",
+      excerpt: idea.content,
+    });
+    openBook(targetNb, "read");
+  };
+
+  const activeSession = (): BookSession => {
+    const v = view();
+    if (v.kind === "notebook") {
+      const hit = sessions().find((s) => s.id === v.sessionId);
+      if (hit) return hit;
+    }
+    return ensureSession(activeNotebook().id);
+  };
+
+  const paletteItems = computed((): CommandEntryItem[] => [
+    { id: "explore", label: "探索主页", description: "输入新主题自动建书", icon: "compass", group: "全局" },
+    { id: "page:todo", label: "待办总览", description: `${todos().length} 项计划`, icon: "list-checks", group: "全局" },
+    { id: "page:library", label: "资源库总览", description: `${sources().length} 份文献`, icon: "folder-open", group: "全局" },
+    { id: "page:idea", label: "灵感总览", description: `${ideas().length} 张卡片`, icon: "lightbulb", group: "全局" },
+    ...notebooks().map((nb) => ({
+      id: `notebook:${nb.id}`,
+      label: nb.title,
+      description: `${sources().filter((s) => s.notebookId === nb.id).length} 份文献`,
+      icon: nb.icon,
+      group: "书架",
+    })),
+    ...sessions().map((ses) => ({
+      id: `session:${ses.notebookId}:${ses.id}`,
+      label: ses.title,
+      description: notebooks().find((n) => n.id === ses.notebookId)?.title ?? "历史会话",
+      icon: "message-circle",
+      group: "历史会话",
+    })),
+  ]);
+
+  const onPaletteSelect = (id: string) => {
+    if (id === "explore") openExplore();
+    else if (id.startsWith("page:")) openPage(id.slice(5) as PageId);
+    else if (id.startsWith("notebook:")) openBook(id.slice(9), "read");
+    else if (id.startsWith("session:")) {
+      const [, nbId, sesId] = id.split(":");
+      if (nbId && sesId) openSession(nbId, sesId);
     }
   };
-  const footerOf = (m: ChatMessageData) => (
-    <View class="flex flex-row items-center gap-1.5 px-1 pt-0.5">
-      {m.time ? <Text class="text-[10px] text-muted-foreground">{m.time}</Text> : null}
-      {m.side === "outgoing" && m.status ? (
-        <ChatDeliveryIndicator status={m.status} label={m.status} />
-      ) : null}
-    </View>
-  );
+
+  const openTodoCount = () => todos().filter((t) => t.status !== "done").length;
+  const activePageId = (): PageId | null => {
+    const v = view();
+    return v.kind === "page" ? v.id : null;
+  };
 
   return (
-    <SidebarProvider>
-      <WorkspaceSidebar
-        view={view()}
-        project={projectOf()}
-        projects={PROJECTS}
-        agents={agents()}
-        expandedAgents={expandedAgents()}
-        onPage={(id) => view.set({ kind: "page", id })}
-        onSession={openSession}
-        onNewSession={newSession}
-        onSwitchProject={switchProject}
-        onToggleAgent={toggleAgent}
-        onSearch={() => paletteOpen.set(true)}
-      />
-      <SidebarInset>
-        {view().kind === "page" ? (
-          view().id === "todo" ? <TodoPage /> : view().id === "idea" ? <IdeaPage /> : <LibraryPage />
-        ) : (
-    <View class={cn("flex min-h-0 flex-1 flex-col bg-popover", props.class)}>
-      <View class="flex flex-row items-center gap-3 px-4 py-3">
-        {props.onBack ? (
-          <Button size="icon-sm" variant="ghost" accessibilityLabel="返回画廊" onPress={props.onBack}>
-            <Icon name="arrow-left" size={16} color={token("foreground")} />
-          </Button>
-        ) : null}
-        <AvatarGroup>
-          <Avatar size={32} name="Casey" fallback="C" />
-          <Avatar size={32} name="Mara" fallback="M" />
-          <Avatar size={32} name="Jonas" fallback="J" />
-          <AvatarGroupCount size={32}>+9</AvatarGroupCount>
-        </AvatarGroup>
-        <View class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>{sessionOf().name}</Text>
-          <Text class="text-xs text-muted-foreground">{sessionOf().meta}</Text>
-        </View>
-        <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索消息" onPress={() => paletteOpen.set(true)}>
-          <Icon name="search" size={16} color={token("foreground")} />
-        </Button>
-        <Button size="icon-sm" variant="ghost" accessibilityLabel="语音通话">
-          <Icon name="phone" size={16} color={token("foreground")} />
-        </Button>
-        <Button size="icon-sm" variant="ghost" accessibilityLabel="更多">
-          <Icon name="ellipsis-vertical" size={16} color={token("foreground")} />
-        </Button>
-      </View>
-      <Separator />
-      <ChatConversation
-        label={`${sessionOf().name}对话`}
-        jumpLabel="跳到最新"
-        class="min-h-0 flex-1"
-        overlay={
-          replyFocus() ? (
-            <ChatReplyPreview
-              side={replyFocus()?.message.side ?? "incoming"}
-              author={replyFocus()?.message.author ?? "我"}
-              replyLabel={
-                replyFocus()?.message.side === "outgoing"
-                  ? "回复自己的消息"
-                  : `回复 ${replyFocus()?.message.author ?? ""}`
-              }
-              cancelLabel="取消回复"
-              firstInGroup={!replyFocus()?.message.grouped}
-              sourceNode={replyFocus()?.node ?? null}
-              dismissal={dismissal()}
-              onCancel={() => dismissal.set("cancel")}
-              onExited={() => {
-                replyFocus.set(null);
-                dismissal.set(null);
-              }}
-              avatar={
-                replyFocus()?.message.initials ? (
-                  <Avatar
-                    size={28}
-                    name={replyFocus()?.message.author}
-                    fallback={replyFocus()?.message.initials}
-                  />
-                ) : undefined
-              }
-            >
-              <ChatMessageText
-                text={replyFocus()?.message.text ?? ""}
-                mentions={replyFocus()?.message.mentions}
-              />
-            </ChatReplyPreview>
-          ) : null
-        }
-      >
-        <View class="flex flex-col gap-4">
-          <ChatDatePill>今天</ChatDatePill>
-          <Each of={messages()} key={(m) => m.id}>
-            {(m) => (
-              <View>
-                {m().id === "m4" ? <ChatUnreadDivider>未读</ChatUnreadDivider> : null}
-                <ChatMessage
-                  message={m()}
-                  bubbleRef={holderFor(m().id)}
-                  footer={footerOf(m())}
-                  actions={
-                    <ChatMessageActionToolbar
-                      side={m().side}
-                      onQuickReact={() => toggleReaction(m().id)}
-                      quickReactEmoji="👍"
-                      onReply={() => startReply(m())}
-                    />
-                  }
-                />
-              </View>
-            )}
-          </Each>
-          <ChatTypingIndicator label="Casey 正在输入…" visible={typing()} />
-        </View>
-      </ChatConversation>
-      <View class="flex shrink-0 flex-col gap-2.5 px-4 pb-4">
-        <Composer
-          value={draft()}
-          onChange={(t) => draft.set(t)}
-          onSubmit={send}
-          placeholder="写一条消息…输入 @ 提及成员"
-          members={MEMBERS}
-          leftActions={
-            <>
-              <Button size="icon-sm" variant="ghost" accessibilityLabel="发送图片">
-                <Icon name="image" size={16} color={token("foreground")} />
-              </Button>
-              <Button size="icon-sm" variant="ghost" accessibilityLabel="添加附件">
-                <Icon name="paperclip" size={16} color={token("foreground")} />
-              </Button>
-              <Button size="icon-sm" variant="ghost" accessibilityLabel="表情">
-                <Icon name="sparkles" size={16} color={token("foreground")} />
-              </Button>
-            </>
-          }
+    <Dialog open={newNbOpen()} onOpenChange={(open) => { if (!open) newNbOpen.set(false); }}>
+      <SidebarProvider>
+        <WorkspaceSidebar
+          view={view()}
+          space={spaceOf()}
+          spaces={SPACES}
+          notebooks={notebooks()}
+          expandedBooks={expandedBooks()}
+          sessionsOf={sessionsOf}
+          todoCount={openTodoCount()}
+          totalSources={sources().length}
+          ideaCount={ideas().length}
+          onExplore={openExplore}
+          onPage={openPage}
+          onOpenBook={(id) => openBook(id, "read")}
+          onToggleFold={toggleBookFold}
+          onOpenSession={openSession}
+          onNewSession={createSessionInBook}
+          onNewNotebook={() => newNbOpen.set(true)}
+          onSwitchSpace={switchSpace}
+          onSearch={() => paletteOpen.set(true)}
         />
-      </View>
-    </View>
-        )}
-      </SidebarInset>
-      <CommandPalette
-        open={paletteOpen()}
-        onOpenChange={(o) => paletteOpen.set(o)}
-        items={paletteItems()}
-        placeholder="搜索页面或会话…"
-        shortcut={false}
-        onSelect={onPaletteSelect}
-      />
-    </SidebarProvider>
+        <SidebarInset class={cn("min-h-0 flex-1", props.class)}>
+          {view().kind === "explore" ? (
+            <ExploreHomePage
+              notebooks={notebooks()}
+              statsOf={(nbId) => ({
+                sources: sources().filter((s) => s.notebookId === nbId).length,
+                sessions: sessions().filter((s) => s.notebookId === nbId).length,
+                artifacts: artifacts().filter((a) => a.notebookId === nbId).length,
+              })}
+              onCreateFromTopic={(topic, files) => createBookWithStarter(topic, "", "book-open", files)}
+              onOpenBook={(id) => openBook(id, "read")}
+              onOpenSearch={() => paletteOpen.set(true)}
+            />
+          ) : view().kind === "notebook" ? (
+            <StudioApp
+              notebook={activeNotebook()}
+              session={activeSession()}
+              mode={(view() as { kind: "notebook"; mode: "read" | "explore" }).mode}
+              onModeChange={(mode) => {
+                const cur = view();
+                if (cur.kind === "notebook") view.set({ ...cur, mode });
+              }}
+              sources={sources().filter((s) => s.notebookId === activeNotebook().id)}
+              ideas={ideas().filter((i) => i.notebookId === activeNotebook().id)}
+              todos={todos().filter((t) => t.notebookId === activeNotebook().id)}
+              messages={messages().filter((m) => m.sessionId === activeSession().id)}
+              artifacts={artifacts().filter((a) => a.notebookId === activeNotebook().id)}
+              onToggleSource={toggleSource}
+              onToggleAllSources={(checked) => toggleAllSources(activeNotebook().id, checked)}
+              onAddFiles={(files) => addFilesToNotebook(activeNotebook().id, files)}
+              onAddTextSource={(input) => addTextSourceToNotebook(activeNotebook().id, input)}
+              onRemoveSource={removeSource}
+              onAppendMessage={appendMessage}
+              onReplaceMessage={replaceMessage}
+              onAddArtifact={addArtifact}
+              onUpdateArtifact={updateArtifact}
+              onSaveIdea={(input) => saveIdea(activeNotebook().id, input)}
+              onPromoteIdea={promoteIdeaToSource}
+              onSaveTodo={(input) => saveTodo(activeNotebook().id, input)}
+              onMoveTodo={moveTodo}
+              onNewSession={() => createSessionInBook(activeNotebook().id)}
+              onOpenSearch={() => paletteOpen.set(true)}
+            />
+          ) : activePageId() === "todo" ? (
+            <TodoPage
+              todos={todos()}
+              notebooks={notebooks()}
+              activeNotebookId={activeNotebookId()}
+              onMove={moveTodo}
+              onSave={(next) => {
+                todos.set(todos().map((t) => (t.id === next.id ? next : t)));
+                toastManager.success("计划已更新", next.title);
+              }}
+              onDelete={(id) => {
+                todos.set(todos().filter((t) => t.id !== id));
+                toastManager.info("已删除计划", "已从待办看板移除");
+              }}
+              onAdd={(todo) => todos.set([...todos(), todo])}
+              onOpenNotebook={(id) => openBook(id, "read")}
+            />
+          ) : activePageId() === "library" ? (
+            <LibraryPage
+              sources={sources()}
+              notebooks={notebooks()}
+              activeNotebookId={activeNotebookId()}
+              onAddFiles={addFilesToNotebook}
+              onAddText={addTextSourceToNotebook}
+              onAssignToNotebook={assignOrCopySource}
+              onOpenNotebook={(id) => openBook(id, "read")}
+            />
+          ) : (
+            <IdeaPage
+              ideas={ideas()}
+              notebooks={notebooks()}
+              activeNotebookId={activeNotebookId()}
+              onAdd={(idea) => {
+                ideas.set([idea, ...ideas()]);
+                toastManager.success("已新建知识卡片", idea.title);
+              }}
+              onSave={(next) => {
+                ideas.set(ideas().map((i) => (i.id === next.id ? next : i)));
+                toastManager.success("卡片已更新", next.title);
+              }}
+              onDelete={(id) => {
+                ideas.set(ideas().filter((i) => i.id !== id));
+                toastManager.info("卡片已删除", "已从灵感库移除");
+              }}
+              onPromoteToSource={promoteIdeaToSource}
+              onOpenNotebook={(id) => openBook(id, "read")}
+            />
+          )}
+        </SidebarInset>
+
+        <CommandPalette
+          open={paletteOpen()}
+          onOpenChange={(o) => paletteOpen.set(o)}
+          items={paletteItems()}
+          placeholder="搜索书籍、历史会话或页面…"
+          shortcut={false}
+          onSelect={onPaletteSelect}
+        />
+      </SidebarProvider>
+
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>新建一本书</DialogTitle>
+        </DialogHeader>
+        <DialogPanel class="flex flex-col gap-3">
+          <Input placeholder="书名，如：大模型评测方法论" value={newNbTitle()} onChange={(t) => newNbTitle.set(t)} />
+          <Input placeholder="一句话主题简介（可选）" value={newNbSummary()} onChange={(t) => newNbSummary.set(t)} />
+          <Select
+            items={NOTEBOOK_ICONS}
+            value={newNbIcon()}
+            accessibilityLabel="选择书籍图标"
+            onChange={(v) => newNbIcon.set(v ?? "book-open")}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose size="sm" variant="outline">取消</DialogClose>
+          <Button size="sm" onPress={submitNewBookDialog}>创建并翻开</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
 function WorkspaceSidebar(props: {
-  view: View;
-  project: (typeof PROJECTS)[number];
-  projects: (typeof PROJECTS)[number][];
-  agents: AgentGroup[];
-  expandedAgents: Record<string, boolean>;
+  view: WorkspaceView;
+  space: (typeof SPACES)[number];
+  spaces: (typeof SPACES)[number][];
+  notebooks: Notebook[];
+  expandedBooks: Record<string, boolean>;
+  sessionsOf: (nbId: string) => BookSession[];
+  todoCount: number;
+  totalSources: number;
+  ideaCount: number;
+  onExplore: () => void;
   onPage: (id: PageId) => void;
-  onSession: (id: string) => void;
-  onNewSession: (agentId: string) => void;
-  onSwitchProject: (id: string) => void;
-  onToggleAgent: (id: string) => void;
+  onOpenBook: (id: string) => void;
+  onToggleFold: (id: string) => void;
+  onOpenSession: (nbId: string, sessionId: string) => void;
+  onNewSession: (nbId: string) => void;
+  onNewNotebook: () => void;
+  onSwitchSpace: (id: string) => void;
   onSearch: () => void;
 }) {
   const { collapsed } = useSidebar();
@@ -480,25 +627,25 @@ function WorkspaceSidebar(props: {
               placement="bottom"
               align="start"
               popupClass="w-56"
-              accessibilityLabel="切换项目"
+              accessibilityLabel="切换空间"
               trigger={
                 <ButtonFace variant="ghost" class="min-w-0 flex-1 justify-start gap-2 px-1.5">
-                  <Icon name={props.project.icon} size={16} color={token("sidebar-foreground")} />
+                  <Icon name={props.space.icon} size={16} color={token("sidebar-foreground")} />
                   <Text class="min-w-0 flex-1 text-left text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-                    {props.project.name}
+                    {props.space.name}
                   </Text>
                   <Icon name="chevron-down" size={14} color={token("sidebar-foreground")} style={{ opacity: 0.7 }} />
                 </ButtonFace>
               }
             >
-              {props.projects.map((p) => (
-                <MenuCheckboxItem checked={p.id === props.project.id} onSelect={() => props.onSwitchProject(p.id)}>
-                  {p.name}
+              {props.spaces.map((s) => (
+                <MenuCheckboxItem checked={s.id === props.space.id} onSelect={() => props.onSwitchSpace(s.id)}>
+                  {s.name}
                 </MenuCheckboxItem>
               ))}
             </Menu>
           )}
-          <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索消息" onPress={props.onSearch}>
+          <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索" onPress={props.onSearch}>
             <Icon name="search" size={16} color={token("sidebar-foreground")} />
           </Button>
           <SidebarTrigger />
@@ -507,50 +654,122 @@ function WorkspaceSidebar(props: {
       <SidebarSeparator />
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>页面</SidebarGroupLabel>
+          <SidebarGroupLabel>全局</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {FIXED_PAGES.map((p) => (
-                <SidebarMenuItem>
-                  <SidebarMenuButton icon={p.icon} label={p.name} isActive={props.view.kind === "page" && props.view.id === p.id} onPress={() => props.onPage(p.id)} />
-                </SidebarMenuItem>
-              ))}
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  icon="compass"
+                  label="探索"
+                  isActive={props.view.kind === "explore"}
+                  onPress={props.onExplore}
+                />
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  icon="list-checks"
+                  label="待办"
+                  isActive={props.view.kind === "page" && props.view.id === "todo"}
+                  onPress={() => props.onPage("todo")}
+                />
+                {props.todoCount > 0 ? <SidebarMenuBadge>{String(props.todoCount)}</SidebarMenuBadge> : null}
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  icon="folder-open"
+                  label="资源库"
+                  isActive={props.view.kind === "page" && props.view.id === "library"}
+                  onPress={() => props.onPage("library")}
+                />
+                <SidebarMenuBadge>{String(props.totalSources)}</SidebarMenuBadge>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  icon="lightbulb"
+                  label="灵感"
+                  isActive={props.view.kind === "page" && props.view.id === "idea"}
+                  onPress={() => props.onPage("idea")}
+                />
+                <SidebarMenuBadge>{String(props.ideaCount)}</SidebarMenuBadge>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        <SidebarSeparator />
+
         <SidebarGroup>
-          <SidebarGroupLabel>会话</SidebarGroupLabel>
+          <View class="flex flex-row items-center justify-between pr-1">
+            <SidebarGroupLabel>书架</SidebarGroupLabel>
+            {collapsed() ? null : (
+              <Button size="icon-xs" variant="ghost" accessibilityLabel="新建书籍" onPress={props.onNewNotebook}>
+                <Icon name="plus" size={13} color={token("sidebar-foreground")} />
+              </Button>
+            )}
+          </View>
           <SidebarGroupContent>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton icon="messages-square" label={GENERAL_SESSION.name} isActive={props.view.kind === "session" && props.view.id === GENERAL_SESSION.id} onPress={() => props.onSession(GENERAL_SESSION.id)} />
-              </SidebarMenuItem>
+              <Each of={props.notebooks} key={(nb) => nb.id}>
+                {(nb) => {
+                  const expanded = () => Boolean(props.expandedBooks[nb().id]);
+                  const bookSessions = () => props.sessionsOf(nb().id);
+                  const isBookActive = () => props.view.kind === "notebook" && props.view.id === nb().id;
+                  return (
+                    <View class="flex flex-col gap-0.5">
+                      <SidebarMenuItem>
+                        {collapsed() ? null : (
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            accessibilityLabel={`展开或折叠 ${nb().title}`}
+                            onPress={() => props.onToggleFold(nb().id)}
+                          >
+                            <Icon
+                              name={expanded() ? "chevron-down" : "chevron-right"}
+                              size={12}
+                              color={token("sidebar-foreground")}
+                            />
+                          </Button>
+                        )}
+                        <SidebarMenuButton
+                          icon={nb().icon}
+                          label={nb().title}
+                          isActive={isBookActive()}
+                          onPress={() => props.onOpenBook(nb().id)}
+                        />
+                        {collapsed() ? null : (
+                          <SidebarMenuAction
+                            icon="circle-plus"
+                            onPress={() => props.onNewSession(nb().id)}
+                          />
+                        )}
+                      </SidebarMenuItem>
+                      {!collapsed() && expanded() ? (
+                        <View class="flex flex-col gap-0.5 pl-6">
+                          {bookSessions().map((ses) => (
+                            <SidebarMenuItem>
+                              <SidebarMenuButton
+                                icon="message-circle"
+                                label={ses.title}
+                                isActive={
+                                  props.view.kind === "notebook"
+                                  && props.view.id === nb().id
+                                  && props.view.sessionId === ses.id
+                                  && props.view.mode === "explore"
+                                }
+                                onPress={() => props.onOpenSession(nb().id, ses.id)}
+                              />
+                            </SidebarMenuItem>
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                }}
+              </Each>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        {props.agents.map((agent) => {
-          const expanded = Boolean(props.expandedAgents[agent.id]);
-          return (
-            <SidebarGroup>
-              <SidebarMenuItem>
-                <SidebarMenuButton icon={expanded ? "chevron-down" : "chevron-right"} label={agent.name} onPress={() => props.onToggleAgent(agent.id)} />
-                <SidebarMenuAction icon="circle-plus" onPress={() => props.onNewSession(agent.id)} />
-              </SidebarMenuItem>
-              {expanded ? (
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {agent.sessions.map((sess) => (
-                      <SidebarMenuItem>
-                        <SidebarMenuButton icon="message-circle" label={sess.name} isActive={props.view.kind === "session" && props.view.id === sess.id} onPress={() => props.onSession(sess.id)} />
-                        {sess.badge ? <SidebarMenuBadge>{sess.badge}</SidebarMenuBadge> : null}
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              ) : null}
-            </SidebarGroup>
-          );
-        })}
       </SidebarContent>
       <SidebarFooter>
         <SidebarUserMenu name="Casey" subtitle="casey@pally.app">

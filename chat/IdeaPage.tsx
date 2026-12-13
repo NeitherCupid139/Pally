@@ -1,223 +1,230 @@
-// [INPUT]: 依赖 nsgo 的 signal/Text/View，依赖 pally/agent.askAgent 的 ACP Agent 桥，依赖 ../components/ui 的 Button/Icon/Select/SegmentedControl/toast 与 ./Composer、./idea-* 工作台件
-// [OUTPUT]: 导出 IdeaPage 灵感工作台页
-// [POS]: 工作区灵感页。左侧画板列表可新建与切换，中央三色画板随 Agent 改稿刷新，右侧角色阵容、会话与目标栈实现代码按画板隔离；底部指令框选中角色直发 ACP Agent，顶部切换公司模式、目标技术栈与 Agent 后端。设计层固定 TSX，NSGo 档直接落地，其它档只生成 UI 层。
+// [INPUT]: 依赖 nsgo 的 Each/Scroll/signal/Text/token/View，依赖 ../components/ui 的 Badge/Button/Dialog/Icon/Input/Select/Textarea/toast 与 ./studio/data、./studio/types
+// [OUTPUT]: 导出 IdeaPage 全局灵感卡片页
+// [POS]: 全局知识灵感总览。聚合全部书籍沉淀与未归书的随手灵感，支持按书/未归书筛选、新建编辑与一键加入书籍参考文献。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
-import { askAgent } from "pally/agent";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { Icon } from "../components/ui/icon";
+import { Input } from "../components/ui/input";
 import { Select, type SelectOption } from "../components/ui/select";
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
+import { Textarea } from "../components/ui/textarea";
 import { toastManager } from "../components/ui/toast";
-import { Composer } from "./Composer";
-import { IdeaAgentPanel } from "./idea-agent-panel";
-import { IdeaCanvas } from "./idea-canvas";
-import { AGENT_BACKENDS, INITIAL_ARTBOARDS, INITIAL_CONVERSATIONS, MODES, TECH_STACKS } from "./idea-data";
-import type { IdeaAgentResult, IdeaArtboard, IdeaMessage, IdeaModeId, IdeaStackId } from "./idea-types";
-import type { ChatMemberData } from "./types";
+import { nowTime } from "./studio/data";
+import type { KnowledgeIdea, Notebook } from "./studio/types";
 
-const STACK_OPTIONS: SelectOption[] = TECH_STACKS.map((s) => ({ value: s.id, title: s.name }));
+export function IdeaPage(props: {
+  ideas: KnowledgeIdea[];
+  notebooks: Notebook[];
+  activeNotebookId: string;
+  onAdd: (idea: KnowledgeIdea) => void;
+  onSave: (idea: KnowledgeIdea) => void;
+  onDelete: (id: string) => void;
+  onPromoteToSource: (idea: KnowledgeIdea) => void;
+  onOpenNotebook: (notebookId: string) => void;
+}) {
+  const filterNb = signal<string>("all");
+  const dialogOpen = signal(false);
+  const editingId = signal<string | null>(null);
+  const title = signal("");
+  const content = signal("");
+  const tags = signal("");
+  const notebookId = signal<string>("none");
 
-function nowTime(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-export function IdeaPage() {
-  const mode = signal<IdeaModeId>("design");
-  const stack = signal<IdeaStackId>("nsgo");
-  const backend = signal("pi");
-  const roleId = signal("design-h");
-  const pageId = signal("i1");
-  const pages = signal<IdeaArtboard[]>(INITIAL_ARTBOARDS);
-  const conversations = signal<Record<string, IdeaMessage[]>>(INITIAL_CONVERSATIONS);
-  const draft = signal("");
-  const busy = signal(false);
-
-  const modeOf = () => MODES.find((m) => m.id === mode()) ?? MODES[0];
-  const stackOf = () => TECH_STACKS.find((s) => s.id === stack()) ?? TECH_STACKS[0];
-  const roleOf = () => modeOf().roles.find((r) => r.id === roleId()) ?? modeOf().roles[0];
-  const pageOf = () => pages().find((p) => p.id === pageId()) ?? pages()[0];
-  const feedOf = (id: string) => conversations()[id] ?? [];
-  const setFeed = (id: string, next: IdeaMessage[]) => conversations.set({ ...conversations(), [id]: next });
-  const members = (): ChatMemberData[] => modeOf().roles.map((r) => ({ id: r.id, name: r.name, initials: r.initials, role: r.title }));
-
-  const switchMode = (id: IdeaModeId) => {
-    if (id === mode()) return;
-    const next = MODES.find((m) => m.id === id) ?? MODES[0];
-    mode.set(next.id);
-    roleId.set(next.roles[0].id);
-    toastManager.info(`已切到${next.name}模式`, "角色阵容与建议指令已同步");
+  const notebookName = (id: string | null) =>
+    id ? (props.notebooks.find((n) => n.id === id)?.title ?? "未知书籍") : "未归书";
+  const notebookOptions = (): SelectOption[] => [
+    { value: "none", title: "不绑定书籍（随手灵感）" },
+    ...props.notebooks.map((n) => ({ value: n.id, title: n.title })),
+  ];
+  const visible = () => {
+    const f = filterNb();
+    if (f === "all") return props.ideas;
+    if (f === "none") return props.ideas.filter((i) => i.notebookId === null);
+    return props.ideas.filter((i) => i.notebookId === f);
   };
 
-  const newPage = () => {
-    const page: IdeaArtboard = {
-      id: `p-${Date.now()}`,
-      title: "未命名画板",
-      summary: "等待 Agent 创作",
-      colors: ["#E7E9F5", "#A8B4F0", "#5566C9"],
-      tags: ["新页面"],
-      author: roleOf().name,
-      likes: 0,
-    };
-    pages.set([...pages(), page]);
-    pageId.set(page.id);
-    conversations.set({ ...conversations(), [page.id]: [] });
-    toastManager.success("已新建画板", "在底部输入指令，让角色开始创作");
+  const openNew = () => {
+    editingId.set(null);
+    title.set("");
+    content.set("");
+    tags.set("洞察");
+    notebookId.set(filterNb() === "all" || filterNb() === "none" ? "none" : filterNb());
+    dialogOpen.set(true);
   };
 
-  const sendPrompt = (text: string) => {
-    const prompt = text.trim();
-    if (!prompt || busy()) return;
-    const target = pageId();
-    const page = pageOf();
-    const role = roleOf();
-    const config = modeOf();
-    const userId = `u-${Date.now()}`;
-    const pendingId = `a-${Date.now()}`;
-    setFeed(target, [
-      ...feedOf(target),
-      { id: userId, roleId: "me", roleName: "我", text: prompt, time: nowTime() },
-      { id: pendingId, roleId: role.id, roleName: role.name, text: "正在创作…", time: nowTime(), pending: true },
-    ]);
-    draft.set("");
-    busy.set(true);
+  const openEdit = (idea: KnowledgeIdea) => {
+    editingId.set(idea.id);
+    title.set(idea.title);
+    content.set(idea.content);
+    tags.set(idea.tags.join(" "));
+    notebookId.set(idea.notebookId ?? "none");
+    dialogOpen.set(true);
+  };
 
-    askAgent({
-      backend: backend(),
-      mode: config.name,
-      modeDescription: config.description,
-      stack: stackOf().name,
-      stackDescription: stackOf().description,
-      role: role.name,
-      roleTitle: role.title,
-      prompt,
-      pageTitle: page.title,
-      colors: page.colors,
-      tags: page.tags,
-    })
-      .then((result) => {
-        const safe: IdeaAgentResult = {
-          title: result.title ?? page.title,
-          summary: result.summary ?? "已更新画板",
-          reply: result.reply ?? "已完成。",
-          colors: result.colors ?? page.colors,
-          tags: result.tags ?? page.tags,
-          code: result.code ?? "",
-        };
-        pages.set(pages().map((p) => p.id === target
-          ? { ...p, title: safe.title, summary: safe.summary, colors: safe.colors, tags: safe.tags, author: role.name, code: safe.code || p.code }
-          : p));
-        setFeed(target, feedOf(target).map((m) => m.id === pendingId
-          ? { ...m, text: safe.reply, pending: false, time: nowTime() }
-          : m));
-        toastManager.success(`${role.name} 已改稿`, safe.summary);
-      })
-      .catch((error: unknown) => {
-        const detail = error instanceof Error ? error.message : String(error);
-        setFeed(target, feedOf(target).map((m) => m.id === pendingId
-          ? { ...m, roleName: "系统", text: detail, pending: false, time: nowTime() }
-          : m));
-        toastManager.error("Agent 调用失败", detail);
-      })
-      .finally(() => busy.set(false));
+  const submit = () => {
+    const cleanTitle = title().trim();
+    if (!cleanTitle) {
+      toastManager.error("标题不能为空", "请填写灵感标题");
+      return;
+    }
+    const parsedTags = tags()
+      .split(/[\s,，]+/)
+      .map((t) => t.trim())
+      .filter((t) => t !== "")
+      .slice(0, 3);
+    const nb = notebookId() === "none" ? null : notebookId();
+    const id = editingId();
+    if (id) {
+      const existing = props.ideas.find((i) => i.id === id);
+      props.onSave({
+        id,
+        notebookId: nb,
+        title: cleanTitle,
+        content: content().trim(),
+        sourceTitle: existing?.sourceTitle,
+        tags: parsedTags.length > 0 ? parsedTags : ["洞察"],
+        updatedAt: nowTime(),
+      });
+    } else {
+      props.onAdd({
+        id: `idea-${Date.now()}`,
+        notebookId: nb,
+        title: cleanTitle,
+        content: content().trim() || "记录新的思考片段。",
+        tags: parsedTags.length > 0 ? parsedTags : ["洞察"],
+        updatedAt: nowTime(),
+      });
+    }
+    dialogOpen.set(false);
+  };
+
+  const removeCurrent = () => {
+    const id = editingId();
+    if (!id) return;
+    props.onDelete(id);
+    dialogOpen.set(false);
   };
 
   return (
-    <View class="flex min-h-0 flex-1 flex-col bg-background">
-      <View class="shrink-0 border-b border-border px-5 py-3">
-        <View class="flex flex-row items-center gap-4">
-          <View class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Text class="text-base font-semibold text-foreground">灵感工作台</Text>
-            <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{modeOf().description}</Text>
-          </View>
-          <Select
-            items={STACK_OPTIONS}
-            value={stack()}
-            size="sm"
-            class="w-36"
-            accessibilityLabel="选择目标技术栈"
-            onChange={(v) => stack.set((v as IdeaStackId) ?? "nsgo")}
-          />
-          <Select
-            items={AGENT_BACKENDS}
-            value={backend()}
-            size="sm"
-            class="w-32"
-            accessibilityLabel="选择 Agent 后端"
-            onChange={(v) => backend.set(v ?? "pi")}
-          />
-          <SegmentedControl value={mode()} onChange={(v) => switchMode(v as IdeaModeId)}>
-            {MODES.map((m) => (
-              <SegmentedControlItem value={m.id}>{m.name}</SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-        </View>
-      </View>
-      <View class="flex min-h-0 flex-1 flex-row">
-        <View class="flex w-52 shrink-0 flex-col border-r border-border bg-muted/20">
-          <View class="flex shrink-0 flex-row items-center justify-between px-3 py-3">
-            <Text class="text-xs font-medium text-muted-foreground">画板</Text>
-            <Button size="icon-sm" variant="ghost" accessibilityLabel="新建画板" onPress={newPage}>
-              <Icon name="plus" size={16} color={token("foreground")} />
+    <Dialog open={dialogOpen()} onOpenChange={(open) => { if (!open) dialogOpen.set(false); }}>
+      <View class="flex min-h-0 flex-1 flex-col bg-background">
+        <View class="flex shrink-0 flex-col gap-3 border-b border-border px-6 py-4">
+          <View class="flex flex-row items-center gap-2.5">
+            <Text class="text-lg font-semibold text-foreground">灵感</Text>
+            <Badge variant="secondary">{visible().length}</Badge>
+            <Button size="sm" class="ml-auto" onPress={openNew}>
+              <Icon name="plus" size={14} color={token("primary-foreground")} />
+              新建卡片
             </Button>
           </View>
-          <Scroll class="min-h-0 flex-1" contentClass="flex flex-col gap-1 p-2">
-            <Each of={pages()} key={(p) => p.id}>
-              {(p) => (
-                <View
-                  role="button"
-                  accessibilityLabel={`打开画板 ${p().title}`}
-                  onPress={() => pageId.set(p().id)}
-                  class={`flex cursor-pointer flex-row items-center gap-2 rounded-lg px-2 py-1.5 ${p().id === pageId() ? "bg-accent" : "hover:bg-muted"}`}
-                >
-                  <View class="size-8 shrink-0 rounded-md" style={{ backgroundColor: p().colors[1] }} />
-                  <View class="min-w-0 flex-1 flex-col">
-                    <Text class="text-xs font-medium text-foreground" style={{ numberOfLines: 1 }}>{p().title}</Text>
-                    <Text class="text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>{p().tags.join(" · ")}</Text>
-                  </View>
+          <View class="flex flex-row flex-wrap gap-1.5">
+            <Button size="sm" variant={filterNb() === "all" ? "default" : "outline"} onPress={() => filterNb.set("all")}>
+              全部
+            </Button>
+            <Button size="sm" variant={filterNb() === "none" ? "default" : "outline"} onPress={() => filterNb.set("none")}>
+              未归书
+            </Button>
+            {props.notebooks.map((nb) => (
+              <Button size="sm" variant={filterNb() === nb.id ? "default" : "outline"} onPress={() => filterNb.set(nb.id)}>
+                {nb.title}
+              </Button>
+            ))}
+          </View>
+        </View>
+
+        <Scroll class="min-h-0 flex-1" contentClass="flex flex-row flex-wrap items-start gap-4 p-6">
+          <Each of={visible()} key={(i) => i.id}>
+            {(idea) => (
+              <View class="flex w-[300px] flex-col gap-2.5 rounded-xl border border-border bg-popover p-4 shadow-xs">
+                <View class="flex flex-row items-start gap-2">
+                  <Text class="min-w-0 flex-1 text-sm font-semibold text-foreground" style={{ numberOfLines: 2 }}>
+                    {idea().title}
+                  </Text>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    accessibilityLabel={`编辑卡片 ${idea().title}`}
+                    onPress={() => openEdit(idea())}
+                  >
+                    <Icon name="pencil" size={13} color={token("muted-foreground")} />
+                  </Button>
                 </View>
-              )}
-            </Each>
-          </Scroll>
-        </View>
-        <View class="flex min-w-0 flex-1 flex-col">
-          <View class="flex min-h-0 flex-1 flex-row">
-            <IdeaCanvas artboard={pageOf()} roleName={roleOf().name} busy={busy()} />
-            <IdeaAgentPanel
-              roles={modeOf().roles}
-              activeRoleId={roleId()}
-              messages={feedOf(pageId())}
-              suggestions={modeOf().suggestions}
-              code={pageOf().code ?? ""}
-              stackName={stackOf().name}
-              busy={busy()}
-              onSelectRole={(id) => roleId.set(id)}
-            />
-          </View>
-          <View class="shrink-0 flex-col gap-2 border-t border-border px-4 py-3">
-            <View class="flex flex-row items-center gap-1.5">
-              {modeOf().roles.map((r) => (
-                <Button
-                  size="sm"
-                  variant={r.id === roleId() ? "default" : "outline"}
-                  onPress={() => roleId.set(r.id)}
-                >
-                  {r.name}
-                </Button>
-              ))}
-            </View>
-            <Composer
-              value={draft()}
-              onChange={(t) => draft.set(t)}
-              onSubmit={sendPrompt}
-              disabled={busy()}
-              placeholder={`把需求告诉 ${roleOf().name}…`}
-              members={members()}
-            />
-          </View>
-        </View>
+
+                <Text class="text-xs leading-relaxed text-foreground/82" style={{ numberOfLines: 4 }}>
+                  {idea().content}
+                </Text>
+
+                {idea().sourceTitle ? (
+                  <View class="flex flex-row items-center gap-1.5 rounded-lg bg-muted/48 px-2 py-1">
+                    <Icon name="file-text" size={12} color={token("muted-foreground")} />
+                    <Text class="min-w-0 flex-1 text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      {idea().sourceTitle}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View class="flex flex-row flex-wrap items-center gap-1.5 pt-0.5">
+                  <Badge
+                    variant={idea().notebookId ? "secondary" : "warning"}
+                    size="sm"
+                    onPress={idea().notebookId ? () => props.onOpenNotebook(idea().notebookId!) : undefined}
+                  >
+                    {notebookName(idea().notebookId)}
+                  </Badge>
+                  {idea().tags.map((tag) => (
+                    <Badge variant="outline" size="sm">{tag}</Badge>
+                  ))}
+                </View>
+
+                <View class="flex flex-row items-center gap-1.5 border-t border-border/60 pt-2.5">
+                  <Text class="text-[10px] text-muted-foreground">{idea().updatedAt}</Text>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    class="ml-auto"
+                    onPress={() => props.onPromoteToSource(idea())}
+                  >
+                    <Icon name="plus" size={12} color={token("foreground")} />
+                    加入文献
+                  </Button>
+                </View>
+              </View>
+            )}
+          </Each>
+        </Scroll>
       </View>
-    </View>
+
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{editingId() ? "编辑灵感卡片" : "新建灵感卡片"}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel class="flex flex-col gap-3">
+          <Select
+            items={notebookOptions()}
+            value={notebookId()}
+            accessibilityLabel="归属书籍"
+            onChange={(v) => notebookId.set(v ?? "none")}
+          />
+          <Input placeholder="核心观点标题" value={title()} onChange={(t) => title.set(t)} />
+          <Textarea placeholder="记录摘录、思考或反驳" value={content()} onChange={(t) => content.set(t)} />
+          <Input placeholder="标签（空格分隔）" value={tags()} onChange={(t) => tags.set(t)} />
+        </DialogPanel>
+        <DialogFooter>
+          {editingId() ? <Button size="sm" variant="destructive" onPress={removeCurrent}>删除</Button> : null}
+          <DialogClose size="sm" variant="outline">取消</DialogClose>
+          <Button size="sm" onPress={submit}>保存</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
