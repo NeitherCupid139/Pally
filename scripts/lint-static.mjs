@@ -23,10 +23,11 @@
 //  10. chat-sidebar-search：ChatApp 侧栏头部搜索按钮须接线并与顶栏共用 CommandPalette；禁抢画廊 ⌘K。
 //  11. acp-bridge-contract：pally/agent.askAgent 走 ACP stdio，支持四后端，禁 HTTP 与密钥入库。
 //  12. todo-drag-edit：待办页须支持触摸拖动换列与弹窗编辑，列布局测量和编辑保存缺一判失败。
-//  13. notebook-tri-pane：ChatApp 首屏为探索主页，书架可折叠展开历史会话；翻书进入三栏（左绑定文献/灵感/待办 · 中阅读/探究/精华 · 右四类目录）。
+//  13. notebook-tri-pane：ChatApp 首屏为探索主页，书架每本书下直接展开章节目录且可进独立「全部书籍」页（BookshelfPage）切换网格/列表；翻书进入左悬浮历史会话（BookSessionsPanel）· 中正面舞台（ArtifactStage）· 顶栏右侧按钮按需展开右栏探究（ExploreDrawer）。
 //  14. composer-unified：Composer 须换行自适应、图标发送钮、附件常驻且无聚焦环。
-//  15. studio-core：九类精华形态齐全，右栏「目录」按文稿/音视/演练/展示四类归档，零按钮墙，生成入口由 `/` 指令、单个生成菜单与回复底部转为…承担。
-//  16. studio-loops：须有系统文件导入、文献阅读器、参考文献勾选控制、词卡间隔复习、Quiz 批改与语音跟读评分。
+//  15. studio-core：三类内容形态（文稿/音视/展示，禁拆独立演练分类），书架承接章节目录，书内左浮层承接历史 Session 筛选与切换，生成入口由悬浮输入框 `/` 指令、生成菜单与右侧探究转为…承担。
+//  16. studio-loops：须有系统文件导入、输入框原生语音识别（Speech.start）与对话内语音评分（evaluateVoiceReply / voiceScore）。
+//  17. chat-root-height：ChatApp、页面与书内左右侧栏根容器必须承接宿主高度，避免底部空白。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -160,7 +161,7 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   const rel = "chat/ChatApp.tsx";
   const text = readFileSync(fromRoot(rel), "utf8");
   const sidebarAt = text.indexOf("function WorkspaceSidebar");
-  const headerStart = text.indexOf("<SidebarHeader>", sidebarAt);
+  const headerStart = text.indexOf("<SidebarHeader", sidebarAt);
   const headerEnd = text.indexOf("</SidebarHeader>", headerStart);
   const headerRegion = headerStart >= 0 && headerEnd > headerStart ? text.slice(headerStart, headerEnd) : "";
   if (!headerRegion.includes('name="search"') || !headerRegion.includes("props.onSearch")) {
@@ -201,41 +202,64 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
-// 书籍三栏闭环门禁：ChatApp 首屏探索主页 + 可折叠书架会话树，三栏含左绑定资产、中阅读/探究/精华、右四类目录。
+// 书籍工作台门禁：书架展开章节目录 + 独立全部书籍网格/列表页（BookshelfPage）· 书内左悬浮历史会话（BookSessionsPanel）· 中正文与底部绝对定位悬浮框（ArtifactStage + Composer）· 顶栏右侧按需展开右栏生成物与探究（ExploreDrawer）。
 {
   const app = readFileSync(fromRoot("chat/ChatApp.tsx"), "utf8");
-  for (const marker of ["<ExploreHomePage", "<StudioApp", "expandedBooks", "createSessionInBook", "<TodoPage", "<LibraryPage", "<IdeaPage"]) {
+  for (const marker of ["<ExploreHomePage", "<StudioApp", "<BookshelfPage", "<SidebarMenuSub", "INITIAL_CHAPTERS", "<TodoPage", "<LibraryPage", "<IdeaPage"]) {
     if (!app.includes(marker)) {
       findings.push(`chat/ChatApp.tsx notebook-tri-pane 缺工作区结构：${marker}`);
     }
   }
-  const sources = readFileSync(fromRoot("chat/studio/SourcesPanel.tsx"), "utf8");
-  for (const marker of ["<Checkbox", "FilePicker", "onToggleAll", "onReadSource"]) {
-    if (!sources.includes(marker)) {
-      findings.push(`chat/studio/SourcesPanel.tsx notebook-tri-pane 缺左栏绑定结构：${marker}`);
+  const shelf = readFileSync(fromRoot("chat/BookshelfPage.tsx"), "utf8");
+  for (const marker of ["layout-grid", "name=\"list\"", "onOpenBook", "onOpenChapter"]) {
+    if (!shelf.includes(marker)) {
+      findings.push(`chat/BookshelfPage.tsx notebook-tri-pane 缺全部书籍网格/列表切换结构：${marker}`);
     }
   }
-  const panel = readFileSync(fromRoot("chat/studio/StudioPanel.tsx"), "utf8");
-  for (const marker of ["OUTPUT_CATEGORIES", "CATEGORY_FILTERS", "onGenerate", "onSelectArtifact"]) {
-    if (!panel.includes(marker)) {
-      findings.push(`chat/studio/StudioPanel.tsx notebook-tri-pane 缺四类目录结构：${marker}`);
+  const sessions = readFileSync(fromRoot("chat/studio/BookSessionsPanel.tsx"), "utf8");
+  for (const marker of ["props.sessions", "onSelectSession", "onCreateSession", "筛选 Session"]) {
+    if (!sessions.includes(marker)) {
+      findings.push(`chat/studio/BookSessionsPanel.tsx notebook-tri-pane 缺左栏历史会话筛选结构：${marker}`);
     }
+  }
+  const studio = readFileSync(fromRoot("chat/studio/StudioApp.tsx"), "utf8");
+  if (!studio.includes("const leftOpen = signal(false);")) {
+    findings.push("chat/studio/StudioApp.tsx notebook-tri-pane 历史会话浮层必须默认收起（leftOpen = signal(false)）");
+  }
+  if (!studio.includes("absolute inset-y-0 left-0 z-20")) {
+    findings.push("chat/studio/StudioApp.tsx notebook-tri-pane 历史会话面板必须以绝对定位悬浮遮挡方式呈现");
+  }
+  if (!studio.includes("const rightOpen = signal(false);")) {
+    findings.push("chat/studio/StudioApp.tsx notebook-tri-pane 右侧边栏必须默认收起（rightOpen = signal(false)）");
+  }
+  if (!studio.includes("absolute bottom-4 left-6 right-6")) {
+    findings.push("chat/studio/StudioApp.tsx notebook-tri-pane 正面缺底部绝对定位悬浮输入框");
+  }
+  if (!studio.includes("flex h-14 shrink-0 flex-row items-center border-b border-border")) {
+    findings.push("chat/studio/StudioApp.tsx notebook-tri-pane 书内顶栏高度必须与侧栏头部等高（h-14）");
+  }
+  if (studio.includes("存灵感") || studio.includes("转待办") || studio.includes("搜索书籍与目录")) {
+    findings.push("chat/studio/StudioApp.tsx notebook-tri-pane 书内顶栏右上角禁放存灵感、转待办或搜索按钮");
   }
 }
 
-// Studio 学习闭环门禁：文件导入、间隔复习、Quiz 批改与语音跟读评分必须齐全。
+// Studio 语音探究闭环门禁：文件导入、底部悬浮输入框原生语音识别与右侧边栏生成物/语音评分必须齐全。
 {
   const studio = readFileSync(fromRoot("chat/studio/StudioApp.tsx"), "utf8");
-  for (const marker of ["FilePicker", "addRefs", "reviewWord", "onReview"]) {
+  for (const marker of ["FilePicker", "Speech.start", "sendVoice", "slashMatches", "<Composer"]) {
     if (!studio.includes(marker)) {
       findings.push(`chat/studio/StudioApp.tsx studio-loops 缺结构：${marker}`);
     }
   }
-  const views = readFileSync(fromRoot("chat/studio/LearningViews.tsx"), "utf8");
-  for (const marker of ["VocabularyView", "ReadingQuizView", "SpeechPracticeView", "Speech.start", "overlapScore"]) {
-    if (!views.includes(marker)) {
-      findings.push(`chat/studio/LearningViews.tsx studio-loops 缺结构：${marker}`);
+  const drawer = readFileSync(fromRoot("chat/studio/ExploreDrawer.tsx"), "utf8");
+  for (const marker of ["props.artifacts", "voiceScore", "生成物", "探究", "onSelectArtifact"]) {
+    if (!drawer.includes(marker)) {
+      findings.push(`chat/studio/ExploreDrawer.tsx studio-loops 右侧边栏缺生成物或探究结构：${marker}`);
     }
+  }
+  const data = readFileSync(fromRoot("chat/studio/data.ts"), "utf8");
+  if (!data.includes("evaluateVoiceReply") || !data.includes("INITIAL_CHAPTERS")) {
+    findings.push("chat/studio/data.ts studio-loops 缺语音评分引擎 evaluateVoiceReply 或章节数据 INITIAL_CHAPTERS");
   }
   const bridge = readFileSync(fromRoot("studio_picker_bridge.go"), "utf8");
   if (!bridge.includes("PickFiles") || !bridge.includes('Register("pally/studio"')) {
@@ -243,23 +267,53 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
-// Studio 内核门禁：九类 Skill/Artifact、三栏装配与 ACP 深化链路完整。
+// Studio 内核门禁：三类生成物形态（文稿/音视/展示，禁独立演练分类）与 ACP 深化链路完整。
 {
   const main = readFileSync(fromRoot("main.go"), "utf8");
   if (!main.includes("chat/studio/*.tsx")) {
     findings.push("main.go studio-core embed 缺 chat/studio/*.tsx");
   }
   const studio = readFileSync(fromRoot("chat/studio/StudioApp.tsx"), "utf8");
-  for (const marker of ["<SourcesPanel", "<SourceReaderView", "<ArtifactStage", "<StudioPanel", "<Composer", "slashMatches", "askAgent(", "implOpen"]) {
+  for (const marker of ["<BookSessionsPanel", "<ArtifactStage", "<ExploreDrawer", "askAgent(", "implOpen"]) {
     if (!studio.includes(marker)) {
       findings.push(`chat/studio/StudioApp.tsx studio-core 缺结构：${marker}`);
     }
   }
   const data = readFileSync(fromRoot("chat/studio/data.ts"), "utf8");
-  for (const skill of ["paper", "speaking", "vocabulary", "reading", "broadcast", "video", "slides", "image", "board"]) {
+  if (data.includes('id: "practice"')) {
+    findings.push("chat/studio/data.ts studio-core 禁单独拆分演练分类（practice）");
+  }
+  for (const skill of ["paper", "broadcast", "video", "slides", "image", "board"]) {
     if (!data.includes(`id: "${skill}"`)) {
       findings.push(`chat/studio/data.ts studio-core 缺 Skill ${skill}`);
     }
+  }
+}
+
+// 工作区根高度门禁：Dialog 根 View 可接 class，页面与书内左右侧栏必须完整承接宿主高度。
+{
+  const dialog = readFileSync(fromRoot("components/ui/dialog.tsx"), "utf8");
+  if (!dialog.includes("class?: string") || !dialog.includes("class={props.class}")) {
+    findings.push("components/ui/dialog.tsx chat-root-height Dialog 根 View 未开放 class");
+  }
+  const drawer = readFileSync(fromRoot("chat/studio/ExploreDrawer.tsx"), "utf8");
+  if (!drawer.includes("flex min-h-0 w-96 shrink-0 flex-col border-l") || !drawer.includes("min-h-full w-full flex-col justify-end")) {
+    findings.push("chat/studio/ExploreDrawer.tsx chat-root-height 右栏缺满高容器或探究消息流未底部对齐");
+  }
+  for (const rel of ["chat/ChatApp.tsx", "chat/IdeaPage.tsx", "chat/LibraryPage.tsx", "chat/TodoPage.tsx", "chat/studio/StudioApp.tsx"]) {
+    const app = readFileSync(fromRoot(rel), "utf8");
+    if (!app.includes("flex min-h-0 flex-1 flex-col")) {
+      findings.push(`${rel} chat-root-height 根 Dialog 缺高度承接 class`);
+    }
+  }
+  const sessionsPanel = readFileSync(fromRoot("chat/studio/BookSessionsPanel.tsx"), "utf8");
+  if (!sessionsPanel.includes("flex min-h-0 w-72 shrink-0 flex-col") || !sessionsPanel.includes("flex min-h-0 flex-1 flex-col border-r")) {
+    findings.push("chat/studio/BookSessionsPanel.tsx chat-root-height 左栏历史会话浮层 Dialog 根缺高度承接 class 或内层缺 flex-1 铺满高度");
+  }
+  const stage = readFileSync(fromRoot("gallery/GalleryApp.tsx"), "utf8");
+  const pageStage = stage.slice(stage.indexOf("function PageStage"), stage.indexOf("const ACCENTS"));
+  if (!pageStage.includes("flex min-h-0 flex-1 flex-col p-4") || !pageStage.includes("flex min-h-0 flex-1 flex-col overflow-hidden")) {
+    findings.push("gallery/GalleryApp.tsx chat-root-height PageStage 缺 flex/col 高度链");
   }
 }
 
@@ -314,4 +368,4 @@ if (findings.length > 0) {
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、Composer 统一形态合规、Studio 九类工件与学习闭环合规、待办拖拽编辑合规、设置选项真实切换。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、Composer 统一形态合规、Studio 九类工件与学习闭环合规、工作区根高度合规、待办拖拽编辑合规、设置选项真实切换。");

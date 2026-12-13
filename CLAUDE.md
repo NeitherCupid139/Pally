@@ -4,7 +4,7 @@ stack: NSGo 0.6.0 + TSX + Tailwind 风格类 + Go 1.27
 directory:
   components/ui/: 组件库源码（55 个 coss 组件 + DatePicker/Icon），一文件一组件（57 个文件 + icons-data.ts 数据文件）
   gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册四册
-  chat/: Chat UI 组件家族与书籍研究工作区（探索主页 + 全局待办/资源库/灵感 + 可折叠书架历史会话树 + 书内三栏：左绑定资产 / 中阅读·探究·精华 / 右四类目录）
+  chat/: Chat UI 组件家族与书籍工作区（探索主页 + 全局待办/资源库/灵感 + 书架 + 书内三区：左目录 / 中正面文稿·音视·PPT / 右下角唤起右侧探究与语音评分）
   scripts/: 生成脚本与静态门禁（kubai 图标名表与 Go 符号映射生成、lint-static 空回调、弹层动画与画廊侧栏结构门禁，2 个文件）
   .agents/skills/nsgo/: NSGo 编程技能（agent 规范，随仓）
 

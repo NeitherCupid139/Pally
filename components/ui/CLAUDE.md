@@ -20,7 +20,7 @@ members:
   composer.tsx: components/ui 的富文本输入框。adaptive 按换行在胶囊单行与圆角多行间切换，左侧附件常驻、发送只留图标本体，聚焦仅光标，@/# 建议浮层贴框上方。
   context-menu.tsx: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
   date-picker.tsx: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方打开，白面（xl 圆角、lg/5 投影）。
-  dialog.tsx: components/ui 的模态框。根组件管开关并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距联动，页脚带 muted 底条。
+  dialog.tsx: components/ui 的模态框。根组件管开关并汇总各区存在性，根 View 可传 class 承接宿主高度，Popup 承载白面圆角容器与关闭钮。
   drawer.tsx: components/ui 的抽屉。按 position 四向贴边（默认底），抓手条绝对悬浮对应边，各区内边距联动。
   empty.tsx: components/ui 的空状态。容器纵距 80px；Media icon 变体带两页展开（旋转 10°、缩放 84%）的衬底方块。
   field.tsx: components/ui 的表单骨架。Field 纵排标签-控件-说明-错误，禁用时仅标签降透明；Fieldset 分组带 Legend；Form 为提交容器。
