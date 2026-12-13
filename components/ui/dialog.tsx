@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal/effect，依赖 ./button 与 ./icon、./utils
 // [OUTPUT]: 导出 Dialog/DialogTrigger/DialogClose/DialogPopup(DialogContent)/DialogHeader/DialogFooter/DialogTitle/DialogDescription/DialogPanel
-// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距按存在性联动，页脚带 muted 底条；平台淡入淡出进出场（200ms），居中弹出，遮罩同步淡化。
+// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，根 View 可传 class 承接宿主布局高度；Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距按存在性联动，页脚带 muted 底条；平台淡入淡出进出场（200ms），居中弹出，遮罩同步淡化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
@@ -34,6 +34,7 @@ export function Dialog(props: {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  class?: string;
   children?: JSX.Element;
 }) {
   const internal = signal(props.defaultOpen ?? false);
@@ -48,7 +49,7 @@ export function Dialog(props: {
   };
   return (
     <DialogCtx.Provider value={{ openOf, close: () => setOpen(false), toggle: () => setOpen(!openOf()), parts, mark }}>
-      <View>{props.children}</View>
+      <View class={props.class}>{props.children}</View>
     </DialogCtx.Provider>
   );
 }

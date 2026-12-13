@@ -1,17 +1,14 @@
 // [INPUT]: 无运行时依赖（纯数据契约）
-// [OUTPUT]: 导出 OutputCategory、SourceKind、SourceSection、Notebook、BookSession、NotebookSource、NotebookCitation、NotebookMessage、KnowledgeIdea、ResearchTodo、TodoStatus、ArtifactKind、StudioSkill、StudioArtifact
-// [POS]: 书籍研究工作台统一契约层。支持全局无约束条目（notebookId 为 null）与单书强绑定资产；每本书持有可折叠历史会话（BookSession）、可完整通读的文献分节（SourceSection）与按文稿/音视/演练/展示四类归档的目录精华。
+// [OUTPUT]: 导出 OutputCategory、SourceKind、SourceSection、ChapterMedia、BookChapter、Notebook、BookSession、NotebookSource、VoiceScore、NotebookMessage、KnowledgeIdea、ResearchTodo、TodoStatus、ArtifactKind、StudioSkill、StudioArtifact
+// [POS]: 书籍工作台统一契约层。区分左栏书籍文稿章节（BookChapter，内含插画/视频/音频等富媒体块）与右栏探究及生成成果（NotebookMessage + StudioArtifact），支持语音评分（VoiceScore）与全局待办/资源库/灵感共享状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
-export type OutputCategory = "doc" | "media" | "practice" | "visual";
+export type OutputCategory = "doc" | "media" | "visual";
 
 export type SourceKind = "pdf" | "web" | "audio" | "video" | "note";
 
 export type ArtifactKind =
   | "paper"
-  | "speaking"
-  | "vocabulary"
-  | "reading"
   | "broadcast"
   | "video"
   | "slides"
@@ -25,6 +22,26 @@ export interface SourceSection {
   id: string;
   heading: string;
   body: string;
+}
+
+export interface ChapterMedia {
+  id: string;
+  kind: "illustration" | "video" | "audio";
+  title: string;
+  caption: string;
+  duration?: string;
+  colors?: string[];
+}
+
+export interface BookChapter {
+  id: string;
+  notebookId: string;
+  title: string;
+  summary: string;
+  content: string;
+  media?: ChapterMedia[];
+  practicePrompt?: string;
+  updatedAt: string;
 }
 
 export interface Notebook {
@@ -56,10 +73,11 @@ export interface NotebookSource {
   addedAt: string;
 }
 
-export interface NotebookCitation {
-  index: number;
-  sourceId: string;
-  title: string;
+export interface VoiceScore {
+  overall: number;
+  fluency: number;
+  accuracy: number;
+  naturalness: number;
 }
 
 export interface NotebookMessage {
@@ -69,7 +87,9 @@ export interface NotebookMessage {
   side: "user" | "assistant";
   text: string;
   time: string;
-  citations?: NotebookCitation[];
+  isVoice?: boolean;
+  voiceScore?: VoiceScore;
+  artifactId?: string;
   pending?: boolean;
 }
 
@@ -136,5 +156,4 @@ export interface StudioArtifact {
   updatedAt: string;
   sourceCount: number;
   colors: string[];
-  review?: Record<string, number>;
 }

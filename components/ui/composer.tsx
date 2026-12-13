@@ -231,7 +231,7 @@ export function ComposerSubmit(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel ?? "发送"}
       class={cn(
-        "size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-72",
+        "size-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-72",
         disabledOf() && "pointer-events-none opacity-40",
         props.class,
       )}
@@ -240,7 +240,7 @@ export function ComposerSubmit(props: {
         ctx?.submit();
       }}
     >
-      {props.children ?? <Icon name={props.icon ?? "arrow-up"} size={22} color={token("foreground")} />}
+      {props.children ?? <Icon name={props.icon ?? "arrow-up"} size={28} color={token("foreground")} />}
     </View>
   );
 }

@@ -116,7 +116,11 @@ export function IdeaPage(props: {
   };
 
   return (
-    <Dialog open={dialogOpen()} onOpenChange={(open) => { if (!open) dialogOpen.set(false); }}>
+    <Dialog
+      open={dialogOpen()}
+      onOpenChange={(open) => { if (!open) dialogOpen.set(false); }}
+      class="flex min-h-0 flex-1 flex-col"
+    >
       <View class="flex min-h-0 flex-1 flex-col bg-background">
         <View class="flex shrink-0 flex-col gap-3 border-b border-border px-6 py-4">
           <View class="flex flex-row items-center gap-2.5">

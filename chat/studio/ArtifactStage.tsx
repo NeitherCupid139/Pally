@@ -1,18 +1,21 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/Icon 与 ./LearningViews、./types
-// [OUTPUT]: 导出 ArtifactStage 精华沉浸舞台
-// [POS]: 中栏 Content 精华消费态。按 kind 提供专属舞台：音频播客含播放/倍速与迷你条吸顶，PPT 提供 16:9 幻灯片与缩略页条翻页，做题与闪卡接入批改与间隔复习闭环并支持回溯文献。
+// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/Icon 与 ./types
+// [OUTPUT]: 导出 ArtifactStage 书籍正面阅读与生成物预览舞台
+// [POS]: 书籍正面主舞台。默认沉浸呈现左侧目录选中的富媒体文稿（正文 + 内嵌插画/视频/音频块 + 口语场景示范条）；当用户从右侧边栏点开生成的 PPT/播客/视频/简报时，临时在正面展开完整预览并支持一键返回正文。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
 import { cn } from "../../components/ui/utils";
-import { ReadingQuizView, SpeechPracticeView, VocabularyView } from "./LearningViews";
-import type { StudioArtifact } from "./types";
+import type { BookChapter, ChapterMedia, StudioArtifact } from "./types";
 
 const KIND_LABEL: Record<StudioArtifact["kind"], string> = {
-  paper: "简报", speaking: "口语", vocabulary: "闪卡", reading: "做题", broadcast: "播客",
-  video: "脚本", slides: "PPT", image: "插画", board: "画板",
+  paper: "简报",
+  broadcast: "播客",
+  video: "视频",
+  slides: "PPT",
+  image: "插画",
+  board: "画板",
 };
 
 interface ParsedSlide {
@@ -42,28 +45,65 @@ function parseSlides(content: string): ParsedSlide[] {
 
 function MarkdownView(props: { content: string }) {
   return (
-    <View class="flex flex-col gap-1.5">
+    <View class="flex flex-col gap-2">
       {props.content.split("\n").filter((line) => line.trim() !== "").map((line) => {
         if (line.startsWith("## ")) {
-          return <Text class="pt-2 text-sm font-semibold text-foreground">{line.slice(3)}</Text>;
+          return <Text class="pt-3 text-base font-semibold text-foreground">{line.slice(3)}</Text>;
         }
         if (line.startsWith("- ")) {
-          return <Text class="pl-3 text-xs leading-relaxed text-foreground">• {line.slice(2)}</Text>;
+          return <Text class="pl-3 text-sm leading-relaxed text-foreground/90">• {line.slice(2)}</Text>;
         }
-        return <Text class="text-xs leading-relaxed text-foreground/88">{line}</Text>;
+        return <Text class="text-sm leading-relaxed text-foreground/88">{line}</Text>;
       })}
     </View>
   );
 }
 
-function SpeakingView(props: { content: string }) {
-  return (
-    <View class="flex flex-col gap-2">
-      {props.content.split("\n").filter((line) => line.trim() !== "").map((line) => (
-        <View class={cn("rounded-lg px-3 py-2", line.startsWith("## ") ? "bg-accent" : "bg-muted/48")}>
-          <Text class="text-xs leading-relaxed text-foreground">{line.startsWith("## ") ? line.slice(3) : line}</Text>
+function ChapterMediaBlock(props: { item: ChapterMedia }) {
+  const playing = signal(false);
+  const colors = () => props.item.colors ?? ["#E7E9F5", "#A8B4F0", "#5566C9"];
+
+  if (props.item.kind === "illustration") {
+    return (
+      <View class="flex flex-col gap-2.5 overflow-hidden rounded-2xl border border-border bg-muted/20 p-3.5">
+        <View
+          class="flex h-44 flex-col justify-between rounded-xl p-4"
+          style={{ backgroundColor: colors()[0] }}
+        >
+          <View class="flex flex-row items-center justify-between">
+            <Badge variant="secondary" size="sm">章节插图</Badge>
+            <View class="h-2.5 w-10 rounded-full" style={{ backgroundColor: colors()[2] }} />
+          </View>
+          <View class="flex flex-col gap-1.5">
+            <View class="h-2.5 w-2/3 rounded-full bg-white/75" />
+            <View class="h-2 w-1/2 rounded-full bg-white/55" />
+          </View>
         </View>
-      ))}
+        <View class="flex flex-col gap-0.5 px-1">
+          <Text class="text-xs font-semibold text-foreground">{props.item.title}</Text>
+          <Text class="text-[11px] text-muted-foreground">{props.item.caption}</Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View class="flex flex-row items-center gap-3 rounded-2xl border border-border bg-muted/28 px-4 py-3">
+      <Button size="sm" variant={playing() ? "default" : "outline"} onPress={() => playing.set(!playing())}>
+        <Icon
+          name={playing() ? "square" : (props.item.kind === "video" ? "video" : "headphones")}
+          size={13}
+          color={token(playing() ? "primary-foreground" : "foreground")}
+        />
+        {playing() ? "暂停" : (props.item.kind === "video" ? "播放视频" : "播放音频")}
+      </Button>
+      <View class="min-w-0 flex-1 flex-col gap-0.5">
+        <Text class="text-xs font-semibold text-foreground" style={{ numberOfLines: 1 }}>{props.item.title}</Text>
+        <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.item.caption}</Text>
+      </View>
+      {props.item.duration ? (
+        <Badge variant="outline" size="sm">{props.item.duration}</Badge>
+      ) : null}
     </View>
   );
 }
@@ -101,7 +141,7 @@ function PodcastPlayerView(props: {
           <Button size="xs" variant="outline" onPress={cycleSpeed}>{speeds[speedIdx()]}</Button>
           {props.onPinPodcast ? (
             <Button size="xs" variant="ghost" onPress={() => props.onPinPodcast?.(props.artifact)}>
-              边听边读
+              吸顶播放
             </Button>
           ) : null}
         </View>
@@ -124,7 +164,7 @@ function SlidesDeckView(props: { content: string; colors: string[] }) {
   return (
     <View class="flex flex-col gap-4">
       <View
-        class="flex min-h-[260px] flex-col justify-between gap-4 rounded-2xl border border-border p-7"
+        class="flex min-h-[280px] flex-col justify-between gap-4 rounded-2xl border border-border p-7"
         style={{ backgroundColor: props.colors[0] ?? "#E8EDF5" }}
       >
         <View class="flex flex-row items-center justify-between">
@@ -184,81 +224,96 @@ function PreviewView(props: { artifact: StudioArtifact }) {
   );
 }
 
-function firstAfterHeading(content: string, heading: string): string {
-  const lines = content.split("\n");
-  const index = lines.findIndex((line) => line.trim() === heading || line.startsWith(heading));
-  if (index < 0) return "";
-  return lines.slice(index + 1).find((line) => line.trim() !== "" && !line.startsWith("## "))?.trim() ?? "";
-}
-
 export function ArtifactStage(props: {
-  artifact: StudioArtifact;
+  chapter: BookChapter | null;
+  previewArtifact: StudioArtifact | null;
   busy: boolean;
-  onReview: (word: string) => void;
+  onClosePreview: () => void;
   onPinPodcast?: (artifact: StudioArtifact) => void;
-  onTraceSource?: () => void;
-  onMistakeToTodo?: (title: string) => void;
+  onStartVoicePractice?: () => void;
 }) {
-  const artifact = () => props.artifact;
-  return (
-    <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl p-6">
-      <View class="flex flex-col gap-4 rounded-2xl border border-border bg-popover p-5 shadow-xs">
-        <View class="flex flex-row items-center gap-2 border-b border-border pb-3">
-          <Badge variant="secondary" size="sm">{KIND_LABEL[artifact().kind]}</Badge>
-          <Text class="min-w-0 flex-1 text-base font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-            {artifact().title}
-          </Text>
-          <Text class="text-[11px] text-muted-foreground">{artifact().sourceCount} 文献 · {artifact().updatedAt}</Text>
-        </View>
-        {props.busy ? <Text class="text-xs text-primary">ACP Agent 正在深化…</Text> : null}
+  if (props.previewArtifact) {
+    const artifact = () => props.previewArtifact!;
+    return (
+      <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl px-8 py-6 pb-36">
+        <View class="flex flex-col gap-5 rounded-2xl border border-border bg-popover p-6 shadow-xs">
+          <View class="flex flex-row items-center gap-2 border-b border-border pb-3.5">
+            <Button size="xs" variant="ghost" onPress={props.onClosePreview}>
+              <Icon name="arrow-left" size={13} color={token("foreground")} />
+              返回正文
+            </Button>
+            <Badge variant="secondary" size="sm">{KIND_LABEL[artifact().kind]}</Badge>
+            <Text class="min-w-0 flex-1 text-base font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+              {artifact().title}
+            </Text>
+            <Text class="text-[11px] text-muted-foreground">{artifact().updatedAt}</Text>
+          </View>
 
-        {artifact().kind === "broadcast" ? (
-          <View class="flex flex-col gap-4">
+          {props.busy ? <Text class="text-xs text-primary">ACP Agent 正在深化生成物…</Text> : null}
+
+          {artifact().kind === "broadcast" ? (
             <PodcastPlayerView artifact={artifact()} onPinPodcast={props.onPinPodcast} />
-            <SpeechPracticeView target={firstAfterHeading(artifact().content, "## 逐句稿")} label="播客跟读" />
-          </View>
-        ) : null}
+          ) : null}
 
-        {artifact().kind === "slides" ? (
-          <SlidesDeckView content={artifact().content} colors={artifact().colors} />
-        ) : null}
+          {artifact().kind === "slides" ? (
+            <SlidesDeckView content={artifact().content} colors={artifact().colors} />
+          ) : null}
 
-        {artifact().kind === "speaking" ? (
-          <View class="flex flex-col gap-3">
-            <SpeakingView content={artifact().content} />
-            <SpeechPracticeView target={firstAfterHeading(artifact().content, "## 当前版本")} label="跟读目标" />
-          </View>
-        ) : null}
-
-        {artifact().kind === "vocabulary" ? (
-          <View class="flex flex-col gap-3">
-            <VocabularyView content={artifact().content} review={artifact().review} onReview={props.onReview} />
+          {artifact().kind === "paper" || artifact().kind === "video" ? (
             <MarkdownView content={artifact().content} />
-          </View>
-        ) : null}
+          ) : null}
 
-        {artifact().kind === "reading" ? (
-          <View class="flex flex-col gap-4">
-            <ReadingQuizView content={artifact().content} />
-            <View class="flex flex-row items-center gap-2 border-t border-border/60 pt-3">
-              {props.onTraceSource ? (
-                <Button size="xs" variant="outline" onPress={props.onTraceSource}>
-                  <Icon name="book-open" size={12} color={token("foreground")} />
-                  回溯参考文献原文
-                </Button>
-              ) : null}
-              {props.onMistakeToTodo ? (
-                <Button size="xs" variant="ghost" onPress={() => props.onMistakeToTodo?.(`复盘错题：${artifact().title}`)}>
-                  <Icon name="list-checks" size={12} color={token("muted-foreground")} />
-                  错题转待办
-                </Button>
-              ) : null}
+          {artifact().kind === "image" || artifact().kind === "board" ? (
+            <PreviewView artifact={artifact()} />
+          ) : null}
+        </View>
+      </Scroll>
+    );
+  }
+
+  if (!props.chapter) {
+    return (
+      <View class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8 pb-36">
+        <Icon name="book-open" size={28} color={token("muted-foreground")} />
+        <Text class="text-sm font-medium text-foreground">从左侧目录选择一章开始阅读，或在下方悬浮框直接提问</Text>
+      </View>
+    );
+  }
+
+  const ch = () => props.chapter!;
+  return (
+    <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl px-8 py-6 pb-36">
+      <View class="flex flex-col gap-5">
+        <View class="flex flex-col gap-1.5 border-b border-border pb-4">
+          <Text class="text-2xl font-semibold leading-snug text-foreground">{ch().title}</Text>
+          <View class="flex flex-row items-center gap-2">
+            <Text class="text-xs text-muted-foreground">{ch().summary}</Text>
+            <Text class="ml-auto text-[11px] text-muted-foreground">更新于 {ch().updatedAt}</Text>
+          </View>
+        </View>
+
+        {ch().practicePrompt ? (
+          <View class="flex flex-row items-center gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] px-4 py-3">
+            <View class="min-w-0 flex-1 flex-col gap-0.5">
+              <Text class="text-[11px] font-medium text-primary">本节口语示范句（点下方悬浮输入框的语音键即可开口评分）</Text>
+              <Text class="text-xs leading-relaxed text-foreground">{ch().practicePrompt}</Text>
             </View>
+            {props.onStartVoicePractice ? (
+              <Button size="sm" onPress={props.onStartVoicePractice}>
+                <Icon name="mic" size={13} color={token("primary-foreground")} />
+                开始练习
+              </Button>
+            ) : null}
           </View>
         ) : null}
 
-        {artifact().kind === "paper" || artifact().kind === "video" ? <MarkdownView content={artifact().content} /> : null}
-        {artifact().kind === "image" || artifact().kind === "board" ? <PreviewView artifact={artifact()} /> : null}
+        {ch().media && ch().media!.length > 0 ? (
+          <View class="flex flex-col gap-3">
+            {ch().media!.map((m) => <ChapterMediaBlock item={m} />)}
+          </View>
+        ) : null}
+
+        <MarkdownView content={ch().content} />
       </View>
     </Scroll>
   );

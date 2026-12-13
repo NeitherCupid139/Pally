@@ -345,8 +345,8 @@ function TopBar(props: {
 
 function PageStage(props: { pageId: PageId }) {
   return (
-    <View class="min-h-0 flex-1 p-4">
-      <View class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
+    <View class="flex min-h-0 flex-1 flex-col p-4">
+      <View class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
         {props.pageId === "chat" ? <ChatApp /> : <SettingsPage />}
       </View>
     </View>
