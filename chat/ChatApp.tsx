@@ -701,16 +701,8 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
         <SidebarInset class="min-h-0 flex-1">
           {view().kind === "explore" ? (
             <ExploreHomePage
-              notebooks={visibleNotebooks()}
               spaceName={spaceId() === "all" ? undefined : spaceOf().name}
-              statsOf={(nbId) => ({
-                chapters: chapters().filter((c) => c.notebookId === nbId).length,
-                sessions: sessions().filter((s) => s.notebookId === nbId).length,
-                artifacts: artifacts().filter((a) => a.notebookId === nbId).length,
-              })}
               onCreateFromTopic={(topic, files) => createBookWithStarter(topic, "", "book-open", files)}
-              onOpenBook={(id) => openBook(id)}
-              onOpenAllBooks={() => openPage("books")}
               onOpenSearch={() => paletteOpen.set(true)}
             />
           ) : view().kind === "notebook" ? (
