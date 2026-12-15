@@ -1,14 +1,16 @@
-// [INPUT]: 依赖 embed 的 TSX 源码与 nsgo/tsx/compiler、nsgo/tsx/ui
+// [INPUT]: 依赖 embed 的 TSX 源码、pally/bridge 的 TSX 桥与 nsgo/tsx/compiler、nsgo/tsx/ui
 // [OUTPUT]: 导出 Root 并启动 Pally 窗口
-// [POS]: 宿主进程入口。把 App.tsx 编译结果挂到 NSGo 根，窗口 1440x900。
+// [POS]: 宿主进程入口。App.tsx 挂载 ChatApp 首屏（探索主页），窗口 1440x900；画廊由 :gallery 独立源码入口承载。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 // Command Pally is an NSGo app written in TSX: App.tsx mounts the
-// component gallery. nsgo dev and nsgo build compile it ahead; go run
-// and go test compile it as it starts.
+// chat workspace, whose first screen is the explore home. nsgo dev
+// and nsgo build compile it ahead; go run and go test compile it as it starts.
 package main
 
 import (
 	"embed"
+
+	_ "pally/bridge"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"

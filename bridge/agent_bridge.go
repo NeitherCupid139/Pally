@@ -1,8 +1,8 @@
 // [INPUT]: 依赖 coder/acp-go-sdk 的 ACP 客户端、nsgo-tsx 的 RegisterFunctions 与 os/exec 启动本机 ACP Agent
 // [OUTPUT]: 向 TSX 注册 pally/agent.askAgent，返回标题、摘要、三色板、标签与角色回复
-// [POS]: 灵感工作台的 ACP 边界。后端由 UI 的 backend 或 PALLY_AGENT_BACKEND 选择，默认 Pi；每个后端经 stdio 启动 ACP 进程，握手、建会话、发提示、收集 agent_message_chunk，再解析为固定 JSON 契约。权限请求一律取消，文件与终端能力不开放；启动命令可用 PALLY_<BACKEND>_ACP_CMD 覆盖。
+// [POS]: bridge 包的 ACP 边界，由两个 main 空导入注册。后端由 UI 的 backend 或 PALLY_AGENT_BACKEND 选择，默认 Pi；每个后端经 stdio 启动 ACP 进程，握手、建会话、发提示、收集 agent_message_chunk，再解析为固定 JSON 契约。权限请求一律取消，文件与终端能力不开放；启动命令可用 PALLY_<BACKEND>_ACP_CMD 覆盖。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-package main
+package bridge
 
 import (
 	"bytes"
