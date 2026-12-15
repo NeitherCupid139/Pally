@@ -1,22 +1,12 @@
-// [INPUT]: 依赖 nsgo 的 Clipboard/effect/Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/Dialog/Icon/Input/Textarea/toast 与 ./data、./types
+// [INPUT]: 依赖 nsgo 的 Clipboard/effect/Scroll/signal/Text/token/View，依赖 ../../components/ui 的 Badge/Button/Icon/Input/toast 与 ./data、./types
 // [OUTPUT]: 导出 ArtifactStage 书籍正面阅读与生成物预览舞台
-// [POS]: 书籍正面主舞台。默认沉浸呈现左侧目录选中的富媒体文稿（增强 Markdown 排版 + 内嵌可播放插画/视频/音频块 + 口语场景示范条 + 章节编辑/复制与上一章下一章翻页）；点开右侧生成物时展开完整预览并支持真实进度播放、复制、转为章节或删除。
+// [POS]: 书籍正面主舞台。预览即编辑：点标题、简介、示范句或正文任一段落直接行内改，改动即时写回 Markdown 源，无模式切换无弹窗；点开右侧生成物时展开完整预览并支持真实进度播放、复制、转为章节或删除。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, effect, Scroll, signal, Text, token, View } from "nsgo";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
-import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../components/ui/utils";
 import { nowTime } from "./data";
@@ -72,31 +62,100 @@ function formatSec(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function MarkdownView(props: { content: string }) {
+type MarkdownKind = "plain" | "h3" | "h2" | "quote" | "bullet" | "number";
+
+interface MarkdownLine {
+  kind: MarkdownKind;
+  prefix: string;
+  text: string;
+}
+
+function parseMarkdownLine(raw: string): MarkdownLine {
+  if (raw.startsWith("### ")) return { kind: "h3", prefix: "### ", text: raw.slice(4) };
+  if (raw.startsWith("## ")) return { kind: "h2", prefix: "## ", text: raw.slice(3) };
+  if (raw.startsWith("> ")) return { kind: "quote", prefix: "> ", text: raw.slice(2) };
+  if (raw.startsWith("- ")) return { kind: "bullet", prefix: "- ", text: raw.slice(2) };
+  const numbered = /^(\d+\.\s)/.exec(raw);
+  if (numbered) return { kind: "number", prefix: numbered[1], text: raw.slice(numbered[1].length) };
+  return { kind: "plain", prefix: "", text: raw };
+}
+
+function MarkdownView(props: {
+  content: string;
+  chapterId?: string;
+  onContentChange?: (next: string) => void;
+}) {
+  const activeLine = signal<string | null>(null);
+  const lines = () => props.content.split("\n");
+  const lineKey = (idx: number) => `${props.chapterId ?? ""}:${idx}`;
+
+  const changeLine = (idx: number, text: string) => {
+    const all = lines();
+    const prefix = parseMarkdownLine(all[idx] ?? "").prefix;
+    const next = [...all];
+    next[idx] = prefix + text;
+    props.onContentChange?.(next.join("\n"));
+  };
+
+  const field = (idx: number, parsed: MarkdownLine, textClass: string) => {
+    if (props.onContentChange && activeLine() === lineKey(idx)) {
+      return (
+        <Input
+          autoFocus
+          unstyled
+          size="sm"
+          accessibilityLabel="编辑 Markdown 段落"
+          value={parsed.text}
+          onChange={(t) => changeLine(idx, t)}
+          onSubmit={() => activeLine.set(null)}
+          onBlur={() => activeLine.set(null)}
+          class={textClass}
+        />
+      );
+    }
+    return (
+      <Text
+        role={props.onContentChange ? "button" : undefined}
+        accessibilityLabel={props.onContentChange ? "编辑 Markdown 段落" : undefined}
+        onPress={props.onContentChange ? () => activeLine.set(lineKey(idx)) : undefined}
+        class={cn(textClass, props.onContentChange && "cursor-pointer")}
+      >
+        {parsed.text}
+      </Text>
+    );
+  };
+
   return (
     <View class="flex flex-col gap-2">
-      {props.content.split("\n").filter((line) => line.trim() !== "").map((raw) => {
-        const line = raw.trim();
-        if (line.startsWith("### ")) {
-          return <Text class="pt-2 text-sm font-semibold text-foreground">{line.slice(4)}</Text>;
-        }
-        if (line.startsWith("## ")) {
-          return <Text class="pt-3 text-base font-semibold text-foreground">{line.slice(3)}</Text>;
-        }
-        if (line.startsWith("> ")) {
+      {lines().map((raw, idx) => {
+        if (!raw.trim()) return null;
+        const parsed = parseMarkdownLine(raw);
+        if (parsed.kind === "h3") return field(idx, parsed, "w-full pt-2 text-sm font-semibold text-foreground");
+        if (parsed.kind === "h2") return field(idx, parsed, "w-full pt-3 text-base font-semibold text-foreground");
+        if (parsed.kind === "quote") {
           return (
             <View class="border-l-2 border-primary/50 bg-muted/28 py-1.5 pl-3 pr-2">
-              <Text class="text-sm leading-relaxed text-foreground/85">{line.slice(2)}</Text>
+              {field(idx, parsed, "w-full text-sm leading-relaxed text-foreground/85")}
             </View>
           );
         }
-        if (line.startsWith("- ")) {
-          return <Text class="pl-3 text-sm leading-relaxed text-foreground/90">• {line.slice(2)}</Text>;
+        if (parsed.kind === "bullet") {
+          return (
+            <View class="flex flex-row items-start gap-2 pl-3">
+              <Text class="text-sm leading-relaxed text-foreground/90">•</Text>
+              {field(idx, parsed, "min-w-0 flex-1 text-sm leading-relaxed text-foreground/90")}
+            </View>
+          );
         }
-        if (/^\d+\.\s/.test(line)) {
-          return <Text class="pl-2 text-sm leading-relaxed text-foreground/90">{line}</Text>;
+        if (parsed.kind === "number") {
+          return (
+            <View class="flex flex-row items-start gap-2 pl-2">
+              <Text class="text-sm leading-relaxed text-foreground/90">{parsed.prefix}</Text>
+              {field(idx, parsed, "min-w-0 flex-1 text-sm leading-relaxed text-foreground/90")}
+            </View>
+          );
         }
-        return <Text class="text-sm leading-relaxed text-foreground/88">{line}</Text>;
+        return field(idx, parsed, "w-full text-sm leading-relaxed text-foreground/88");
       })}
     </View>
   );
@@ -332,11 +391,8 @@ export function ArtifactStage(props: {
   onPinPodcast?: (artifact: StudioArtifact) => void;
   onStartVoicePractice?: () => void;
 }) {
-  const editOpen = signal(false);
-  const editTitle = signal("");
-  const editSummary = signal("");
-  const editPrompt = signal("");
-  const editContent = signal("");
+  const activeMeta = signal<string | null>(null);
+  const metaDraft = signal("");
 
   const copyText = (text: string, label: string) => {
     Clipboard.writeText(text)
@@ -344,39 +400,24 @@ export function ArtifactStage(props: {
       .catch(() => toastManager.error("复制失败", label));
   };
 
-  const openChapterEditor = (ch: BookChapter) => {
-    editTitle.set(ch.title);
-    editSummary.set(ch.summary);
-    editPrompt.set(ch.practicePrompt ?? "");
-    editContent.set(ch.content);
-    editOpen.set(true);
+  const autosaveChapter = (patch: Partial<BookChapter>) => {
+    const current = props.chapter;
+    if (!current || !props.onUpdateChapter) return;
+    props.onUpdateChapter({ ...current, ...patch, updatedAt: nowTime() });
   };
 
-  const saveChapterEdit = () => {
-    const ch = props.chapter;
-    if (!ch || !props.onUpdateChapter) return;
-    const cleanTitle = editTitle().trim();
-    if (!cleanTitle) {
-      toastManager.error("章节标题不能为空", "请填写章节名称");
-      return;
-    }
-    props.onUpdateChapter({
-      ...ch,
-      title: cleanTitle,
-      summary: editSummary().trim() || ch.summary,
-      practicePrompt: editPrompt().trim() || undefined,
-      content: editContent().trim() || ch.content,
-      updatedAt: nowTime(),
-    });
-    editOpen.set(false);
-    toastManager.success("章节已更新", cleanTitle);
+  const startMetaEdit = (field: string, value: string) => {
+    metaDraft.set(value);
+    activeMeta.set(`${props.chapter?.id ?? ""}:${field}`);
   };
+
+  const endMetaEdit = () => activeMeta.set(null);
 
   const deleteCurrentChapter = () => {
     const ch = props.chapter;
     if (!ch || !props.onDeleteChapter) return;
     props.onDeleteChapter(ch.id);
-    editOpen.set(false);
+    endMetaEdit();
   };
 
   if (props.previewArtifact) {
@@ -457,31 +498,43 @@ export function ArtifactStage(props: {
   }
 
   const ch = () => props.chapter!;
+  const metaActive = (field: string) => activeMeta() === `${ch().id}:${field}`;
   const chapterList = () => props.chapters ?? [];
   const currentIdx = () => chapterList().findIndex((c) => c.id === ch().id);
   const prevChapter = () => (currentIdx() > 0 ? chapterList()[currentIdx() - 1] : null);
   const nextChapter = () => (currentIdx() >= 0 && currentIdx() < chapterList().length - 1 ? chapterList()[currentIdx() + 1] : null);
 
   return (
-    <Dialog
-      open={editOpen()}
-      onOpenChange={(open) => { if (!open) editOpen.set(false); }}
-      class="flex min-h-0 flex-1 flex-col"
-    >
+    <View class="flex min-h-0 flex-1 flex-col">
       <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl px-8 py-6 pb-36">
         <View class="flex flex-col gap-5">
-          <View class="flex flex-col gap-1.5 border-b border-border pb-4">
+          <View class="flex flex-col gap-2 border-b border-border pb-4">
             <View class="flex flex-row items-start justify-between gap-3">
-              <Text class="min-w-0 flex-1 text-2xl font-semibold leading-snug text-foreground">{ch().title}</Text>
+              {props.onUpdateChapter && metaActive("title") ? (
+                <Input
+                  autoFocus
+                  unstyled
+                  accessibilityLabel="章节标题"
+                  class="min-w-0 flex-1 text-2xl font-semibold leading-snug text-foreground"
+                  value={metaDraft()}
+                  onChange={(t) => { metaDraft.set(t); if (t.trim()) autosaveChapter({ title: t.trim() }); }}
+                  onSubmit={endMetaEdit}
+                  onBlur={endMetaEdit}
+                />
+              ) : (
+                <Text
+                  role={props.onUpdateChapter ? "button" : undefined}
+                  accessibilityLabel={props.onUpdateChapter ? "编辑章节标题" : undefined}
+                  onPress={props.onUpdateChapter ? () => startMetaEdit("title", ch().title) : undefined}
+                  class={cn("min-w-0 flex-1 text-2xl font-semibold leading-snug text-foreground", props.onUpdateChapter && "cursor-pointer")}
+                >
+                  {ch().title}
+                </Text>
+              )}
               <View class="flex shrink-0 flex-row items-center gap-1 pt-1">
-                {props.onUpdateChapter ? (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    accessibilityLabel="编辑本章"
-                    onPress={() => openChapterEditor(ch())}
-                  >
-                    <Icon name="pencil" size={14} color={token("muted-foreground")} />
+                {props.onDeleteChapter && chapterList().length > 1 ? (
+                  <Button size="icon-xs" variant="ghost" accessibilityLabel="删除本章" onPress={deleteCurrentChapter}>
+                    <Icon name="trash" size={14} color={token("destructive")} />
                   </Button>
                 ) : null}
                 <Button
@@ -508,17 +561,59 @@ export function ArtifactStage(props: {
                 ) : null}
               </View>
             </View>
-            <View class="flex flex-row items-center gap-2">
-              <Text class="text-xs text-muted-foreground">{ch().summary}</Text>
-              <Text class="ml-auto text-[11px] text-muted-foreground">更新于 {ch().updatedAt}</Text>
-            </View>
+            {props.onUpdateChapter && metaActive("summary") ? (
+              <Input
+                autoFocus
+                unstyled
+                size="sm"
+                accessibilityLabel="章节简介"
+                class="w-full text-xs text-muted-foreground"
+                value={metaDraft()}
+                onChange={(t) => { metaDraft.set(t); autosaveChapter({ summary: t.trim() }); }}
+                onSubmit={endMetaEdit}
+                onBlur={endMetaEdit}
+              />
+            ) : (
+              <View class="flex flex-row items-center gap-2">
+                <Text
+                  role={props.onUpdateChapter ? "button" : undefined}
+                  accessibilityLabel={props.onUpdateChapter ? "编辑章节简介" : undefined}
+                  onPress={props.onUpdateChapter ? () => startMetaEdit("summary", ch().summary) : undefined}
+                  class={cn("text-xs text-muted-foreground", props.onUpdateChapter && "cursor-pointer")}
+                >
+                  {ch().summary}
+                </Text>
+                <Text class="ml-auto text-[11px] text-muted-foreground">更新于 {ch().updatedAt}</Text>
+              </View>
+            )}
           </View>
 
-          {ch().practicePrompt ? (
+          {ch().practicePrompt || (props.onUpdateChapter && metaActive("practicePrompt")) ? (
             <View class="flex flex-row items-center gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] px-4 py-3">
               <View class="min-w-0 flex-1 flex-col gap-0.5">
                 <Text class="text-[11px] font-medium text-primary">本节口语示范句（点下方悬浮输入框的语音键即可开口评分）</Text>
-                <Text class="text-xs leading-relaxed text-foreground">{ch().practicePrompt}</Text>
+                {props.onUpdateChapter && metaActive("practicePrompt") ? (
+                  <Input
+                    autoFocus
+                    unstyled
+                    size="sm"
+                    accessibilityLabel="口语练习示范句"
+                    class="w-full text-xs leading-relaxed text-foreground"
+                    value={metaDraft()}
+                    onChange={(t) => { metaDraft.set(t); autosaveChapter({ practicePrompt: t.trim() || undefined }); }}
+                    onSubmit={endMetaEdit}
+                    onBlur={endMetaEdit}
+                  />
+                ) : (
+                  <Text
+                    role={props.onUpdateChapter ? "button" : undefined}
+                    accessibilityLabel={props.onUpdateChapter ? "编辑口语练习示范句" : undefined}
+                    onPress={props.onUpdateChapter ? () => startMetaEdit("practicePrompt", ch().practicePrompt ?? "") : undefined}
+                    class={cn("text-xs leading-relaxed text-foreground", props.onUpdateChapter && "cursor-pointer")}
+                  >
+                    {ch().practicePrompt}
+                  </Text>
+                )}
               </View>
               {props.onStartVoicePractice ? (
                 <Button size="sm" onPress={props.onStartVoicePractice}>
@@ -535,7 +630,11 @@ export function ArtifactStage(props: {
             </View>
           ) : null}
 
-          <MarkdownView content={ch().content} />
+          <MarkdownView
+            content={ch().content}
+            chapterId={ch().id}
+            onContentChange={props.onUpdateChapter ? (next) => autosaveChapter({ content: next }) : undefined}
+          />
 
           {props.onSelectChapter && (prevChapter() || nextChapter()) ? (
             <View class="mt-4 flex flex-row items-center justify-between gap-3 border-t border-border pt-4">
@@ -559,25 +658,6 @@ export function ArtifactStage(props: {
           ) : null}
         </View>
       </Scroll>
-
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>编辑章节文稿</DialogTitle>
-        </DialogHeader>
-        <DialogPanel class="flex flex-col gap-3">
-          <Input placeholder="章节标题" value={editTitle()} onChange={(t) => editTitle.set(t)} />
-          <Input placeholder="一句话简介" value={editSummary()} onChange={(t) => editSummary.set(t)} />
-          <Input placeholder="口语练习示范句（可选）" value={editPrompt()} onChange={(t) => editPrompt.set(t)} />
-          <Textarea placeholder="正文内容（支持 ## / ### / - / >）" value={editContent()} onChange={(t) => editContent.set(t)} />
-        </DialogPanel>
-        <DialogFooter>
-          {props.onDeleteChapter && chapterList().length > 1 ? (
-            <Button size="sm" variant="destructive" onPress={deleteCurrentChapter}>删除章节</Button>
-          ) : null}
-          <DialogClose size="sm" variant="outline">取消</DialogClose>
-          <Button size="sm" onPress={saveChapterEdit}>保存修改</Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+    </View>
   );
 }

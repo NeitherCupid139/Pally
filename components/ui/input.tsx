@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme/token，依赖 ./utils
 // [OUTPUT]: 导出 Input 组件与 UNSTYLED_FIELD_CLASS 共用无框字段类
-// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距，光标色取 foreground 令牌；masked 为 true 遮蔽字符（密码）；边框、底色与阴影 150ms 过渡。
+// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距，光标色取 foreground 令牌；masked 为 true 遮蔽字符（密码）；边框、底色与阴影 150ms 过渡；autoFocus 供点击即编辑的行内字段入场聚焦。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
 import { colorScheme, token } from "nsgo";
@@ -20,6 +20,7 @@ export interface InputProps {
   disabled?: boolean;
   invalid?: boolean;
   readOnly?: boolean;
+  autoFocus?: boolean;
   masked?: boolean;
   size?: InputSize;
   unstyled?: boolean;
@@ -58,6 +59,7 @@ export function Input(props: InputProps) {
       placeholder={props.placeholder}
       disabled={props.disabled}
       readonly={props.readOnly}
+      autoFocus={props.autoFocus}
       masked={props.masked}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
