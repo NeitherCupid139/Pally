@@ -31,7 +31,7 @@ members:
   icon.tsx: components/ui 的图标层。主体经 nsgo-icons-kubai Go 包原生渲染（accent 语义：入参优先、语义色作 accent、中性色按 kubai 名哈希轮换官方六色 ICON_ACCENTS，hover 动效由包承载），21 枚功能描边件保留 currentColor 单色 Image 路径，旧 lucide 名经别名映射；接口 Icon/iconUri/hasIcon/ICON_NAMES/ICON_ACCENTS。
   input-group.tsx: components/ui 的输入组合框。边框在外框，前/后附加件贴边，内嵌输入无边框。
   icons-data.ts: components/ui 的图标名数据源。KUBAI_NAMES 2945 枚 kebab 名表，由 scripts/gen-kubai-symbols.mjs 自 nsgo-icons-kubai v0.1.0 生成，勿手改。
-  input.tsx: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距；UNSTYLED_FIELD_CLASS 为无框字段面共用类（Command/Select 搜索行）。
+  input.tsx: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距；autoFocus 供点击即编辑的行内字段聚焦；UNSTYLED_FIELD_CLASS 为无框字段面共用类（Command/Select 搜索行）。
   kbd.tsx: components/ui 的键盘键帽。快捷键提示的最小单元。
   label.tsx: components/ui 的表单标签。14px 中等字重，与输入框配对使用。
   menu.tsx: components/ui 的下拉菜单。白面小圆角（lg/5 投影加顶部内高光），行高 28px，危险变体红字，勾选/单选行左侧 16px 打勾；触发面须为 ButtonFace 被动面。

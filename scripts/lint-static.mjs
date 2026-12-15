@@ -180,25 +180,25 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
 
 // ACP 桥门禁：走 stdio 驱动四后端，禁止 HTTP 与密钥入库。
 {
-  const bridge = readFileSync(fromRoot("agent_bridge.go"), "utf8");
+  const bridge = readFileSync(fromRoot("bridge/agent_bridge.go"), "utf8");
   if (!bridge.includes('RegisterFunctions("pally/agent"')) {
-    findings.push("agent_bridge.go acp-bridge-contract 未注册 pally/agent.askAgent ACP 桥");
+    findings.push("bridge/agent_bridge.go acp-bridge-contract 未注册 pally/agent.askAgent ACP 桥");
   }
   if (bridge.includes("net/http")) {
-    findings.push("agent_bridge.go acp-bridge-contract 禁 HTTP 后端：改走 ACP stdio");
+    findings.push("bridge/agent_bridge.go acp-bridge-contract 禁 HTTP 后端：改走 ACP stdio");
   }
   for (const marker of ["acp.NewClientSideConnection", "acp.ProtocolVersionNumber", "_ACP_CMD", "StackDescription", "\"code\""]) {
     if (!bridge.includes(marker)) {
-      findings.push(`agent_bridge.go acp-bridge-contract 缺 ACP 契约：${marker}`);
+      findings.push(`bridge/agent_bridge.go acp-bridge-contract 缺 ACP 契约：${marker}`);
     }
   }
   for (const backend of ["pi", "opencode", "claude", "codex"]) {
     if (!bridge.includes(`case "${backend}"`)) {
-      findings.push(`agent_bridge.go acp-bridge-contract 缺 Agent 后端 ${backend}`);
+      findings.push(`bridge/agent_bridge.go acp-bridge-contract 缺 Agent 后端 ${backend}`);
     }
   }
   if (/sk-[A-Za-z0-9_-]{12,}/.test(bridge)) {
-    findings.push("agent_bridge.go acp-bridge-contract 禁止写入 API Key：只从环境变量读取");
+    findings.push("bridge/agent_bridge.go acp-bridge-contract 禁止写入 API Key：只从环境变量读取");
   }
 }
 
@@ -261,9 +261,9 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   if (!data.includes("evaluateVoiceReply") || !data.includes("INITIAL_CHAPTERS")) {
     findings.push("chat/studio/data.ts studio-loops 缺语音评分引擎 evaluateVoiceReply 或章节数据 INITIAL_CHAPTERS");
   }
-  const bridge = readFileSync(fromRoot("studio_picker_bridge.go"), "utf8");
+  const bridge = readFileSync(fromRoot("bridge/studio_picker_bridge.go"), "utf8");
   if (!bridge.includes("PickFiles") || !bridge.includes('Register("pally/studio"')) {
-    findings.push("studio_picker_bridge.go studio-loops 文件选择器未接系统面板");
+    findings.push("bridge/studio_picker_bridge.go studio-loops 文件选择器未接系统面板");
   }
 }
 
@@ -363,9 +363,61 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
+// 启动入口门禁：默认挂载 ChatApp，画廊仅由 :gallery 源码项目单独启动。
+{
+  const app = readFileSync(fromRoot("App.tsx"), "utf8");
+  if (!app.includes("mount(ChatApp)") || app.includes("mount(GalleryApp)")) {
+    findings.push("App.tsx entry-points 默认入口必须挂载 ChatApp，不得挂载 GalleryApp");
+  }
+  const galleryEntry = readFileSync(fromRoot(":gallery/GalleryApp.tsx"), "utf8");
+  if (!galleryEntry.includes("mount(GalleryApp)")) {
+    findings.push(":gallery/GalleryApp.tsx entry-points 画廊入口未挂载 GalleryApp");
+  }
+  const galleryMain = readFileSync(fromRoot(":gallery/main.go"), "utf8");
+  if (!galleryMain.includes("os.DirFS") || !galleryMain.includes("var entry")) {
+    findings.push(":gallery/main.go entry-points 必须从父目录源码现场编译画廊入口");
+  }
+}
+
+// 章节编辑门禁：预览态行内编辑 Markdown，逐段点击即改且即时写回，禁源码框与弹窗。
+{
+  const stage = readFileSync(fromRoot("chat/studio/ArtifactStage.tsx"), "utf8");
+  for (const banned of ["DialogPopup", "编辑章节文稿", "Textarea", "saveChapterEdit", "finishChapterEdit"]) {
+    if (stage.includes(banned)) {
+      findings.push(`chat/studio/ArtifactStage.tsx markdown-inline-edit 禁用结构：${banned}`);
+    }
+  }
+  for (const marker of ["parseMarkdownLine", "onContentChange", "activeLine", "autosaveChapter", "metaDraft"]) {
+    if (!stage.includes(marker)) {
+      findings.push(`chat/studio/ArtifactStage.tsx markdown-inline-edit 缺结构：${marker}`);
+    }
+  }
+  const input = readFileSync(fromRoot("components/ui/input.tsx"), "utf8");
+  if (!input.includes("autoFocus?: boolean") || !input.includes("autoFocus={props.autoFocus}")) {
+    findings.push("components/ui/input.tsx markdown-inline-edit 缺 autoFocus 接线");
+  }
+  const area = readFileSync(fromRoot("components/ui/textarea.tsx"), "utf8");
+  if (area.includes("autoFocus?: boolean")) {
+    findings.push("components/ui/textarea.tsx markdown-inline-edit 不再使用多行源码框，禁留 autoFocus");
+  }
+}
+
+// 探索页门禁：首屏只做主题建书，不陈列全书架概览。
+{
+  const explore = readFileSync(fromRoot("chat/ExploreHomePage.tsx"), "utf8");
+  for (const banned of ["onOpenAllBooks", "props.notebooks", "statsOf", "<Each"]) {
+    if (explore.includes(banned)) {
+      findings.push(`chat/ExploreHomePage.tsx explore-no-bookshelf 禁用结构：${banned}`);
+    }
+  }
+  if (!explore.includes("onCreateFromTopic") || !explore.includes("STARTER_TOPICS")) {
+    findings.push("chat/ExploreHomePage.tsx explore-no-bookshelf 缺主题建书入口");
+  }
+}
+
 if (findings.length > 0) {
   console.error(`静态门禁失败，共 ${findings.length} 条：`);
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、Composer 统一形态合规、Studio 九类工件与学习闭环合规、工作区根高度合规、待办拖拽编辑合规、设置选项真实切换。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、Composer 统一形态合规、Studio 九类工件与学习闭环合规、工作区根高度合规、待办拖拽编辑合规、设置选项真实切换、启动入口合规、Markdown 预览态行内编辑与即时保存合规、探索页无书架块合规。");
