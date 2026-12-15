@@ -1,0 +1,4 @@
+{
+  "extends": "../.nsgo/tsconfig.json",
+  "include": ["*.tsx", "*.ts", "../gallery/*.tsx", "../chat/**/*.ts", "../chat/**/*.tsx", "../components/ui/*.ts", "../components/ui/*.tsx"]
+}

@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 ./components/ui 的组件与 nsgo 运行时
-// [OUTPUT]: 挂载 Pally 画廊应用
-// [POS]: 应用入口。画廊页在 ./gallery，Chat 在 ./chat。
+// [INPUT]: 依赖 ./chat/ChatApp 的书籍工作区与 nsgo 运行时
+// [OUTPUT]: 挂载 Pally 默认应用
+// [POS]: 默认入口。ChatApp 首屏是探索主页，建书后进入书籍工作台；画廊由 :gallery 源码项目单独启动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { mount } from "nsgo";
-import { GalleryApp } from "./gallery/GalleryApp";
+import { ChatApp } from "./chat/ChatApp";
 
-mount(GalleryApp);
+mount(ChatApp);
