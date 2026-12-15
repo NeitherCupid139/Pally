@@ -2,7 +2,7 @@
 // [OUTPUT]: 导出 MDX_NODE_NAMES、createMdxExtensions、chapterToMdx、mdxToDocJSON、docJSONToMdx、locateAnchorInDoc、buildMdxTag、MDX_SLASH_BLOCKS
 // [POS]: 受控 MDX 双轨编解码器与 RichEditor 扩展定义。把白名单声明式 JSX 标签（VoicePractice/AudioCard/VideoCard/Illustration/QuizCard/SourceRef/Callout）与 ProseMirror DocJSON 无损互转，并提供基于 TextQuoteSelector 的抗编辑偏移锚点定位。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { defineExtension, StarterKit, TableKit } from "nsgo/base";
+import { defineExtension, Mention, StarterKit, TableKit } from "nsgo/base";
 import type { AnnotationAnchor, BookChapter, QuizKind } from "./types";
 
 export const MDX_NODE_NAMES = [
@@ -221,6 +221,7 @@ export function createMdxExtensions() {
   return [
     StarterKit({ levels: [1, 2, 3] }),
     TableKit({}),
+    Mention({ char: "@", key: "cite" }),
     atomNode("voicePractice", { prompt: "", label: "口语跟读" }),
     atomNode("audioCard", { title: "", caption: "", duration: "01:30" }),
     atomNode("videoCard", { title: "", caption: "", duration: "02:00" }),
@@ -269,6 +270,10 @@ function serializeInline(content?: Record<string, unknown>[]): string {
   return content
     .map((node) => {
       if (node.type === "hardBreak") return "\n";
+      if (node.type === "mention") {
+        const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+        return `@${String(attrs.label ?? attrs.id ?? "")}`;
+      }
       if (node.type !== "text") return "";
       let text = String(node.text ?? "");
       const marks = Array.isArray(node.marks) ? (node.marks as { type: string }[]) : [];
@@ -546,6 +551,28 @@ export function extractSelectionAnchor(
   const prefix = full.slice(Math.max(0, startChar - 16), startChar).trim();
   const suffix = full.slice(endChar, Math.min(full.length, endChar + 16)).trim();
   return { quote, prefix, suffix, from, to };
+}
+
+/** 检测光标前是否处于行内斜杠指令（/xxx）状态，返回区间与查询词 */
+export function detectSlashQuery(
+  doc: Record<string, unknown>,
+  head: number,
+): { from: number; to: number; query: string } | null {
+  const segments: TextSegment[] = [];
+  collectTextSegments(doc, 0, segments);
+  for (const seg of segments) {
+    const segEnd = seg.startPos + seg.text.length;
+    if (head >= seg.startPos && head <= segEnd) {
+      const before = seg.text.slice(0, head - seg.startPos);
+      const m = /(?:^|\s)\/([^\s/]{0,20})$/.exec(before);
+      if (!m) return null;
+      const query = m[1] ?? "";
+      const slashOffset = before.lastIndexOf("/");
+      if (slashOffset < 0) return null;
+      return { from: seg.startPos + slashOffset, to: head, query };
+    }
+  }
+  return null;
 }
 
 /** 构造测验 MDX 卡片节点 */

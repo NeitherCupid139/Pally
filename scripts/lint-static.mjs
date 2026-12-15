@@ -205,10 +205,14 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
 // 书籍工作台门禁：书架展开章节目录 + 独立全部书籍网格/列表页（BookshelfPage）· 书内左悬浮历史会话（BookSessionsPanel）· 中正文与底部绝对定位悬浮框（ArtifactStage + Composer）· 顶栏右侧按需展开右栏生成物与探究（ExploreDrawer）。
 {
   const app = readFileSync(fromRoot("chat/ChatApp.tsx"), "utf8");
-  for (const marker of ["<ExploreHomePage", "<StudioApp", "<BookshelfPage", "<SidebarMenuSub", "INITIAL_CHAPTERS", "<TodoPage", "<LibraryPage", "<IdeaPage"]) {
+  for (const marker of ["<ExploreHomePage", "<StudioApp", "<BookshelfPage", "<ReviewPage", "<SidebarMenuSub", "createWorkspaceStore", "<TodoPage", "<LibraryPage", "<IdeaPage"]) {
     if (!app.includes(marker)) {
       findings.push(`chat/ChatApp.tsx notebook-tri-pane 缺工作区结构：${marker}`);
     }
+  }
+  const store = readFileSync(fromRoot("chat/workspaceStore.ts"), "utf8");
+  if (!store.includes("INITIAL_CHAPTERS") || !store.includes("saveManagedWorkspace")) {
+    findings.push("chat/workspaceStore.ts notebook-tri-pane 缺初始章节或托管存储接线");
   }
   const shelf = readFileSync(fromRoot("chat/BookshelfPage.tsx"), "utf8");
   for (const marker of ["layout-grid", "name=\"list\"", "onOpenBook", "onOpenChapter"]) {
@@ -396,7 +400,7 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
 // 章节与学习闭环门禁：MDX 双轨编辑（所见即所得 MdxEditor + 源码直写）、右侧页边批注、FSRS 复习队列与托管存储（禁自选目录）。
 {
   const stage = readFileSync(fromRoot("chat/studio/ArtifactStage.tsx"), "utf8");
-  for (const marker of ["<MdxEditor", "bubbleMenu", "<MarginAnnotations", "docJSONToMdx", "mdxToDocJSON", "switchEditMode"]) {
+  for (const marker of ["<MdxEditor", "bubbleMenu", "<MarginAnnotations", "docJSONToMdx", "mdxToDocJSON", "switchEditMode", "slashMenu", "citeMenu"]) {
     if (!stage.includes(marker)) {
       findings.push(`chat/studio/ArtifactStage.tsx mdx-margin-editor 缺结构：${marker}`);
     }

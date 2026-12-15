@@ -3,7 +3,7 @@
 // [POS]: 书籍正面主舞台。默认以受控 MDX 所见即所得态呈现（正文可划词弹飞书式 BubbleMenu 批注/问AI/高亮/转复习卡，文内原生嵌入录音/口语评分/测验/插画/引用卡片），一键切换 MDX 源码直写；正文右侧常驻页边批注栏。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, effect, Scroll, signal, Text, token, View } from "nsgo";
-import { command, createRichEditor, insertContent, setTextSelection, toggleMark } from "nsgo/base";
+import { chain, command, createRichEditor, deleteSelection, insertContent, setTextSelection, toggleMark } from "nsgo/base";
 import { MdxEditor } from "pally/mdx";
 import { Badge } from "../../components/ui/badge";
 import { Button, ButtonFace } from "../../components/ui/button";
@@ -18,6 +18,7 @@ import { MarginAnnotations } from "./MarginAnnotations";
 import {
   chapterToMdx,
   createMdxExtensions,
+  detectSlashQuery,
   docJSONToMdx,
   extractSelectionAnchor,
   locateAnchorInDoc,
@@ -296,6 +297,8 @@ export function ArtifactStage(props: {
   const metaDraft = signal("");
   const sourceDraft = signal("");
   const generatingQuiz = signal(false);
+  const slashMenu = signal<{ from: number; to: number; query: string; x: number; y: number } | null>(null);
+  const citeMenu = signal<{ from: number; to: number; query: string; x: number; y: number } | null>(null);
 
   let suppressEditorSync = false;
   let loadedChapterKey = "";
@@ -306,6 +309,18 @@ export function ArtifactStage(props: {
     plugins: [
       {
         key: "margin-highlights",
+        handleKeyDown: (_ed, key) => {
+          if (key === "Mod-Shift-m" || key === "Mod-Shift-M") {
+            triggerSelectionAnnotation(false);
+            return true;
+          }
+          if (key === "Escape" && (slashMenu() || citeMenu())) {
+            slashMenu.set(null);
+            citeMenu.set(null);
+            return true;
+          }
+          return false;
+        },
         decorations: (ed) => {
           const list = (props.annotations ?? []).filter((a) => !a.resolved);
           if (list.length === 0) return [];
@@ -368,10 +383,88 @@ export function ArtifactStage(props: {
     props.onUpdateChapter(next);
   };
 
+  const refreshInlineSuggestions = () => {
+    if (editMode() !== "wysiwyg") {
+      slashMenu.set(null);
+      citeMenu.set(null);
+      return;
+    }
+    const cite = editor.suggestion("cite");
+    if (cite && cite.active) {
+      const rect = editor.coordsAtPos(cite.from);
+      citeMenu.set({
+        from: cite.from,
+        to: cite.to,
+        query: cite.query ?? "",
+        x: Math.min(340, Math.max(24, (rect?.x ?? 48))),
+        y: Math.min(420, Math.max(16, (rect?.y ?? 48) + 26)),
+      });
+      slashMenu.set(null);
+      return;
+    }
+    citeMenu.set(null);
+
+    const sel = editor.selection;
+    if (sel.empty) {
+      const slash = detectSlashQuery(editor.docJSON(), sel.head);
+      if (slash) {
+        const rect = editor.coordsAtPos(slash.from);
+        slashMenu.set({
+          ...slash,
+          x: Math.min(340, Math.max(24, (rect?.x ?? 48))),
+          y: Math.min(420, Math.max(16, (rect?.y ?? 48) + 26)),
+        });
+        return;
+      }
+    }
+    slashMenu.set(null);
+  };
+
   const handleWysiwygChange = () => {
+    refreshInlineSuggestions();
     if (suppressEditorSync || !props.chapter || editMode() !== "wysiwyg") return;
     const nextMdx = docJSONToMdx(editor.docJSON());
     autosaveChapter({ content: nextMdx, media: undefined, practicePrompt: undefined });
+  };
+
+  const pickSlashItem = (nodeType: string, attrs: Record<string, string>) => {
+    const cur = slashMenu();
+    slashMenu.set(null);
+    if (cur) {
+      editor.run(chain(setTextSelection(cur.from, cur.to), deleteSelection(), insertContent({ type: nodeType, attrs })));
+    } else {
+      editor.run(insertContent({ type: nodeType, attrs }));
+    }
+    handleWysiwygChange();
+  };
+
+  const pickCiteItem = (item: { id: string; title: string; excerpt: string }) => {
+    const cur = citeMenu();
+    citeMenu.set(null);
+    const node = { type: "sourceRef", attrs: { sourceId: item.id, title: item.title, excerpt: item.excerpt.slice(0, 72) } };
+    if (cur) {
+      editor.run(chain(setTextSelection(cur.from, cur.to), deleteSelection(), insertContent(node)));
+    } else {
+      editor.run(insertContent(node));
+    }
+    handleWysiwygChange();
+    toastManager.success("已插入引用卡片", `@${item.title}`);
+  };
+
+  const matchedSlashBlocks = () => {
+    const q = (slashMenu()?.query ?? "").trim().toLowerCase();
+    if (!q) return MDX_SLASH_BLOCKS;
+    return MDX_SLASH_BLOCKS.filter((b) => b.id.includes(q) || b.label.toLowerCase().includes(q));
+  };
+
+  const matchedCitations = () => {
+    const q = (citeMenu()?.query ?? "").trim().toLowerCase();
+    const all = [
+      ...(props.sources ?? []).map((s) => ({ id: s.id, title: s.title, excerpt: s.excerpt, kind: "资料" })),
+      ...(props.chapters ?? []).map((c) => ({ id: c.id, title: c.title, excerpt: c.summary, kind: "章节" })),
+    ];
+    if (!q) return all.slice(0, 6);
+    return all.filter((x) => x.title.toLowerCase().includes(q) || x.excerpt.toLowerCase().includes(q)).slice(0, 6);
   };
 
   const switchEditMode = (nextMode: "wysiwyg" | "source") => {
@@ -734,55 +827,100 @@ export function ArtifactStage(props: {
         </View>
 
         {editMode() === "wysiwyg" ? (
-          <MdxEditor
-            editor={editor}
-            class="min-h-0 flex-1"
-            classes={{ content: "mx-auto w-full max-w-3xl px-8 py-5 pb-40" }}
-            placeholder="直接输入正文，划选文字可做右侧批注或向 AI 追问…"
-            onChange={handleWysiwygChange}
-            nodeNames={[...MDX_NODE_NAMES]}
-            renderNode={(name, attrs, selected) =>
-              renderMdxNodeCard(name, attrs, selected, {
-                onStartVoicePractice: props.onStartVoicePractice,
-                onAnnotateBlock: (quote) => {
-                  marginOpen.set(true);
-                  props.onCreateAnnotation?.({ quote, prefix: "", suffix: "" }, false);
-                },
-                onSaveQuizCard: props.onCreateReviewCard,
-                onOpenSourceRef: () => props.onOpenSources?.(),
-              })
-            }
-            bubbleMenu={() => (
-              <View class="flex flex-row items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-md">
-                <Button size="icon-xs" variant="ghost" accessibilityLabel="加粗" onPress={() => editor.run(command("toggleBold", {}))}>
-                  <Icon name="bold" size={12} color={token("foreground")} />
-                </Button>
-                <Button size="icon-xs" variant="ghost" accessibilityLabel="斜体" onPress={() => editor.run(command("toggleItalic", {}))}>
-                  <Icon name="italic" size={12} color={token("foreground")} />
-                </Button>
-                <Button size="icon-xs" variant="ghost" accessibilityLabel="高亮" onPress={() => editor.run(toggleMark("highlight", {}))}>
-                  <Icon name="highlighter" size={12} color={token("foreground")} />
-                </Button>
-                <Button size="icon-xs" variant="ghost" accessibilityLabel="行内代码" onPress={() => editor.run(command("toggleCode", {}))}>
-                  <Icon name="code" size={12} color={token("foreground")} />
-                </Button>
-                <View class="mx-1 h-4 w-px bg-border" />
-                <Button size="xs" variant="ghost" onPress={() => triggerSelectionAnnotation(false)}>
-                  <Icon name="message-square" size={12} color={token("foreground")} />
-                  批注
-                </Button>
-                <Button size="xs" variant="default" onPress={() => triggerSelectionAnnotation(true)}>
-                  <Icon name="sparkles" size={12} color={token("primary-foreground")} />
-                  问 AI
-                </Button>
-                {props.onCreateReviewCard ? (
-                  <Button size="xs" variant="ghost" onPress={triggerSelectionCard}>
-                    转卡
+          <View class="relative flex min-h-0 flex-1 flex-col">
+            <MdxEditor
+              editor={editor}
+              class="min-h-0 flex-1"
+              classes={{ content: "mx-auto w-full max-w-3xl px-8 py-5 pb-40" }}
+              placeholder="直接输入正文，输入 / 插入 MDX 卡片，输入 @ 引用资料，划选文字即可批注或问 AI…"
+              onChange={handleWysiwygChange}
+              onSelectionChange={() => refreshInlineSuggestions()}
+              nodeNames={[...MDX_NODE_NAMES]}
+              renderNode={(name, attrs, selected) =>
+                renderMdxNodeCard(name, attrs, selected, {
+                  onStartVoicePractice: props.onStartVoicePractice,
+                  onAnnotateBlock: (quote) => {
+                    marginOpen.set(true);
+                    props.onCreateAnnotation?.({ quote, prefix: "", suffix: "" }, false);
+                  },
+                  onSaveQuizCard: props.onCreateReviewCard,
+                  onOpenSourceRef: () => props.onOpenSources?.(),
+                })
+              }
+              bubbleMenu={() => (
+                <View class="flex flex-row items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-md">
+                  <Button size="icon-xs" variant="ghost" accessibilityLabel="加粗" onPress={() => editor.run(command("toggleBold", {}))}>
+                    <Icon name="bold" size={12} color={token("foreground")} />
                   </Button>
-                ) : null}
+                  <Button size="icon-xs" variant="ghost" accessibilityLabel="斜体" onPress={() => editor.run(command("toggleItalic", {}))}>
+                    <Icon name="italic" size={12} color={token("foreground")} />
+                  </Button>
+                  <Button size="icon-xs" variant="ghost" accessibilityLabel="高亮" onPress={() => editor.run(toggleMark("highlight", {}))}>
+                    <Icon name="highlighter" size={12} color={token("foreground")} />
+                  </Button>
+                  <Button size="icon-xs" variant="ghost" accessibilityLabel="行内代码" onPress={() => editor.run(command("toggleCode", {}))}>
+                    <Icon name="code" size={12} color={token("foreground")} />
+                  </Button>
+                  <View class="mx-1 h-4 w-px bg-border" />
+                  <Button size="xs" variant="ghost" onPress={() => triggerSelectionAnnotation(false)}>
+                    <Icon name="message-square" size={12} color={token("foreground")} />
+                    批注
+                  </Button>
+                  <Button size="xs" variant="default" onPress={() => triggerSelectionAnnotation(true)}>
+                    <Icon name="sparkles" size={12} color={token("primary-foreground")} />
+                    问 AI
+                  </Button>
+                  {props.onCreateReviewCard ? (
+                    <Button size="xs" variant="ghost" onPress={triggerSelectionCard}>
+                      转卡
+                    </Button>
+                  ) : null}
+                </View>
+              )}
+            />
+
+            {slashMenu() && matchedSlashBlocks().length > 0 ? (
+              <View
+                class="absolute z-30 flex w-56 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
+                style={{ left: slashMenu()!.x, top: slashMenu()!.y }}
+              >
+                {matchedSlashBlocks().map((item) => (
+                  <View
+                    role="button"
+                    accessibilityLabel={`斜杠插入 ${item.label}`}
+                    onPress={() => pickSlashItem(item.nodeType, item.defaultAttrs)}
+                    class="flex cursor-pointer flex-row items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+                  >
+                    <Icon name={item.icon} size={13} color={token("primary")} />
+                    <Text class="text-xs font-medium text-foreground">{item.label}</Text>
+                    <Text class="ml-auto text-[10px] text-muted-foreground">/{item.id}</Text>
+                  </View>
+                ))}
               </View>
-            )}
-          />
+            ) : null}
+
+            {citeMenu() && matchedCitations().length > 0 ? (
+              <View
+                class="absolute z-30 flex w-64 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
+                style={{ left: citeMenu()!.x, top: citeMenu()!.y }}
+              >
+                {matchedCitations().map((item) => (
+                  <View
+                    role="button"
+                    accessibilityLabel={`引用 ${item.title}`}
+                    onPress={() => pickCiteItem(item)}
+                    class="flex cursor-pointer flex-row items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+                  >
+                    <Icon name={item.kind === "资料" ? "file-text" : "book-open"} size={13} color={token("primary")} />
+                    <Text class="min-w-0 flex-1 text-xs font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                      {item.title}
+                    </Text>
+                    <Badge variant="outline" size="sm">{item.kind}</Badge>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
         ) : (
           <Scroll class="min-h-0 flex-1" contentClass="mx-auto flex w-full max-w-3xl flex-col gap-3 px-8 py-5 pb-40">
             <Textarea
@@ -833,6 +971,9 @@ export function ArtifactStage(props: {
           onConvertToCard={(ann) => props.onConvertAnnotationToCard?.(ann)}
           onResolve={(id) => props.onResolveAnnotation?.(id)}
           onDelete={(id) => props.onDeleteAnnotation?.(id)}
+          onQuickChapterNote={() =>
+            props.onCreateAnnotation?.({ quote: ch().title, prefix: "", suffix: "" }, false)
+          }
         />
       ) : null}
     </View>

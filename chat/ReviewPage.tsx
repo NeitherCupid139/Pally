@@ -2,7 +2,7 @@
 // [OUTPUT]: 导出 ReviewPage 个人学习 Agent 复习队列页（FSRS 四档评分、AI 自动出题、口语抽查、原文锚点直达与每日定时提醒设置）
 // [POS]: 全局复习页面，与 ExploreHomePage/TodoPage/LibraryPage/IdeaPage 同级，由 ChatApp 侧栏「复习」入口挂载。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Scroll, signal, Speech, Text, token, View } from "nsgo";
+import { effect, Scroll, signal, Speech, Text, token, View } from "nsgo";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
@@ -43,6 +43,7 @@ export function ReviewPage(props: {
   annotations: MarginAnnotation[];
   messages: NotebookMessage[];
   backend: string;
+  initialBookId?: string;
   settings: StudySettings;
   onUpdateCard: (next: ReviewCard) => void;
   onAddCards: (cards: ReviewCard[]) => void;
@@ -50,7 +51,13 @@ export function ReviewPage(props: {
   onUpdateSettings: (next: StudySettings) => void;
   onOpenChapter: (notebookId: string, chapterId: string) => void;
 }) {
-  const filterBookId = signal<string>("all");
+  const filterBookId = signal<string>(props.initialBookId ?? "all");
+
+  effect(() => {
+    if (props.initialBookId) {
+      filterBookId.set(props.initialBookId);
+    }
+  });
   const showAllMode = signal(false);
   const revealed = signal(false);
   const answerDraft = signal("");
@@ -268,6 +275,9 @@ export function ReviewPage(props: {
                       : current()!.kind === "voice"
                         ? "口语"
                         : "主动回忆"}
+                </Badge>
+                <Badge variant="outline" size="sm">
+                  记忆 {Math.round((current()!.fsrs.retrievability ?? 1) * 100)}% · {current()!.fsrs.reps} 次
                 </Badge>
                 <Text class="text-xs text-muted-foreground">
                   {bookOf(current()!.notebookId)?.title ?? "书籍"} · {chapterOf(current()!.chapterId)?.title ?? "章节"}

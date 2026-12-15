@@ -24,6 +24,7 @@ export function MarginAnnotations(props: {
   onConvertToCard: (annotation: MarginAnnotation) => void;
   onResolve: (annotationId: string) => void;
   onDelete: (annotationId: string) => void;
+  onQuickChapterNote?: () => void;
 }) {
   const showResolved = signal(false);
   const replyDrafts = signal<Record<string, string>>({});
@@ -71,11 +72,23 @@ export function MarginAnnotations(props: {
           <Text class="text-xs font-semibold text-foreground">页边批注</Text>
           <Badge variant="secondary" size="sm">{visible().length}</Badge>
         </View>
-        {resolvedCount() > 0 ? (
-          <Button size="xs" variant="ghost" onPress={() => showResolved.set(!showResolved())}>
-            {showResolved() ? "隐藏已解决" : `已解决 ${resolvedCount()}`}
-          </Button>
-        ) : null}
+        <View class="flex flex-row items-center gap-1">
+          {props.onQuickChapterNote ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              accessibilityLabel="新建本章页边批注"
+              onPress={props.onQuickChapterNote}
+            >
+              <Icon name="plus" size={13} color={token("foreground")} />
+            </Button>
+          ) : null}
+          {resolvedCount() > 0 ? (
+            <Button size="xs" variant="ghost" onPress={() => showResolved.set(!showResolved())}>
+              {showResolved() ? "隐藏已解决" : `已解决 ${resolvedCount()}`}
+            </Button>
+          ) : null}
+        </View>
       </View>
 
       <Scroll class="min-h-0 flex-1" contentClass="flex flex-col gap-2.5 p-3 pb-36">
