@@ -2,10 +2,14 @@ module: chat/studio/
 level: L2
 parent: chat/CLAUDE.md
 members:
-  types.ts: 书籍工作台数据契约，定义空间归属（Notebook.spaceId）、文稿章节（BookChapter + ChapterMedia）、历史会话（BookSession）、参考资料（NotebookSource）与右栏生成成果及探究消息（StudioArtifact + NotebookMessage + VoiceScore）
-  data.ts: 初始数据与本地综合层，提供分属三空间的四本主题书籍富媒体文稿章节、多条历史会话、右侧生成物列表（PPT/播客/视频/简报）与语音评分引擎
-  StudioApp.tsx: 书籍主舞台，顶栏左上角悬浮展开历史会话（BookSessionsPanel）；中栏正文舞台（ArtifactStage）叠加底部居中悬浮输入框（提问/中英双语语音评分/录音提示条/导入/生成）；顶栏右侧展开右栏（ExploreDrawer）并将勾选资料注入 ACP 上下文
-  BookSessionsPanel.tsx: 书籍内悬浮历史会话（Session）抽屉，支持关键词实时筛选、点击切换会话上下文与新建/重命名/删除会话
-  ExploreDrawer.tsx: 书籍右栏侧边栏（默认收起），顶部切换「生成物」「探究」与「资料」，支持生成物分类筛选与删除、回复复制、语音评分卡片与本书资料上下文勾选管理
-  ArtifactStage.tsx: 书籍正面主舞台，预览即编辑：点标题/简介/示范句或正文任一段落直接行内改，改动即时写回 Markdown 源；内嵌可播放媒体与章节翻页，预览生成物时支持复制、转为章节与删除
-protocol: 变更时更新此头部，然后检查 CLAUDE.md
+  types.ts: 书籍工作台数据契约，定义书籍章节、MDX 卡片、页边批注（MarginAnnotation）、FSRS 复习卡（ReviewCard）、学习设置（StudySettings）与生成成果
+  data.ts: 初始数据与本地综合层，提供分属三空间的四本主题书籍、历史会话、右侧生成物与语音评分引擎
+  mdx.ts: 受控 MDX 编解码器与 RichEditor 扩展定义，实现白名单 JSX 标签与 ProseMirror DocJSON 双向无损互转及 TextQuoteSelector 锚点定位
+  MdxCards.tsx: MDX 文档流内嵌交互卡片渲染器（VoicePractice/AudioCard/VideoCard/Illustration/QuizCard/SourceRef/Callout）
+  MarginAnnotations.tsx: 正文右侧页边批注栏，支持人工批注、AI 多轮追问、@引用资料或章节、一键采纳改写写回正文与转 FSRS 复习卡
+  study.ts: 个人学习 Agent 服务层，封装 FSRS 调度、应用托管 SQLite+.mdx 读写、macOS 每日定时复习提醒与高信号自动出题
+  StudioApp.tsx: 书籍主舞台，协调左悬浮会话、中栏 MDX 双轨正文与右侧页边批注、底部悬浮输入框、待复习入口与右栏按需抽屉
+  BookSessionsPanel.tsx: 书籍内悬浮历史会话（Session）抽屉，支持关键词实时筛选、切换、新建/重命名/删除会话
+  ExploreDrawer.tsx: 书籍右栏侧边栏（默认收起），顶部切换「生成物」「探究」与「资料」，支持生成物筛选删除与资料上下文勾选
+  ArtifactStage.tsx: 书籍正面 MDX 双轨主舞台（所见即所得 MdxEditor + 飞书式划词 BubbleMenu + MDX 源码切换 + 右侧页边批注）与生成物完整预览
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

@@ -317,7 +317,7 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   }
 }
 
-// Composer 统一形态门禁：换行自适应、图标发送、附件常驻、聚焦无环。
+// Composer 形态门禁：ui/Composer 保持自适应；书内输入改为编辑区+工具栏卡片。
 {
   const uiPath = "components/ui/composer.tsx";
   const ui = readFileSync(fromRoot(uiPath), "utf8");
@@ -330,11 +330,21 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
     }
   }
   const chat = readFileSync(fromRoot("chat/Composer.tsx"), "utf8");
-  if (chat.includes("minRows={")) {
-    findings.push("chat/Composer.tsx composer-unified 禁固定行数，交给自适应换行");
+  for (const banned of ["<ComposerActionGroup>", "minRows={"]) {
+    if (chat.includes(banned)) {
+      findings.push(`chat/Composer.tsx ai-composer-card 禁用旧结构：${banned}`);
+    }
   }
-  if (!chat.includes("<ComposerActionGroup>")) {
-    findings.push("chat/Composer.tsx composer-unified 缺左侧附件动作组");
+  for (const marker of ["rounded-[20px]", "<Textarea", "arrow-up", "canSend", "props.onSubmit?.(text)", "setText(\"\")"]) {
+    if (!chat.includes(marker)) {
+      findings.push(`chat/Composer.tsx ai-composer-card 缺结构：${marker}`);
+    }
+  }
+  const studio = readFileSync(fromRoot("chat/studio/StudioApp.tsx"), "utf8");
+  for (const marker of ["ACP ·", "chevron-down", "pointer-events-none", "rounded-[10px]"]) {
+    if (!studio.includes(marker)) {
+      findings.push(`chat/studio/StudioApp.tsx ai-composer-card 工具栏缺结构：${marker}`);
+    }
   }
 }
 
@@ -377,28 +387,42 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
   if (!galleryMain.includes("os.DirFS") || !galleryMain.includes("var entry")) {
     findings.push(":gallery/main.go entry-points 必须从父目录源码现场编译画廊入口");
   }
+  const galleryScript = readFileSync(fromRoot("scripts/dev-gallery.sh"), "utf8");
+  if (!galleryScript.includes("exec nsgo dev :gallery")) {
+    findings.push("scripts/dev-gallery.sh entry-points 必须转发到 nsgo dev :gallery");
+  }
 }
 
-// 章节编辑门禁：预览态行内编辑 Markdown，逐段点击即改且即时写回，禁源码框与弹窗。
+// 章节与学习闭环门禁：MDX 双轨编辑（所见即所得 MdxEditor + 源码直写）、右侧页边批注、FSRS 复习队列与托管存储（禁自选目录）。
 {
   const stage = readFileSync(fromRoot("chat/studio/ArtifactStage.tsx"), "utf8");
-  for (const banned of ["DialogPopup", "编辑章节文稿", "Textarea", "saveChapterEdit", "finishChapterEdit"]) {
-    if (stage.includes(banned)) {
-      findings.push(`chat/studio/ArtifactStage.tsx markdown-inline-edit 禁用结构：${banned}`);
-    }
-  }
-  for (const marker of ["parseMarkdownLine", "onContentChange", "activeLine", "autosaveChapter", "metaDraft"]) {
+  for (const marker of ["<MdxEditor", "bubbleMenu", "<MarginAnnotations", "docJSONToMdx", "mdxToDocJSON", "switchEditMode"]) {
     if (!stage.includes(marker)) {
-      findings.push(`chat/studio/ArtifactStage.tsx markdown-inline-edit 缺结构：${marker}`);
+      findings.push(`chat/studio/ArtifactStage.tsx mdx-margin-editor 缺结构：${marker}`);
     }
   }
-  const input = readFileSync(fromRoot("components/ui/input.tsx"), "utf8");
-  if (!input.includes("autoFocus?: boolean") || !input.includes("autoFocus={props.autoFocus}")) {
-    findings.push("components/ui/input.tsx markdown-inline-edit 缺 autoFocus 接线");
+  const margin = readFileSync(fromRoot("chat/studio/MarginAnnotations.tsx"), "utf8");
+  for (const marker of ["onApplyRewrite", "onConvertToCard", "onAskAI", "页边批注"]) {
+    if (!margin.includes(marker)) {
+      findings.push(`chat/studio/MarginAnnotations.tsx mdx-margin-editor 右侧页边批注缺结构：${marker}`);
+    }
   }
-  const area = readFileSync(fromRoot("components/ui/textarea.tsx"), "utf8");
-  if (area.includes("autoFocus?: boolean")) {
-    findings.push("components/ui/textarea.tsx markdown-inline-edit 不再使用多行源码框，禁留 autoFocus");
+  const review = readFileSync(fromRoot("chat/ReviewPage.tsx"), "utf8");
+  for (const marker of ["previewFSRS", "submitFSRSReview", "syncReviewReminder", "generateStudyQuizzes"]) {
+    if (!review.includes(marker)) {
+      findings.push(`chat/ReviewPage.tsx fsrs-study-loop 复习页缺 FSRS 或提醒接线：${marker}`);
+    }
+  }
+  const storage = readFileSync(fromRoot("bridge/storage_bridge.go"), "utf8");
+  if (!storage.includes("managedDataDir") || !storage.includes("pally.sqlite") || !storage.includes(".mdx")) {
+    findings.push("bridge/storage_bridge.go managed-storage 托管目录 SQLite + .mdx 落盘不完整");
+  }
+  if (storage.includes("PickDirectory") || storage.includes("SetDataDir")) {
+    findings.push("bridge/storage_bridge.go managed-storage 禁止暴露用户自选数据目录");
+  }
+  const fsrs = readFileSync(fromRoot("bridge/fsrs_bridge.go"), "utf8");
+  if (!fsrs.includes("go-fsrs/v3") || !fsrs.includes('RegisterFunctions("pally/fsrs"')) {
+    findings.push("bridge/fsrs_bridge.go fsrs-study-loop 必须复用开源 go-fsrs/v3 并注册 pally/fsrs");
   }
 }
 
@@ -420,4 +444,4 @@ if (findings.length > 0) {
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、Composer 统一形态合规、Studio 九类工件与学习闭环合规、工作区根高度合规、待办拖拽编辑合规、设置选项真实切换、启动入口合规、Markdown 预览态行内编辑与即时保存合规、探索页无书架块合规。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、Chat 搜索合规、ACP 桥契约合规、NotebookLM 三栏闭环合规、卡片式 AI 输入框合规、Studio 九类工件与学习闭环合规、工作区根高度合规、待办拖拽编辑合规、设置选项真实切换、启动入口合规、MDX 双轨与右侧页边批注及 FSRS 托管存储闭环合规、探索页无书架块合规。");

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 coder/acp-go-sdk 的 ACP 客户端、nsgo-tsx 的 RegisterFunctions 与 os/exec 启动本机 ACP Agent
-// [OUTPUT]: 向 TSX 注册 pally/agent.askAgent，返回标题、摘要、三色板、标签与角色回复
-// [POS]: bridge 包的 ACP 边界，由两个 main 空导入注册。后端由 UI 的 backend 或 PALLY_AGENT_BACKEND 选择，默认 Pi；每个后端经 stdio 启动 ACP 进程，握手、建会话、发提示、收集 agent_message_chunk，再解析为固定 JSON 契约。权限请求一律取消，文件与终端能力不开放；启动命令可用 PALLY_<BACKEND>_ACP_CMD 覆盖。
+// [OUTPUT]: 向 TSX 注册 pally/agent 的 askAgent、askAnnotation、generateQuiz、gradeAnswer 四个 ACP 异步能力
+// [POS]: bridge 包的 ACP 边界，由两个 main 空导入注册。四个入口共用 runACPPrompt 走 stdio 子进程握手、建会话并解析 JSON 契约，不开放文件/终端权限且无 HTTP 与密钥落盘。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 package bridge
 
@@ -51,17 +51,72 @@ type acpWorkbenchClient struct {
 
 var _ acp.Client = (*acpWorkbenchClient)(nil)
 
-func askAgent(ctx context.Context, turn agentTurn) (agentReply, error) {
-	backend := strings.ToLower(strings.TrimSpace(turn.Backend))
+type annotationTurn struct {
+	Backend       string   `json:"backend"`
+	BookTitle     string   `json:"bookTitle"`
+	ChapterTitle  string   `json:"chapterTitle"`
+	Quote         string   `json:"quote"`
+	Context       string   `json:"context"`
+	Question      string   `json:"question"`
+	History       []string `json:"history"`
+	SourceContext string   `json:"sourceContext"`
+}
+
+type annotationReply struct {
+	Reply            string `json:"reply"`
+	SuggestedRewrite string `json:"suggestedRewrite"`
+	CardFront        string `json:"cardFront"`
+	CardBack         string `json:"cardBack"`
+}
+
+type quizRequest struct {
+	Backend        string   `json:"backend"`
+	BookTitle      string   `json:"bookTitle"`
+	ChapterTitle   string   `json:"chapterTitle"`
+	ChapterExcerpt string   `json:"chapterExcerpt"`
+	Annotations    []string `json:"annotations"`
+	WeakVoice      []string `json:"weakVoice"`
+	Count          int      `json:"count"`
+}
+
+type quizItemDTO struct {
+	Kind        string   `json:"kind"`
+	Question    string   `json:"question"`
+	Options     []string `json:"options"`
+	Answer      string   `json:"answer"`
+	Explanation string   `json:"explanation"`
+	SourceQuote string   `json:"sourceQuote"`
+}
+
+type quizResponse struct {
+	Items []quizItemDTO `json:"items"`
+}
+
+type gradeRequest struct {
+	Backend        string `json:"backend"`
+	Question       string `json:"question"`
+	ExpectedAnswer string `json:"expectedAnswer"`
+	UserAnswer     string `json:"userAnswer"`
+}
+
+type gradeResponse struct {
+	Score          int    `json:"score"`
+	Rating         int    `json:"rating"`
+	Feedback       string `json:"feedback"`
+	ImprovedAnswer string `json:"improvedAnswer"`
+}
+
+func runACPPrompt(ctx context.Context, rawBackend, system, prompt string) (string, string, error) {
+	backend := strings.ToLower(strings.TrimSpace(rawBackend))
 	if backend == "" {
 		backend = strings.ToLower(firstEnv("PALLY_AGENT_BACKEND", "pi"))
 	}
 	command, err := acpCommand(backend)
 	if err != nil {
-		return agentReply{}, err
+		return "", backend, err
 	}
 	if _, err := exec.LookPath(command[0]); err != nil {
-		return agentReply{}, fmt.Errorf("%s ACP 命令不可用：%s", backend, command[0])
+		return "", backend, fmt.Errorf("%s ACP 命令不可用：%s", backend, command[0])
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
@@ -72,14 +127,14 @@ func askAgent(ctx context.Context, turn agentTurn) (agentReply, error) {
 	cmd.Stderr = &stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return agentReply{}, err
+		return "", backend, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return agentReply{}, err
+		return "", backend, err
 	}
 	if err := cmd.Start(); err != nil {
-		return agentReply{}, fmt.Errorf("启动 %s ACP 失败：%w", backend, err)
+		return "", backend, fmt.Errorf("启动 %s ACP 失败：%w", backend, err)
 	}
 	defer func() {
 		_ = cmd.Process.Kill()
@@ -88,12 +143,11 @@ func askAgent(ctx context.Context, turn agentTurn) (agentReply, error) {
 
 	client := &acpWorkbenchClient{}
 	conn := acp.NewClientSideConnection(client, stdin, stdout)
-	system := agentSystemPrompt(turn)
 	if _, err := conn.Initialize(runCtx, acp.InitializeRequest{
 		ProtocolVersion:    acp.ProtocolVersionNumber,
 		ClientCapabilities: acp.ClientCapabilities{Fs: acp.FileSystemCapabilities{}},
 	}); err != nil {
-		return agentReply{}, fmt.Errorf("%s ACP 握手失败：%w", backend, err)
+		return "", backend, fmt.Errorf("%s ACP 握手失败：%w", backend, err)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -101,25 +155,110 @@ func askAgent(ctx context.Context, turn agentTurn) (agentReply, error) {
 	}
 	session, err := conn.NewSession(runCtx, acp.NewSessionRequest{Cwd: cwd, McpServers: []acp.McpServer{}})
 	if err != nil {
-		return agentReply{}, fmt.Errorf("%s ACP 建会话失败：%w", backend, err)
+		return "", backend, fmt.Errorf("%s ACP 建会话失败：%w", backend, err)
 	}
 	if _, err := conn.Prompt(runCtx, acp.PromptRequest{
 		SessionId: session.SessionId,
-		Prompt:    []acp.ContentBlock{acp.TextBlock(joinedInstruction(system, turn.Prompt))},
+		Prompt:    []acp.ContentBlock{acp.TextBlock(joinedInstruction(system, prompt))},
 	}); err != nil {
-		return agentReply{}, fmt.Errorf("%s ACP 提示失败：%w", backend, err)
+		return "", backend, fmt.Errorf("%s ACP 提示失败：%w", backend, err)
 	}
-
 	collected := client.textOf()
-	object := firstJSONObject(collected)
-	if object == "" {
-		object = firstJSONObject(collected + "\n" + stderr.String())
+	obj := firstJSONObject(collected)
+	if obj == "" {
+		obj = firstJSONObject(collected + "\n" + stderr.String())
+	}
+	if obj == "" {
+		return "", backend, fmt.Errorf("%s ACP 未返回有效 JSON：%s", backend, compact(collected, 160))
+	}
+	return obj, backend, nil
+}
+
+func askAgent(ctx context.Context, turn agentTurn) (agentReply, error) {
+	object, backend, err := runACPPrompt(ctx, turn.Backend, agentSystemPrompt(turn), turn.Prompt)
+	if err != nil {
+		return agentReply{}, err
 	}
 	parsed, err := parseAgentReply(object)
 	if err != nil {
-		return agentReply{}, fmt.Errorf("%s ACP 未返回有效 JSON：%w；%s", backend, err, compact(collected, 160))
+		return agentReply{}, fmt.Errorf("%s ACP 未返回有效 JSON：%w", backend, err)
 	}
 	return sanitizeReply(parsed, turn), nil
+}
+
+func askAnnotation(ctx context.Context, req annotationTurn) (annotationReply, error) {
+	system := fmt.Sprintf(`你是 Pally 书籍页边批注导师，直接针对用户划选的原文片段做精准答疑与改写建议。
+书籍：《%s》 · 章节：%s
+划选原文：%s
+上下文：%s
+引用资料：%s
+历史批注：%s
+
+只输出一个 JSON 对象，禁止 Markdown 代码块与多余解释：
+{"reply":"简洁精准的中文解答，不超过180字","suggestedRewrite":"仅当用户要求改写/润色原文时给出替换文本，否则留空字符串","cardFront":"适合复习的问题正面（可留空）","cardBack":"对应复习答案背面（可留空）"}`,
+		req.BookTitle, req.ChapterTitle, req.Quote, compact(req.Context, 420), compact(req.SourceContext, 300), strings.Join(req.History, " | "))
+	object, backend, err := runACPPrompt(ctx, req.Backend, system, req.Question)
+	if err != nil {
+		return annotationReply{}, err
+	}
+	var out annotationReply
+	if err := json.Unmarshal([]byte(object), &out); err != nil {
+		return annotationReply{}, fmt.Errorf("%s ACP 批注 JSON 解析失败：%w", backend, err)
+	}
+	out.Reply = strings.TrimSpace(out.Reply)
+	if out.Reply == "" {
+		out.Reply = "已结合所选片段整理要点，可继续追问或直接转为复习卡。"
+	}
+	return out, nil
+}
+
+func generateQuiz(ctx context.Context, req quizRequest) (quizResponse, error) {
+	count := req.Count
+	if count <= 0 || count > 6 {
+		count = 3
+	}
+	system := fmt.Sprintf(`你是 Pally 个人学习出题 Agent。请优先围绕用户的页边批注疑惑与口语薄弱句出 %d 道高信号复习题。
+书籍：《%s》 · 章节：%s
+章节摘录：%s
+批注疑惑：%s
+口语薄弱句：%s
+
+只输出一个 JSON 对象，禁止 Markdown 代码块：
+{"items":[{"kind":"choice|cloze|qa|voice","question":"题干","options":["A","B","C","D"],"answer":"标准答案","explanation":"精炼解析","sourceQuote":"对应原文原句"}]}
+说明：仅 choice 需要 4 个 options，其它题型 options 为空数组。`,
+		count, req.BookTitle, req.ChapterTitle, compact(req.ChapterExcerpt, 600),
+		strings.Join(req.Annotations, "；"), strings.Join(req.WeakVoice, "；"))
+	object, backend, err := runACPPrompt(ctx, req.Backend, system, "请生成本节高信号复习题。")
+	if err != nil {
+		return quizResponse{}, err
+	}
+	var out quizResponse
+	if err := json.Unmarshal([]byte(object), &out); err != nil {
+		return quizResponse{}, fmt.Errorf("%s ACP 出题 JSON 解析失败：%w", backend, err)
+	}
+	return out, nil
+}
+
+func gradeAnswer(ctx context.Context, req gradeRequest) (gradeResponse, error) {
+	system := fmt.Sprintf(`你是 Pally 学习评分 Agent。对照标准答案评估用户回答，并给出 FSRS 推荐档位（1=忘了 2=偏难 3=记得 4=秒答）。
+题目：%s
+参考答案：%s
+
+只输出一个 JSON 对象，禁止 Markdown 代码块：
+{"score":85,"rating":3,"feedback":"不超过80字点评","improvedAnswer":"更佳表达"}`,
+		req.Question, req.ExpectedAnswer)
+	object, backend, err := runACPPrompt(ctx, req.Backend, system, req.UserAnswer)
+	if err != nil {
+		return gradeResponse{}, err
+	}
+	var out gradeResponse
+	if err := json.Unmarshal([]byte(object), &out); err != nil {
+		return gradeResponse{}, fmt.Errorf("%s ACP 判分 JSON 解析失败：%w", backend, err)
+	}
+	if out.Rating < 1 || out.Rating > 4 {
+		out.Rating = 3
+	}
+	return out, nil
 }
 
 func acpCommand(backend string) ([]string, error) {
@@ -379,5 +518,10 @@ func limitCode(s string) string {
 }
 
 func init() {
-	tsx.RegisterFunctions("pally/agent", map[string]any{"askAgent": askAgent})
+	tsx.RegisterFunctions("pally/agent", map[string]any{
+		"askAgent":      askAgent,
+		"askAnnotation": askAnnotation,
+		"generateQuiz":  generateQuiz,
+		"gradeAnswer":   gradeAnswer,
+	})
 }

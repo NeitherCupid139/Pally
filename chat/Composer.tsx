@@ -1,28 +1,17 @@
-// [INPUT]: 依赖 ../components/ui/composer 的 Composer 家族，依赖 ../components/ui/avatar 与 ./types
-// [OUTPUT]: 导出 Composer 组件
-// [POS]: Chat 输入框。同一自适应组件按换行在胶囊单行与圆角多行间切换，@ 弹出成员建议并插入提及；左侧附件动作常驻，右侧发送只保留图标本体，聚焦仅显示光标，提交后清空。
+// [INPUT]: 依赖 nsgo 的 signal/token/View，依赖 ../components/ui 的 Button/Icon/Textarea/utils
+// [OUTPUT]: 导出 Composer 卡片式 AI 输入组件
+// [POS]: 书内 AI 输入框。编辑区与工具栏上下分层：左侧导入与生成，右侧模型/语音与发送；发送圆钮按内容可用性切换状态，提交后清空。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { signal, Text, View, type JSX } from "nsgo";
-import { Avatar } from "../components/ui/avatar";
-import {
-  Composer as UiComposer,
-  ComposerActionGroup,
-  ComposerActions,
-  ComposerInput,
-  ComposerItem,
-  ComposerList,
-  ComposerPopup,
-  ComposerSubmit,
-  useComposer,
-} from "../components/ui/composer";
-import type { ChatMemberData } from "./types";
+import { signal, token, View, type JSX } from "nsgo";
+import { Button } from "../components/ui/button";
+import { Icon } from "../components/ui/icon";
+import { Textarea } from "../components/ui/textarea";
+import { cn } from "../components/ui/utils";
 
 export interface ComposerProps {
   value?: string;
   placeholder?: string;
   disabled?: boolean;
-  invalid?: boolean;
-  members?: ChatMemberData[];
   leftActions?: JSX.Element;
   rightActions?: JSX.Element;
   class?: string;
@@ -31,70 +20,61 @@ export interface ComposerProps {
   onSubmit?: (text: string) => void;
 }
 
-function MentionSuggestions(props: { members?: ChatMemberData[] }) {
-  const composer = useComposer();
-  const renderSuggestions = () => {
-    const query = composer.queryOf();
-    if (!query || query.trigger !== "@" || !props.members) return null;
-    const needle = query.query.toLowerCase();
-    const matched = props.members.filter((m) => m.name.toLowerCase().includes(needle)).slice(0, 5);
-    if (matched.length === 0) return null;
-    return (
-      <ComposerPopup>
-        <ComposerList>
-          {matched.map((m) => (
-            <ComposerItem value={m.name} highlighted={m === matched[0]}>
-              <Avatar size={16} name={m.name} fallback={m.initials} />
-              <Text class="min-w-0 flex-1 text-sm text-foreground" style={{ numberOfLines: 1 }}>
-                {m.name}
-              </Text>
-              {m.role ? <Text class="text-xs text-muted-foreground">{m.role}</Text> : null}
-            </ComposerItem>
-          ))}
-        </ComposerList>
-      </ComposerPopup>
-    );
-  };
-  return <View>{renderSuggestions()}</View>;
-}
-
 export function Composer(props: ComposerProps) {
   const internal = signal(props.value ?? "");
   const textOf = () => props.value ?? internal();
-  const setText = (t: string) => {
-    internal.set(t);
-    props.onChange?.(t);
+  const canSend = () => !props.disabled && textOf().trim().length > 0;
+
+  const setText = (text: string) => {
+    internal.set(text);
+    props.onChange?.(text);
   };
+
+  const submit = () => {
+    const text = textOf().trim();
+    if (!text || props.disabled) return;
+    props.onSubmit?.(text);
+    setText("");
+  };
+
   return (
-    <UiComposer
-      layout="adaptive"
-      value={textOf()}
-      disabled={props.disabled}
-      invalid={props.invalid}
-      class={props.class}
+    <View
+      class={cn("mx-auto flex w-full flex-col gap-1 rounded-[20px] border border-border bg-popover p-2 shadow-md", props.class)}
       testID={props.testID}
-      onValueChange={setText}
-      onSubmit={(text) => {
-        const trimmed = text.trim();
-        if (!trimmed) return;
-        props.onSubmit?.(trimmed);
-        setText("");
-      }}
     >
-      <MentionSuggestions members={props.members} />
-      <ComposerInput
-        placeholder={props.placeholder ?? "写一条消息…"}
-        accessibilityLabel="输入消息"
-      />
-      <ComposerActions>
-        {props.leftActions ? (
-          <ComposerActionGroup>{props.leftActions}</ComposerActionGroup>
-        ) : null}
-        <ComposerActionGroup align="end">
+      <View class="flex flex-col px-1 py-1">
+        <Textarea
+          unstyled
+          accessibilityLabel="输入消息"
+          placeholder={props.placeholder ?? "输入消息，输入 / 使用指令…"}
+          value={textOf()}
+          disabled={props.disabled}
+          onChange={setText}
+          onSubmit={submit}
+          class="w-full text-sm leading-relaxed"
+        />
+      </View>
+
+      <View class="flex flex-row items-center justify-between gap-1">
+        <View class="flex min-w-0 flex-row items-center gap-1">{props.leftActions}</View>
+        <View class="flex shrink-0 flex-row items-center gap-1">
           {props.rightActions}
-          <ComposerSubmit />
-        </ComposerActionGroup>
-      </ComposerActions>
-    </UiComposer>
+          <Button
+            size="icon-sm"
+            variant={canSend() ? "default" : "secondary"}
+            class="rounded-full"
+            disabled={!canSend()}
+            accessibilityLabel="发送消息"
+            onPress={submit}
+          >
+            <Icon
+              name="arrow-up"
+              size={15}
+              color={token(canSend() ? "primary-foreground" : "muted-foreground")}
+            />
+          </Button>
+        </View>
+      </View>
+    </View>
   );
 }

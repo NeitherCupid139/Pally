@@ -1,6 +1,6 @@
 // [INPUT]: 无运行时依赖（纯数据契约）
-// [OUTPUT]: 导出 OutputCategory、SourceKind、SourceSection、ChapterMedia、BookChapter、Notebook、BookSession、NotebookSource、VoiceScore、NotebookMessage、KnowledgeIdea、ResearchTodo、TodoStatus、ArtifactKind、StudioSkill、StudioArtifact
-// [POS]: 书籍工作台统一契约层。区分左栏书籍文稿章节（BookChapter，内含插画/视频/音频等富媒体块）与右栏探究及生成成果（NotebookMessage + StudioArtifact），支持语音评分（VoiceScore）与全局待办/资源库/灵感共享状态。
+// [OUTPUT]: 导出书籍工作台、MDX 章节、页边批注（MarginAnnotation）、FSRS 复习卡（ReviewCard）与个人学习设置（StudySettings）完整契约
+// [POS]: 书籍工作台统一契约层。承接左栏章节、MDX 文档内嵌块、右侧页边批注线程、个人学习 Agent 自动出题与 FSRS 间隔重复复习状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 export type OutputCategory = "doc" | "media" | "visual";
@@ -17,6 +17,7 @@ export type ArtifactKind =
 
 export type ArtifactStatus = "draft" | "working" | "done";
 export type TodoStatus = "planned" | "doing" | "done";
+export type QuizKind = "choice" | "cloze" | "qa" | "voice";
 
 export interface SourceSection {
   id: string;
@@ -92,6 +93,79 @@ export interface NotebookMessage {
   voiceScore?: VoiceScore;
   artifactId?: string;
   pending?: boolean;
+}
+
+export interface AnnotationAnchor {
+  quote: string;
+  prefix: string;
+  suffix: string;
+  from?: number;
+  to?: number;
+}
+
+export interface AnnotationReply {
+  id: string;
+  side: "user" | "assistant";
+  text: string;
+  time: string;
+  suggestedRewrite?: string;
+  applied?: boolean;
+  citations?: string[];
+  pending?: boolean;
+}
+
+export interface MarginAnnotation {
+  id: string;
+  notebookId: string;
+  chapterId: string;
+  kind: "note" | "ai" | "highlight";
+  anchor: AnnotationAnchor;
+  replies: AnnotationReply[];
+  resolved?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FSRSCardState {
+  dueMs: number;
+  stability: number;
+  difficulty: number;
+  elapsedDays: number;
+  scheduledDays: number;
+  reps: number;
+  lapses: number;
+  state: number;
+  lastReviewMs: number;
+  retrievability: number;
+}
+
+export interface FSRSPreviewOption {
+  rating: number;
+  label: string;
+  intervalLabel: string;
+  card: FSRSCardState;
+}
+
+export interface ReviewCard {
+  id: string;
+  notebookId: string;
+  chapterId: string;
+  annotationId?: string;
+  kind: QuizKind;
+  front: string;
+  back: string;
+  options?: string[];
+  explanation?: string;
+  sourceQuote?: string;
+  fsrs: FSRSCardState;
+  createdAt: string;
+}
+
+export interface StudySettings {
+  reminderEnabled: boolean;
+  reminderHour: number;
+  reminderMinute: number;
+  dailyGoal: number;
 }
 
 export interface KnowledgeIdea {

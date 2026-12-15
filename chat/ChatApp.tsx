@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 colorScheme/computed/Each/setColorScheme/signal/Text/token/View，依赖 ../components/ui 的 Button/ButtonFace/CommandPalette/Dialog/Icon/Input/Menu/Select/Sidebar/Textarea/toast，依赖 ./BookshelfPage、./ExploreHomePage、./studio/StudioApp、./studio/data、./studio/types、./TodoPage、./IdeaPage、./LibraryPage
+// [INPUT]: 依赖 nsgo 的 colorScheme/computed/Each/effect/setColorScheme/signal/Text/token/View，依赖 ../components/ui 的 Button/ButtonFace/CommandPalette/Dialog/Icon/Input/Menu/Select/Sidebar/Textarea/toast，依赖 ./BookshelfPage、./ExploreHomePage、./ReviewPage、./studio/StudioApp、./studio/data、./studio/study、./studio/types、./TodoPage、./IdeaPage、./LibraryPage
 // [OUTPUT]: 导出 ChatApp 书籍研究工作区
-// [POS]: 应用根工作区壳。最左轻侧栏顶区为无约束全局入口（探索主页/待办/资源库/灵感）与真实空间过滤，下区为书架（每本书下直接展开具体章节目录，顶部右侧可进独立「全部书籍」页）；支持书籍/章节/会话/生成物/资料完整管理、全库命令面板检索与工作区设置弹窗。
+// [POS]: 应用根工作区壳。最左轻侧栏含全局入口（探索/复习/待办/资源库/灵感）与书架章节树；内置托管目录 SQLite+.mdx 自动读写、右侧页边批注状态、FSRS 复习队列与每日系统提醒调度。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { colorScheme, computed, setColorScheme, signal, Text, token, View } from "nsgo";
+import { colorScheme, computed, effect, setColorScheme, signal, Text, token, View } from "nsgo";
 import { Button, ButtonFace } from "../components/ui/button";
 import { CommandPalette, type CommandEntryItem } from "../components/ui/command";
 import {
@@ -47,6 +47,7 @@ import { BookshelfPage } from "./BookshelfPage";
 import { ExploreHomePage } from "./ExploreHomePage";
 import { IdeaPage } from "./IdeaPage";
 import { LibraryPage } from "./LibraryPage";
+import { ReviewPage } from "./ReviewPage";
 import {
   INITIAL_ARTIFACTS,
   INITIAL_CHAPTERS,
@@ -59,21 +60,33 @@ import {
   nowTime,
 } from "./studio/data";
 import { StudioApp } from "./studio/StudioApp";
+import {
+  createInitialAnnotations,
+  createInitialReviewCards,
+  DEFAULT_STUDY_SETTINGS,
+  isCardDue,
+  loadManagedWorkspace,
+  saveManagedWorkspace,
+  syncReviewReminder,
+} from "./studio/study";
 import type {
   BookChapter,
   BookSession,
   KnowledgeIdea,
+  MarginAnnotation,
   Notebook,
   NotebookMessage,
   NotebookSource,
   ResearchTodo,
+  ReviewCard,
   SourceKind,
   StudioArtifact,
+  StudySettings,
   TodoStatus,
 } from "./studio/types";
 import { TodoPage } from "./TodoPage";
 
-type PageId = "todo" | "library" | "idea" | "books";
+type PageId = "review" | "todo" | "library" | "idea" | "books";
 type WorkspaceView =
   | { kind: "explore" }
   | { kind: "notebook"; id: string; sessionId: string; chapterId: string | null; artifactId?: string | null }
@@ -136,6 +149,50 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
   const artifacts = signal<StudioArtifact[]>(INITIAL_ARTIFACTS);
   const ideas = signal<KnowledgeIdea[]>(INITIAL_IDEAS);
   const todos = signal<ResearchTodo[]>(INITIAL_TODOS);
+  const annotations = signal<MarginAnnotation[]>(createInitialAnnotations());
+  const reviewCards = signal<ReviewCard[]>(createInitialReviewCards());
+  const studySettings = signal<StudySettings>(DEFAULT_STUDY_SETTINGS);
+  const hydrated = signal(false);
+
+  void loadManagedWorkspace().then((saved) => {
+    if (saved) {
+      if (saved.notebooks?.length) notebooks.set(saved.notebooks);
+      if (saved.chapters?.length) chapters.set(saved.chapters);
+      if (saved.sessions?.length) sessions.set(saved.sessions);
+      if (saved.sources) sources.set(saved.sources);
+      if (saved.messages) messages.set(saved.messages);
+      if (saved.artifacts) artifacts.set(saved.artifacts);
+      if (saved.ideas) ideas.set(saved.ideas);
+      if (saved.todos) todos.set(saved.todos);
+      if (saved.annotations) annotations.set(saved.annotations);
+      if (saved.reviewCards) reviewCards.set(saved.reviewCards);
+      if (saved.studySettings) studySettings.set(saved.studySettings);
+    }
+    hydrated.set(true);
+    const due = reviewCards().filter((c) => isCardDue(c)).length;
+    void syncReviewReminder(studySettings(), due);
+  });
+
+  effect(() => {
+    if (!hydrated()) return;
+    const payload = {
+      notebooks: notebooks(),
+      chapters: chapters(),
+      sessions: sessions(),
+      sources: sources(),
+      messages: messages(),
+      artifacts: artifacts(),
+      ideas: ideas(),
+      todos: todos(),
+      annotations: annotations(),
+      reviewCards: reviewCards(),
+      studySettings: studySettings(),
+    };
+    const timer = setTimeout(() => {
+      void saveManagedWorkspace(payload);
+    }, 500);
+    return () => clearTimeout(timer);
+  });
 
   const defaultBackend = signal("pi");
   const defaultVoiceLang = signal<"en-US" | "zh-CN">("zh-CN");
@@ -665,9 +722,27 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
   };
 
   const openTodoCount = () => todos().filter((t) => t.status !== "done").length;
+  const dueReviewCount = () => reviewCards().filter((c) => isCardDue(c)).length;
+  const bookDueCount = (nbId: string) => reviewCards().filter((c) => c.notebookId === nbId && isCardDue(c)).length;
   const activePageId = (): PageId | null => {
     const v = view();
     return v.kind === "page" ? v.id : null;
+  };
+
+  const addAnnotation = (ann: MarginAnnotation) => annotations.set([ann, ...annotations()]);
+  const updateAnnotation = (id: string, updater: (prev: MarginAnnotation) => MarginAnnotation) => {
+    annotations.set(annotations().map((a) => (a.id === id ? updater(a) : a)));
+  };
+  const deleteAnnotation = (id: string) => annotations.set(annotations().filter((a) => a.id !== id));
+  const addReviewCards = (cards: ReviewCard[]) => {
+    if (cards.length === 0) return;
+    reviewCards.set([...cards, ...reviewCards()]);
+  };
+  const updateReviewCard = (next: ReviewCard) => {
+    reviewCards.set(reviewCards().map((c) => (c.id === next.id ? next : c)));
+  };
+  const deleteReviewCard = (id: string) => {
+    reviewCards.set(reviewCards().filter((c) => c.id !== id));
   };
 
   return (
@@ -685,6 +760,7 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
           chaptersOf={chaptersOf}
           activeChapterId={activeChapterIdOfView()}
           expandedBooks={expandedBooks()}
+          dueReviewCount={dueReviewCount()}
           todoCount={openTodoCount()}
           totalSources={sources().length}
           ideaCount={ideas().length}
@@ -719,6 +795,8 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
               allBookMessages={messages().filter((m) => m.notebookId === activeNotebook().id)}
               artifacts={artifacts().filter((a) => a.notebookId === activeNotebook().id)}
               sources={sources().filter((s) => s.notebookId === activeNotebook().id)}
+              annotations={annotations().filter((a) => a.notebookId === activeNotebook().id)}
+              bookDueCount={bookDueCount(activeNotebook().id)}
               onSelectChapter={(chId) => openChapter(activeNotebook().id, chId)}
               onUpdateChapter={updateChapter}
               onDeleteChapter={deleteChapter}
@@ -735,9 +813,29 @@ export function ChatApp(props: { onBack?: () => void; class?: string }) {
               onUpdateArtifact={updateArtifact}
               onDeleteArtifact={deleteArtifact}
               onPromoteArtifactToChapter={promoteArtifactToChapter}
+              onAddAnnotation={addAnnotation}
+              onUpdateAnnotation={updateAnnotation}
+              onDeleteAnnotation={deleteAnnotation}
+              onAddReviewCards={addReviewCards}
+              onOpenReview={() => openPage("review")}
               onSaveIdea={(input) => saveIdea(activeNotebook().id, input)}
               onSaveTodo={(input) => saveTodo(activeNotebook().id, input)}
               onOpenSearch={() => paletteOpen.set(true)}
+            />
+          ) : activePageId() === "review" ? (
+            <ReviewPage
+              cards={reviewCards()}
+              notebooks={notebooks()}
+              chapters={chapters()}
+              annotations={annotations()}
+              messages={messages()}
+              backend={defaultBackend()}
+              settings={studySettings()}
+              onUpdateCard={updateReviewCard}
+              onAddCards={addReviewCards}
+              onDeleteCard={deleteReviewCard}
+              onUpdateSettings={(next) => studySettings.set(next)}
+              onOpenChapter={openChapter}
             />
           ) : activePageId() === "books" ? (
             <BookshelfPage
@@ -914,6 +1012,7 @@ function WorkspaceSidebar(props: {
   chaptersOf: (nbId: string) => BookChapter[];
   activeChapterId: string | null;
   expandedBooks: string[];
+  dueReviewCount: number;
   todoCount: number;
   totalSources: number;
   ideaCount: number;
@@ -982,6 +1081,15 @@ function WorkspaceSidebar(props: {
                   isActive={props.view.kind === "explore"}
                   onPress={props.onExplore}
                 />
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  icon="brain"
+                  label="复习"
+                  isActive={props.view.kind === "page" && props.view.id === "review"}
+                  onPress={() => props.onPage("review")}
+                />
+                {props.dueReviewCount > 0 ? <SidebarMenuBadge>{String(props.dueReviewCount)}</SidebarMenuBadge> : null}
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton

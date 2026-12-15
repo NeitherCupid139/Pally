@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 nsgo 的 effect/signal/Speech/Text/token/View，依赖 pally/agent.askAgent，依赖 pally/studio.FilePicker，依赖 ../../components/ui 的 Button/ButtonFace/Dialog/Icon/Menu/Select/toast，依赖 ../Composer、./ArtifactStage、./BookSessionsPanel、./ExploreDrawer、./data、./types
+// [INPUT]: 依赖 nsgo 的 effect/signal/Speech/Text/token/View，依赖 pally/agent.askAgent，依赖 pally/studio.FilePicker，依赖 ../../components/ui 的 Button/ButtonFace/Dialog/Icon/Menu/Select/toast，依赖 ../Composer、./ArtifactStage、./BookSessionsPanel、./ExploreDrawer、./data、./study、./types
 // [OUTPUT]: 导出 StudioApp 书籍工作台主舞台
-// [POS]: 书籍主舞台。顶栏左上角按需以悬浮浮层展开历史会话（BookSessionsPanel）；中栏正面富媒体正文阅读与章节编辑翻页（ArtifactStage）叠加底部居中悬浮输入框（支持直接提问、中英双语语音评分、文件导入与生成 PPT/播客/视频）；顶栏右侧按需展开右栏（ExploreDrawer）管理生成物、探究对话与本书资料上下文。
+// [POS]: 书籍主舞台。顶栏左上角按需以悬浮浮层展开历史会话（BookSessionsPanel）；中栏正面为 MDX 双轨正文阅读编辑与右侧页边批注（ArtifactStage），叠加底部居中卡片式 AI 输入框；顶栏右侧提供待复习入口与按需展开右栏（ExploreDrawer）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { effect, signal, Speech, Text, token, View } from "nsgo";
 import { askAgent } from "pally/agent";
@@ -24,12 +24,17 @@ import { ArtifactStage } from "./ArtifactStage";
 import { BookSessionsPanel } from "./BookSessionsPanel";
 import { buildLocalArtifact, evaluateVoiceReply, nowTime, OUTPUT_CATEGORIES, SKILLS, synthesizeLocalAnswer } from "./data";
 import { ExploreDrawer } from "./ExploreDrawer";
+import { askMarginAnnotationAI, createFreshFSRS, generateStudyQuizzes } from "./study";
 import type {
+  AnnotationAnchor,
   BookChapter,
   BookSession,
+  MarginAnnotation,
   Notebook,
   NotebookMessage,
   NotebookSource,
+  QuizKind,
+  ReviewCard,
   StudioArtifact,
   StudioSkill,
 } from "./types";
@@ -54,6 +59,8 @@ export function StudioApp(props: {
   allBookMessages: NotebookMessage[];
   artifacts: StudioArtifact[];
   sources: NotebookSource[];
+  annotations: MarginAnnotation[];
+  bookDueCount?: number;
   onSelectChapter: (chapterId: string) => void;
   onUpdateChapter: (chapter: BookChapter) => void;
   onDeleteChapter: (chapterId: string) => void;
@@ -70,6 +77,11 @@ export function StudioApp(props: {
   onUpdateArtifact: (artifact: StudioArtifact) => void;
   onDeleteArtifact: (id: string) => void;
   onPromoteArtifactToChapter: (artifact: StudioArtifact) => void;
+  onAddAnnotation: (ann: MarginAnnotation) => void;
+  onUpdateAnnotation: (id: string, updater: (prev: MarginAnnotation) => MarginAnnotation) => void;
+  onDeleteAnnotation: (id: string) => void;
+  onAddReviewCards: (cards: ReviewCard[]) => void;
+  onOpenReview?: () => void;
   onSaveIdea: (input: { title: string; content: string; sourceTitle?: string }) => void;
   onSaveTodo: (input: { title: string; detail: string; tag?: string }) => void;
   onOpenSearch: () => void;
@@ -90,6 +102,9 @@ export function StudioApp(props: {
   const busy = signal(false);
   const implOpen = signal(false);
   const templateId = signal(SKILLS[0].templates[0].id);
+  const activeAnnotationId = signal<string | null>(null);
+  const busyAnnotationId = signal<string | null>(null);
+  const voiceTargetPrompt = signal<string | undefined>(undefined);
 
   effect(() => {
     void props.activeChapterId;
@@ -250,7 +265,8 @@ export function StudioApp(props: {
       time: nowTime(),
       isVoice: true,
     });
-    const { reply, voiceScore } = evaluateVoiceReply(text, ch?.practicePrompt);
+    const refPrompt = voiceTargetPrompt() || ch?.practicePrompt;
+    const { reply, voiceScore } = evaluateVoiceReply(text, refPrompt);
     props.onAppendMessage({
       id: `nm-${Date.now() + 1}`,
       notebookId: props.notebook.id,
@@ -260,12 +276,27 @@ export function StudioApp(props: {
       time: nowTime(),
       voiceScore,
     });
+    if (ch && voiceScore.overall < 80 && refPrompt) {
+      props.onAddReviewCards([{
+        id: `rc-v-${Date.now()}`,
+        notebookId: props.notebook.id,
+        chapterId: ch.id,
+        kind: "voice",
+        front: `口语强化 · ${ch.title}`,
+        back: refPrompt,
+        explanation: `上次评分 ${voiceScore.overall} 分，已自动纳入 FSRS 复习队列`,
+        sourceQuote: refPrompt,
+        fsrs: createFreshFSRS(),
+        createdAt: nowTime(),
+      }]);
+    }
     rightOpen.set(true);
     rightTab.set("explore");
     toastManager.success(`语音评分 ${voiceScore.overall} 分`, `流利 ${voiceScore.fluency} · 准确 ${voiceScore.accuracy} · 自然 ${voiceScore.naturalness}`);
   };
 
-  const toggleVoice = () => {
+  const toggleVoice = (prompt?: string) => {
+    if (prompt) voiceTargetPrompt.set(prompt);
     if (listening()) {
       speechSession()?.stop();
       listening.set(false);
@@ -274,7 +305,7 @@ export function StudioApp(props: {
     }
     try {
       const ch = activeChapter();
-      const lang = ch?.practicePrompt ? "en-US" : voiceLang();
+      const lang = (prompt || ch?.practicePrompt) ? "en-US" : voiceLang();
       const s = Speech.start({ lang, interim: false });
       speechSession.set(s);
       listening.set(true);
@@ -298,6 +329,165 @@ export function StudioApp(props: {
       listening.set(false);
       toastManager.error("语音暂不可用", error instanceof Error ? error.message : String(error));
     }
+  };
+
+  const chapterAnnotations = () => {
+    const ch = activeChapter();
+    if (!ch) return [];
+    return props.annotations.filter((a) => a.chapterId === ch.id);
+  };
+
+  const askAnnotationAI = (annotationId: string, question: string, citations?: string[]) => {
+    const ch = activeChapter();
+    const target = props.annotations.find((a) => a.id === annotationId);
+    if (!ch || !target) return;
+    const now = nowTime();
+    props.onUpdateAnnotation(annotationId, (prev) => ({
+      ...prev,
+      kind: "ai",
+      updatedAt: now,
+      replies: [
+        ...prev.replies,
+        { id: `ar-${Date.now()}`, side: "user", text: question, time: now, citations: citations?.length ? citations : undefined },
+      ],
+    }));
+    busyAnnotationId.set(annotationId);
+    askMarginAnnotationAI({
+      backend: backend(),
+      bookTitle: props.notebook.title,
+      chapterTitle: ch.title,
+      quote: target.anchor.quote,
+      context: ch.content.slice(0, 600),
+      question,
+      history: target.replies.map((r) => `${r.side === "assistant" ? "AI" : "我"}: ${r.text}`),
+      sourceContext: [sourceContextSummary(), citations?.length ? `引用：${citations.join("、")}` : ""].filter(Boolean).join(" "),
+    })
+      .then((res) => {
+        props.onUpdateAnnotation(annotationId, (prev) => ({
+          ...prev,
+          updatedAt: nowTime(),
+          replies: [
+            ...prev.replies,
+            {
+              id: `ar-${Date.now() + 1}`,
+              side: "assistant",
+              text: res.reply,
+              time: nowTime(),
+              suggestedRewrite: res.suggestedRewrite,
+            },
+          ],
+        }));
+      })
+      .finally(() => {
+        if (busyAnnotationId() === annotationId) busyAnnotationId.set(null);
+      });
+  };
+
+  const handleCreateAnnotation = (anchor: AnnotationAnchor, askImmediately?: boolean) => {
+    const ch = activeChapter();
+    if (!ch) return;
+    const id = `ann-${Date.now()}`;
+    const now = nowTime();
+    const created: MarginAnnotation = {
+      id,
+      notebookId: props.notebook.id,
+      chapterId: ch.id,
+      kind: askImmediately ? "ai" : "note",
+      anchor,
+      replies: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    props.onAddAnnotation(created);
+    activeAnnotationId.set(id);
+    if (askImmediately) {
+      askAnnotationAI(id, "请结合上下文讲清这段的核心含义，并给出可改进的表达建议。");
+    }
+  };
+
+  const handleAddAnnotationReply = (annotationId: string, text: string, citations?: string[]) => {
+    const now = nowTime();
+    props.onUpdateAnnotation(annotationId, (prev) => ({
+      ...prev,
+      updatedAt: now,
+      replies: [
+        ...prev.replies,
+        { id: `ar-${Date.now()}`, side: "user", text, time: now, citations: citations?.length ? citations : undefined },
+      ],
+    }));
+  };
+
+  const handleApplyAnnotationRewrite = (annotationId: string, replyId: string) => {
+    props.onUpdateAnnotation(annotationId, (prev) => ({
+      ...prev,
+      updatedAt: nowTime(),
+      replies: prev.replies.map((r) => (r.id === replyId ? { ...r, applied: true } : r)),
+    }));
+    toastManager.success("已采纳改写", "改动已同步写回 MDX 正文");
+  };
+
+  const handleConvertAnnotationToCard = (ann: MarginAnnotation) => {
+    const firstQ = ann.replies.find((r) => r.side === "user")?.text;
+    const firstA = ann.replies.find((r) => r.side === "assistant")?.text;
+    props.onAddReviewCards([{
+      id: `rc-ann-${Date.now()}`,
+      notebookId: props.notebook.id,
+      chapterId: ann.chapterId,
+      annotationId: ann.id,
+      kind: "qa",
+      front: firstQ ? `围绕「${ann.anchor.quote.slice(0, 24)}」：${firstQ}` : `复述要点：「${ann.anchor.quote.slice(0, 32)}」`,
+      back: firstA || ann.anchor.quote,
+      explanation: `源自右侧页边批注`,
+      sourceQuote: ann.anchor.quote,
+      fsrs: createFreshFSRS(),
+      createdAt: nowTime(),
+    }]);
+    toastManager.success("已加入 FSRS 复习队列", ann.anchor.quote.slice(0, 24));
+  };
+
+  const handleCreateReviewCard = (input: {
+    kind: QuizKind;
+    front: string;
+    back: string;
+    options?: string[];
+    explanation?: string;
+    sourceQuote?: string;
+  }) => {
+    const ch = activeChapter();
+    if (!ch) return;
+    props.onAddReviewCards([{
+      id: `rc-${Date.now()}`,
+      notebookId: props.notebook.id,
+      chapterId: ch.id,
+      kind: input.kind,
+      front: input.front,
+      back: input.back,
+      options: input.options,
+      explanation: input.explanation,
+      sourceQuote: input.sourceQuote,
+      fsrs: createFreshFSRS(),
+      createdAt: nowTime(),
+    }]);
+    toastManager.success("已加入 FSRS 复习队列", input.front.slice(0, 24));
+  };
+
+  const handleGenerateChapterQuiz = async () => {
+    const ch = activeChapter();
+    if (!ch) return null;
+    const cards = await generateStudyQuizzes({
+      backend: backend(),
+      notebook: props.notebook,
+      chapter: ch,
+      annotations: chapterAnnotations(),
+      weakVoiceMessages: props.allBookMessages,
+      count: 2,
+    });
+    if (cards.length > 0) {
+      props.onAddReviewCards(cards);
+      toastManager.success(`已生成 ${cards.length} 道复习题`, "首题已嵌入 MDX 正文并同步进入 FSRS 队列");
+      return cards[0];
+    }
+    return null;
   };
 
   const toggleVoiceLang = () => {
@@ -378,6 +568,12 @@ export function StudioApp(props: {
           </View>
 
           <View class="flex flex-1 flex-row items-center justify-end gap-1.5">
+            {props.onOpenReview ? (
+              <Button size="xs" variant="ghost" onPress={props.onOpenReview}>
+                <Icon name="brain" size={13} color={token("primary")} />
+                {props.bookDueCount && props.bookDueCount > 0 ? `复习 ${props.bookDueCount}` : "复习"}
+              </Button>
+            ) : null}
             {previewArtifact() ? (
               <Button
                 size="xs"
@@ -457,6 +653,10 @@ export function StudioApp(props: {
             <ArtifactStage
               chapter={activeChapter()}
               chapters={props.chapters}
+              sources={props.sources}
+              annotations={chapterAnnotations()}
+              activeAnnotationId={activeAnnotationId()}
+              busyAnnotationId={busyAnnotationId()}
               previewArtifact={previewArtifact()}
               busy={busy()}
               onClosePreview={() => previewArtifactId.set(null)}
@@ -471,7 +671,23 @@ export function StudioApp(props: {
                 miniPlaying.set(true);
                 toastManager.info("已固定迷你播放条", "返回正文仍可边听边看");
               }}
-              onStartVoicePractice={toggleVoice}
+              onStartVoicePractice={(prompt) => toggleVoice(prompt)}
+              onSelectAnnotation={(id) => activeAnnotationId.set(id)}
+              onCreateAnnotation={handleCreateAnnotation}
+              onAddAnnotationReply={handleAddAnnotationReply}
+              onAskAnnotationAI={askAnnotationAI}
+              onApplyAnnotationRewrite={(annId, repId) => handleApplyAnnotationRewrite(annId, repId)}
+              onConvertAnnotationToCard={handleConvertAnnotationToCard}
+              onResolveAnnotation={(id) =>
+                props.onUpdateAnnotation(id, (prev) => ({ ...prev, resolved: !prev.resolved, updatedAt: nowTime() }))
+              }
+              onDeleteAnnotation={props.onDeleteAnnotation}
+              onCreateReviewCard={handleCreateReviewCard}
+              onGenerateChapterQuiz={handleGenerateChapterQuiz}
+              onOpenSources={() => {
+                rightOpen.set(true);
+                rightTab.set("sources");
+              }}
             />
 
             <View class="absolute bottom-4 left-6 right-6 flex flex-col gap-2">
@@ -483,7 +699,7 @@ export function StudioApp(props: {
                       正在聆听语音（{voiceLang() === "en-US" ? "English" : "中文"}）… 说完自动评分
                     </Text>
                   </View>
-                  <Button size="xs" variant="destructive" onPress={toggleVoice}>停止录音</Button>
+                  <Button size="xs" variant="destructive" onPress={() => toggleVoice()}>停止录音</Button>
                 </View>
               ) : null}
 
@@ -504,32 +720,36 @@ export function StudioApp(props: {
                 </View>
               ) : null}
 
-              <View class="mx-auto w-full max-w-2xl rounded-2xl bg-popover shadow-md">
+              <View class="w-full max-w-2xl">
                 <Composer
                   value={draft()}
                   onChange={(t) => draft.set(t)}
                   onSubmit={sendText}
                   disabled={busy()}
-                  placeholder={listening() ? "正在聆听你的语音…" : "针对本章直接提问、点击语音开口评分，或输入 / 生成 PPT、播客、视频…"}
+                  placeholder={listening() ? "正在聆听你的语音…" : "问一问这本书，或输入 / 生成 PPT、播客、视频…"}
                   leftActions={
                     <>
-                      <FilePicker
-                        accessibilityLabel="导入"
-                        accept="application/pdf,text/plain,text/markdown,audio/*,video/*,image/*"
-                        multiple
-                        onPick={(e) => {
-                          props.onAddFiles(e.files);
-                          rightOpen.set(true);
-                          rightTab.set("sources");
-                        }}
-                      />
+                      <View class="relative flex size-7 items-center justify-center rounded-full border border-border">
+                        <FilePicker
+                          class="absolute inset-0 h-full w-full opacity-0"
+                          accessibilityLabel="导入资料"
+                          accept="application/pdf,text/plain,text/markdown,audio/*,video/*,image/*"
+                          multiple
+                          onPick={(e) => {
+                            props.onAddFiles(e.files);
+                            rightOpen.set(true);
+                            rightTab.set("sources");
+                          }}
+                        />
+                        <Icon name="plus" size={14} color={token("foreground")} class="pointer-events-none" />
+                      </View>
                       <Menu
                         placement="top"
                         align="start"
                         popupClass="w-44"
                         accessibilityLabel="生成 PPT 播客或视频"
                         trigger={
-                          <ButtonFace size="xs" variant="outline" class="gap-1">
+                          <ButtonFace size="xs" variant="outline" class="gap-1 rounded-[10px]">
                             <Icon name="sparkles" size={12} color={token("foreground")} />
                             <Text class="text-xs text-foreground">生成</Text>
                           </ButtonFace>
@@ -550,19 +770,38 @@ export function StudioApp(props: {
                   }
                   rightActions={
                     <>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        accessibilityLabel="切换语音识别语言"
-                        onPress={toggleVoiceLang}
+                      <Menu
+                        placement="top"
+                        align="end"
+                        popupClass="w-44"
+                        accessibilityLabel="切换 ACP Agent 或语音识别语言"
+                        trigger={
+                          <ButtonFace size="xs" variant="outline" class="gap-1 rounded-[10px]">
+                            <Text class="text-[11px] text-foreground">
+                              ACP · {BACKENDS.find((b) => b.value === backend())?.title ?? "Pi"}
+                            </Text>
+                            <Text class="text-[10px] text-muted-foreground">default</Text>
+                            <Icon name="chevron-down" size={12} color={token("muted-foreground")} />
+                          </ButtonFace>
+                        }
                       >
-                        {voiceLang() === "en-US" ? "EN" : "中"}
-                      </Button>
+                        {BACKENDS.map((b, idx) => (
+                          <>
+                            {idx > 0 ? <MenuSeparator /> : null}
+                            <MenuItem icon="sparkles" onSelect={() => backend.set(b.value ?? "pi")}>{b.title}</MenuItem>
+                          </>
+                        ))}
+                        <MenuSeparator />
+                        <MenuItem icon="mic" onSelect={toggleVoiceLang}>
+                          语音识别 · {voiceLang() === "en-US" ? "English" : "中文"}
+                        </MenuItem>
+                      </Menu>
                       <Button
                         size="icon-xs"
                         variant={listening() ? "destructive" : "ghost"}
+                        class="rounded-full"
                         accessibilityLabel={listening() ? "停止语音输入" : "语音输入并评分"}
-                        onPress={toggleVoice}
+                        onPress={() => toggleVoice()}
                       >
                         <Icon
                           name={listening() ? "square" : "mic"}
