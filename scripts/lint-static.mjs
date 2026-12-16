@@ -400,7 +400,7 @@ for (const rel of ["gallery/pages.tsx", "chat/ChatApp.tsx"]) {
 // 章节与学习闭环门禁：MDX 双轨编辑（所见即所得 MdxEditor + 源码直写）、右侧页边批注、FSRS 复习队列与托管存储（禁自选目录）。
 {
   const stage = readFileSync(fromRoot("chat/studio/ArtifactStage.tsx"), "utf8");
-  for (const marker of ["<MdxEditor", "bubbleMenu", "<MarginAnnotations", "docJSONToMdx", "mdxToDocJSON", "switchEditMode", "slashMenu", "citeMenu"]) {
+  for (const marker of ["<MdxEditor", "bubbleMenu", "<MarginAnnotations", "docJSONToMdx", "mdxToDocJSON", "switchEditMode", "slashMenu", "citeMenu", "chapterToFullMdx", "morphTypedMdxTagBlocks", "setNodeAttrs", "WYSIWYG_STYLES"]) {
     if (!stage.includes(marker)) {
       findings.push(`chat/studio/ArtifactStage.tsx mdx-margin-editor 缺结构：${marker}`);
     }

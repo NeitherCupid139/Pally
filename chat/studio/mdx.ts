@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 nsgo/base 的 defineExtension/StarterKit/TableKit 与 ./types 的 BookChapter/AnnotationAnchor/QuizKind
-// [OUTPUT]: 导出 MDX_NODE_NAMES、createMdxExtensions、chapterToMdx、mdxToDocJSON、docJSONToMdx、locateAnchorInDoc、buildMdxTag、MDX_SLASH_BLOCKS
-// [POS]: 受控 MDX 双轨编解码器与 RichEditor 扩展定义。把白名单声明式 JSX 标签（VoicePractice/AudioCard/VideoCard/Illustration/QuizCard/SourceRef/Callout）与 ProseMirror DocJSON 无损互转，并提供基于 TextQuoteSelector 的抗编辑偏移锚点定位。
+// [INPUT]: 依赖 nsgo/base 的 defineExtension/Mention/StarterKit/TableKit 与 ./types 的 BookChapter/AnnotationAnchor/QuizKind
+// [OUTPUT]: 导出 MDX_NODE_NAMES、createMdxExtensions、chapterToMdx、chapterToFullMdx、splitTitleAndBodyMdx、parseMdxTagLine、mdxToDocJSON、docJSONToMdx、locateAnchorInDoc、detectSlashQuery、buildMdxTag、MDX_SLASH_BLOCKS
+// [POS]: 受控 MDX 双轨编解码器与 RichEditor 扩展定义。把白名单声明式 JSX 标签与 ProseMirror DocJSON 无损互转，统一章节 H1 标题与正文为单画布 WYSIWYG 文档，并提供抗编辑偏移锚点定位与实时标签解析。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { defineExtension, Mention, StarterKit, TableKit } from "nsgo/base";
 import type { AnnotationAnchor, BookChapter, QuizKind } from "./types";
@@ -140,7 +140,7 @@ export function buildMdxTag(tag: string, attrs: Record<string, unknown>): string
   return parts.length > 0 ? `<${tag} ${parts.join(" ")} />` : `<${tag} />`;
 }
 
-function parseTagLine(raw: string): { nodeType: MdxNodeName; attrs: Record<string, string> } | null {
+export function parseMdxTagLine(raw: string): { nodeType: MdxNodeName; attrs: Record<string, string> } | null {
   const trimmed = raw.trim();
   const m = /^<([A-Z][A-Za-z0-9]*)(\s+[\s\S]*?)?\s*\/>$/.exec(trimmed);
   if (!m) return null;
@@ -199,6 +199,30 @@ export function chapterToMdx(chapter: BookChapter): string {
   }
   if (prefixBlocks.length === 0) return raw;
   return `${prefixBlocks.join("\n\n")}\n\n${raw}`.trim();
+}
+
+/** 将章节标题（H1）与正文合为一份完整单画布 MDX 文档 */
+export function chapterToFullMdx(chapter: BookChapter): string {
+  const body = chapterToMdx(chapter).trim();
+  if (/^#\s+/.test(body)) return body;
+  const title = chapter.title.trim() || "未命名章节";
+  return body ? `# ${title}\n\n${body}` : `# ${title}`;
+}
+
+/** 从完整单画布 MDX 文档中拆出首行 H1 标题与正文，保持目录与正真实同步 */
+export function splitTitleAndBodyMdx(
+  fullMdx: string,
+  fallbackTitle: string,
+): { title: string; content: string } {
+  const normalized = fullMdx.replace(/\r\n/g, "\n").trim();
+  const match = /^#\s+([^\n]+)(?:\n+([\s\S]*))?$/.exec(normalized);
+  if (match) {
+    return {
+      title: match[1].trim() || fallbackTitle,
+      content: (match[2] ?? "").trim(),
+    };
+  }
+  return { title: fallbackTitle, content: normalized };
 }
 
 export function createMdxExtensions() {
@@ -302,7 +326,7 @@ export function mdxToDocJSON(mdx: string): Record<string, unknown> {
       continue;
     }
 
-    const jsxTag = parseTagLine(trimmed);
+    const jsxTag = parseMdxTagLine(trimmed);
     if (jsxTag) {
       blocks.push({ type: jsxTag.nodeType, attrs: jsxTag.attrs });
       i++;

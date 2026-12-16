@@ -1,14 +1,13 @@
-// [INPUT]: 依赖 nsgo 的 Clipboard/effect/Scroll/signal/Text/token/View，依赖 nsgo/base 的 createRichEditor/command/insertContent/toggleMark/setTextSelection，依赖 pally/mdx 的 MdxEditor，依赖 ../../components/ui 的 Badge/Button/ButtonFace/Icon/Input/Menu/Textarea/toast/cn，依赖 ./data、./mdx、./MdxCards、./MarginAnnotations、./types
-// [OUTPUT]: 导出 ArtifactStage 书籍正面 MDX 双轨舞台（所见即所得 RichEditor + MDX 源码切换 + 右侧页边批注）与生成物预览舞台
-// [POS]: 书籍正面主舞台。默认以受控 MDX 所见即所得态呈现（正文可划词弹飞书式 BubbleMenu 批注/问AI/高亮/转复习卡，文内原生嵌入录音/口语评分/测验/插画/引用卡片），一键切换 MDX 源码直写；正文右侧常驻页边批注栏。
+// [INPUT]: 依赖 nsgo 的 Clipboard/effect/Scroll/signal/Text/token/View，依赖 nsgo/base 的 RichEditor 扩展与命令，依赖 pally/mdx 的 MdxEditor/setNodeAttrs/deleteNodeAt，依赖 ../../components/ui 与 ./mdx、./MdxCards、./MarginAnnotations、./data、./types
+// [OUTPUT]: 导出 ArtifactStage 统一单画布 WYSIWYG 书籍舞台与生成物 WYSIWYG 预览舞台
+// [POS]: 书籍正面主舞台。所见即所得：章节 H1 标题、正文、Markdown 排版与全部 MDX 交互卡片共用同一块连续纸面画布，阅读态与编辑态零差异；支持键入 Markdown/MDX 标签即时渲染、`/` 与 `@` 光标浮层、划词飞书式 BubbleMenu、右侧页边批注与一键查看底层 MDX 源码。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, effect, Scroll, signal, Text, token, View } from "nsgo";
 import { chain, command, createRichEditor, deleteSelection, insertContent, setTextSelection, toggleMark } from "nsgo/base";
-import { MdxEditor } from "pally/mdx";
+import { deleteNodeAt, MdxEditor, setNodeAttrs } from "pally/mdx";
 import { Badge } from "../../components/ui/badge";
 import { Button, ButtonFace } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
-import { Input } from "../../components/ui/input";
 import { Menu, MenuItem } from "../../components/ui/menu";
 import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
@@ -16,7 +15,7 @@ import { cn } from "../../components/ui/utils";
 import { nowTime } from "./data";
 import { MarginAnnotations } from "./MarginAnnotations";
 import {
-  chapterToMdx,
+  chapterToFullMdx,
   createMdxExtensions,
   detectSlashQuery,
   docJSONToMdx,
@@ -25,7 +24,9 @@ import {
   MDX_NODE_NAMES,
   MDX_SLASH_BLOCKS,
   mdxToDocJSON,
+  parseMdxTagLine,
   quizToMdxNode,
+  splitTitleAndBodyMdx,
 } from "./mdx";
 import { renderMdxNodeCard } from "./MdxCards";
 import type {
@@ -44,6 +45,23 @@ const KIND_LABEL: Record<StudioArtifact["kind"], string> = {
   slides: "PPT",
   image: "插画",
   board: "画板",
+};
+
+const WYSIWYG_STYLES = {
+  content: {
+    paddingTop: 28,
+    paddingBottom: 196,
+    paddingLeft: 40,
+    paddingRight: 40,
+    fontSize: 15,
+    lineHeight: 26,
+    gap: 12,
+  },
+  nodes: {
+    "heading[level=1]": { fontSize: 28, lineHeight: 36, fontWeight: "700" as const, marginTop: 0, marginBottom: 6 },
+    "heading[level=2]": { fontSize: 20, lineHeight: 28, fontWeight: "600" as const, marginTop: 14, marginBottom: 2 },
+    "heading[level=3]": { fontSize: 16, lineHeight: 24, fontWeight: "600" as const, marginTop: 10 },
+  },
 };
 
 interface ParsedSlide {
@@ -78,38 +96,73 @@ function formatSec(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function ReadOnlyMarkdown(props: { content: string }) {
-  const lines = () => props.content.split("\n");
+/** 生成物正文也采用同一套 WYSIWYG RichEditor，读即改、外观与章节完全一致 */
+function ArtifactWysiwygBody(props: {
+  artifact: StudioArtifact;
+  onUpdate?: (next: StudioArtifact) => void;
+}) {
+  const sessionID = `art-${props.artifact.id}`;
+  let suppress = false;
+  let lastKey = "";
+
+  const ed = createRichEditor({
+    extensions: createMdxExtensions(),
+    json: mdxToDocJSON(props.artifact.content),
+  });
+
+  effect(() => {
+    const art = props.artifact;
+    const key = `${art.id}:${art.content}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      suppress = true;
+      try {
+        ed.setContent(mdxToDocJSON(art.content));
+      } finally {
+        suppress = false;
+      }
+    }
+  });
+
+  const syncOut = () => {
+    if (suppress || !props.onUpdate) return;
+    const nextMdx = docJSONToMdx(ed.docJSON());
+    lastKey = `${props.artifact.id}:${nextMdx}`;
+    props.onUpdate({ ...props.artifact, content: nextMdx, updatedAt: nowTime() });
+  };
+
   return (
-    <View class="flex flex-col gap-2">
-      {lines().map((raw) => {
-        const line = raw.trim();
-        if (!line) return null;
-        if (line.startsWith("### ")) return <Text class="pt-2 text-sm font-semibold text-foreground">{line.slice(4)}</Text>;
-        if (line.startsWith("## ")) return <Text class="pt-3 text-base font-semibold text-foreground">{line.slice(3)}</Text>;
-        if (line.startsWith("> ")) {
-          return (
-            <View class="border-l-2 border-primary/50 bg-muted/28 py-1.5 pl-3 pr-2">
-              <Text class="text-sm leading-relaxed text-foreground/85">{line.slice(2)}</Text>
-            </View>
-          );
+    <View class="flex min-h-[380px] flex-1 flex-col">
+      <MdxEditor
+        sessionID={sessionID}
+        editor={ed}
+        class="min-h-[380px] flex-1"
+        styles={{
+          ...WYSIWYG_STYLES,
+          content: { ...WYSIWYG_STYLES.content, paddingTop: 12, paddingBottom: 120, paddingLeft: 4, paddingRight: 4 },
+        }}
+        onChange={syncOut}
+        nodeNames={[...MDX_NODE_NAMES]}
+        renderNode={(name, attrs, pos) =>
+          renderMdxNodeCard(name, attrs, {
+            onPatchAttrs: (patch) => {
+              setNodeAttrs(sessionID, pos, patch);
+              syncOut();
+            },
+            onDeleteBlock: () => {
+              deleteNodeAt(sessionID, pos);
+              syncOut();
+            },
+          })
         }
-        if (line.startsWith("- ")) {
-          return (
-            <View class="flex flex-row items-start gap-2 pl-3">
-              <Text class="text-sm leading-relaxed text-foreground/90">•</Text>
-              <Text class="min-w-0 flex-1 text-sm leading-relaxed text-foreground/90">{line.slice(2)}</Text>
-            </View>
-          );
-        }
-        return <Text class="text-sm leading-relaxed text-foreground/88">{raw}</Text>;
-      })}
+      />
     </View>
   );
 }
 
 function PodcastPlayerView(props: {
   artifact: StudioArtifact;
+  onUpdate?: (next: StudioArtifact) => void;
   onPinPodcast?: (artifact: StudioArtifact) => void;
 }) {
   const totalSec = 200;
@@ -143,7 +196,7 @@ function PodcastPlayerView(props: {
   const pct = () => Math.min(100, Math.round((elapsed() / totalSec) * 100));
 
   return (
-    <View class="flex flex-col gap-4">
+    <View class="flex flex-1 flex-col gap-4">
       <View class="flex flex-col gap-3 rounded-2xl border border-border bg-muted/32 p-4">
         <View class="flex flex-row items-center gap-3">
           <Button size="sm" onPress={togglePlay}>
@@ -167,7 +220,7 @@ function PodcastPlayerView(props: {
           ) : null}
         </View>
       </View>
-      <ReadOnlyMarkdown content={props.artifact.content} />
+      <ArtifactWysiwygBody artifact={props.artifact} onUpdate={props.onUpdate} />
     </View>
   );
 }
@@ -228,23 +281,39 @@ function SlidesDeckView(props: { content: string; colors: string[] }) {
   );
 }
 
-function PreviewView(props: { artifact: StudioArtifact }) {
+function PreviewView(props: { artifact: StudioArtifact; onUpdate?: (next: StudioArtifact) => void }) {
   const colors = () => (props.artifact.colors.length >= 3 ? props.artifact.colors : ["#E7E9F5", "#A8B4F0", "#5566C9"]);
   return (
-    <View class="flex flex-col gap-3">
-      <View class="flex h-48 flex-col justify-end gap-2 rounded-xl p-4" style={{ backgroundColor: colors()[0] }}>
+    <View class="flex flex-1 flex-col gap-3">
+      <View class="flex h-44 flex-col justify-end gap-2 rounded-xl p-4" style={{ backgroundColor: colors()[0] }}>
         <View class="h-3 w-2/3 rounded-full bg-background/70" />
         <View class="h-2 w-1/2 rounded-full bg-background/50" />
         <View class="h-8 w-24 rounded-md" style={{ backgroundColor: colors()[2] }} />
       </View>
       <View class="flex flex-row gap-2">
-        <View class="h-12 flex-1 rounded-lg" style={{ backgroundColor: colors()[1] }} />
-        <View class="h-12 flex-1 rounded-lg" style={{ backgroundColor: colors()[2] }} />
-        <View class="h-12 flex-1 rounded-lg border border-border" style={{ backgroundColor: colors()[1] }} />
+        <View class="h-10 flex-1 rounded-lg" style={{ backgroundColor: colors()[1] }} />
+        <View class="h-10 flex-1 rounded-lg" style={{ backgroundColor: colors()[2] }} />
+        <View class="h-10 flex-1 rounded-lg border border-border" style={{ backgroundColor: colors()[1] }} />
       </View>
-      <ReadOnlyMarkdown content={props.artifact.content} />
+      <ArtifactWysiwygBody artifact={props.artifact} onUpdate={props.onUpdate} />
     </View>
   );
+}
+
+/** 扫描文档，如果某纯文本段落已经是完整的受控 MDX 标签，自动原地变身为交互卡片 */
+function morphTypedMdxTagBlocks(doc: Record<string, unknown>): { changed: boolean; nextDoc: Record<string, unknown> } {
+  const blocks = Array.isArray(doc.content) ? (doc.content as Record<string, unknown>[]) : [];
+  let changed = false;
+  const nextBlocks = blocks.map((blk) => {
+    if (blk.type !== "paragraph" || !Array.isArray(blk.content) || blk.content.length !== 1) return blk;
+    const only = blk.content[0] as Record<string, unknown>;
+    if (only.type !== "text") return blk;
+    const parsed = parseMdxTagLine(String(only.text ?? ""));
+    if (!parsed) return blk;
+    changed = true;
+    return { type: parsed.nodeType, attrs: parsed.attrs };
+  });
+  return changed ? { changed: true, nextDoc: { ...doc, content: nextBlocks } } : { changed: false, nextDoc: doc };
 }
 
 export function ArtifactStage(props: {
@@ -260,6 +329,7 @@ export function ArtifactStage(props: {
   onSelectChapter?: (chapterId: string) => void;
   onUpdateChapter?: (chapter: BookChapter) => void;
   onDeleteChapter?: (chapterId: string) => void;
+  onUpdateArtifact?: (artifact: StudioArtifact) => void;
   onDeleteArtifact?: (artifactId: string) => void;
   onPromoteArtifactToChapter?: (artifact: StudioArtifact) => void;
   onSaveChapterIdea?: (input: { title: string; content: string; sourceTitle?: string }) => void;
@@ -291,10 +361,9 @@ export function ArtifactStage(props: {
   } | null>;
   onOpenSources?: () => void;
 }) {
+  const SESSION_ID = "chapter-main";
   const editMode = signal<"wysiwyg" | "source">("wysiwyg");
   const marginOpen = signal(true);
-  const activeMeta = signal<string | null>(null);
-  const metaDraft = signal("");
   const sourceDraft = signal("");
   const generatingQuiz = signal(false);
   const slashMenu = signal<{ from: number; to: number; query: string; x: number; y: number } | null>(null);
@@ -305,7 +374,7 @@ export function ArtifactStage(props: {
 
   const editor = createRichEditor({
     extensions: createMdxExtensions(),
-    json: props.chapter ? mdxToDocJSON(chapterToMdx(props.chapter)) : mdxToDocJSON(""),
+    json: props.chapter ? mdxToDocJSON(chapterToFullMdx(props.chapter)) : mdxToDocJSON(""),
     plugins: [
       {
         key: "margin-highlights",
@@ -343,10 +412,10 @@ export function ArtifactStage(props: {
     ],
   });
 
-  const loadIntoEditor = (mdx: string) => {
+  const loadIntoEditor = (fullMdx: string) => {
     suppressEditorSync = true;
     try {
-      editor.setContent(mdxToDocJSON(mdx));
+      editor.setContent(mdxToDocJSON(fullMdx));
     } finally {
       suppressEditorSync = false;
     }
@@ -355,13 +424,13 @@ export function ArtifactStage(props: {
   effect(() => {
     const ch = props.chapter;
     if (!ch) return;
-    const mdx = chapterToMdx(ch);
-    const key = `${ch.id}:${mdx}`;
+    const fullMdx = chapterToFullMdx(ch);
+    const key = `${ch.id}:${fullMdx}`;
     if (key !== loadedChapterKey) {
       loadedChapterKey = key;
-      sourceDraft.set(mdx);
+      sourceDraft.set(fullMdx);
       if (editMode() === "wysiwyg") {
-        loadIntoEditor(mdx);
+        loadIntoEditor(fullMdx);
       }
     }
   });
@@ -372,14 +441,21 @@ export function ArtifactStage(props: {
       .catch(() => toastManager.error("复制失败", label));
   };
 
-  const autosaveChapter = (patch: Partial<BookChapter>) => {
+  const commitFullMdx = (fullMdx: string) => {
     const current = props.chapter;
     if (!current || !props.onUpdateChapter) return;
-    const next: BookChapter = { ...current, ...patch, updatedAt: nowTime() };
-    if (patch.content !== undefined) {
-      loadedChapterKey = `${current.id}:${patch.content}`;
-      sourceDraft.set(patch.content);
-    }
+    const { title, content } = splitTitleAndBodyMdx(fullMdx, current.title);
+    const next: BookChapter = {
+      ...current,
+      title,
+      content,
+      media: undefined,
+      practicePrompt: undefined,
+      updatedAt: nowTime(),
+    };
+    const canonical = chapterToFullMdx(next);
+    loadedChapterKey = `${current.id}:${canonical}`;
+    sourceDraft.set(canonical);
     props.onUpdateChapter(next);
   };
 
@@ -396,7 +472,7 @@ export function ArtifactStage(props: {
         from: cite.from,
         to: cite.to,
         query: cite.query ?? "",
-        x: Math.min(340, Math.max(24, (rect?.x ?? 48))),
+        x: Math.min(340, Math.max(24, rect?.x ?? 48)),
         y: Math.min(420, Math.max(16, (rect?.y ?? 48) + 26)),
       });
       slashMenu.set(null);
@@ -411,7 +487,7 @@ export function ArtifactStage(props: {
         const rect = editor.coordsAtPos(slash.from);
         slashMenu.set({
           ...slash,
-          x: Math.min(340, Math.max(24, (rect?.x ?? 48))),
+          x: Math.min(340, Math.max(24, rect?.x ?? 48)),
           y: Math.min(420, Math.max(16, (rect?.y ?? 48) + 26)),
         });
         return;
@@ -423,8 +499,36 @@ export function ArtifactStage(props: {
   const handleWysiwygChange = () => {
     refreshInlineSuggestions();
     if (suppressEditorSync || !props.chapter || editMode() !== "wysiwyg") return;
-    const nextMdx = docJSONToMdx(editor.docJSON());
-    autosaveChapter({ content: nextMdx, media: undefined, practicePrompt: undefined });
+    const rawDoc = editor.docJSON();
+    const morphed = morphTypedMdxTagBlocks(rawDoc);
+    if (morphed.changed) {
+      suppressEditorSync = true;
+      try {
+        editor.setContent(morphed.nextDoc);
+      } finally {
+        suppressEditorSync = false;
+      }
+      commitFullMdx(docJSONToMdx(morphed.nextDoc));
+      return;
+    }
+    commitFullMdx(docJSONToMdx(rawDoc));
+  };
+
+  const switchEditMode = (nextMode: "wysiwyg" | "source") => {
+    if (editMode() === nextMode) return;
+    if (nextMode === "source") {
+      sourceDraft.set(docJSONToMdx(editor.docJSON()));
+      editMode.set("source");
+    } else {
+      loadIntoEditor(sourceDraft());
+      editMode.set("wysiwyg");
+    }
+  };
+
+  const insertMdxBlock = (nodeType: string, attrs: Record<string, string>) => {
+    if (editMode() === "source") switchEditMode("wysiwyg");
+    editor.run(insertContent({ type: nodeType, attrs }));
+    handleWysiwygChange();
   };
 
   const pickSlashItem = (nodeType: string, attrs: Record<string, string>) => {
@@ -451,6 +555,11 @@ export function ArtifactStage(props: {
     toastManager.success("已插入引用卡片", `@${item.title}`);
   };
 
+  const insertSourceRef = (src: NotebookSource) => {
+    insertMdxBlock("sourceRef", { sourceId: src.id, title: src.title, excerpt: src.excerpt.slice(0, 72) });
+    toastManager.success("已插入资料引用", `@${src.title}`);
+  };
+
   const matchedSlashBlocks = () => {
     const q = (slashMenu()?.query ?? "").trim().toLowerCase();
     if (!q) return MDX_SLASH_BLOCKS;
@@ -465,35 +574,6 @@ export function ArtifactStage(props: {
     ];
     if (!q) return all.slice(0, 6);
     return all.filter((x) => x.title.toLowerCase().includes(q) || x.excerpt.toLowerCase().includes(q)).slice(0, 6);
-  };
-
-  const switchEditMode = (nextMode: "wysiwyg" | "source") => {
-    if (editMode() === nextMode) return;
-    if (nextMode === "source") {
-      const mdx = docJSONToMdx(editor.docJSON());
-      sourceDraft.set(mdx);
-      editMode.set("source");
-    } else {
-      loadIntoEditor(sourceDraft());
-      editMode.set("wysiwyg");
-    }
-  };
-
-  const insertMdxBlock = (nodeType: string, attrs: Record<string, string>) => {
-    if (editMode() === "source") {
-      switchEditMode("wysiwyg");
-    }
-    editor.run(insertContent({ type: nodeType, attrs }));
-    handleWysiwygChange();
-  };
-
-  const insertSourceRef = (src: NotebookSource) => {
-    insertMdxBlock("sourceRef", {
-      sourceId: src.id,
-      title: src.title,
-      excerpt: src.excerpt.slice(0, 72),
-    });
-    toastManager.success("已插入资料引用", `@${src.title}`);
   };
 
   const triggerSelectionAnnotation = (askAI: boolean) => {
@@ -526,19 +606,17 @@ export function ArtifactStage(props: {
     const hit = (props.annotations ?? []).find((a) => a.id === annId);
     if (!hit || editMode() !== "wysiwyg") return;
     const loc = locateAnchorInDoc(editor.docJSON(), hit.anchor);
-    if (loc) {
-      editor.run(setTextSelection(loc.from, loc.to));
-    }
+    if (loc) editor.run(setTextSelection(loc.from, loc.to));
   };
 
   const handleApplyRewrite = (annotationId: string, replyId: string, rewrite: string) => {
     const ch = props.chapter;
     const ann = (props.annotations ?? []).find((a) => a.id === annotationId);
     if (ch && ann) {
-      const curMdx = chapterToMdx(ch);
-      if (curMdx.includes(ann.anchor.quote)) {
-        const nextMdx = curMdx.replace(ann.anchor.quote, rewrite);
-        autosaveChapter({ content: nextMdx, media: undefined, practicePrompt: undefined });
+      const fullMdx = chapterToFullMdx(ch);
+      if (fullMdx.includes(ann.anchor.quote)) {
+        const nextMdx = fullMdx.replace(ann.anchor.quote, rewrite);
+        commitFullMdx(nextMdx);
         loadIntoEditor(nextMdx);
       }
     }
@@ -567,24 +645,11 @@ export function ArtifactStage(props: {
       .finally(() => generatingQuiz.set(false));
   };
 
-  const startMetaEdit = (field: string, value: string) => {
-    metaDraft.set(value);
-    activeMeta.set(`${props.chapter?.id ?? ""}:${field}`);
-  };
-  const endMetaEdit = () => activeMeta.set(null);
-
-  const deleteCurrentChapter = () => {
-    const ch = props.chapter;
-    if (!ch || !props.onDeleteChapter) return;
-    props.onDeleteChapter(ch.id);
-    endMetaEdit();
-  };
-
   if (props.previewArtifact) {
     const artifact = () => props.previewArtifact!;
     return (
-      <Scroll class="min-h-0 flex-1" contentClass="mx-auto w-full max-w-3xl px-8 py-6 pb-36">
-        <View class="flex flex-col gap-5 rounded-2xl border border-border bg-popover p-6 shadow-xs">
+      <Scroll class="min-h-0 flex-1" contentClass="mx-auto flex w-full max-w-3xl flex-col px-8 py-6 pb-36">
+        <View class="flex flex-1 flex-col gap-4 rounded-2xl border border-border bg-popover p-6 shadow-xs">
           <View class="flex flex-row items-center gap-2 border-b border-border pb-3.5">
             <Button size="xs" variant="ghost" onPress={props.onClosePreview}>
               <Icon name="arrow-left" size={13} color={token("foreground")} />
@@ -625,16 +690,16 @@ export function ArtifactStage(props: {
           {props.busy ? <Text class="text-xs text-primary">ACP Agent 正在深化生成物…</Text> : null}
 
           {artifact().kind === "broadcast" ? (
-            <PodcastPlayerView artifact={artifact()} onPinPodcast={props.onPinPodcast} />
+            <PodcastPlayerView artifact={artifact()} onUpdate={props.onUpdateArtifact} onPinPodcast={props.onPinPodcast} />
           ) : null}
           {artifact().kind === "slides" ? (
             <SlidesDeckView content={artifact().content} colors={artifact().colors} />
           ) : null}
           {artifact().kind === "paper" || artifact().kind === "video" ? (
-            <ReadOnlyMarkdown content={artifact().content} />
+            <ArtifactWysiwygBody artifact={artifact()} onUpdate={props.onUpdateArtifact} />
           ) : null}
           {artifact().kind === "image" || artifact().kind === "board" ? (
-            <PreviewView artifact={artifact()} />
+            <PreviewView artifact={artifact()} onUpdate={props.onUpdateArtifact} />
           ) : null}
         </View>
       </Scroll>
@@ -651,7 +716,6 @@ export function ArtifactStage(props: {
   }
 
   const ch = () => props.chapter!;
-  const metaActive = (field: string) => activeMeta() === `${ch().id}:${field}`;
   const chapterList = () => props.chapters ?? [];
   const currentIdx = () => chapterList().findIndex((c) => c.id === ch().id);
   const prevChapter = () => (currentIdx() > 0 ? chapterList()[currentIdx() - 1] : null);
@@ -661,183 +725,140 @@ export function ArtifactStage(props: {
   return (
     <View class="flex min-h-0 min-w-0 flex-1 flex-row">
       <View class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <View class="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2.5 border-b border-border/70 px-8 pb-3 pt-5">
-          <View class="flex flex-row items-start justify-between gap-3">
-            {props.onUpdateChapter && metaActive("title") ? (
-              <Input
-                autoFocus
-                unstyled
-                accessibilityLabel="章节标题"
-                class="min-w-0 flex-1 text-2xl font-semibold leading-snug text-foreground"
-                value={metaDraft()}
-                onChange={(t) => {
-                  metaDraft.set(t);
-                  if (t.trim()) autosaveChapter({ title: t.trim() });
-                }}
-                onSubmit={endMetaEdit}
-                onBlur={endMetaEdit}
-              />
-            ) : (
-              <Text
-                role={props.onUpdateChapter ? "button" : undefined}
-                accessibilityLabel={props.onUpdateChapter ? "编辑章节标题" : undefined}
-                onPress={props.onUpdateChapter ? () => startMetaEdit("title", ch().title) : undefined}
-                class={cn("min-w-0 flex-1 text-2xl font-semibold leading-snug text-foreground", props.onUpdateChapter && "cursor-pointer")}
-              >
-                {ch().title}
-              </Text>
-            )}
-            <View class="flex shrink-0 flex-row items-center gap-1 pt-1">
-              {props.onDeleteChapter && chapterList().length > 1 ? (
-                <Button size="icon-xs" variant="ghost" accessibilityLabel="删除本章" onPress={deleteCurrentChapter}>
-                  <Icon name="trash" size={14} color={token("destructive")} />
-                </Button>
-              ) : null}
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                accessibilityLabel="复制本章 MDX"
-                onPress={() => copyText(`# ${ch().title}\n\n${chapterToMdx(ch())}`, "章节 MDX")}
-              >
-                <Icon name="copy" size={14} color={token("muted-foreground")} />
-              </Button>
-              {props.onSaveChapterIdea ? (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  accessibilityLabel="摘录本章为灵感"
-                  onPress={() =>
-                    props.onSaveChapterIdea?.({
-                      title: ch().title,
-                      content: ch().summary || ch().content.slice(0, 140),
-                      sourceTitle: ch().title,
-                    })
-                  }
-                >
-                  <Icon name="lightbulb" size={14} color={token("muted-foreground")} />
-                </Button>
-              ) : null}
-            </View>
-          </View>
+        <View class="mx-auto flex w-full max-w-3xl shrink-0 flex-row items-center gap-1.5 px-10 pb-1 pt-2.5">
+          <Menu
+            placement="bottom"
+            align="start"
+            popupClass="w-44"
+            accessibilityLabel="插入 MDX 组件卡片"
+            trigger={
+              <ButtonFace size="xs" variant="ghost" class="gap-1">
+                <Icon name="plus" size={12} color={token("muted-foreground")} />
+                <Text class="text-xs text-muted-foreground">插入</Text>
+              </ButtonFace>
+            }
+          >
+            {MDX_SLASH_BLOCKS.map((item) => (
+              <MenuItem icon={item.icon} onSelect={() => insertMdxBlock(item.nodeType, item.defaultAttrs)}>
+                {item.label}
+              </MenuItem>
+            ))}
+          </Menu>
 
-          {props.onUpdateChapter && metaActive("summary") ? (
-            <Input
-              autoFocus
-              unstyled
-              size="sm"
-              accessibilityLabel="章节简介"
-              class="w-full text-xs text-muted-foreground"
-              value={metaDraft()}
-              onChange={(t) => {
-                metaDraft.set(t);
-                autosaveChapter({ summary: t.trim() });
-              }}
-              onSubmit={endMetaEdit}
-              onBlur={endMetaEdit}
-            />
-          ) : (
-            <View class="flex flex-row items-center gap-2">
-              <Text
-                role={props.onUpdateChapter ? "button" : undefined}
-                accessibilityLabel={props.onUpdateChapter ? "编辑章节简介" : undefined}
-                onPress={props.onUpdateChapter ? () => startMetaEdit("summary", ch().summary) : undefined}
-                class={cn("text-xs text-muted-foreground", props.onUpdateChapter && "cursor-pointer")}
-              >
-                {ch().summary}
-              </Text>
-              <Text class="ml-auto text-[11px] text-muted-foreground">{ch().updatedAt}</Text>
-            </View>
-          )}
-
-          <View class="flex flex-row flex-wrap items-center gap-1.5 pt-1">
+          {(props.sources ?? []).length > 0 ? (
             <Menu
               placement="bottom"
               align="start"
-              popupClass="w-44"
-              accessibilityLabel="插入 MDX 组件卡片"
+              popupClass="w-52"
+              accessibilityLabel="引用资料到正文"
               trigger={
-                <ButtonFace size="xs" variant="outline" class="gap-1">
-                  <Icon name="plus" size={12} color={token("foreground")} />
-                  <Text class="text-xs text-foreground">插入卡片</Text>
+                <ButtonFace size="xs" variant="ghost" class="gap-1">
+                  <Icon name="at-sign" size={12} color={token("muted-foreground")} />
+                  <Text class="text-xs text-muted-foreground">引用</Text>
                 </ButtonFace>
               }
             >
-              {MDX_SLASH_BLOCKS.map((item) => (
-                <MenuItem icon={item.icon} onSelect={() => insertMdxBlock(item.nodeType, item.defaultAttrs)}>
-                  {item.label}
+              {(props.sources ?? []).map((src) => (
+                <MenuItem icon="file-text" onSelect={() => insertSourceRef(src)}>
+                  {src.title}
                 </MenuItem>
               ))}
             </Menu>
+          ) : null}
 
-            {(props.sources ?? []).length > 0 ? (
-              <Menu
-                placement="bottom"
-                align="start"
-                popupClass="w-52"
-                accessibilityLabel="引用资料到正文"
-                trigger={
-                  <ButtonFace size="xs" variant="ghost" class="gap-1">
-                    <Icon name="at-sign" size={12} color={token("muted-foreground")} />
-                    <Text class="text-xs text-muted-foreground">引用资料</Text>
-                  </ButtonFace>
+          {props.onGenerateChapterQuiz ? (
+            <Button size="xs" variant="ghost" disabled={generatingQuiz()} onPress={handleGenerateQuiz}>
+              <Icon name="sparkles" size={12} color={token("primary")} />
+              {generatingQuiz() ? "出题中…" : "出题"}
+            </Button>
+          ) : null}
+
+          <View class="ml-auto flex flex-row items-center gap-0.5">
+            {prevChapter() ? (
+              <Button size="icon-xs" variant="ghost" accessibilityLabel="上一章" onPress={() => props.onSelectChapter?.(prevChapter()!.id)}>
+                <Icon name="chevron-left" size={13} color={token("muted-foreground")} />
+              </Button>
+            ) : null}
+            {nextChapter() ? (
+              <Button size="icon-xs" variant="ghost" accessibilityLabel="下一章" onPress={() => props.onSelectChapter?.(nextChapter()!.id)}>
+                <Icon name="chevron-right" size={13} color={token("muted-foreground")} />
+              </Button>
+            ) : null}
+            <Button
+              size="xs"
+              variant={editMode() === "source" ? "secondary" : "ghost"}
+              accessibilityLabel={editMode() === "source" ? "回到所见即所得画布" : "查看或手写 MDX 源码"}
+              onPress={() => switchEditMode(editMode() === "source" ? "wysiwyg" : "source")}
+            >
+              <Icon name="code" size={12} color={token("muted-foreground")} />
+              {editMode() === "source" ? "返回画布" : "MDX"}
+            </Button>
+            <Button
+              size="xs"
+              variant={marginOpen() ? "secondary" : "ghost"}
+              onPress={() => marginOpen.set(!marginOpen())}
+            >
+              <Icon name="message-square" size={12} color={token("foreground")} />
+              {openAnnCount() > 0 ? String(openAnnCount()) : "批注"}
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              accessibilityLabel="复制本章 MDX"
+              onPress={() => copyText(chapterToFullMdx(ch()), "章节 MDX")}
+            >
+              <Icon name="copy" size={13} color={token("muted-foreground")} />
+            </Button>
+            {props.onSaveChapterIdea ? (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                accessibilityLabel="摘录本章为灵感"
+                onPress={() =>
+                  props.onSaveChapterIdea?.({
+                    title: ch().title,
+                    content: ch().summary || ch().content.slice(0, 140),
+                    sourceTitle: ch().title,
+                  })
                 }
               >
-                {(props.sources ?? []).map((src) => (
-                  <MenuItem icon="file-text" onSelect={() => insertSourceRef(src)}>
-                    {src.title}
-                  </MenuItem>
-                ))}
-              </Menu>
-            ) : null}
-
-            {props.onGenerateChapterQuiz ? (
-              <Button size="xs" variant="ghost" disabled={generatingQuiz()} onPress={handleGenerateQuiz}>
-                <Icon name="sparkles" size={12} color={token("primary")} />
-                {generatingQuiz() ? "出题中…" : "AI 出题"}
+                <Icon name="lightbulb" size={13} color={token("muted-foreground")} />
               </Button>
             ) : null}
-
-            <View class="ml-auto flex flex-row items-center gap-1">
-              <View class="flex flex-row items-center gap-0.5 rounded-lg border border-border bg-muted/36 p-0.5">
-                <Button
-                  size="xs"
-                  variant={editMode() === "wysiwyg" ? "default" : "ghost"}
-                  onPress={() => switchEditMode("wysiwyg")}
-                >
-                  视图
-                </Button>
-                <Button
-                  size="xs"
-                  variant={editMode() === "source" ? "default" : "ghost"}
-                  onPress={() => switchEditMode("source")}
-                >
-                  MDX
-                </Button>
-              </View>
+            {props.onDeleteChapter && chapterList().length > 1 ? (
               <Button
-                size="xs"
-                variant={marginOpen() ? "secondary" : "ghost"}
-                onPress={() => marginOpen.set(!marginOpen())}
+                size="icon-xs"
+                variant="ghost"
+                accessibilityLabel="删除本章"
+                onPress={() => props.onDeleteChapter?.(ch().id)}
               >
-                <Icon name="message-square" size={12} color={token("foreground")} />
-                批注 {openAnnCount()}
+                <Icon name="trash" size={13} color={token("muted-foreground")} />
               </Button>
-            </View>
+            ) : null}
           </View>
         </View>
 
         {editMode() === "wysiwyg" ? (
-          <View class="relative flex min-h-0 flex-1 flex-col">
+          <View class="relative mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
             <MdxEditor
+              sessionID={SESSION_ID}
               editor={editor}
               class="min-h-0 flex-1"
-              classes={{ content: "mx-auto w-full max-w-3xl px-8 py-5 pb-40" }}
-              placeholder="直接输入正文，输入 / 插入 MDX 卡片，输入 @ 引用资料，划选文字即可批注或问 AI…"
+              styles={WYSIWYG_STYLES}
+              placeholder="直接撰写正文，输入 / 插入卡片，输入 @ 引用资料…"
               onChange={handleWysiwygChange}
               onSelectionChange={() => refreshInlineSuggestions()}
               nodeNames={[...MDX_NODE_NAMES]}
-              renderNode={(name, attrs, selected) =>
-                renderMdxNodeCard(name, attrs, selected, {
+              renderNode={(name, attrs, pos) =>
+                renderMdxNodeCard(name, attrs, {
+                  onPatchAttrs: (patch) => {
+                    setNodeAttrs(SESSION_ID, pos, patch);
+                    handleWysiwygChange();
+                  },
+                  onDeleteBlock: () => {
+                    deleteNodeAt(SESSION_ID, pos);
+                    handleWysiwygChange();
+                  },
                   onStartVoicePractice: props.onStartVoicePractice,
                   onAnnotateBlock: (quote) => {
                     marginOpen.set(true);
@@ -922,39 +943,18 @@ export function ArtifactStage(props: {
             ) : null}
           </View>
         ) : (
-          <Scroll class="min-h-0 flex-1" contentClass="mx-auto flex w-full max-w-3xl flex-col gap-3 px-8 py-5 pb-40">
+          <Scroll class="min-h-0 flex-1" contentClass="mx-auto flex w-full max-w-3xl flex-col gap-3 px-10 py-6 pb-40">
             <Textarea
-              class="min-h-[460px] font-mono text-xs leading-relaxed"
+              class="min-h-[520px] font-mono text-xs leading-relaxed"
               accessibilityLabel="MDX 源码编辑器"
               value={sourceDraft()}
               onChange={(t) => {
                 sourceDraft.set(t);
-                autosaveChapter({ content: t, media: undefined, practicePrompt: undefined });
+                commitFullMdx(t);
               }}
             />
           </Scroll>
         )}
-
-        {props.onSelectChapter && (prevChapter() || nextChapter()) ? (
-          <View class="mx-auto flex w-full max-w-3xl shrink-0 flex-row items-center justify-between gap-2 px-8 pb-24 pt-1">
-            {prevChapter() ? (
-              <Button size="xs" variant="ghost" onPress={() => props.onSelectChapter?.(prevChapter()!.id)}>
-                <Icon name="chevron-left" size={13} color={token("muted-foreground")} />
-                {prevChapter()!.title}
-              </Button>
-            ) : (
-              <View />
-            )}
-            {nextChapter() ? (
-              <Button size="xs" variant="ghost" onPress={() => props.onSelectChapter?.(nextChapter()!.id)}>
-                {nextChapter()!.title}
-                <Icon name="chevron-right" size={13} color={token("muted-foreground")} />
-              </Button>
-            ) : (
-              <View />
-            )}
-          </View>
-        ) : null}
       </View>
 
       {marginOpen() ? (

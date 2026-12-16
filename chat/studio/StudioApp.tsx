@@ -663,6 +663,7 @@ export function StudioApp(props: {
               onSelectChapter={props.onSelectChapter}
               onUpdateChapter={props.onUpdateChapter}
               onDeleteChapter={props.onDeleteChapter}
+              onUpdateArtifact={props.onUpdateArtifact}
               onDeleteArtifact={props.onDeleteArtifact}
               onPromoteArtifactToChapter={props.onPromoteArtifactToChapter}
               onSaveChapterIdea={props.onSaveIdea}
