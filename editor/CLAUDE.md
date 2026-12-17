@@ -11,7 +11,7 @@ members:
   data/notes.ts: 笔记内容源，提供文件夹目录与信号生理等 15 篇 GFM Markdown 笔记
   components/Sidebar.tsx: 侧栏四种视图：文件树/大纲、搜索、真实 Git changes+history+提交与冲突 AI 处理、扩展管理
   components/Tabs.tsx: 编辑器标签栏，支持文件/设置/Git Diff 标签切换、关闭与未保存圆点
-  components/EditorPane.tsx: NSGo 代码编辑器与无打开文件时的欢迎页（主题/字体响应式，面包屑移至底部状态栏）
+  components/EditorPane.tsx: 编辑区双引擎分流：Markdown 文件挂载 pally/jimo.JimoEditor 即墨原生编辑器，代码文件挂载 NSGo Editor，均响应式跟随明暗主题与字体设置
   components/SettingsPage.tsx: 12 分类设置页：外观/编辑器/文件/Markdown/格式化/Git/终端/插件/AI/模块/快捷键/关于，字体与主题真实切换
   components/Panel.tsx: 底部面板，问题/输出/真实 nsgo Terminal（libghostty-vt）三个标签
   components/StatusBar.tsx: 底部状态栏，左侧视图 Tab 与面包屑，右侧真实分支/更改/未保存计数/光标行列/语言与面板开关

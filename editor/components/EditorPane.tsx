@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo 的 Text/View、nsgo/base 的 Editor、组件库 Button/Icon/Kbd、../theme 的 V() 与 ../workspace
-// [OUTPUT]: 导出 EditorPane（NSGo 代码编辑器，跟随明暗主题与字体设置）与 Welcome（入门欢迎页）
-// [POS]: editor/components 的编辑区。按文件语言启用语法高亮与行号，受控写回文件内容并上报光标位置；主题/字体设置变化时响应式更新编辑器样式。
+// [INPUT]: 依赖 nsgo 的 Text/View、nsgo/base 的 Editor、pally/jimo 的 JimoEditor、组件库 Button/Icon/Kbd、../theme 的 V() 与 ../workspace
+// [OUTPUT]: 导出 EditorPane（Markdown 文件走即墨原生编辑器，代码文件走 NSGo 代码编辑器，均跟随明暗主题与字体设置）与 Welcome（入门欢迎页）
+// [POS]: editor/components 的编辑区。按文件语言分流：markdown 挂载 pally/jimo.JimoEditor（即时排版/源码/专注/查找替换/HTML 导出），其余语言挂载 NSGo Editor。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
 import { Editor } from "nsgo/base";
+import { JimoEditor } from "pally/jimo";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
 import { Kbd } from "../../components/ui/kbd";
@@ -22,7 +23,27 @@ export function EditorPane(props: {
   onChange: (value: string) => void;
   onCursor: (line: number, column: number) => void;
 }) {
-  const palette = V();
+  if (props.file.language === "markdown") {
+    return (
+      <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: V().bg }}>
+        <JimoEditor
+          testID="jimo-markdown-editor"
+          class="min-h-0 min-w-0 flex-1"
+          fileID={props.file.id}
+          fileName={props.file.name}
+          value={props.content}
+          dark={V().dark}
+          fontSize={props.fontSize}
+          lineHeight={props.lineHeight}
+          fontFamily={props.fontFamily}
+          softWrap={props.softWrap}
+          lineNumbers={props.lineNumbers}
+          onChange={(e) => props.onChange(e.value)}
+          onCursor={(e) => props.onCursor(e.line, e.column)}
+        />
+      </View>
+    );
+  }
   return (
     <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: V().bg }}>
       <View class="flex min-h-0 min-w-0 flex-1" style={{ backgroundColor: V().bg }}>
