@@ -1,15 +1,15 @@
 // [INPUT]: 无运行时依赖，纯示例笔记与目录数据
-// [OUTPUT]: 导出 QuietNote、QuietFolder、QUIET_FOLDERS、QUIET_NOTES 与 quietTitleOf
-// [POS]: quiet/ 复刻页的初始内容源。复刻 quiet-md 的文件夹树与信号生理长笔记，正文全部为 GFM Markdown，供编辑器直接加载。
+// [OUTPUT]: 导出 NoteEntry、NoteFolder、NOTE_FOLDERS 与 NOTE_ENTRIES
+// [POS]: editor/data 的笔记内容源。保存文件夹目录与信号生理等 15 篇 GFM Markdown 笔记，由 editor/workspace 映射为 VS Code 工作区文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
-export interface QuietFolder {
+export interface NoteFolder {
   id: string;
   name: string;
   noteIds: string[];
 }
 
-export interface QuietNote {
+export interface NoteEntry {
   id: string;
   folderId: string;
   title: string;
@@ -149,7 +149,7 @@ const IMMUNITY = `Immunity is a memory written in clones. A lymphocyte that fits
 - [ ] Note the role of the thymus
 - [ ] Draw the clonal selection loop`;
 
-export const QUIET_FOLDERS: QuietFolder[] = [
+export const NOTE_FOLDERS: NoteFolder[] = [
   { id: "index", name: "Index", noteIds: ["note-index"] },
   { id: "blue", name: "Blue", noteIds: ["note-blue"] },
   {
@@ -169,7 +169,7 @@ export const QUIET_FOLDERS: QuietFolder[] = [
   { id: "immunity", name: "Immunity & Smallpox", noteIds: ["note-immunity"] },
 ];
 
-export const QUIET_NOTES: QuietNote[] = [
+export const NOTE_ENTRIES: NoteEntry[] = [
   {
     id: "action-potential",
     folderId: "signals",
@@ -205,6 +205,3 @@ export const QUIET_NOTES: QuietNote[] = [
   { id: "note-immunity", folderId: "immunity", title: "Immunity & Smallpox", markdown: IMMUNITY, updated: "12 月 2 日" },
 ];
 
-export function quietTitleOf(note: QuietNote | null | undefined): string {
-  return note?.title?.trim() || "无标题";
-}

@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 ../components/ui 的表单、展示与 Sidebar 组件、../chat/ChatApp 与 nsgo 运行时
-// [OUTPUT]: 导出 SettingsPage 整页演示组件与 ChatApp 再导出
-// [POS]: 画廊“页面”段的组合页。设置页与 Chat 会话页均以 Sidebar 组件搭侧边栏壳（菜单切换、底部头像菜单、折叠只留图标），非单组件演示。
+// [INPUT]: 依赖 ../components/ui 的表单、展示与 Sidebar 组件与 nsgo 运行时
+// [OUTPUT]: 导出 SettingsPage 整页演示组件
+// [POS]: 画廊“页面”段的组合页。设置页以 Sidebar 组件搭侧边栏壳（菜单切换、底部头像菜单、折叠只留图标），非单组件演示。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, setColorScheme, signal, Text, View } from "nsgo";
 import { Avatar } from "../components/ui/avatar";
@@ -33,7 +33,6 @@ import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { toastManager } from "../components/ui/toast";
 
-export { ChatApp } from "../chat/ChatApp";
 
 const SETTINGS_NAV = [
   { id: "profile", label: "个人资料", icon: "user", desc: "管理账号资料与偏好。" },

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 ./demos-basic、./demos-form、./demos-nav、./demos-overlay 的演示组件
 // [OUTPUT]: 导出 CatalogEntry 类型、CATEGORIES 与 CATALOG 组件目录
-// [POS]: 画廊的数据层。条目顺序与 coss 组件文档一致，Chat 单独成卡；SidebarUserMenu 为 Sidebar 子组件单独立条，置于 Sidebar 条目之后以便按名搜索直达。
+// [POS]: 画廊的数据层。条目顺序与 coss 组件文档一致；SidebarUserMenu 为 Sidebar 子组件单独立条，置于 Sidebar 条目之后以便按名搜索直达。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { JSX } from "nsgo";
 import {
@@ -63,7 +63,7 @@ import {
   InputGroupDemo,
 } from "./demos-all";
 
-export type CategoryId = "basic" | "form" | "nav" | "overlay" | "chat";
+export type CategoryId = "basic" | "form" | "nav" | "overlay";
 
 export const CATEGORIES: { id: CategoryId | "all"; label: string }[] = [
   { id: "all", label: "全部" },
@@ -71,7 +71,6 @@ export const CATEGORIES: { id: CategoryId | "all"; label: string }[] = [
   { id: "form", label: "表单" },
   { id: "nav", label: "导航与展示" },
   { id: "overlay", label: "浮层" },
-  { id: "chat", label: "Chat" },
 ];
 
 export interface CatalogEntry {
@@ -177,6 +176,5 @@ export const CATALOG: CatalogEntry[] = [
     ["折叠态", "进入 48px 图标折叠态只留居中头像，名称、副标题与箭头隐藏，点击头像仍可打开同一菜单。"],
   ]),
 
-  e("chat", "Chat", "聊天界面", "chat", "完整会话面：分组消息、时间线、回复引用、表情回应与 @ 提及输入。进入看完整演示。", [["messages", "ChatMessageData[]", "—"], ["onSubmit", "(text)=>void", "—"]], "<ChatApp />", () => null),
 ];
 

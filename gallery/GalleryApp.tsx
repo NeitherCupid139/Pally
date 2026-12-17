@@ -1,10 +1,9 @@
-// [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、../chat/ChatApp 与 ./catalog、./pages
+// [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、./catalog 与 ./pages
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
 // [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（无首页行），图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
-import { ChatApp } from "../chat/ChatApp";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { CommandPalette, type CommandEntryItem } from "../components/ui/command";
@@ -28,7 +27,7 @@ import { CATALOG, type CatalogEntry, type CategoryId } from "./catalog";
 import { SettingsPage } from "./pages";
 
 type Section = "components" | "pages" | "icons";
-type PageId = "chat" | "settings";
+type PageId = "settings";
 
 interface SideRow {
   key: string;
@@ -43,28 +42,25 @@ const CAT_LABEL: Record<CategoryId, string> = {
   form: "表单组件",
   nav: "导航与展示",
   overlay: "浮层组件",
-  chat: "Chat",
 };
 
-const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay", "chat"];
+const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay"];
 
 const CAT_ICON: Record<CategoryId, string> = {
   basic: "shapes",
   form: "app-window",
   nav: "compass",
   overlay: "layers",
-  chat: "message-circle",
 };
 
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [
-  { id: "chat", name: "Chat", zh: "聊天页面", icon: "message-circle", blurb: "完整会话：分组消息、回复、表情与 @提及输入。" },
   { id: "settings", name: "Settings", zh: "设置页面", icon: "settings", blurb: "表单拼装页：字段、开关、单选与保存动作。" },
 ];
 
 export function GalleryApp() {
   const section = signal<Section>("components");
   const detailId = signal<string | null>(null);
-  const pageId = signal<PageId>("chat");
+  const pageId = signal<PageId>("settings");
   const query = signal("");
   const searching = signal(false);
   const sidebarOpen = signal(true);
@@ -74,11 +70,6 @@ export function GalleryApp() {
   const openComponent = (id: string) => {
     searching.set(false);
     query.set("");
-    if (id === "chat") {
-      section.set("pages");
-      pageId.set("chat");
-      return;
-    }
     section.set("components");
     detailId.set(id);
   };
@@ -108,8 +99,7 @@ export function GalleryApp() {
     if (!cur) return;
     const idx = CATALOG.findIndex((en) => en.id === cur.id);
     const next = CATALOG[(idx + dir + CATALOG.length) % CATALOG.length];
-    if (next.id === "chat") openPage("chat");
-    else detailId.set(next.id);
+    detailId.set(next.id);
   };
 
   const visibleEntries = computed((): CatalogEntry[] => {
@@ -151,7 +141,7 @@ export function GalleryApp() {
     }
     return [
       { key: "home", kind: "home", label: "首页", id: "home", icon: "house" },
-      ...CAT_ORDER.filter((cat) => cat !== "chat").flatMap((cat) => [
+      ...CAT_ORDER.flatMap((cat) => [
         { key: `h-${cat}`, kind: "header" as const, label: CAT_LABEL[cat], id: cat },
         ...CATALOG.filter((en) => en.cat === cat).map(
           (en): SideRow => ({ key: en.id, kind: "component", label: en.name, id: en.id }),
@@ -237,7 +227,7 @@ export function GalleryApp() {
             onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
           />
           {section() === "pages" ? (
-            <PageStage pageId={pageId()} />
+            <PageStage />
           ) : section() === "icons" ? (
             <IconsSection query={query()} searching={searching()} />
           ) : detailOf() ? (
@@ -343,11 +333,11 @@ function TopBar(props: {
   );
 }
 
-function PageStage(props: { pageId: PageId }) {
+function PageStage() {
   return (
     <View class="flex min-h-0 flex-1 flex-col p-4">
       <View class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
-        {props.pageId === "chat" ? <ChatApp /> : <SettingsPage />}
+        <SettingsPage />
       </View>
     </View>
   );
@@ -434,21 +424,6 @@ function IconsSection(props: { query: string; searching: boolean }) {
 function GalleryCard(props: { entry: CatalogEntry; onOpen: () => void }) {
   const previewOf = () => {
     const en = props.entry;
-    if (en.id === "chat") {
-      return (
-        <View class="flex-col items-center gap-2">
-          <View class="flex flex-col gap-1.5">
-            <View class="max-w-[180px] self-start rounded-2xl rounded-bl-md bg-foreground/4 px-3 py-2">
-              <Text class="text-xs text-foreground">新版走查清单发你了</Text>
-            </View>
-            <View class="max-w-[180px] self-end rounded-2xl rounded-br-md bg-foreground/12 px-3 py-2">
-              <Text class="text-xs text-foreground">收到，下午对齐</Text>
-            </View>
-          </View>
-          <Text class="text-xs text-muted-foreground">完整会话演示</Text>
-        </View>
-      );
-    }
     const Demo = en.Demo;
     return <Demo />;
   };
