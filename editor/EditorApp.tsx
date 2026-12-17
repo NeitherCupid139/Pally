@@ -1,19 +1,76 @@
-// [INPUT]: 依赖 nsgo 的 effect/signal/View、nsgo/desktop 的 Menu/MenuItem，依赖 ./components 的 Sidebar/Tabs/EditorPane/SettingsPage/Panel/StatusBar，依赖 ./theme 与 ./workspace
-// [OUTPUT]: 导出 EditorApp（VS Code 风格代码编辑器整页：系统菜单栏、侧栏、标签栏、代码编辑区/设置页、底部面板与底部视图 Tab 状态栏）
-// [POS]: editor/ 的页面入口。由根 App.tsx 挂载；菜单项注册到 macOS 应用菜单栏，底部蓝栏 Tab 切换侧栏视图与设置页，工作区由 src 示例代码与 data/notes 的 Markdown 文件组成。
+// [INPUT]: 依赖 nsgo 的 effect/signal/computed/cleanup/keymap/Storage/Secrets/setColorScheme/View，nsgo/desktop 的 Menu/MenuItem，./components 各界面组件、./theme、./workspace、./settings、./git、./ai
+// [OUTPUT]: 导出 EditorApp（含首次启动五步引导、真实主题/字体、Git 更改与历史、Ghostty 终端、右侧多会话 AI 面板的完整代码编辑器）
+// [POS]: editor/ 的页面入口。由根 App.tsx 挂载；设置与 AI 会话持久化到 Storage，AI Key 存钥匙串，Git/Agent 通过 pally/native 桥调用真实本机命令，光标去重与 computed 缓存降低重算和内存占用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { effect, signal, View } from "nsgo";
+import {
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  Secrets,
+  setColorScheme,
+  signal,
+  Storage,
+  View,
+} from "nsgo";
 import { Menu, type MenuItem } from "nsgo/desktop";
+import { AIPanel } from "./components/AIPanel";
+import { DiffPage, type DiffDocument } from "./components/DiffPage";
 import { EditorPane, Welcome } from "./components/EditorPane";
+import { Onboarding } from "./components/Onboarding";
 import { Panel } from "./components/Panel";
-import { type EditorSettings, SettingsPage } from "./components/SettingsPage";
+import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { SETTINGS_TAB_ID, Tabs } from "./components/Tabs";
-import { VS, type PanelTab, type SidebarView } from "./theme";
+import {
+  createAiSession,
+  extractReplyContent,
+  firstLineOf,
+  loadAiSessions,
+  messageOf,
+  nextSessionTitle,
+  persistAiSessions,
+  runAgentReply,
+  type AiSession,
+} from "./ai";
+import {
+  commitGit,
+  fetchAgents,
+  fetchGitConflicts,
+  fetchGitDiff,
+  fetchGitLog,
+  fetchGitShow,
+  fetchGitStatus,
+  readRepoFile,
+  runtimeInfoOf,
+  workspaceRootOf,
+  writeRepoFile,
+  type AgentInfo,
+  type GitChange,
+  type GitCommit,
+  type GitConflict,
+} from "./git";
+import {
+  CONTENTS_KEY,
+  DEFAULT_SETTINGS,
+  formatSource,
+  loadSettings,
+  persistSettings,
+  type EditorSettings,
+} from "./settings";
+import {
+  F,
+  uiFontSignal,
+  V,
+  type PanelTab,
+  type SettingsSection,
+  type SidebarView,
+} from "./theme";
 import { VSCODE_WORKSPACE, type WorkspaceFile } from "./workspace";
 
 const workspace = VSCODE_WORKSPACE;
+const ONBOARDED_KEY = "pally.editor.onboarded.v1";
 
 function initialContents(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -21,8 +78,19 @@ function initialContents(): Record<string, string> {
   return out;
 }
 
+function clockNow(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 export function EditorApp() {
+  const settings = signal<EditorSettings>(DEFAULT_SETTINGS);
+  const storeLoaded = signal(false);
+  const showOnboarding = signal(false);
+
   const contents = signal<Record<string, string>>(initialContents());
+  const savedContents = signal<Record<string, string>>(initialContents());
   const dirty = signal<Record<string, boolean>>({});
   const tabs = signal<string[]>(["src/main.ts", "note-action-potential"]);
   const activeId = signal("src/main.ts");
@@ -34,19 +102,176 @@ export function EditorApp() {
   const cursor = signal({ line: 1, column: 1 });
   const query = signal("");
   const settingsOpen = signal(false);
-  const settings = signal<EditorSettings>({
-    fontSize: 13,
-    lineHeight: 21,
-    tabSize: 2,
-    softWrap: true,
-    lineNumbers: true,
+  const settingsSection = signal<SettingsSection>("appearance");
+  const outputLines = signal<string[]>([]);
+  const aiOpen = signal(false);
+
+  const gitBranch = signal("main");
+  const gitError = signal("");
+  const gitBusy = signal(false);
+  const gitChanges = signal<GitChange[]>([]);
+  const gitHistory = signal<GitCommit[]>([]);
+  const gitConflicts = signal<GitConflict[]>([]);
+  const gitRefreshSeq = signal(0);
+  const commitMessage = signal("");
+  const diffDocs = signal<Record<string, DiffDocument>>({});
+
+  const agents = signal<AgentInfo[]>([]);
+  const sessions = signal<AiSession[]>([]);
+  const activeSessionId = signal("");
+  const aiBusy = signal(false);
+  const aiLoaded = signal(false);
+  const aiKey = signal("");
+
+  let gitRequest = 0;
+  let autoTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const appendOutput = (line: string) => {
+    outputLines.update((prev) => [...prev.slice(-399), `[${clockNow()}] ${line}`]);
+  };
+
+  // ---------- 启动加载：设置 / 内容 / 引导标记 / AI 会话 / Agent 探测 / 钥匙串 ----------
+  effect(() => {
+    let alive = true;
+    Promise.all([
+      loadSettings().catch(() => null),
+      Storage.getItem(ONBOARDED_KEY).catch(() => "1"),
+      Storage.getItem(CONTENTS_KEY).catch(() => null),
+      loadAiSessions().catch(() => null),
+      fetchAgents().catch(() => [] as AgentInfo[]),
+      Secrets.get("pally.ai.apiKey").catch(() => null),
+    ]).then((results) => {
+      if (!alive) return;
+      const [savedSettings, onboarded, rawContents, savedAi, agentList, secretKey] = results;
+      if (savedSettings) settings.set(savedSettings);
+      if (rawContents) {
+        try {
+          const parsed = JSON.parse(rawContents) as Record<string, string>;
+          const base = initialContents();
+          const next: Record<string, string> = { ...base };
+          for (const id of Object.keys(base)) {
+            if (typeof parsed[id] === "string") next[id] = parsed[id];
+          }
+          contents.set(next);
+          savedContents.set(next);
+        } catch {
+          // 忽略损坏的本地内容缓存
+        }
+      }
+      if (savedAi && savedAi.sessions.length > 0) {
+        sessions.set(savedAi.sessions);
+        activeSessionId.set(savedAi.activeId);
+      } else {
+        const first = createAiSession("builtin");
+        sessions.set([first]);
+        activeSessionId.set(first.id);
+      }
+      agents.set(Array.isArray(agentList) ? agentList : []);
+      if (secretKey) aiKey.set(secretKey);
+      aiLoaded.set(true);
+      if (onboarded !== "1") showOnboarding.set(true);
+      storeLoaded.set(true);
+      appendOutput("[info] 工作台已加载");
+    });
+    return () => {
+      alive = false;
+    };
   });
 
-  const activeFile = (): WorkspaceFile | null =>
-    activeId() === SETTINGS_TAB_ID ? null : workspace.files[activeId()] ?? null;
-  const activeContent = () => contents()[activeId()] ?? "";
-  const activeSettings = () => settingsOpen() && activeId() === SETTINGS_TAB_ID;
+  // 主题与界面字体实时应用并持久化
+  effect(() => {
+      setColorScheme(settings().appearance.theme);
+    uiFontSignal.set(settings().appearance.uiFont);
+    if (!storeLoaded()) return;
+    void persistSettings(s);
+  });
 
+  effect(() => {
+    const list = sessions();
+    const active = activeSessionId();
+    if (!aiLoaded()) return;
+    void persistAiSessions(list, active);
+  });
+
+  // ---------- Git ----------
+  const refreshGit = async (limit: number) => {
+    if (!settings().modules.git) {
+      gitChanges.set([]);
+      gitConflicts.set([]);
+      gitHistory.set([]);
+      gitError.set("");
+      return;
+    }
+    const seq = ++gitRequest;
+    gitBusy.set(true);
+    try {
+      const [status, commits, conflicts] = await Promise.all([
+        fetchGitStatus(),
+        fetchGitLog(limit),
+        fetchGitConflicts(),
+      ]);
+      if (seq !== gitRequest) return;
+      gitBranch.set(status.branch || "main");
+      gitError.set(status.error ?? "");
+      gitChanges.set(status.changes);
+      gitHistory.set(commits);
+      gitConflicts.set(conflicts);
+      appendOutput(`[git] 刷新：${status.changes.length} 项更改，${commits.length} 条历史`);
+    } catch (err) {
+      if (seq === gitRequest) gitError.set(String(err));
+    } finally {
+      if (seq === gitRequest) gitBusy.set(false);
+    }
+  };
+
+  let lastGitSeq = -1;
+  effect(() => {
+    const seq = gitRefreshSeq();
+    const auto = settings().git.autoRefresh;
+    const limit = settings().git.historyLimit;
+    if (!auto && seq === lastGitSeq) return;
+    lastGitSeq = seq;
+    void refreshGit(limit);
+  });
+
+  // 模块关闭时把侧栏从对应视图退回资源管理器
+  effect(() => {
+    const m = settings().modules;
+    const view = sidebarView();
+    if (view === "search" && !m.search) sidebarView.set("explorer");
+    if (view === "scm" && !m.git) sidebarView.set("explorer");
+    if (view === "extensions" && !m.extensions) sidebarView.set("explorer");
+  });
+
+  // ---------- 派生状态 ----------
+  const activeFile = computed((): WorkspaceFile | null => {
+    if (activeId() === SETTINGS_TAB_ID) return null;
+    return workspace.files[activeId()] ?? null;
+  });
+  const activeSettings = computed(() => activeId() === SETTINGS_TAB_ID && settingsOpen());
+  const activeDiffDoc = computed((): DiffDocument | null => diffDocs()[activeId()] ?? null);
+  const activeContent = computed(() => contents()[activeId()] ?? activeFile()?.content ?? "");
+  const dirtyCount = computed(() => Object.keys(dirty()).filter((id) => dirty()[id]).length);
+
+  const diffTitles = computed((): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const [id, doc] of Object.entries(diffDocs())) out[id] = doc.title;
+    return out;
+  });
+
+  const crumbs = computed((): string[] => {
+    const id = activeId();
+    if (id === SETTINGS_TAB_ID) return ["设置"];
+    if (id.startsWith("__commit__:") || id.startsWith("__diff__:")) {
+      return ["Git", diffDocs()[id]?.title ?? "更改"];
+    }
+    const file = workspace.files[id];
+    if (!file) return [];
+    const parent = Object.values(workspace.folders).find((f) => f.fileIds.includes(file.id));
+    return parent ? [parent.name, file.name] : [file.name];
+  });
+
+  // ---------- 文件与标签 ----------
   const openFile = (id: string) => {
     if (!workspace.files[id]) return;
     if (!tabs().includes(id)) tabs.set([...tabs(), id]);
@@ -55,41 +280,420 @@ export function EditorApp() {
   };
 
   const closeTab = (id: string) => {
+    if (id === SETTINGS_TAB_ID) {
+      closeSettings();
+      return;
+    }
     const list = tabs();
     const idx = list.indexOf(id);
     if (idx < 0) return;
     const next = list.filter((x) => x !== id);
     tabs.set(next);
+    if (id.startsWith("__commit__:") || id.startsWith("__diff__:")) {
+      diffDocs.update((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    }
     if (activeId() === id) {
       activeId.set(next[Math.min(idx, next.length - 1)] ?? "");
       cursor.set({ line: 1, column: 1 });
     }
   };
 
-  const openSettings = () => {
+  const openSettings = (section?: SettingsSection) => {
     settingsOpen.set(true);
+    if (section) settingsSection.set(section);
     activeId.set(SETTINGS_TAB_ID);
   };
 
   const closeSettings = () => {
     settingsOpen.set(false);
     if (activeId() === SETTINGS_TAB_ID) {
-      const list = tabs();
+      const list = tabs().filter((id) => Boolean(workspace.files[id]) || id.startsWith("__commit__:") || id.startsWith("__diff__:"));
       activeId.set(list[list.length - 1] ?? "");
       cursor.set({ line: 1, column: 1 });
     }
   };
 
-  const changeContent = (id: string, value: string) => {
-    contents.set({ ...contents(), [id]: value });
-    dirty.set({ ...dirty(), [id]: workspace.files[id]?.content !== value });
+  const changeCursor = (line: number, column: number) => {
+    const cur = cursor();
+    if (cur.line === line && cur.column === column) return;
+    cursor.set({ line, column });
   };
 
   const toggleFolder = (id: string) => {
-    expanded.set({ ...expanded(), [id]: !expanded()[id] });
+    expanded.update((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const persistContents = async () => {
+    try {
+      await Storage.setItem(CONTENTS_KEY, JSON.stringify(contents()));
+    } catch {
+      appendOutput("[file] 本地存储不可用，内容仅保留在当前会话");
+    }
+  };
+
+  const saveFile = (id: string, formatNow: boolean) => {
+    const file = workspace.files[id];
+    if (!file) return;
+    const s = settings();
+    let value = contents()[id] ?? file.content;
+    if (formatNow || s.format.onSave) {
+      value = formatSource(value, file.language, {
+        trimTrailingWhitespace: s.files.trimTrailingWhitespace,
+        insertFinalNewline: s.files.insertFinalNewline,
+        formatJson: true,
+      });
+    }
+    contents.update((prev) => {
+      if (prev[id] === value) return prev;
+      return { ...prev, [id]: value };
+    });
+    savedContents.update((prev) => ({ ...prev, [id]: value }));
+    dirty.update((prev) => (prev[id] ? { ...prev, [id]: false } : prev));
+    void persistContents();
+    appendOutput(`[file] 已保存 ${file.name}`);
+  };
+
+  const saveActive = () => {
+    const id = activeId();
+    if (workspace.files[id]) {
+      saveFile(id, false);
+    } else if (id === SETTINGS_TAB_ID) {
+      appendOutput("[file] 设置已自动持久化");
+    } else {
+      appendOutput("[file] 当前没有可保存的文件");
+    }
+  };
+
+  const formatActive = () => {
+    const id = activeId();
+    const file = workspace.files[id];
+    if (!file) {
+      appendOutput("[format] 当前没有可格式化的文本文件");
+      return;
+    }
+    const s = settings();
+    const before = contents()[id] ?? file.content;
+    const after = formatSource(before, file.language, {
+      trimTrailingWhitespace: s.files.trimTrailingWhitespace,
+      insertFinalNewline: s.files.insertFinalNewline,
+      formatJson: true,
+    });
+    if (after === before) {
+      appendOutput(`[format] ${file.name} 已是规范格式`);
+      return;
+    }
+    contents.update((prev) => ({ ...prev, [id]: after }));
+    dirty.update((prev) => ({ ...prev, [id]: savedContents()[id] !== after }));
+    appendOutput(`[format] 已格式化 ${file.name}`);
+  };
+
+  const changeContent = (id: string, value: string) => {
+    const prevValue = contents()[id] ?? workspace.files[id]?.content ?? "";
+    if (prevValue === value) return;
+    contents.update((prev) => ({ ...prev, [id]: value }));
+    const changed = savedContents()[id] !== value;
+    if (Boolean(dirty()[id]) !== changed) {
+      dirty.update((prev) => ({ ...prev, [id]: changed }));
+    }
+    if (settings().files.autoSave) {
+      if (autoTimer) clearTimeout(autoTimer);
+      autoTimer = setTimeout(() => {
+        autoTimer = null;
+        saveFile(id, false);
+      }, 600);
+    }
+  };
+
+  // ---------- Git 操作与 Diff 页 ----------
+  const setDiffDoc = (id: string, doc: DiffDocument) => {
+    diffDocs.update((prev) => {
+      const next: Record<string, DiffDocument> = { ...prev, [id]: doc };
+      const keys = Object.keys(next);
+      if (keys.length > 8) {
+        const keepTabs = tabs();
+        for (const key of keys) {
+          if (Object.keys(next).length <= 8) break;
+          if (key !== id && key !== activeId() && !keepTabs.includes(key)) delete next[key];
+        }
+      }
+      return next;
+    });
+  };
+
+  const openCommit = (commit: GitCommit) => {
+    const id = `__commit__:${commit.hash}`;
+    if (!tabs().includes(id)) tabs.set([...tabs(), id]);
+    activeId.set(id);
+    const existing = diffDocs()[id];
+    if (existing) return;
+    const seed = {
+      title: commit.subject,
+      subtitle: `${commit.shortHash} · ${commit.author} · ${commit.date}`,
+      kind: "commit" as const,
+    };
+    setDiffDoc(id, { ...seed, patch: "", loading: true, error: "" });
+    fetchGitShow(commit.hash)
+      .then((patch) => {
+        if (!tabs().includes(id)) return;
+        setDiffDoc(id, { ...seed, patch, loading: false, error: "" });
+      })
+      .catch((err) => {
+        if (!tabs().includes(id)) return;
+        setDiffDoc(id, { ...seed, patch: "", loading: false, error: String(err) });
+      });
+  };
+
+  const openChange = (change: GitChange) => {
+    const id = `__diff__:${change.path}`;
+    if (!tabs().includes(id)) tabs.set([...tabs(), id]);
+    activeId.set(id);
+    if (diffDocs()[id]) return;
+    const seed = {
+      title: change.path,
+      subtitle: `${change.status} · ${change.code} · 工作区相对 HEAD`,
+      kind: "working" as const,
+    };
+    setDiffDoc(id, { ...seed, patch: "", loading: true, error: "" });
+    fetchGitDiff(change.path)
+      .then((patch) => {
+        if (!tabs().includes(id)) return;
+        setDiffDoc(id, { ...seed, patch, loading: false, error: "" });
+      })
+      .catch((err) => {
+        if (!tabs().includes(id)) return;
+        setDiffDoc(id, { ...seed, patch: "", loading: false, error: String(err) });
+      });
+  };
+
+  const doCommit = async () => {
+    const message = commitMessage().trim();
+    if (!message || gitBusy()) return;
+    gitBusy.set(true);
+    try {
+      const out = await commitGit(message);
+      commitMessage.set("");
+      appendOutput(`[git] ${out.split("\n")[0] || "提交成功"}`);
+      gitRefreshSeq.update((n) => n + 1);
+    } catch (err) {
+      gitError.set(String(err));
+      appendOutput(`[git] 提交失败：${String(err)}`);
+    } finally {
+      gitBusy.set(false);
+    }
+  };
+
+  // ---------- AI 会话 ----------
+  const activeSession = computed((): AiSession | null => {
+    const list = sessions();
+    return list.find((s) => s.id === activeSessionId()) ?? list[0] ?? null;
+  });
+
+  const updateSession = (id: string, fn: (session: AiSession) => AiSession) => {
+    sessions.update((list) => list.map((s) => (s.id === id ? fn(s) : s)));
+  };
+
+  const ensureActiveSession = (): AiSession => {
+    const cur = activeSession();
+    if (cur) return cur;
+    const fresh = createAiSession("builtin");
+    sessions.set([fresh]);
+    activeSessionId.set(fresh.id);
+    return fresh;
+  };
+
+  const resolveKey = async (): Promise<string> => {
+    if (aiKey()) return aiKey();
+    try {
+      const key = await Secrets.get("pally.ai.apiKey");
+      if (key) {
+        aiKey.set(key);
+        return key;
+      }
+    } catch {
+      // 钥匙串不可用时使用空密钥
+    }
+    return "";
+  };
+
+  const askAgent = async (agentId: string, prompt: string, history: AiSession["messages"]): Promise<string> => {
+    const s = settings();
+    const key = agentId === "builtin" ? await resolveKey() : "";
+    const mapped = history.slice(-20).map((m) => ({ role: m.role, content: m.content }));
+    return runAgentReply(agentId, prompt, mapped, s.ai.provider, s.ai.model, key);
+  };
+
+  const sendAi = async (text: string) => {
+    const prompt = text.trim();
+    if (!prompt || aiBusy()) return;
+    const session = ensureActiveSession();
+    const history = session.messages;
+    const agentId = session.agentId;
+    updateSession(session.id, (s) => ({
+      ...s,
+      title: s.messages.length === 0 ? nextSessionTitle(prompt) : s.title,
+      messages: [...s.messages, messageOf("user", prompt)].slice(-120),
+    }));
+    aiBusy.set(true);
+    appendOutput(`[ai] ${agentId === "builtin" ? "内置模型" : agentId} 正在处理请求`);
+    try {
+      const reply = await askAgent(agentId, prompt, history);
+      updateSession(session.id, (s) => ({
+        ...s,
+        messages: [...s.messages, messageOf("assistant", reply)].slice(-120),
+      }));
+      appendOutput(`[ai] 已收到回复`);
+    } catch (err) {
+      const msg = `请求失败：${String(err)}`;
+      updateSession(session.id, (s) => ({
+        ...s,
+        messages: [...s.messages, messageOf("assistant", msg)].slice(-120),
+      }));
+      appendOutput(`[ai] ${msg}`);
+    } finally {
+      aiBusy.set(false);
+    }
+  };
+
+  const runAiCollect = async (prompt: string, agentId?: string): Promise<string> => {
+    const session = ensureActiveSession();
+    const useAgent = agentId ?? session.agentId;
+    const history = session.messages;
+    aiOpen.set(true);
+    updateSession(session.id, (s) => ({
+      ...s,
+      title: s.messages.length === 0 ? nextSessionTitle(prompt) : s.title,
+      messages: [...s.messages, messageOf("user", prompt)].slice(-120),
+    }));
+    aiBusy.set(true);
+    appendOutput(`[ai] ${useAgent === "builtin" ? "内置模型" : useAgent} 正在处理 Git 请求`);
+    try {
+      const reply = await askAgent(useAgent, prompt, history);
+      updateSession(session.id, (s) => ({
+        ...s,
+        messages: [...s.messages, messageOf("assistant", reply)].slice(-120),
+      }));
+      return reply;
+    } catch (err) {
+      const msg = `请求失败：${String(err)}`;
+      updateSession(session.id, (s) => ({
+        ...s,
+        messages: [...s.messages, messageOf("assistant", msg)].slice(-120),
+      }));
+      appendOutput(`[ai] ${msg}`);
+      throw err;
+    } finally {
+      aiBusy.set(false);
+    }
+  };
+
+  const newAiSession = () => {
+    const fresh = createAiSession("builtin");
+    sessions.update((list) => [...list, fresh].slice(-20));
+    activeSessionId.set(fresh.id);
+  };
+
+  const deleteAiSession = (id: string) => {
+    const next = sessions().filter((s) => s.id !== id);
+    if (next.length === 0) {
+      const fresh = createAiSession("builtin");
+      sessions.set([fresh]);
+      activeSessionId.set(fresh.id);
+      return;
+    }
+    sessions.set(next);
+    if (activeSessionId() === id) activeSessionId.set(next[next.length - 1].id);
+  };
+
+  const selectAgentForActive = (agentId: string) => {
+    const session = activeSession();
+    if (!session) return;
+    updateSession(session.id, (s) => ({ ...s, agentId }));
+  };
+
+  const openAiPanel = () => {
+    if (!settings().modules.ai) {
+      settings.update((s) => ({ ...s, modules: { ...settings().modules, ai: true } }));
+    }
+    aiOpen.set(true);
+  };
+
+  const generateCommit = async () => {
+    if (!settings().modules.ai) {
+      appendOutput("[git] AI 模块已在 设置 → 模块 中关闭");
+      return;
+    }
+    if (aiBusy()) return;
+    try {
+      const status = await fetchGitStatus();
+      const changes = status.changes
+        .slice(0, 10)
+        .map((c) => `${c.code} ${c.path} (${c.status})`)
+        .join("\n");
+      let snippets = "";
+      for (const change of status.changes.slice(0, 3)) {
+        try {
+          const diff = await fetchGitDiff(change.path);
+          snippets += `\n--- ${change.path} ---\n${diff.slice(0, 2500)}\n`;
+        } catch {
+          // 单个文件的 diff 失败不阻断提交信息生成
+        }
+      }
+      const prompt = `请根据以下 Git 状态与差异，为这次提交生成一条简洁清晰的中文提交信息（不超过 72 个字符，只输出提交信息本身，不要编号、引号或解释）。\n\n分支：${status.branch}\n更改：\n${changes || "（无）"}\n差异片段：\n${snippets || "（无）"}`;
+      const reply = await runAiCollect(prompt);
+      commitMessage.set(firstLineOf(reply));
+      appendOutput("[git] AI 已生成提交信息");
+    } catch (err) {
+      appendOutput(`[git] 生成提交信息失败：${String(err)}`);
+    }
+  };
+
+  const resolveConflict = async (conflict: GitConflict) => {
+    if (!settings().modules.ai) {
+      appendOutput("[git] AI 模块已在 设置 → 模块 中关闭");
+      return;
+    }
+    if (aiBusy()) return;
+    try {
+      const content = await readRepoFile(conflict.path);
+      const prompt = `文件 ${conflict.path} 存在 Git 合并冲突。请解决冲突并只输出解决后的完整文件内容，放在一个 \`\`\` 代码块中，不要任何解释。\n\n${content}`;
+      const reply = await runAiCollect(prompt);
+      const resolved = extractReplyContent(reply);
+      if (!resolved) {
+        appendOutput("[git] AI 未返回可写入的内容");
+        return;
+      }
+      const finalText = resolved.endsWith("\n") ? resolved : resolved + "\n";
+      const written = await writeRepoFile(conflict.path, finalText);
+      appendOutput(`[git] ${written}`);
+      gitRefreshSeq.update((n) => n + 1);
+    } catch (err) {
+      appendOutput(`[git] 冲突处理失败：${String(err)}`);
+    }
+  };
+
+  const toggleExtension = (id: string, on: boolean) => {
+    settings.update((s) => ({ ...s, extensions: { ...settings().extensions, [id]: on } }));
+    appendOutput(`[extensions] ${id} ${on ? "已启用" : "已停用"}`);
+  };
+
+  type ModuleKey = keyof EditorSettings["modules"];
+  const moduleRow = (key: ModuleKey, label: string, icon: string): MenuItem => ({
+    label,
+    icon,
+    checked: settings().modules[key],
+    onSelect: () => {
+      settings.update((s) => ({ ...s, modules: { ...settings().modules, [key]: !settings().modules[key] } }));
+    },
+  });
+
   const selectView = (view: SidebarView) => {
+    if (view === "search" && !settings().modules.search) return;
+    if (view === "scm" && !settings().modules.git) return;
+    if (view === "extensions" && !settings().modules.extensions) return;
     if (sidebarView() === view && sidebarOpen()) {
       sidebarOpen.set(false);
       return;
@@ -99,18 +703,20 @@ export function EditorApp() {
   };
 
   const showView = (view: SidebarView) => {
+    if (view === "search" && !settings().modules.search) return;
+    if (view === "scm" && !settings().modules.git) return;
+    if (view === "extensions" && !settings().modules.extensions) return;
     sidebarView.set(view);
     sidebarOpen.set(true);
   };
 
-  const crumbsFor = (file: WorkspaceFile): string[] => {
-    const parent = Object.values(workspace.folders).find((f) => f.fileIds.includes(file.id));
-    return parent ? [parent.name, file.name] : [file.name];
+  const finishOnboarding = () => {
+    showOnboarding.set(false);
+    void Storage.setItem(ONBOARDED_KEY, "1").catch(() => {});
+    appendOutput("[onboarding] 引导已完成");
   };
 
-  const toggleSidebar = () => sidebarOpen.set(!sidebarOpen());
-  const togglePanel = () => panelOpen.set(!panelOpen());
-
+  // ---------- 应用菜单 ----------
   effect(() => {
     const items: MenuItem[] = [
       {
@@ -128,7 +734,10 @@ export function EditorApp() {
       {
         label: "文件",
         submenu: [
-          { label: "设置", shortcut: "CmdOrCtrl+,", onSelect: openSettings },
+          { label: "保存", shortcut: "CmdOrCtrl+S", onSelect: saveActive },
+          { label: "格式化文档", shortcut: "Alt+Shift+F", onSelect: formatActive },
+          { type: "separator" },
+          { label: "设置", shortcut: "CmdOrCtrl+,", onSelect: () => openSettings("appearance") },
           { type: "separator" },
           { label: "关闭标签页", shortcut: "CmdOrCtrl+W", onSelect: () => closeTab(activeId()) },
           { type: "separator" },
@@ -154,8 +763,13 @@ export function EditorApp() {
       {
         label: "查看",
         submenu: [
-          { label: "切换侧栏", shortcut: "CmdOrCtrl+B", onSelect: toggleSidebar },
-          { label: "切换面板", shortcut: "CmdOrCtrl+J", onSelect: togglePanel },
+          { label: "切换侧栏", shortcut: "CmdOrCtrl+B", onSelect: () => sidebarOpen.set(!sidebarOpen()) },
+          { label: "切换面板", shortcut: "CmdOrCtrl+J", onSelect: () => panelOpen.set(!panelOpen()) },
+          { label: "切换 AI 面板", shortcut: "CmdOrCtrl+Shift+A", onSelect: () => aiOpen.set(!aiOpen()) },
+          { type: "separator" },
+          { label: "浅色主题", radio: true, checked: settings().appearance.theme === "light", onSelect: () => settings.update((s) => ({ ...s, appearance: { ...settings().appearance, theme: "light" } })) },
+          { label: "深色主题", radio: true, checked: settings().appearance.theme === "dark", onSelect: () => settings.update((s) => ({ ...s, appearance: { ...settings().appearance, theme: "dark" } })) },
+          { label: "跟随系统", radio: true, checked: settings().appearance.theme === "system", onSelect: () => settings.update((s) => ({ ...s, appearance: { ...settings().appearance, theme: "system" } })) },
           { type: "separator" },
           { role: "toggleFullScreen", label: "切换全屏" },
         ],
@@ -166,8 +780,18 @@ export function EditorApp() {
           { label: "资源管理器", onSelect: () => showView("explorer") },
           { label: "搜索", shortcut: "Shift+CmdOrCtrl+F", onSelect: () => showView("search") },
           { label: "源代码管理", onSelect: () => showView("scm") },
+          { label: "扩展", onSelect: () => showView("extensions") },
           { type: "separator" },
-          { label: "设置", shortcut: "CmdOrCtrl+,", onSelect: openSettings },
+          { label: "AI 助手", onSelect: openAiPanel },
+          { label: "设置", shortcut: "CmdOrCtrl+,", onSelect: () => openSettings("appearance") },
+          { type: "separator" },
+          { label: "模块", submenu: [
+            moduleRow("terminal", "终端", "terminal"),
+            moduleRow("git", "源代码管理", "git-branch"),
+            moduleRow("search", "搜索", "search"),
+            moduleRow("extensions", "扩展", "puzzle"),
+            moduleRow("ai", "AI 助手", "sparkles"),
+          ] },
         ],
       },
       {
@@ -192,88 +816,204 @@ export function EditorApp() {
       },
       {
         label: "帮助",
-        submenu: [{ label: "编辑器设置", onSelect: openSettings }],
+        submenu: [
+          { label: "重新运行引导", onSelect: () => showOnboarding.set(true) },
+          { label: "编辑器设置", onSelect: () => openSettings("appearance") },
+        ],
       },
     ];
     Menu.setApplicationMenu(items);
   });
 
+  // ---------- 键位（菜单已带快捷键时让位给菜单） ----------
+  const keyOffs = [
+    keymap.bind("mod+s", () => saveActive(), { when: "always", yieldsToMenu: true }),
+    keymap.bind("alt+shift+f", () => formatActive(), { when: "always", yieldsToMenu: true }),
+    keymap.bind("mod+b", () => sidebarOpen.set(!sidebarOpen()), { yieldsToMenu: true }),
+    keymap.bind("mod+j", () => panelOpen.set(!panelOpen()), { yieldsToMenu: true }),
+    keymap.bind("mod+shift+a", () => aiOpen.set(!aiOpen()), { yieldsToMenu: true }),
+  ];
+  cleanup(() => {
+    for (const off of keyOffs) off();
+    if (autoTimer) clearTimeout(autoTimer);
+  });
+
+  const s = settings();
+
   return (
-    <View class="relative flex min-h-0 w-full flex-1 flex-col" style={{ backgroundColor: VS.bg }}>
-      <View class="flex min-h-0 min-w-0 flex-1 flex-row">
-        {sidebarOpen() ? (
-          <Sidebar
-            view={sidebarView()}
-            workspace={workspace}
-            contents={contents()}
-            dirty={dirty()}
-            activeId={activeId()}
-            expanded={expanded()}
-            query={query()}
-            onToggleFolder={toggleFolder}
-            onOpenFile={openFile}
-            onQuery={(text) => query.set(text)}
-          />
-        ) : null}
+    <View class="relative flex min-h-0 w-full flex-1 flex-col" style={{ backgroundColor: V().bg }}>
+      {showOnboarding() ? (
+        <Onboarding
+          settings={settings()}
+          onChange={(next) => settings.set(next)}
+          onFinish={finishOnboarding}
+          onOpenSection={(section) => {
+            finishOnboarding();
+            openSettings(section);
+          }}
+        />
+      ) : (
+        <View class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <View class="flex min-h-0 min-w-0 flex-1 flex-row">
+            {sidebarOpen() ? (
+              <Sidebar
+                view={sidebarView()}
+                workspace={workspace}
+                contents={contents()}
+                dirty={dirty()}
+                activeId={activeId()}
+                expanded={expanded()}
+                query={query()}
+                compact={settings().appearance.compact}
+                outlineDepth={settings().markdown.outlineDepth}
+                modules={settings().modules}
+                extensionState={settings().extensions}
+                gitBranch={gitBranch()}
+                gitError={gitError()}
+                gitBusy={gitBusy()}
+                gitChanges={gitChanges()}
+                gitHistory={gitHistory()}
+                gitConflicts={gitConflicts()}
+                commitMessage={commitMessage()}
+                aiBusy={aiBusy()}
+                onToggleFolder={toggleFolder}
+                onOpenFile={openFile}
+                onQuery={(text) => query.set(text)}
+                onRefreshGit={() => gitRefreshSeq.update((n) => n + 1)}
+                onOpenCommit={openCommit}
+                onOpenChange={openChange}
+                onCommitMessage={(text) => commitMessage.set(text)}
+                onCommit={doCommit}
+                onGenerateCommit={generateCommit}
+                onResolveConflict={resolveConflict}
+                onToggleExtension={toggleExtension}
+              />
+            ) : null}
 
-        <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: VS.bg }}>
-          <Tabs
-            tabs={tabs()}
-            activeId={activeId()}
-            files={workspace.files}
-            dirty={dirty()}
-            settingsOpen={settingsOpen()}
-            onSelect={openFile}
-            onClose={closeTab}
-            onSelectSettings={openSettings}
-            onCloseSettings={closeSettings}
+            <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: V().bg }}>
+              <Tabs
+                tabs={tabs()}
+                activeId={activeId()}
+                files={workspace.files}
+                dirty={dirty()}
+                settingsOpen={settingsOpen()}
+                extraTitles={diffTitles()}
+                onSelect={(id) => {
+                  activeId.set(id);
+                  cursor.set({ line: 1, column: 1 });
+                }}
+                onClose={closeTab}
+                onSelectSettings={() => openSettings()}
+                onCloseSettings={closeSettings}
+              />
+              {activeSettings() ? (
+                <SettingsPage
+                  settings={settings()}
+                  section={settingsSection()}
+                  onSection={(section) => settingsSection.set(section)}
+                  onChange={(next) => settings.set(next)}
+                  workspaceRoot={workspaceRootOf()}
+                  runtimeInfo={runtimeInfoOf()}
+                  agents={agents()}
+                  gitBranch={gitBranch()}
+                  changedCount={gitChanges().length}
+                  onFormatActive={formatActive}
+                  onSaveActive={saveActive}
+                  onResetSettings={() => {
+                    settings.set(DEFAULT_SETTINGS);
+                    appendOutput("[settings] 已重置为默认设置");
+                  }}
+                  onRerunOnboarding={() => showOnboarding.set(true)}
+                  onOpenAiPanel={openAiPanel}
+                  onOpenGit={() => {
+                    showView("scm");
+                    panelOpen.set(false);
+                  }}
+                />
+              ) : activeDiffDoc() ? (
+                <DiffPage
+                  doc={activeDiffDoc()!}
+                  fontSize={settings().editor.fontSize}
+                  lineHeight={settings().editor.lineHeight}
+                  fontFamily={settings().editor.fontFamily}
+                  contextLines={settings().git.contextLines}
+                  layout="unified"
+                />
+              ) : activeFile() ? (
+                <EditorPane
+                  file={activeFile()!}
+                  content={activeContent()}
+                  fontSize={settings().editor.fontSize}
+                  lineHeight={settings().editor.lineHeight}
+                  tabSize={settings().editor.tabSize}
+                  softWrap={settings().editor.softWrap}
+                  lineNumbers={settings().editor.lineNumbers}
+                  fontFamily={settings().editor.fontFamily}
+                  onChange={(value) => changeContent(activeId(), value)}
+                  onCursor={changeCursor}
+                />
+              ) : (
+                <Welcome
+                  workspaceName={workspace.rootName}
+                  onOpenExplorer={() => {
+                    sidebarView.set("explorer");
+                    sidebarOpen.set(true);
+                  }}
+                  onOpenSettings={() => openSettings("appearance")}
+                  onOpenOnboarding={() => showOnboarding.set(true)}
+                />
+              )}
+              {panelOpen() ? (
+                <Panel
+                  tab={panelTab()}
+                  onTab={(tab) => panelTab.set(tab)}
+                  onClose={() => panelOpen.set(false)}
+                  settings={settings()}
+                  outputLines={outputLines()}
+                  problemCount={0}
+                  terminalEnabled={settings().modules.terminal}
+                />
+              ) : null}
+            </View>
+
+            {aiOpen() && settings().modules.ai ? (
+              <AIPanel
+                sessions={sessions()}
+                activeId={activeSessionId()}
+                agents={agents()}
+                busy={aiBusy()}
+                uiFont={F()}
+                onClose={() => aiOpen.set(false)}
+                onNewSession={newAiSession}
+                onSelectSession={(id) => activeSessionId.set(id)}
+                onDeleteSession={deleteAiSession}
+                onSelectAgent={selectAgentForActive}
+                onSend={sendAi}
+                onOpenSettings={() => openSettings("ai")}
+              />
+            ) : null}
+          </View>
+
+          <StatusBar
+            activeView={sidebarView()}
+            sidebarOpen={sidebarOpen()}
+            onSelectView={selectView}
+            settingsOpen={activeSettings()}
+            onOpenSettings={() => openSettings("appearance")}
+            crumbs={crumbs()}
+            line={cursor().line}
+            column={cursor().column}
+            language={activeSettings() ? "settings" : activeDiffDoc() ? "diff" : activeFile()?.language ?? "plaintext"}
+            problemCount={0}
+            dirtyCount={dirtyCount()}
+            branch={gitBranch()}
+            changedCount={gitChanges().length}
+            panelOpen={panelOpen()}
+            onTogglePanel={() => panelOpen.set(!panelOpen())}
+            modules={settings().modules}
           />
-          {activeSettings() ? (
-            <SettingsPage
-              settings={settings()}
-              onChange={(patch) => settings.set({ ...settings(), ...patch })}
-            />
-          ) : activeFile() ? (
-            <EditorPane
-              file={activeFile()!}
-              content={activeContent()}
-              fontSize={settings().fontSize}
-              lineHeight={settings().lineHeight}
-              tabSize={settings().tabSize}
-              softWrap={settings().softWrap}
-              lineNumbers={settings().lineNumbers}
-              onChange={(value) => changeContent(activeId(), value)}
-              onCursor={(line, column) => cursor.set({ line, column })}
-            />
-          ) : (
-            <Welcome
-              workspaceName={workspace.rootName}
-              onOpenExplorer={() => {
-                sidebarView.set("explorer");
-                sidebarOpen.set(true);
-              }}
-            />
-          )}
-          {panelOpen() ? (
-            <Panel tab={panelTab()} onTab={(tab) => panelTab.set(tab)} onClose={() => panelOpen.set(false)} />
-          ) : null}
         </View>
-      </View>
-
-      <StatusBar
-        activeView={sidebarView()}
-        sidebarOpen={sidebarOpen()}
-        onSelectView={selectView}
-        settingsOpen={activeSettings()}
-        onOpenSettings={openSettings}
-        crumbs={activeSettings() ? ["设置"] : activeFile() ? crumbsFor(activeFile()!) : []}
-        line={cursor().line}
-        column={cursor().column}
-        language={activeSettings() ? "settings" : activeFile()?.language ?? "plaintext"}
-        problemCount={0}
-        panelOpen={panelOpen()}
-        onTogglePanel={() => panelOpen.set(!panelOpen())}
-      />
+      )}
     </View>
   );
 }

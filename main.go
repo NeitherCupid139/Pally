@@ -1,4 +1,4 @@
-// [INPUT]: 依赖 embed 的 TSX 源码、pally/bridge 的 TSX 桥与 nsgo/tsx/compiler、nsgo/tsx/ui、nsgo/tsx/editor
+// [INPUT]: 依赖 embed 的 TSX 源码、pally/bridge 的 TSX 桥与 nsgo/tsx/compiler、nsgo/tsx/ui、nsgo/tsx/editor、nsgo/tsx/diff、nsgo/tsx/terminal
 // [OUTPUT]: 导出 Root 并启动 Pally 窗口
 // [POS]: 宿主进程入口。App.tsx 挂载 EditorApp 首屏（VS Code 风格代码编辑器），使用系统原生窗口标题栏，窗口 1440x900；画廊由 :gallery 独立源码入口承载。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -14,7 +14,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
+	_ "github.com/nsgo-dev/nsgo-tsx/pkg/diff"
 	_ "github.com/nsgo-dev/nsgo-tsx/pkg/editor"
+	_ "github.com/nsgo-dev/nsgo-tsx/pkg/terminal"
 	_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"
 )
 

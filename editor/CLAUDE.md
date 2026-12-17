@@ -2,14 +2,20 @@ module: editor/
 level: L2
 parent: CLAUDE.md
 members:
-  EditorApp.tsx: VS Code 风格代码编辑器页面入口，持有工作区文件/标签/侧栏/面板/光标状态并装配各界面组件
-  theme.ts: VS Code 暗色设计令牌与侧栏视图/面板标签类型
-  workspace.ts: 工作区数据层，把 data/notes 笔记映射为文件树并补充 src 示例代码、扩展列表、终端输出与语言元信息
+  EditorApp.tsx: VS Code 风格代码编辑器页面入口，装配主题/设置/Git/AI/Onboarding，持有工作区文件/标签/侧栏/面板/光标状态并做快捷键与持久化
+  theme.ts: 明暗双主题调色板 V()（跟随 colorScheme 并可手动切换）、界面字体 F() 与字体选项、侧栏视图/面板标签/设置分类类型
+  settings.ts: 12 类编辑器设置结构、默认值与持久化（Storage），文件内容存储与真实格式化 formatSource
+  workspace.ts: 工作区数据层，把 data/notes 笔记映射为文件树并补充 src 示例代码、扩展列表、语言元信息
+  git.ts: pally/native Go 桥的 TS 包装（工作区根、Git 状态/历史/提交/冲突、外部 Agent 探测与调用、内置模型对话）
+  ai.ts: 右侧 AI 面板多会话类型、持久化、内置/外部 Agent 回复与错误处理
   data/notes.ts: 笔记内容源，提供文件夹目录与信号生理等 15 篇 GFM Markdown 笔记
-  components/Sidebar.tsx: 侧栏四种视图，文件树递归渲染 + 当前文件大纲、搜索内容过滤、更改列表与扩展列表
-  components/Tabs.tsx: 编辑器标签栏，支持文件标签切换/关闭/未保存圆点与设置页标签
-  components/EditorPane.tsx: NSGo 代码编辑器与无打开文件时的欢迎页（面包屑移至底部状态栏）
-  components/SettingsPage.tsx: 设置页，字体大小/行高/制表符/自动换行/显示行号实时写回编辑器
-  components/Panel.tsx: 底部面板，问题/输出/终端三个标签与静态终端会话输出
-  components/StatusBar.tsx: 底部蓝色状态栏，左侧文件树/搜索/源代码管理/扩展/设置图标 Tab 与面包屑，右侧分支/错误/光标行列/编码/语言与面板开关
+  components/Sidebar.tsx: 侧栏四种视图：文件树/大纲、搜索、真实 Git changes+history+提交与冲突 AI 处理、扩展管理
+  components/Tabs.tsx: 编辑器标签栏，支持文件/设置/Git Diff 标签切换、关闭与未保存圆点
+  components/EditorPane.tsx: NSGo 代码编辑器与无打开文件时的欢迎页（主题/字体响应式，面包屑移至底部状态栏）
+  components/SettingsPage.tsx: 12 分类设置页：外观/编辑器/文件/Markdown/格式化/Git/终端/插件/AI/模块/快捷键/关于，字体与主题真实切换
+  components/Panel.tsx: 底部面板，问题/输出/真实 nsgo Terminal（libghostty-vt）三个标签
+  components/StatusBar.tsx: 底部状态栏，左侧视图 Tab 与面包屑，右侧真实分支/更改/未保存计数/光标行列/语言与面板开关
+  components/DiffPage.tsx: Git Diff 页面，使用 nsgo DiffView 展示提交或工作区补丁
+  components/Onboarding.tsx: 首次启动五步引导（欢迎/连接工作区/外观/模型/完成），写钥匙串与设置，可跳过
+  components/AIPanel.tsx: 右侧多会话 AI 面板，支持内置模型与 Claude Code/Codex/OpenCode/Gemini CLI 外部 Agent
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

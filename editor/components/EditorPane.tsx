@@ -1,11 +1,13 @@
-// [INPUT]: 依赖 nsgo 的 Text/View、nsgo/base 的 Editor、组件库 Icon、../theme 与 ../workspace
-// [OUTPUT]: 导出 EditorPane（NSGo 代码编辑器）与 Welcome（无打开文件时的欢迎页）
-// [POS]: editor/components 的编辑区。按文件语言启用语法高亮与行号，受控写回文件内容并上报光标位置；面包屑由底部状态栏展示。
+// [INPUT]: 依赖 nsgo 的 Text/View、nsgo/base 的 Editor、组件库 Button/Icon/Kbd、../theme 的 V() 与 ../workspace
+// [OUTPUT]: 导出 EditorPane（NSGo 代码编辑器，跟随明暗主题与字体设置）与 Welcome（入门欢迎页）
+// [POS]: editor/components 的编辑区。按文件语言启用语法高亮与行号，受控写回文件内容并上报光标位置；主题/字体设置变化时响应式更新编辑器样式。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
 import { Editor } from "nsgo/base";
+import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
-import { VS } from "../theme";
+import { Kbd } from "../../components/ui/kbd";
+import { V, F } from "../theme";
 import type { WorkspaceFile } from "../workspace";
 
 export function EditorPane(props: {
@@ -16,12 +18,14 @@ export function EditorPane(props: {
   tabSize: number;
   softWrap: boolean;
   lineNumbers: boolean;
+  fontFamily: string;
   onChange: (value: string) => void;
   onCursor: (line: number, column: number) => void;
 }) {
+  const palette = V();
   return (
-    <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: VS.bg }}>
-      <View class="flex min-h-0 min-w-0 flex-1" style={{ backgroundColor: VS.bg }}>
+    <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: V().bg }}>
+      <View class="flex min-h-0 min-w-0 flex-1" style={{ backgroundColor: V().bg }}>
         <Editor
           testID="vscode-editor"
           class="min-h-0 min-w-0 flex-1"
@@ -41,25 +45,25 @@ export function EditorPane(props: {
           autoIndent={true}
           activeLine={true}
           indentGuides={true}
-          fontFamily="Menlo"
+          fontFamily={props.fontFamily}
           fontSize={props.fontSize}
           lineHeight={props.lineHeight}
           styles={{
-            gutter: { color: "#858585", backgroundColor: VS.bg },
-            lineNumber: { color: "#858585", fontFamily: "Menlo" },
-            activeLineNumber: { color: "#c6c6c6", fontFamily: "Menlo" },
-            foldMarker: { color: "#858585" },
-            content: { color: "#d4d4d4", fontFamily: "Menlo" },
-            activeLine: { backgroundColor: "#2a2d2e" },
-            selection: { backgroundColor: "#264f78" },
-            caret: { backgroundColor: "#aeafad" },
-            indentGuide: { color: "#404040" },
-            matchingBracket: { color: "#888888", backgroundColor: "#3a3d41" },
-            foldPlaceholder: { color: "#858585", backgroundColor: "#3a3d41" },
-            placeholder: { color: "#6f6f6f" },
-            searchMatch: { backgroundColor: "#515c6a" },
-            currentSearchMatch: { backgroundColor: "#9e6a03" },
-            completionMenu: { backgroundColor: "#252526" },
+            gutter: { color: V().editor.gutter, backgroundColor: V().bg },
+            lineNumber: { color: V().editor.lineNumber, fontFamily: props.fontFamily },
+            activeLineNumber: { color: V().editor.activeLineNumber, fontFamily: props.fontFamily },
+            foldMarker: { color: V().editor.foldMarker },
+            content: { color: V().editor.content, fontFamily: props.fontFamily },
+            activeLine: { backgroundColor: V().editor.activeLine },
+            selection: { backgroundColor: V().editor.selection },
+            caret: { backgroundColor: V().editor.caret },
+            indentGuide: { color: V().editor.indentGuide },
+            matchingBracket: { color: V().editor.matchingBracket, backgroundColor: V().editor.matchingBracketBg },
+            foldPlaceholder: { color: V().editor.foldMarker, backgroundColor: V().editor.foldBg },
+            placeholder: { color: V().editor.placeholder },
+            searchMatch: { backgroundColor: V().editor.searchMatch },
+            currentSearchMatch: { backgroundColor: V().editor.currentSearchMatch },
+            completionMenu: { backgroundColor: V().editor.completionMenu },
           }}
         />
       </View>
@@ -67,36 +71,43 @@ export function EditorPane(props: {
   );
 }
 
-export function Welcome(props: { workspaceName: string; onOpenExplorer: () => void }) {
+export function Welcome(props: {
+  workspaceName: string;
+  onOpenExplorer: () => void;
+  onOpenSettings: () => void;
+  onOpenOnboarding: () => void;
+}) {
   const hint = (keys: string, label: string) => (
     <View class="flex flex-row items-center justify-between" style={{ width: 360, paddingTop: 3, paddingBottom: 3 }}>
-      <Text style={{ fontSize: 13, color: VS.muted, fontFamily: "system-ui" }}>{label}</Text>
-      <Text style={{ fontSize: 12, color: VS.text, fontFamily: "Menlo" }}>{keys}</Text>
+      <Text style={{ fontSize: 13, color: V().muted, fontFamily: F() }}>{label}</Text>
+      <Kbd>{keys}</Kbd>
     </View>
   );
   return (
-    <View class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center" style={{ backgroundColor: VS.bg }}>
+    <View class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center" style={{ backgroundColor: V().bg }}>
       <View class="items-center justify-center" style={{ width: 96, height: 96 }}>
-        <Icon name="code" size={68} color={VS.accent} />
+        <Icon name="code" size={68} color={V().accent} />
       </View>
-      <Text style={{ fontSize: 26, lineHeight: 36, color: VS.text, fontFamily: "system-ui", fontWeight: "300" }}>
+      <Text style={{ fontSize: 26, lineHeight: 36, color: V().textBright, fontFamily: F(), fontWeight: "300" }}>
         Pally Code
       </Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: VS.muted, fontFamily: "system-ui", marginBottom: 18 }}>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: V().muted, fontFamily: F(), marginBottom: 18 }}>
         {props.workspaceName}
       </Text>
       {hint("⌘P", "快速打开文件")}
       {hint("⇧⌘F", "搜索工作区")}
       {hint("⌘B", "切换侧栏")}
-      <View
-        role="button"
-        accessibilityLabel="打开资源管理器"
-        onPress={props.onOpenExplorer}
-        class="rounded"
-        style={{ marginTop: 18, paddingTop: 7, paddingBottom: 7, paddingLeft: 14, paddingRight: 14, backgroundColor: VS.accent }}
-        hoverStyle={{ backgroundColor: VS.accentBright }}
-      >
-        <Text style={{ fontSize: 13, color: VS.statusText, fontFamily: "system-ui" }}>打开资源管理器</Text>
+      {hint("⌘S", "保存当前文件")}
+      <View class="flex flex-row items-center" style={{ marginTop: 18, gap: 8 }}>
+        <Button variant="default" size="default" onPress={props.onOpenExplorer}>
+          打开资源管理器
+        </Button>
+        <Button variant="outline" size="default" onPress={props.onOpenSettings}>
+          打开设置
+        </Button>
+        <Button variant="ghost" size="default" onPress={props.onOpenOnboarding}>
+          重新运行引导
+        </Button>
       </View>
     </View>
   );

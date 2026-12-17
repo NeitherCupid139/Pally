@@ -196,6 +196,8 @@ export function languageLabelOf(language: string): string {
       return "Markdown";
     case "settings":
       return "设置";
+    case "git":
+      return "Git";
     default:
       return "Plain Text";
   }
