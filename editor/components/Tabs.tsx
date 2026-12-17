@@ -69,10 +69,21 @@ export function Tabs(props: {
   };
 
   return (
-    <View class="flex shrink-0 flex-row items-stretch" style={{ height: 35, backgroundColor: V().tabBar }}>
+    <View
+      class="flex shrink-0 flex-row items-center"
+      style={{
+        height: 40,
+        paddingLeft: 6,
+        paddingRight: 6,
+        backgroundColor: V().tabBar,
+        borderBottomWidth: 1,
+        borderBottomColor: V().line,
+      }}
+    >
       <Scroll
+        horizontal
         class="min-h-0 min-w-0 flex-1"
-        contentStyle={{ flexDirection: "row", alignItems: "stretch", height: 35 }}
+        contentStyle={{ flexDirection: "row", alignItems: "center", gap: 4, height: 40 }}
       >
         {orderedTabs().map((id) => {
           const meta = metaOf(id);
@@ -87,14 +98,13 @@ export function Tabs(props: {
             <View
               class="flex flex-row items-center"
               style={{
-                height: 35,
-                minWidth: 132,
-                maxWidth: 220,
+                height: 28,
+                minWidth: 112,
+                maxWidth: 210,
+                borderRadius: 8,
                 backgroundColor: active ? V().tabActive : V().tabInactive,
-                borderTopWidth: active ? 1 : 0,
-                borderTopColor: V().accent,
-                borderRightWidth: 1,
-                borderRightColor: V().tabBar,
+                borderWidth: active ? 1 : 0,
+                borderColor: active ? V().islandBorder : "transparent",
               }}
             >
               <View
@@ -102,15 +112,16 @@ export function Tabs(props: {
                 accessibilityLabel={`打开 ${meta.name}`}
                 onPress={() => (meta.isSettings ? props.onSelectSettings() : props.onSelect(id))}
                 class="min-w-0 flex-1 flex-row items-center"
-                style={{ height: 35, paddingLeft: 10, paddingRight: 4, gap: 6 }}
+                style={{ height: 28, paddingLeft: 10, paddingRight: 4, gap: 6, borderRadius: 8 }}
                 hoverStyle={{ backgroundColor: active ? V().tabActive : V().hover }}
               >
-                <Icon name={meta.icon} size={15} color={color} />
+                <Icon name={meta.icon} size={14} color={color} />
                 <Text
                   style={{
                     flex: 1,
-                    fontSize: 13,
-                    lineHeight: 18,
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: active ? "500" : "400",
                     color: labelColor,
                     fontFamily: F(),
                     numberOfLines: 1,
@@ -123,14 +134,14 @@ export function Tabs(props: {
                 role="button"
                 accessibilityLabel={changed ? `未保存 ${meta.name}` : `关闭 ${meta.name}`}
                 onPress={() => closeTab(id)}
-                class="items-center justify-center rounded"
-                style={{ width: 22, height: 22, marginRight: 4, backgroundColor: active ? V().selection : "transparent" }}
+                class="items-center justify-center rounded-md"
+                style={{ width: 20, height: 20, marginRight: 4 }}
                 hoverStyle={{ backgroundColor: V().hover }}
               >
                 {changed ? (
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: V().text }} />
+                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: V().accent }} />
                 ) : (
-                  <Icon name="x" size={13} color={labelColor} />
+                  <Icon name="x" size={12} color={labelColor} />
                 )}
               </View>
             </View>

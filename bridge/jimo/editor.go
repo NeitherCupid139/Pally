@@ -53,15 +53,15 @@ type palette struct {
 func paletteFor(dark bool) palette {
 	if dark {
 		return palette{
-			paper:    core.RGB(0x1e1e1e),
-			surface:  core.RGB(0x252526),
-			line:     core.RGB(0x333333),
+			paper:    core.RGB(0x14161a),
+			surface:  core.RGB(0x17191e),
+			line:     core.RGB(0x262932),
 			ink:      core.RGB(0xf3f4f6),
-			body:     core.RGB(0xd4d4d4),
-			muted:    core.RGB(0x8e9299),
-			accent:   core.RGB(0x7c6cf0),
-			lavender: core.RGB(0x2d2948),
-			linkBlue: core.RGB(0x4fc1ff),
+			body:     core.RGB(0xd4d7de),
+			muted:    core.RGB(0x8b919d),
+			accent:   core.RGB(0x818cf8),
+			lavender: core.RGB(0x262b38),
+			linkBlue: core.RGB(0x75beff),
 		}
 	}
 	return palette{

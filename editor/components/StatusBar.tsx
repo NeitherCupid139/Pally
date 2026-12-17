@@ -44,21 +44,28 @@ export function StatusBar(props: {
       onPress={run}
       class="items-center justify-center"
       style={{
-        width: 30,
-        height: 24,
-        backgroundColor: active ? "#ffffff2e" : "transparent",
-        borderTopWidth: active ? 2 : 0,
-        borderTopColor: "#ffffff",
+        width: 26,
+        height: 22,
+        borderRadius: 6,
+        backgroundColor: active ? V().selection : "transparent",
       }}
-      hoverStyle={{ backgroundColor: "#ffffff26" }}
+      hoverStyle={{ backgroundColor: V().hover }}
     >
-      <Icon name={icon} size={15} color={V().statusText} />
+      <Icon name={icon} size={14} color={active ? V().accentBright : V().muted} />
     </View>
   );
   return (
     <View
       class="flex shrink-0 flex-row items-center justify-between"
-      style={{ height: 24, paddingRight: 10, backgroundColor: V().accent }}
+      style={{
+        height: 30,
+        paddingLeft: 6,
+        paddingRight: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: V().islandBorder,
+        backgroundColor: V().statusBg,
+      }}
     >
       <View class="flex min-w-0 flex-1 flex-row items-center" style={{ gap: 2 }}>
         {VIEW_TABS.map((it) => {
@@ -69,16 +76,16 @@ export function StatusBar(props: {
         })}
         {tab("settings", "设置", props.settingsOpen, props.onOpenSettings)}
 
-        <View style={{ width: 1, height: 14, backgroundColor: "#ffffff40", marginLeft: 6, marginRight: 8 }} />
+        <View style={{ width: 1, height: 14, backgroundColor: V().line, marginLeft: 6, marginRight: 8 }} />
         <View class="flex min-w-0 flex-row items-center" style={{ gap: 4 }}>
           {props.crumbs.map((crumb, i) => (
             <View class="flex flex-row items-center" style={{ gap: 4 }}>
-              {i > 0 ? <Icon name="chevron-right" size={11} color={V().statusText} /> : null}
+              {i > 0 ? <Icon name="chevron-right" size={11} color={V().muted} /> : null}
               <Text
                 style={{
                   fontSize: 12,
                   lineHeight: 16,
-                  color: V().statusText,
+                  color: i === props.crumbs.length - 1 ? V().text : V().muted,
                   fontFamily: F(),
                   numberOfLines: 1,
                 }}
@@ -93,17 +100,17 @@ export function StatusBar(props: {
       <View class="flex shrink-0 flex-row items-center" style={{ gap: 14 }}>
         {props.modules.git ? (
           <View class="flex flex-row items-center" style={{ gap: 4 }}>
-            <Icon name="git-branch" size={12} color={V().statusText} />
+            <Icon name="git-branch" size={12} color={V().blue} />
             {item(`${props.branch || "main"}${props.changedCount > 0 ? `*` : ""}`)}
           </View>
         ) : null}
         {props.dirtyCount > 0 ? item(`${props.dirtyCount} 未保存`) : null}
         <View class="flex flex-row items-center" style={{ gap: 4 }}>
-          <Icon name="circle-x" size={12} color={V().statusText} />
+          <Icon name="circle-x" size={12} color={V().muted} />
           {item(String(props.problemCount))}
         </View>
         <View class="flex flex-row items-center" style={{ gap: 4 }}>
-          <Icon name="triangle-alert" size={12} color={V().statusText} />
+          <Icon name="triangle-alert" size={12} color={V().muted} />
           {item(String(props.problemCount))}
         </View>
         {item(`Ln ${props.line}, Col ${props.column}`)}
@@ -114,11 +121,15 @@ export function StatusBar(props: {
           role="button"
           accessibilityLabel="切换终端面板"
           onPress={props.onTogglePanel}
-          class="items-center justify-center rounded"
-          style={{ width: 24, height: 18 }}
-          hoverStyle={{ backgroundColor: "#ffffff33" }}
+          class="items-center justify-center rounded-md"
+          style={{
+            width: 24,
+            height: 20,
+            backgroundColor: props.panelOpen ? V().selection : "transparent",
+          }}
+          hoverStyle={{ backgroundColor: V().hover }}
         >
-          <Icon name="terminal" size={13} color={V().statusText} />
+          <Icon name="terminal" size={13} color={props.panelOpen ? V().accentBright : V().muted} />
         </View>
       </View>
     </View>

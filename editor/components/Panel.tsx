@@ -29,10 +29,25 @@ export function Panel(props: {
   const shell = props.settings.terminal.shell || "/bin/zsh";
   return (
     <View
-      class="flex shrink-0 flex-col"
-      style={{ height: 210, backgroundColor: V().panel, borderTopWidth: 1, borderTopColor: V().line }}
+      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      style={{
+        backgroundColor: V().panel,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: V().islandBorder,
+      }}
     >
-      <View class="flex shrink-0 flex-row items-center" style={{ height: 34, paddingLeft: 10, paddingRight: 8, gap: 4 }}>
+      <View
+        class="flex shrink-0 flex-row items-center"
+        style={{
+          height: 36,
+          paddingLeft: 10,
+          paddingRight: 8,
+          gap: 4,
+          borderBottomWidth: 1,
+          borderBottomColor: V().line,
+        }}
+      >
         <Tabs
           value={props.tab}
           onChange={(value) => {

@@ -1,5 +1,5 @@
-// [INPUT]: 依赖 nsgo 的 effect/signal/computed/cleanup/keymap/Storage/Secrets/setColorScheme/View，nsgo/desktop 的 Menu/MenuItem，./components 各界面组件、./theme、./workspace、./settings、./git、./ai
-// [OUTPUT]: 导出 EditorApp（含首次启动五步引导、真实主题/字体、Git 更改与历史、Ghostty 终端、右侧多会话 AI 面板的完整代码编辑器）
+// [INPUT]: 依赖 nsgo 的 effect/signal/computed/cleanup/keymap/Storage/Secrets/setColorScheme/View，nsgo/base 的 ResizablePanelGroup/ResizablePanel，nsgo/desktop 的 Menu/MenuItem，./components 各界面组件、./theme、./workspace、./settings、./git、./ai
+// [OUTPUT]: 导出 EditorApp（REX 独立岛屿风格可拖拽布局：侧栏/主编辑区/底部终端/右侧 AI 四岛屿 + 底部悬浮状态栏，支持布局尺寸持久化）
 // [POS]: editor/ 的页面入口。由根 App.tsx 挂载；设置与 AI 会话持久化到 Storage，AI Key 存钥匙串，Git/Agent 通过 pally/native 桥调用真实本机命令，光标去重与 computed 缓存降低重算和内存占用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import {
@@ -13,6 +13,7 @@ import {
   Storage,
   View,
 } from "nsgo";
+import { ResizablePanel, ResizablePanelGroup } from "nsgo/base";
 import { Menu, type MenuItem } from "nsgo/desktop";
 import { AIPanel } from "./components/AIPanel";
 import { DiffPage, type DiffDocument } from "./components/DiffPage";
@@ -71,6 +72,7 @@ import { VSCODE_WORKSPACE, type WorkspaceFile } from "./workspace";
 
 const workspace = VSCODE_WORKSPACE;
 const ONBOARDED_KEY = "pally.editor.onboarded.v1";
+const LAYOUT_KEY = "pally.editor.layout.v1";
 
 function initialContents(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -105,6 +107,9 @@ export function EditorApp() {
   const settingsSection = signal<SettingsSection>("appearance");
   const outputLines = signal<string[]>([]);
   const aiOpen = signal(false);
+  const sidebarWidth = signal(268);
+  const panelHeight = signal(220);
+  const aiWidth = signal(348);
 
   const gitBranch = signal("main");
   const gitError = signal("");
@@ -137,13 +142,30 @@ export function EditorApp() {
       loadSettings().catch(() => null),
       Storage.getItem(ONBOARDED_KEY).catch(() => "1"),
       Storage.getItem(CONTENTS_KEY).catch(() => null),
+      Storage.getItem(LAYOUT_KEY).catch(() => null),
       loadAiSessions().catch(() => null),
       fetchAgents().catch(() => [] as AgentInfo[]),
       Secrets.get("pally.ai.apiKey").catch(() => null),
     ]).then((results) => {
       if (!alive) return;
-      const [savedSettings, onboarded, rawContents, savedAi, agentList, secretKey] = results;
+      const [savedSettings, onboarded, rawContents, rawLayout, savedAi, agentList, secretKey] = results;
       if (savedSettings) settings.set(savedSettings);
+      if (rawLayout) {
+        try {
+          const lay = JSON.parse(rawLayout) as { sidebarWidth?: number; panelHeight?: number; aiWidth?: number };
+          if (typeof lay.sidebarWidth === "number" && lay.sidebarWidth >= 180 && lay.sidebarWidth <= 520) {
+            sidebarWidth.set(lay.sidebarWidth);
+          }
+          if (typeof lay.panelHeight === "number" && lay.panelHeight >= 110 && lay.panelHeight <= 560) {
+            panelHeight.set(lay.panelHeight);
+          }
+          if (typeof lay.aiWidth === "number" && lay.aiWidth >= 260 && lay.aiWidth <= 600) {
+            aiWidth.set(lay.aiWidth);
+          }
+        } catch {
+          // 忽略损坏的布局尺寸缓存
+        }
+      }
       if (rawContents) {
         try {
           const parsed = JSON.parse(rawContents) as Record<string, string>;
@@ -180,10 +202,21 @@ export function EditorApp() {
 
   // 主题与界面字体实时应用并持久化
   effect(() => {
-      setColorScheme(settings().appearance.theme);
-    uiFontSignal.set(settings().appearance.uiFont);
+    const cur = settings();
+    setColorScheme(cur.appearance.theme);
+    uiFontSignal.set(cur.appearance.uiFont);
     if (!storeLoaded()) return;
-    void persistSettings(s);
+    void persistSettings(cur);
+  });
+
+  effect(() => {
+    const lay = {
+      sidebarWidth: Math.round(sidebarWidth()),
+      panelHeight: Math.round(panelHeight()),
+      aiWidth: Math.round(aiWidth()),
+    };
+    if (!storeLoaded()) return;
+    void Storage.setItem(LAYOUT_KEY, JSON.stringify(lay)).catch(() => {});
   });
 
   effect(() => {
@@ -838,10 +871,8 @@ export function EditorApp() {
     if (autoTimer) clearTimeout(autoTimer);
   });
 
-  const s = settings();
-
   return (
-    <View class="relative flex min-h-0 w-full flex-1 flex-col" style={{ backgroundColor: V().bg }}>
+    <View class="relative flex min-h-0 w-full flex-1 flex-col" style={{ backgroundColor: V().canvas }}>
       {showOnboarding() ? (
         <Onboarding
           settings={settings()}
@@ -853,9 +884,26 @@ export function EditorApp() {
           }}
         />
       ) : (
-        <View class="flex min-h-0 min-w-0 flex-1 flex-col">
-          <View class="flex min-h-0 min-w-0 flex-1 flex-row">
-            {sidebarOpen() ? (
+        <View
+          class="flex min-h-0 min-w-0 flex-1 flex-col"
+          style={{ padding: 8, gap: 8, backgroundColor: V().canvas }}
+        >
+          <ResizablePanelGroup
+            testID="pally-island-horizontal"
+            axis="horizontal"
+            handleAccessibilityLabel="调整侧栏与 AI 面板宽度"
+            style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+            handleStyle={{ width: 8, backgroundColor: "transparent" }}
+            handleThumbStyle={{ width: 3, height: 34, borderRadius: 2, backgroundColor: V().islandHandle }}
+          >
+            <ResizablePanel
+              size={sidebarWidth()}
+              minSize={196}
+              maxSize={460}
+              visible={sidebarOpen()}
+              onResize={({ size }) => sidebarWidth.set(size)}
+              style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+            >
               <Sidebar
                 view={sidebarView()}
                 workspace={workspace}
@@ -888,95 +936,137 @@ export function EditorApp() {
                 onResolveConflict={resolveConflict}
                 onToggleExtension={toggleExtension}
               />
-            ) : null}
+            </ResizablePanel>
 
-            <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: V().bg }}>
-              <Tabs
-                tabs={tabs()}
-                activeId={activeId()}
-                files={workspace.files}
-                dirty={dirty()}
-                settingsOpen={settingsOpen()}
-                extraTitles={diffTitles()}
-                onSelect={(id) => {
-                  activeId.set(id);
-                  cursor.set({ line: 1, column: 1 });
-                }}
-                onClose={closeTab}
-                onSelectSettings={() => openSettings()}
-                onCloseSettings={closeSettings}
-              />
-              {activeSettings() ? (
-                <SettingsPage
-                  settings={settings()}
-                  section={settingsSection()}
-                  onSection={(section) => settingsSection.set(section)}
-                  onChange={(next) => settings.set(next)}
-                  workspaceRoot={workspaceRootOf()}
-                  runtimeInfo={runtimeInfoOf()}
-                  agents={agents()}
-                  gitBranch={gitBranch()}
-                  changedCount={gitChanges().length}
-                  onFormatActive={formatActive}
-                  onSaveActive={saveActive}
-                  onResetSettings={() => {
-                    settings.set(DEFAULT_SETTINGS);
-                    appendOutput("[settings] 已重置为默认设置");
-                  }}
-                  onRerunOnboarding={() => showOnboarding.set(true)}
-                  onOpenAiPanel={openAiPanel}
-                  onOpenGit={() => {
-                    showView("scm");
-                    panelOpen.set(false);
-                  }}
-                />
-              ) : activeDiffDoc() ? (
-                <DiffPage
-                  doc={activeDiffDoc()!}
-                  fontSize={settings().editor.fontSize}
-                  lineHeight={settings().editor.lineHeight}
-                  fontFamily={settings().editor.fontFamily}
-                  contextLines={settings().git.contextLines}
-                  layout="unified"
-                />
-              ) : activeFile() ? (
-                <EditorPane
-                  file={activeFile()!}
-                  content={activeContent()}
-                  fontSize={settings().editor.fontSize}
-                  lineHeight={settings().editor.lineHeight}
-                  tabSize={settings().editor.tabSize}
-                  softWrap={settings().editor.softWrap}
-                  lineNumbers={settings().editor.lineNumbers}
-                  fontFamily={settings().editor.fontFamily}
-                  onChange={(value) => changeContent(activeId(), value)}
-                  onCursor={changeCursor}
-                />
-              ) : (
-                <Welcome
-                  workspaceName={workspace.rootName}
-                  onOpenExplorer={() => {
-                    sidebarView.set("explorer");
-                    sidebarOpen.set(true);
-                  }}
-                  onOpenSettings={() => openSettings("appearance")}
-                  onOpenOnboarding={() => showOnboarding.set(true)}
-                />
-              )}
-              {panelOpen() ? (
-                <Panel
-                  tab={panelTab()}
-                  onTab={(tab) => panelTab.set(tab)}
-                  onClose={() => panelOpen.set(false)}
-                  settings={settings()}
-                  outputLines={outputLines()}
-                  problemCount={0}
-                  terminalEnabled={settings().modules.terminal}
-                />
-              ) : null}
-            </View>
+            <ResizablePanel
+              minSize={320}
+              style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+            >
+              <ResizablePanelGroup
+                testID="pally-island-vertical"
+                axis="vertical"
+                handleAccessibilityLabel="调整底部面板高度"
+                style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+                handleStyle={{ height: 8, backgroundColor: "transparent" }}
+                handleThumbStyle={{ width: 3, height: 34, borderRadius: 2, backgroundColor: V().islandHandle }}
+              >
+                <ResizablePanel
+                  minSize={180}
+                  style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+                >
+                  <View
+                    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                    style={{
+                      backgroundColor: V().bg,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: V().islandBorder,
+                    }}
+                  >
+                    <Tabs
+                      tabs={tabs()}
+                      activeId={activeId()}
+                      files={workspace.files}
+                      dirty={dirty()}
+                      settingsOpen={settingsOpen()}
+                      extraTitles={diffTitles()}
+                      onSelect={(id) => {
+                        activeId.set(id);
+                        cursor.set({ line: 1, column: 1 });
+                      }}
+                      onClose={closeTab}
+                      onSelectSettings={() => openSettings()}
+                      onCloseSettings={closeSettings}
+                    />
+                    {activeSettings() ? (
+                      <SettingsPage
+                        settings={settings()}
+                        section={settingsSection()}
+                        onSection={(section) => settingsSection.set(section)}
+                        onChange={(next) => settings.set(next)}
+                        workspaceRoot={workspaceRootOf()}
+                        runtimeInfo={runtimeInfoOf()}
+                        agents={agents()}
+                        gitBranch={gitBranch()}
+                        changedCount={gitChanges().length}
+                        onFormatActive={formatActive}
+                        onSaveActive={saveActive}
+                        onResetSettings={() => {
+                          settings.set(DEFAULT_SETTINGS);
+                          appendOutput("[settings] 已重置为默认设置");
+                        }}
+                        onRerunOnboarding={() => showOnboarding.set(true)}
+                        onOpenAiPanel={openAiPanel}
+                        onOpenGit={() => {
+                          showView("scm");
+                          panelOpen.set(false);
+                        }}
+                      />
+                    ) : activeDiffDoc() ? (
+                      <DiffPage
+                        doc={activeDiffDoc()!}
+                        fontSize={settings().editor.fontSize}
+                        lineHeight={settings().editor.lineHeight}
+                        fontFamily={settings().editor.fontFamily}
+                        contextLines={settings().git.contextLines}
+                        layout="unified"
+                      />
+                    ) : activeFile() ? (
+                      <EditorPane
+                        file={activeFile()!}
+                        content={activeContent()}
+                        fontSize={settings().editor.fontSize}
+                        lineHeight={settings().editor.lineHeight}
+                        tabSize={settings().editor.tabSize}
+                        softWrap={settings().editor.softWrap}
+                        lineNumbers={settings().editor.lineNumbers}
+                        fontFamily={settings().editor.fontFamily}
+                        onChange={(value) => changeContent(activeId(), value)}
+                        onCursor={changeCursor}
+                      />
+                    ) : (
+                      <Welcome
+                        workspaceName={workspace.rootName}
+                        onOpenExplorer={() => {
+                          sidebarView.set("explorer");
+                          sidebarOpen.set(true);
+                        }}
+                        onOpenSettings={() => openSettings("appearance")}
+                        onOpenOnboarding={() => showOnboarding.set(true)}
+                      />
+                    )}
+                  </View>
+                </ResizablePanel>
 
-            {aiOpen() && settings().modules.ai ? (
+                <ResizablePanel
+                  size={panelHeight()}
+                  minSize={120}
+                  maxSize={520}
+                  visible={panelOpen()}
+                  onResize={({ size }) => panelHeight.set(size)}
+                  style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+                >
+                  <Panel
+                    tab={panelTab()}
+                    onTab={(tab) => panelTab.set(tab)}
+                    onClose={() => panelOpen.set(false)}
+                    settings={settings()}
+                    outputLines={outputLines()}
+                    problemCount={0}
+                    terminalEnabled={settings().modules.terminal}
+                  />
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            </ResizablePanel>
+
+            <ResizablePanel
+              size={aiWidth()}
+              minSize={280}
+              maxSize={560}
+              visible={aiOpen() && settings().modules.ai}
+              onResize={({ size }) => aiWidth.set(size)}
+              style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+            >
               <AIPanel
                 sessions={sessions()}
                 activeId={activeSessionId()}
@@ -991,8 +1081,8 @@ export function EditorApp() {
                 onSend={sendAi}
                 onOpenSettings={() => openSettings("ai")}
               />
-            ) : null}
-          </View>
+            </ResizablePanel>
+          </ResizablePanelGroup>
 
           <StatusBar
             activeView={sidebarView()}

@@ -51,8 +51,13 @@ export function AIPanel(props: {
 
   return (
     <View
-      class="flex min-h-0 shrink-0 flex-col"
-      style={{ width: 348, backgroundColor: V().sidebar, borderLeftWidth: 1, borderLeftColor: V().line }}
+      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      style={{
+        backgroundColor: V().sidebar,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: V().islandBorder,
+      }}
     >
       <View
         class="flex shrink-0 flex-row items-center"

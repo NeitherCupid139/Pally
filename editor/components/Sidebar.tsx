@@ -562,8 +562,13 @@ export function Sidebar(props: {
 
   return (
     <View
-      class="flex min-h-0 shrink-0 flex-col"
-      style={{ width: 268, backgroundColor: V().sidebar }}
+      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      style={{
+        backgroundColor: V().sidebar,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: V().islandBorder,
+      }}
     >
       {props.view === "explorer" ? explorer() : null}
       {props.view === "search" ? search() : null}
