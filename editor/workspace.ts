@@ -198,6 +198,8 @@ export function languageLabelOf(language: string): string {
       return "设置";
     case "git":
       return "Git";
+    case "ai":
+      return "AI 对话";
     default:
       return "Plain Text";
   }

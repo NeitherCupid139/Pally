@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Text/View、组件库 Icon/Tooltip、../theme 的 V()/SidebarView 与 ../workspace 的 languageLabelOf
-// [OUTPUT]: 导出 StatusBar（底部状态栏：视图 Tab、面包屑、分支、错误、光标、编码、语言与面板开关）
-// [POS]: editor/components 的状态栏。视图 Tab 按模块开关过滤，分支来自真实 git 状态，未保存计数与问题计数实时更新。
+// [OUTPUT]: 导出 StatusBar（底部状态栏：视图 Tab、面包屑、分支、未保存计数、光标、编码、语言、侧边栏展开/收起与终端开关）
+// [POS]: editor/components 的状态栏。视图 Tab 按模块开关过滤，分支来自真实 git 状态，未保存计数实时更新。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
 import { Icon } from "../../components/ui/icon";
@@ -24,12 +24,12 @@ export function StatusBar(props: {
   line: number;
   column: number;
   language: string;
-  problemCount: number;
   dirtyCount: number;
   branch: string;
   changedCount: number;
   panelOpen: boolean;
   onTogglePanel: () => void;
+  onToggleSidebar: () => void;
   modules: { search: boolean; git: boolean; extensions: boolean };
 }) {
   const item = (text: string) => (
@@ -105,18 +105,24 @@ export function StatusBar(props: {
           </View>
         ) : null}
         {props.dirtyCount > 0 ? item(`${props.dirtyCount} 未保存`) : null}
-        <View class="flex flex-row items-center" style={{ gap: 4 }}>
-          <Icon name="circle-x" size={12} color={V().muted} />
-          {item(String(props.problemCount))}
-        </View>
-        <View class="flex flex-row items-center" style={{ gap: 4 }}>
-          <Icon name="triangle-alert" size={12} color={V().muted} />
-          {item(String(props.problemCount))}
-        </View>
         {item(`Ln ${props.line}, Col ${props.column}`)}
         {item("UTF-8")}
         {item("LF")}
         {item(languageLabelOf(props.language))}
+        <View
+          role="button"
+          accessibilityLabel={props.sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
+          onPress={props.onToggleSidebar}
+          class="items-center justify-center rounded-md"
+          style={{
+            width: 24,
+            height: 20,
+            backgroundColor: props.sidebarOpen ? V().selection : "transparent",
+          }}
+          hoverStyle={{ backgroundColor: V().hover }}
+        >
+          <Icon name="sidebar" size={13} color={props.sidebarOpen ? V().accentBright : V().muted} />
+        </View>
         <View
           role="button"
           accessibilityLabel="切换终端面板"

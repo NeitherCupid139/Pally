@@ -1,0 +1,234 @@
+// [INPUT]: 依赖 nsgo 的 Scroll/Text/View、./Icon、./Composer、../data 的会话内容、../assets 的 pdf 图标、../theme 的 C 与 MONO
+// [OUTPUT]: 导出 ChatFlow（会话消息流：用户 PDF 文件卡片与气泡、思考活动行、Markdown 要点与有序列表、追加发送的用户消息，底部悬浮输入区）
+// [POS]: mavis/components 的会话主体。消息列居中最大 768px，排版节奏与参考页面一致；发送的新消息追加在末尾。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { Scroll, Text, View } from "nsgo";
+import {
+  ASSISTANT_TEXT_1,
+  FOLLOW_UP,
+  INTRO,
+  LIST_ITEMS,
+  PERIOD,
+  REQUIREMENT,
+  SECTIONS_HEAD,
+  THEME,
+  USER_FILE,
+  USER_TEXT,
+  type Part,
+} from "../data";
+import { C, FONT, MONO } from "../theme";
+import { Icon } from "./Icon";
+import { Composer } from "./Composer";
+
+function Rich(props: { parts: Part[]; marginBottom?: number }) {
+  return (
+    <Text
+      style={{ fontFamily: FONT,
+        fontSize: 16,
+        lineHeight: 26,
+        color: C.text,
+        marginBottom: props.marginBottom ?? 0,
+      }}
+    >
+      {props.parts.map((p, i) => {
+        if (p.k === "b") {
+          return (
+            <Text style={{ fontFamily: FONT, fontWeight: "600" }}>
+              {p.s}
+            </Text>
+          );
+        }
+        if (p.k === "c") {
+          return (
+            <Text
+              style={{
+                fontSize: 14,
+                fontWeight: "400",
+                color: C.text,
+                backgroundColor: C.codeBg,
+                borderRadius: 6,
+                fontFamily: MONO,
+              }}
+            >
+              {"\u00a0" + p.s + "\u00a0"}
+            </Text>
+          );
+        }
+        return <Text>{p.s}</Text>;
+      })}
+    </Text>
+  );
+}
+
+function Activity(props: { label: string }) {
+  return (
+    <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <Icon name="brain" size={16} color={C.text3} />
+      <Text style={{ fontFamily: FONT, fontSize: 13, lineHeight: 20, color: C.text3 }}>{props.label}</Text>
+    </View>
+  );
+}
+
+function FileCard() {
+  return (
+    <View
+      role="button"
+      accessibilityLabel={USER_FILE.name}
+      style={{
+        width: 250,
+        flexDirection: "row",
+        alignItems: "center",
+        borderRadius: 12,
+        borderWidth: 0.5,
+        borderColor: C.border,
+        backgroundColor: C.bg,
+        paddingTop: 9,
+        paddingBottom: 9,
+        paddingLeft: 9,
+        paddingRight: 9,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 11 }}>
+        <View
+          style={{
+            width: 38,
+            height: 38,
+            flexShrink: 0,
+            borderRadius: 8,
+            backgroundColor: C.pdfRed,
+            alignItems: "center",
+            justifyContent: "center",
+            overflow: "hidden",
+          }}
+        >
+          <Icon name="pdf" size={38} color="#ffffff" />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "column" }}>
+          <Text
+            style={{ fontFamily: FONT,
+              fontSize: 14,
+              lineHeight: 20,
+              color: C.text,
+              numberOfLines: 1,
+            }}
+          >
+            {USER_FILE.name}
+          </Text>
+          <Text style={{ fontFamily: FONT, fontSize: 12, lineHeight: 16, color: C.text3, marginTop: 1 }}>
+            {USER_FILE.kind}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Bubble(props: { text: string }) {
+  return (
+    <View
+      style={{
+        backgroundColor: C.fill,
+        borderRadius: 16,
+        paddingLeft: 12,
+        paddingRight: 12,
+        paddingTop: 10,
+        paddingBottom: 6,
+        maxWidth: "80%",
+      }}
+    >
+      <Text style={{ fontFamily: FONT, fontSize: 16, lineHeight: 26, color: C.text }}>{props.text}</Text>
+    </View>
+  );
+}
+
+export function ChatFlow(props: {
+  sent: { id: number; text: string }[];
+  draft: string;
+  onDraft: (v: string) => void;
+  onSend: () => void;
+}) {
+  return (
+    <View style={{ flex: 1, minHeight: 0, position: "relative", flexDirection: "column" }}>
+      <Scroll
+        class="min-h-0 flex-1"
+        style={{ width: "100%" }}
+        contentStyle={{
+          alignItems: "center",
+          paddingTop: 0,
+          paddingBottom: 144,
+          flexDirection: "column",
+        }}
+      >
+        <View
+          style={{
+            width: "100%",
+            maxWidth: 768,
+            paddingLeft: 16,
+            paddingRight: 16,
+            flexDirection: "column",
+          }}
+        >
+          {/* 用户消息：PDF 文件卡片 + tl;dr 气泡 */}
+          <View style={{ width: "100%", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+            <FileCard />
+            <Bubble text={USER_TEXT} />
+            {/* 与参考一致：操作行占位（悬停才显示时间与复制/回退） */}
+            <View style={{ height: 26, flexDirection: "row", alignItems: "center" }} />
+          </View>
+          <View style={{ height: 16 }} />
+
+          {/* 助手消息 */}
+          <View style={{ width: "100%", flexDirection: "column" }}>
+            <Activity label="思考 2 次, 查看 1 个文件" />
+            <View style={{ height: 13 }} />
+            <Text style={{ fontFamily: FONT, fontSize: 16, lineHeight: 26, color: C.text }}>{ASSISTANT_TEXT_1}</Text>
+            <View style={{ height: 12 }} />
+            <Activity label="思考 1 次, 执行 1 条命令" />
+            <View style={{ height: 18 }} />
+
+            <Rich parts={INTRO} marginBottom={16} />
+            <Rich parts={THEME} marginBottom={16} />
+            <Rich parts={PERIOD} marginBottom={16} />
+            <Rich parts={SECTIONS_HEAD} marginBottom={16} />
+
+            <View style={{ flexDirection: "column" }}>
+              {LIST_ITEMS.map((item, i) => (
+                <View
+                  style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 8 }}
+                >
+                  <Text style={{ fontFamily: FONT, width: 16, fontSize: 16, lineHeight: 26, color: C.text }}>
+                    {`${i + 1}.`}
+                  </Text>
+                  <View style={{ width: 10 }} />
+                  <Text style={{ fontFamily: FONT, flex: 1, minWidth: 0, fontSize: 16, lineHeight: 26, color: C.text }}>
+                    <Text style={{ fontFamily: FONT, fontWeight: "600" }}>{item.head}</Text>
+                    {item.body}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <Rich parts={REQUIREMENT} marginBottom={16} />
+            <Rich parts={FOLLOW_UP} />
+
+            {/* 追加发送的消息 */}
+            {props.sent.map((m) => (
+              <View
+                style={{
+                  width: "100%",
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  marginTop: 20,
+                }}
+              >
+                <Bubble text={m.text} />
+              </View>
+            ))}
+          </View>
+        </View>
+      </Scroll>
+
+      <Composer draft={props.draft} onDraft={props.onDraft} onSend={props.onSend} />
+    </View>
+  );
+}

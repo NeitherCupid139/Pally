@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Scroll/Text/View、组件库 Badge/Button/Icon/Input/Select/Spinner/Tabs、../ai 的会话类型与 ../git 的 AgentInfo、../theme 的 V()
-// [OUTPUT]: 导出 AIPanel（右侧 AI 助手面板：多会话切换、Agent 选择、消息流与输入框）
-// [POS]: editor/components 的右侧 AI 面板。会话可新建/切换/删除，Agent 可选内置模型或本机 Claude Code/Codex/OpenCode/Gemini，消息持久化由 EditorApp 负责。
+// [OUTPUT]: 导出 AIPanel（中部编辑区标签页内的 AI 助手：多会话切换、Agent 选择、消息流与输入框）
+// [POS]: editor/components 的 AI 对话标签页内容。以 embedded 模式嵌入中部编辑区岛屿；会话可新建/切换/删除，Agent 可选内置模型或本机 Claude Code/Codex/OpenCode/Gemini，消息持久化由 EditorApp 负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, View } from "nsgo";
 import { type AiSession } from "../ai";
@@ -19,6 +19,7 @@ export function AIPanel(props: {
   agents: AgentInfo[];
   busy: boolean;
   uiFont: string;
+  embedded?: boolean;
   onClose: () => void;
   onNewSession: () => void;
   onSelectSession: (id: string) => void;
@@ -54,9 +55,9 @@ export function AIPanel(props: {
       class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       style={{
         backgroundColor: V().sidebar,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: V().islandBorder,
+        borderRadius: props.embedded ? 0 : 12,
+        borderWidth: props.embedded ? 0 : 1,
+        borderColor: props.embedded ? "transparent" : V().islandBorder,
       }}
     >
       <View

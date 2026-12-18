@@ -549,5 +549,7 @@ func init() {
 		},
 		"runExternalAgent": runExternalAgentImpl,
 		"builtinChat":      builtinChatImpl,
+		"lspComplete":      lspCompleteImpl,
+		"lspStatus":        func(context.Context) (string, error) { return lspStatusImpl(), nil },
 	})
 }

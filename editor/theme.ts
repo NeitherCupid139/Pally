@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 nsgo 的 colorScheme 信号
-// [OUTPUT]: 导出 V() 明暗主题令牌访问器、EditorPalette、字体常量/选项与 SidebarView/PanelTab/SettingsSection 类型
+// [OUTPUT]: 导出 V() 明暗主题令牌访问器、EditorPalette、字体常量/选项与 SidebarView/SettingsSection 类型
 // [POS]: editor/ 的本地设计令牌层。跟随全局 colorScheme 在 VS Code Dark+ / Light+ 两套配色间切换，供所有编辑器界面组件在 JSX 属性中响应式读取。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, signal } from "nsgo";
@@ -197,7 +197,6 @@ export const MONO_FONT_OPTIONS = [
 ];
 
 export type SidebarView = "explorer" | "search" | "scm" | "extensions";
-export type PanelTab = "problems" | "output" | "terminal";
 export type SettingsSection =
   | "appearance"
   | "editor"

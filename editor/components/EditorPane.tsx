@@ -1,13 +1,14 @@
-// [INPUT]: 依赖 nsgo 的 Text/View、nsgo/base 的 Editor、pally/jimo 的 JimoEditor、组件库 Button/Icon/Kbd、../theme 的 V() 与 ../workspace
-// [OUTPUT]: 导出 EditorPane（Markdown 文件走即墨原生编辑器，代码文件走 NSGo 代码编辑器，均跟随明暗主题与字体设置）与 Welcome（入门欢迎页）
-// [POS]: editor/components 的编辑区。按文件语言分流：markdown 挂载 pally/jimo.JimoEditor（即时排版/源码/专注/查找替换/HTML 导出），其余语言挂载 NSGo Editor。
+// [INPUT]: 依赖 nsgo 的 Text/View、nsgo/base 的 Editor 与 EditorRef/EditorCompletionRequest 类型、pally/jimo 的 JimoEditor、组件库 Button/Icon/Kbd、../lsp 的 completeAt、../theme 的 V() 与 ../workspace
+// [OUTPUT]: 导出 EditorPane（Markdown 文件走即墨原生编辑器，代码文件走 NSGo 代码编辑器并接入 LSP/兜底自动补全，均跟随明暗主题与字体设置）与 Welcome（入门欢迎页）
+// [POS]: editor/components 的编辑区。按文件语言分流：markdown 挂载 pally/jimo.JimoEditor（即时排版/源码/专注/查找替换/HTML 导出），其余语言挂载 NSGo Editor，输入时经 Go 桥向真实语言服务器请求补全。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
-import { Editor } from "nsgo/base";
+import { Editor, type EditorCompletionRequest, type EditorRef } from "nsgo/base";
 import { JimoEditor } from "pally/jimo";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
 import { Kbd } from "../../components/ui/kbd";
+import { completeAt } from "../lsp";
 import { V, F } from "../theme";
 import type { WorkspaceFile } from "../workspace";
 
@@ -44,14 +45,33 @@ export function EditorPane(props: {
       </View>
     );
   }
+  let editorRef: EditorRef | null = null;
+  const requestCompletion = async (request: EditorCompletionRequest) => {
+    const payload = await completeAt(
+      props.file.id,
+      props.file.language,
+      props.content,
+      request.position.line,
+      request.position.column,
+      request.query,
+    );
+    if (!editorRef) return;
+    editorRef.presentCompletions(request.id, payload.items, false);
+  };
   return (
     <View class="flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: V().bg }}>
       <View class="flex min-h-0 min-w-0 flex-1" style={{ backgroundColor: V().bg }}>
         <Editor
+          ref={(r: EditorRef) => {
+            editorRef = r;
+          }}
           testID="vscode-editor"
           class="min-h-0 min-w-0 flex-1"
           accessibilityLabel={`编辑 ${props.file.name}`}
           language={props.file.language}
+          completion={true}
+          completionTriggerCharacters={["."]}
+          onCompletionRequest={requestCompletion}
           value={props.content}
           onChange={(e) => props.onChange(e.value)}
           onSelectionChange={(e) => {
