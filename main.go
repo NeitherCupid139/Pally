@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 embed 的 TSX 源码、pally/bridge 与 pally/bridge/jimo 的 TSX 桥、nsgo/tsx/compiler、nsgo/tsx/ui、nsgo/tsx/editor、nsgo/tsx/diff、nsgo/tsx/terminal
-// [OUTPUT]: 导出 Root 并启动 Pally 窗口
-// [POS]: 宿主进程入口。App.tsx 挂载 MavisApp 首屏（MiniMax Code 对话页 1:1 复刻：侧栏/顶栏/会话流/输入区/工作区浮层），隐藏系统标题栏让内容铺满窗口，窗口 1440x900；VS Code 风格编辑器保留在 editor/，画廊由 :gallery 独立源码入口承载。
+// [OUTPUT]: 导出 Root/GalleryRoot 并启动 Pally 窗口（默认 MavisApp，PALLY_GALLERY=1 启动画廊）
+// [POS]: 宿主进程入口。默认由 App.tsx 挂载 MavisApp 首屏，PALLY_GALLERY=1 时挂载 Gallery.tsx 享仓库根原生 TSX 热更新与 theme.yaml；隐藏系统标题栏让内容铺满窗口，窗口 1440x900。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 // Command Pally is an NSGo app written in TSX: App.tsx mounts the
 // MiniMax Code chat UI replica (mavis/). nsgo dev and nsgo build compile it ahead;
@@ -9,6 +9,7 @@ package main
 
 import (
 	"embed"
+	"os"
 
 	_ "pally/bridge"
 	_ "pally/bridge/jimo"
@@ -28,4 +29,13 @@ var src embed.FS
 // Root is the app: what App.tsx mounts.
 var Root = compiler.App(src, "App.tsx")
 
-func main() { nsgo.Run(Root, nsgo.WindowSize(1440, 900), nsgo.WindowTitleBar(core.TitleBarHidden, 0)) }
+// GalleryRoot is the component gallery entry, enabled via PALLY_GALLERY=1 for full repo hot reload.
+var GalleryRoot = compiler.App(src, "Gallery.tsx")
+
+func main() {
+	if os.Getenv("PALLY_GALLERY") == "1" {
+		nsgo.Run(GalleryRoot, nsgo.WindowSize(1440, 900), nsgo.WindowTitleBar(core.TitleBarHidden, 56))
+		return
+	}
+	nsgo.Run(Root, nsgo.WindowSize(1440, 900), nsgo.WindowTitleBar(core.TitleBarHidden, 0))
+}

@@ -36,6 +36,7 @@ export interface OutlineItem {
 
 export function Sidebar(props: {
   view: SidebarView;
+  flat?: boolean;
   workspace: Workspace;
   contents: Record<string, string>;
   dirty: Record<string, boolean>;
@@ -182,7 +183,12 @@ export function Sidebar(props: {
     return (
       <View
         class="flex shrink-0 flex-col"
-        style={{ height: 230, borderTopWidth: 1, borderTopColor: V().border, backgroundColor: V().sidebar }}
+        style={{
+          height: 230,
+          borderTopWidth: 1,
+          borderTopColor: V().border,
+          backgroundColor: props.flat ? "transparent" : V().sidebar,
+        }}
       >
         <View class="flex shrink-0 flex-row items-center" style={{ height: 28, paddingLeft: 10, paddingRight: 10, gap: 5 }}>
           <Icon name="chevron-down" size={13} color={V().icon} />
@@ -563,12 +569,16 @@ export function Sidebar(props: {
   return (
     <View
       class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-      style={{
-        backgroundColor: V().sidebar,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: V().islandBorder,
-      }}
+      style={
+        props.flat
+          ? { backgroundColor: "transparent" }
+          : {
+              backgroundColor: V().sidebar,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: V().islandBorder,
+            }
+      }
     >
       {props.view === "explorer" ? explorer() : null}
       {props.view === "search" ? search() : null}

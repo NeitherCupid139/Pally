@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 ./demos-basic、./demos-form、./demos-nav、./demos-overlay 的演示组件
 // [OUTPUT]: 导出 CatalogEntry 类型、CATEGORIES 与 CATALOG 组件目录
-// [POS]: 画廊的数据层。条目顺序与 coss 组件文档一致；SidebarUserMenu 为 Sidebar 子组件单独立条，置于 Sidebar 条目之后以便按名搜索直达。
+// [POS]: 画廊的数据层。条目顺序与 coss 组件文档一致；旧 Sidebar 与 SidebarUserMenu 已移除，侧栏统一由 Sidebar 条目承载。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { JSX } from "nsgo";
 import {
@@ -43,8 +43,6 @@ import {
   SelectDemo,
   SeparatorDemo,
   SheetDemo,
-  SidebarDemo,
-  SidebarUserMenuDemo,
   SkeletonDemo,
   SliderDemo,
   SpinnerDemo,
@@ -61,6 +59,7 @@ import {
   AlertDialogDemo,
   AutocompleteDemo,
   InputGroupDemo,
+  SidebarDemo,
 } from "./demos-all";
 
 export type CategoryId = "basic" | "form" | "nav" | "overlay";
@@ -136,7 +135,7 @@ export const CATALOG: CatalogEntry[] = [
   e("select", "Select", "选择器", "form", "下拉单选：输入框触发器 + 勾选弹出列表，可搜索。", [["items", "{value,title}[]", "[]"], ["value/onChange", "string|null", "—"], ["searchable", "boolean", "false"]], "<Select items={items} value={v()} />", SelectDemo),
   e("combobox", "Combobox", "组合框", "form", "可搜索下拉，支持单选与多选。", [["multiple", "boolean", "false"], ["value/onChange", "string[]", "[]"]], "<Combobox items={items} multiple />", ComboboxDemo),
   e("autocomplete", "Autocomplete", "自动补全", "form", "自由输入加建议，查询与选中双回调。", [["onQueryChange/onValueChange", "(t)=>void", "—"]], "<Autocomplete items={items} />", AutocompleteDemo),
-  e("composer", "Composer", "富文本输入", "form", "同一输入框按换行在胶囊单行与圆角多行间切换，附件常驻、图标发送，触发词建议浮层。", [["layout", "stacked | adaptive", "stacked"], ["value/onValueChange", "string", "\"\""], ["onSubmit", "(text)=>void", "—"]], "<Composer><ComposerInput /><ComposerActions>…</ComposerActions></Composer>", ComposerDemo),
+  e("composer", "Composer", "对话输入", "form", "20px 圆角阴影输入卡片：无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，与首页 Mavis 同源。", [["value/onChange", "string", "\"\""], ["onSend", "()=>void", "—"], ["mode/onModeChange", "string", "\"auto\""], ["model/onModelChange", "string", "\"M3.1-Flash\""], ["showScrollButton", "boolean", "false"], ["hint", "string", "—"]], "<Composer value={v()} onChange={set} onSend={send} />", ComposerDemo),
   e("number-field", "NumberField", "数字框", "form", "减/值/加同行成框，值居中并钳制范围。", [["min/max/step", "number", "—/—/1"], ["value/onChange", "number|null", "—"]], "<NumberField min={0} max={10} />", NumberFieldDemo),
   e("otp-field", "OTPField", "验证码", "form", "分格验证码输入，逐格弹入；填满触发完成回调。", [["length", "number", "6"], ["masked", "boolean", "false"]], "<OTPField length={6} onComplete={…} />", OtpFieldDemo),
   e("field", "Field", "字段", "form", "标签-控件-说明-错误的纵向字段骨架，含无效态。", [["disabled", "boolean", "false"]], "<Field><FieldLabel>邮箱</FieldLabel>…</Field>", FieldDemo),
@@ -170,10 +169,10 @@ export const CATALOG: CatalogEntry[] = [
   e("context-menu", "ContextMenu", "右键菜单", "overlay", "右键唤出的上下文动作菜单，与 Menu 共行形态。", [["disabled", "boolean", "false"]], "<ContextMenu trigger={…}>…</ContextMenu>", ContextMenuDemo),
   e("command", "Command", "命令面板", "overlay", "⌘K 命令面板：搜索行、分组列表、底部按键提示。", [["items", "CommandEntryItem[]", "[]"], ["onSelect", "(id)=>void", "—"]], "<CommandDialog items={items} />", CommandDemo),
   e("toast", "Toast", "通知", "overlay", "右下角通知栈：语义图标、标题、描述与动作钮；相同内容原地刷新不排队。", [["id", "string", "内容派生"], ["type", "plain | info | success | warning | error", "plain"], ["position", "ToastPosition", "bottom-right"]], "toastManager.success(\"已保存\")", ToastDemo),
-  e("sidebar", "Sidebar", "侧栏系统", "overlay", "256px 侧栏与 48px 图标折叠态，菜单行/徽章/子菜单齐备；底部头像菜单见 SidebarUserMenu 条目。", [["collapsible", "icon | offcanvas | none", "icon"], ["variant", "sidebar | floating | inset", "sidebar"]], "<SidebarProvider><Sidebar>…</Sidebar></SidebarProvider>", SidebarDemo),
-  e("sidebar-user-menu", "SidebarUserMenu", "底部头像菜单", "overlay", "侧栏底部用户区：头像、名称与副标题整行触发，菜单向上弹出；折叠态只留居中头像。", [["name/subtitle", "string", "—"], ["src/fallback", "string", "—"], ["placement", "top | bottom | left | right", "top"]], "<SidebarFooter><SidebarUserMenu name=\"Casey\">…</SidebarUserMenu></SidebarFooter>", SidebarUserMenuDemo, [
-    ["结构", "入口 components/ui/sidebar.tsx 的 SidebarUserMenu，属侧栏系统子组件；触发面为被动整行（头像、名称、副标题与双向箭头），外包 Menu 向上弹出，菜单项由调用方以 MenuItem 等子件排版。"],
-    ["折叠态", "进入 48px 图标折叠态只留居中头像，名称、副标题与箭头隐藏，点击头像仍可打开同一菜单。"],
+  e("sidebar", "Sidebar", "侧栏", "overlay", "260px 应用侧栏：顶部搜索与收起钮、固定主操作行、分组滚动列表（图标/圆点/头像前导）与底部用户区；整栏可收到 0 宽。", [["open", "boolean", "true"], ["width", "number(px)", "260"], ["onSearch/onCollapse", "()=>void", "—"], ["primary/groups", "SidebarItem[] / SidebarGroup[]", "—"], ["footer", "{name, avatarSrc, unread, onBell}", "—"]], "<Sidebar open={open()} groups={groups} footer={{ name: \"强风吹拂\" }} />", SidebarDemo, [
+    ["结构", "入口 components/ui/sidebar.tsx。顶行头槽位放标题或搜索框，右侧常驻搜索与收起双钮；头下可选固定主操作行（如新建任务）；主体为分组滚动列表，分组标题可省且可传 onLabelPress + expanded 做折叠（标题左显箭头），行前导支持 kubai 图标、空心圆点与头像图；底部可选用户区含头像、名称与带红点的通知钮。"],
+    ["折叠与动效", "open=false 时整栏宽度 200ms smooth-out 收至 0 且去右边框，由调用方在顶栏或内容区提供展开钮；行悬停/选中取 sidebar-accent 底，选中文字加中等字重。"],
+    ["主题与复用", "底色/描边/文字取 theme.yaml 的 sidebar 令牌，明暗随全局 colorScheme 切换；Mavis 首页、画廊 Sidebar 演示与画廊页面共用同一组件源，改动一处全局同步。"],
   ]),
 
 ];

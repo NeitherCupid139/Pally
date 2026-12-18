@@ -1,5 +1,5 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/Text/View、./Icon、./Composer、../data 的会话内容、../assets 的 pdf 图标、../theme 的 C 与 MONO
-// [OUTPUT]: 导出 ChatFlow（会话消息流：用户 PDF 文件卡片与气泡、思考活动行、Markdown 要点与有序列表、追加发送的用户消息，底部悬浮输入区）
+// [INPUT]: 依赖 nsgo 的 Scroll/Text/View、./Icon、./Composer、./ThinkingReasoning、../data 的会话内容、../assets 的 pdf 图标、../theme 的 C 与 MONO
+// [OUTPUT]: 导出 ChatFlow（会话消息流：用户 PDF 文件卡片与气泡、ThinkingReasoning 思考轨迹块、Markdown 要点与有序列表、追加发送的用户消息，底部悬浮输入区）
 // [POS]: mavis/components 的会话主体。消息列居中最大 768px，排版节奏与参考页面一致；发送的新消息追加在末尾。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, Text, View } from "nsgo";
@@ -19,6 +19,7 @@ import {
 import { C, FONT, MONO } from "../theme";
 import { Icon } from "./Icon";
 import { Composer } from "./Composer";
+import { ThinkingReasoning } from "./ThinkingReasoning";
 
 function Rich(props: { parts: Part[]; marginBottom?: number }) {
   return (
@@ -60,14 +61,18 @@ function Rich(props: { parts: Part[]; marginBottom?: number }) {
   );
 }
 
-function Activity(props: { label: string }) {
-  return (
-    <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="brain" size={16} color={C.text3} />
-      <Text style={{ fontFamily: FONT, fontSize: 13, lineHeight: 20, color: C.text3 }}>{props.label}</Text>
-    </View>
-  );
-}
+const THINKING_STEPS_1 = [
+  "Reading the uploaded PDF attachment",
+  "Checking embedded CJK font encoding tables",
+  "Detecting garbled glyph mappings in text stream",
+  "Selecting PDF-to-text conversion pipeline",
+];
+
+const THINKING_STEPS_2 = [
+  "Running OCR and encoding repair on pages 1–6",
+  "Extracting theme, schedule, and 5 key workstreams",
+  "Summarizing action items and reporting requirements",
+];
 
 function FileCard() {
   return (
@@ -141,11 +146,21 @@ function Bubble(props: { text: string }) {
   );
 }
 
+export interface ChatSentMessage {
+  id: number;
+  role?: "user" | "assistant";
+  text: string;
+}
+
 export function ChatFlow(props: {
-  sent: { id: number; text: string }[];
+  sent: ChatSentMessage[];
   draft: string;
   onDraft: (v: string) => void;
   onSend: () => void;
+  mode?: string;
+  onModeChange?: (v: string) => void;
+  model?: string;
+  onModelChange?: (v: string) => void;
 }) {
   return (
     <View style={{ flex: 1, minHeight: 0, position: "relative", flexDirection: "column" }}>
@@ -179,11 +194,11 @@ export function ChatFlow(props: {
 
           {/* 助手消息 */}
           <View style={{ width: "100%", flexDirection: "column" }}>
-            <Activity label="思考 2 次, 查看 1 个文件" />
+            <ThinkingReasoning verb="Thought" suffix="for 5s" steps={THINKING_STEPS_1} defaultOpen />
             <View style={{ height: 13 }} />
             <Text style={{ fontFamily: FONT, fontSize: 16, lineHeight: 26, color: C.text }}>{ASSISTANT_TEXT_1}</Text>
             <View style={{ height: 12 }} />
-            <Activity label="思考 1 次, 执行 1 条命令" />
+            <ThinkingReasoning verb="Thought" suffix="for 3s" steps={THINKING_STEPS_2} />
             <View style={{ height: 18 }} />
 
             <Rich parts={INTRO} marginBottom={16} />
@@ -212,23 +227,41 @@ export function ChatFlow(props: {
             <Rich parts={FOLLOW_UP} />
 
             {/* 追加发送的消息 */}
-            {props.sent.map((m) => (
-              <View
-                style={{
-                  width: "100%",
-                  flexDirection: "column",
-                  alignItems: "flex-end",
-                  marginTop: 20,
-                }}
-              >
-                <Bubble text={m.text} />
-              </View>
-            ))}
+            <Each of={props.sent} key={(m) => m.id}>
+              {(m) =>
+                m().role === "assistant" ? (
+                  <View style={{ width: "100%", flexDirection: "column", marginTop: 16 }}>
+                    <Text style={{ fontFamily: FONT, fontSize: 16, lineHeight: 26, color: C.text }}>
+                      {m().text}
+                    </Text>
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      width: "100%",
+                      flexDirection: "column",
+                      alignItems: "flex-end",
+                      marginTop: 20,
+                    }}
+                  >
+                    <Bubble text={m().text} />
+                  </View>
+                )
+              }
+            </Each>
           </View>
         </View>
       </Scroll>
 
-      <Composer draft={props.draft} onDraft={props.onDraft} onSend={props.onSend} />
+      <Composer
+        draft={props.draft}
+        onDraft={props.onDraft}
+        onSend={props.onSend}
+        mode={props.mode}
+        onModeChange={props.onModeChange}
+        model={props.model}
+        onModelChange={props.onModelChange}
+      />
     </View>
   );
 }

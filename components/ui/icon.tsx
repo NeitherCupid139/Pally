@@ -55,6 +55,21 @@ const EXTRA_PATHS: Record<string, string> = {
   <path d="M12 5v14" />
 </svg>
 `,
+  "arrow-up-line": `<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2.2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</svg>
+`,
   "x": `<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -380,6 +395,7 @@ export function Icon(props: {
   class?: string;
   style?: Record<string, unknown>;
   accent?: string;
+  hovered?: boolean;
 }) {
   const size = props.size ?? 16;
   if (EXTRA_PATHS[props.name]) {
@@ -397,13 +413,23 @@ export function Icon(props: {
     return <Image src="" alt="" class={props.class} style={{ width: size, height: size, ...(props.style ?? {}) }} />;
   }
   const box = (size * 36) / 31;
+  const externalHover = "hovered" in props;
   return (
     <View class={cn("items-center justify-center", props.class)} style={{ width: box, height: box, ...(props.style ?? {}) }}>
-      <KubaiFace
-        name={kubaiNameOf(props.name) ?? ""}
-        size={size}
-        color={props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : nameAccent(kn))}
-      />
+      {externalHover ? (
+        <KubaiFace
+          name={kubaiNameOf(props.name) ?? ""}
+          size={size}
+          color={props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : nameAccent(kubaiNameOf(props.name) ?? ""))}
+          hovered={Boolean(props.hovered)}
+        />
+      ) : (
+        <KubaiFace
+          name={kubaiNameOf(props.name) ?? ""}
+          size={size}
+          color={props.accent ?? (props.color && !isNeutralColor(props.color) ? props.color : nameAccent(kubaiNameOf(props.name) ?? ""))}
+        />
+      )}
     </View>
   );
 }

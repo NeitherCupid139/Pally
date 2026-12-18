@@ -5,6 +5,7 @@ members:
   accordion.tsx: components/ui 的折叠组。每项底边线，触发行 16px 纵距，面板走原生 Reveal 弹簧，展开箭头旋转 180°。
   alert-dialog.tsx: components/ui 的确认框。与 Dialog 同门面但无右上关闭钮，取消钮关窗、确认钮由调用方接管。
   alert.tsx: components/ui 的行内提示条。图标单独着色，标题在上、描述在下、动作靠右。
+  sidebar.tsx: components/ui 的侧栏。唯一侧栏真相源：260px 宽、顶部搜索与收起钮、固定主操作行、分组滚动列表（kubai 图标/圆点/头像前导，List 虚拟化）与底部用户区；open=false 时 200ms 收至 0 宽，画廊导航、画廊演示与 Mavis 首页完全共用。
   autocomplete.tsx: components/ui 的自动补全。自由输入加建议列表，是 Combobox 的单选自由形态。
   avatar.tsx: components/ui 的人像。图片缺失时回落首字母（name 取首字或 fallback 文本）。
   badge.tsx: components/ui 的状态小标。纯展示容器，可带 onPress 作可点标记。
@@ -17,7 +18,7 @@ members:
   collapsible.tsx: components/ui 的折叠容器。受控优先，未控内建信号；单项 Accordion 引擎驱动，面板走原生 Reveal 弹簧。
   combobox.tsx: components/ui 的可搜索下拉。输入框形态触发（内高光投影），行内边距右 16px，弹出列表选中行带勾，支持多选。
   command.tsx: components/ui 的命令面板。顶部搜索行（共用无框字段类），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层并独占 ⌘K，Dialog 在其外包搜索触发器。
-  composer.tsx: components/ui 的富文本输入框。adaptive 按换行在胶囊单行与圆角多行间切换，左侧附件常驻、发送只留图标本体，聚焦仅光标，@/# 建议浮层贴框上方。
+  composer.tsx: components/ui 的对话输入框。20px 圆角阴影卡片、无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，支持顶部悬浮跳转圆钮与底部提示，首页 Mavis 与画廊同源共用。
   context-menu.tsx: components/ui 的右键菜单。与 Menu 共用行形态，触发面由调用方给区域。
   date-picker.tsx: components/ui 的日期选择。输入框形态触发（日历图标在左，文字中等字重），弹出日历在触发框下方打开，白面（xl 圆角、lg/5 投影）。
   dialog.tsx: components/ui 的模态框。根组件管开关并汇总各区存在性，根 View 可传 class 承接宿主高度，Popup 承载白面圆角容器与关闭钮。
@@ -49,7 +50,6 @@ members:
   select.tsx: components/ui 的下拉单选。触发器为输入框形态（内高光投影），弹出层白面描边 lg/5 投影，选中行带 16px 勾，右侧双向箭头图标收 4px。
   separator.tsx: components/ui 的分隔线。横向占满宽，纵向拉满高。
   sheet.tsx: components/ui 的侧滑面板。Popup 按 side 贴边成面（lg/5 投影），inset 变体四周留白圆角，各区内边距联动。
-  sidebar.tsx: components/ui 的侧栏系统。宽 256px，折叠 icon 态 48px 只留图标且行与头尾水平居中，宽度 200ms smooth-out 过渡；MenuButton 为导航行主体，GroupLabel 折叠上收淡出，useSidebar 供调用方按折叠态排版，SidebarUserMenu 为底部头像菜单。
   skeleton.tsx: components/ui 的加载占位。muted 底以平台内置 pulse 键帧 2s 往返呼吸，phase 换算延迟错峰成波浪，尺寸由 class 给定。
   slider.tsx: components/ui 的滑杆。6px 输入色轨道带灰描边（内嵌 4px info 指示条），20x16 白拇指带描边，悬浮/按压有边框与阴影反馈并走 150ms 过渡。
   spinner.tsx: components/ui 加载态。Button 的 loading 指示器与各处等待态取用。

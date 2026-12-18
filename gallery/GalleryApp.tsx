@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/Scroll/Clipboard），依赖 ../components/ui 的 Sidebar 等组件、./catalog 与 ./pages
-// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（无首页行），图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；列表单元格经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
+// [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/List/Clipboard/titleBar），依赖 ../components/ui 的 Sidebar 等组件、./catalog 与 ./pages
+// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段覆盖全部 9 个整页）
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（New Task/Project/Plugins/Schedules/Library/Remote/Inbox/Settings/Onboarding），图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；行项经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
+import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, untracked, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -12,22 +12,34 @@ import { ICON_ACCENTS, ICON_NAMES, Icon } from "../components/ui/icon";
 import { Input } from "../components/ui/input";
 import { Popover } from "../components/ui/popover";
 import { Slider } from "../components/ui/slider";
-import {
-  Sidebar,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenuButton,
-  SidebarProvider,
-} from "../components/ui/sidebar";
+import { Sidebar, type SidebarGroup, type SidebarItem } from "../components/ui/sidebar";
 import { Tabs, TabsList, TabsTab } from "../components/ui/tabs";
 import { toastManager, ToastProvider } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
 import { CATALOG, type CatalogEntry, type CategoryId } from "./catalog";
-import { SettingsPage } from "./pages";
+import {
+  InboxPage,
+  LibraryPage,
+  NewTaskPage,
+  OnboardingGalleryPage,
+  PluginsPage,
+  ProjectPage,
+  RemotePage,
+  SchedulesPage,
+  SettingsGalleryPage,
+} from "./pages";
 
 type Section = "components" | "pages" | "icons";
-type PageId = "settings";
+type PageId =
+  | "new-task"
+  | "project"
+  | "plugins"
+  | "schedules"
+  | "library"
+  | "remote"
+  | "inbox"
+  | "settings"
+  | "onboarding";
 
 interface SideRow {
   key: string;
@@ -54,13 +66,21 @@ const CAT_ICON: Record<CategoryId, string> = {
 };
 
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [
-  { id: "settings", name: "Settings", zh: "设置页面", icon: "settings", blurb: "表单拼装页：字段、开关、单选与保存动作。" },
+  { id: "new-task", name: "New Task", zh: "新建任务", icon: "circle-plus", blurb: "侧栏选中新建任务，右侧垂直居中显示 Composer。" },
+  { id: "project", name: "Project", zh: "项目任务对话", icon: "folder", blurb: "选中项目下任务进入完整对话、常驻待办与右侧文件/Git 侧栏。" },
+  { id: "plugins", name: "Plugins", zh: "插件・技能", icon: "puzzle", blurb: "插件与技能分类筛选与启停开关。" },
+  { id: "schedules", name: "Schedules", zh: "定时", icon: "clock", blurb: "周期自动化任务的新建、启停与即时触发。" },
+  { id: "library", name: "Library", zh: "资料空间", icon: "file-text", blurb: "工作区文档、代码与媒体资料检索与预览。" },
+  { id: "remote", name: "Remote", zh: "远程", icon: "globe", blurb: "远程主机与云沙箱连接状态管理与新增。" },
+  { id: "inbox", name: "Inbox", zh: "站内信", icon: "bell", blurb: "未读通知筛选、批量已读与正文预览。" },
+  { id: "settings", name: "Settings", zh: "设置", icon: "settings", blurb: "12 分类应用设置页，同源复用编辑器设置。" },
+  { id: "onboarding", name: "Onboarding", zh: "首次引导", icon: "sparkles", blurb: "五步初始化引导流程，配置工作区、外观与模型。" },
 ];
 
 export function GalleryApp() {
   const section = signal<Section>("components");
   const detailId = signal<string | null>(null);
-  const pageId = signal<PageId>("settings");
+  const pageId = signal<PageId>("new-task");
   const query = signal("");
   const searching = signal(false);
   const sidebarOpen = signal(true);
@@ -167,59 +187,48 @@ export function GalleryApp() {
     }
   };
 
+  const sideGroups = computed((): SidebarGroup[] => {
+    const toItem = (r: SideRow): SidebarItem => ({
+      key: r.key,
+      label: r.label,
+      icon: r.icon,
+      active: activeOf(r),
+      onPress: () => pressRow(r),
+    });
+    const groups: SidebarGroup[] = [];
+    for (const r of sideRows()) {
+      if (r.kind === "header") {
+        groups.push({ key: `group-${r.id}`, label: r.label, items: [] });
+      } else if (groups.length === 0) {
+        groups.push({ key: "home", items: [toItem(r)] });
+      } else {
+        groups[groups.length - 1].items.push(toItem(r));
+      }
+    }
+    return groups;
+  });
+
   return (
     <ToastProvider>
-      <SidebarProvider open={sidebarOpen()} onOpenChange={(o) => sidebarOpen.set(o)}>
-        <Sidebar collapsible="offcanvas">
-          <SidebarHeader>
-            <View
-              class="flex flex-row items-center gap-2 py-1.5 pr-2"
-              style={{ paddingLeft: sidebarOpen() ? 8 + titleBar().left : 6 }}
-            >
-              {sidebarOpen() ? (
-                searching() && section() !== "icons" ? (
-                  <View class="min-w-0 flex-1 pr-1">
-                    <Input placeholder="搜索组件…" value={query()} onChange={(t) => query.set(t)} />
-                  </View>
-                ) : (
-                  <Text class="min-w-0 flex-1 text-[15px] font-semibold text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-                    画廊
-                  </Text>
-                )
-              ) : null}
-              {sidebarOpen() ? (
-                <Button size="icon-sm" variant="ghost" accessibilityLabel="搜索" onPress={() => paletteOpen.set(true)}>
-                  <Icon name="search" size={16} color={token("foreground")} />
-                </Button>
-              ) : null}
-              {sidebarOpen() ? (
-                <Button size="icon-sm" variant="ghost" accessibilityLabel="收起侧栏" onPress={() => sidebarOpen.set(false)}>
-                  <Icon name="panel-left" size={16} color={token("foreground")} />
-                </Button>
-              ) : null}
-            </View>
-          </SidebarHeader>
-          <List
-            each={sideRows()}
-            keyExtractor={(r) => r.key}
-            estimatedItemSize={32}
-            class="min-h-0 flex-1"
-            contentStyle={{ padding: 8, gap: 4 }}
-          >
-            {(row) => (
-              <Each of={[{ r: row(), active: activeOf(row()) }]} key={(it) => `${it.r.key}:${it.active ? 1 : 0}`}>
-                {(it) => (
-                  <SideRowView
-                    row={it().r}
-                    isActive={() => it().active}
-                    onPressRow={() => pressRow(row())}
-                  />
-                )}
-              </Each>
-            )}
-          </List>
-        </Sidebar>
-        <SidebarInset>
+      <View class="flex min-h-0 min-w-0 flex-1 flex-row">
+        <Sidebar
+          open={sidebarOpen()}
+          headerPaddingLeft={8 + titleBar().left}
+          dragRegion
+          headerLeft={
+            searching() && section() !== "icons" ? (
+              <Input placeholder="搜索组件…" value={query()} onChange={(t) => query.set(t)} />
+            ) : (
+              <Text class="min-w-0 flex-1 text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                画廊
+              </Text>
+            )
+          }
+          onSearch={() => paletteOpen.set(true)}
+          onCollapse={() => sidebarOpen.set(false)}
+          groups={sideGroups()}
+        />
+        <View class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           <TopBar
             section={section()}
             onSection={(s) => { section.set(s); searching.set(s === "icons"); query.set(""); }}
@@ -227,7 +236,7 @@ export function GalleryApp() {
             onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
           />
           {section() === "pages" ? (
-            <PageStage />
+            <PageStage page={pageId()} />
           ) : section() === "icons" ? (
             <IconsSection query={query()} searching={searching()} />
           ) : detailOf() ? (
@@ -246,6 +255,7 @@ export function GalleryApp() {
               <List
                 each={visibleEntries()}
                 keyExtractor={(en) => en.id}
+                rowType={(en) => en.id}
                 numColumns={4}
                 estimatedItemSize={248}
                 class="min-h-0 flex-1"
@@ -261,16 +271,15 @@ export function GalleryApp() {
                   </View>
                 )}
               >
-                {(en) => (
-                  <Each of={[en()]} key={(e) => e.id}>
-                    {(e) => <GalleryCard entry={e()} onOpen={() => openComponent(en().id)} />}
-                  </Each>
-                )}
+                {(en) => {
+                  const entry = untracked(() => en());
+                  return <GalleryCard entry={entry} onOpen={() => openComponent(entry.id)} />;
+                }}
               </List>
             </View>
           )}
-        </SidebarInset>
-      </SidebarProvider>
+        </View>
+      </View>
       <CommandPalette
         open={paletteOpen()}
         onOpenChange={(o) => paletteOpen.set(o)}
@@ -279,19 +288,6 @@ export function GalleryApp() {
         onSelect={onPaletteSelect}
       />
     </ToastProvider>
-  );
-}
-
-function SideRowView(props: { row: SideRow; isActive: () => boolean; onPressRow: () => void }) {
-  return props.row.kind === "header" ? (
-    <SidebarGroupLabel>{props.row.label}</SidebarGroupLabel>
-  ) : (
-    <SidebarMenuButton
-      icon={props.row.icon}
-      label={props.row.label}
-      isActive={props.isActive()}
-      onPress={() => props.onPressRow()}
-    />
   );
 }
 
@@ -333,11 +329,33 @@ function TopBar(props: {
   );
 }
 
-function PageStage() {
+function PageStage(props: { page: PageId }) {
+  const renderPage = () => {
+    switch (props.page) {
+      case "new-task":
+        return <NewTaskPage />;
+      case "project":
+        return <ProjectPage />;
+      case "plugins":
+        return <PluginsPage />;
+      case "schedules":
+        return <SchedulesPage />;
+      case "library":
+        return <LibraryPage />;
+      case "remote":
+        return <RemotePage />;
+      case "inbox":
+        return <InboxPage />;
+      case "settings":
+        return <SettingsGalleryPage />;
+      case "onboarding":
+        return <OnboardingGalleryPage />;
+    }
+  };
   return (
     <View class="flex min-h-0 flex-1 flex-col p-4">
       <View class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">
-        <SettingsPage />
+        {renderPage()}
       </View>
     </View>
   );

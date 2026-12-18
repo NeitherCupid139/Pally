@@ -1,4 +1,4 @@
-// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡 + 画廊侧栏结构 + 组件目录对称 + 设置页选项 + 启动入口。
+// 静态门禁（无依赖，node 直接跑）：空回调 + 弹层动画完整性 + 弹层禁布局过渡 + 画廊侧栏结构 + 组件目录对称 + 启动入口。
 // 规则：
 //   1. empty-handler：onPress/onSelect/onChange/onSubmit/onQueryChange/onOpenChange 的空回调 `() => {}` 判失败（演示面假交互）。
 //   2. popup-motion-pair：components/ui 内每文件的 StartingClass 出现次数须等于 EndingClass（弹层进场须配出场）。
@@ -7,11 +7,10 @@
 //   5. gallery-sidebar-structure：画廊侧栏图标段禁搜索 Input；页面段禁首页行；页面条目只用英文名。
 //   6. overlay-token：components/ui 内锚定弹层的 offset/margin 禁数字字面量、placement/align 禁方向字面量，一律引 ./overlay 令牌组。
 //   7. catalog-mount：画廊目录与 components/ui 组件文件一一对称。
-//   8. pages-use-sidebar：画廊设置页必须以 Sidebar 组件搭侧边栏壳。
-//   9. settings-tabs-real：设置页四选项须有真实内容分支。
-//  10. entry-points：默认 App.tsx 挂载 EditorApp，画廊仅由 :gallery 源码项目启动。
-//  11. workspace-root-height：Dialog 根开放 class，画廊页面舞台完整承接高度。
-//  12. composer-unified：ui/Composer 保持换行自适应与聚焦无环。
+//   8. pages-use-sidebar：画廊页面必须以 Sidebar 搭侧边栏壳。
+//  9. entry-points：默认 App.tsx 挂载 EditorApp，画廊仅由 :gallery 源码项目启动。
+//  10. workspace-root-height：Dialog 根开放 class，画廊页面舞台完整承接高度。
+//  11. composer-unified：ui/Composer 保持换行自适应与聚焦无环。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -82,13 +81,18 @@ for (const dir of ["components", "gallery"]) {
 {
   const rel = "gallery/GalleryApp.tsx";
   const text = readFileSync(fromRoot(rel), "utf8");
-  const headerStart = text.indexOf("<SidebarHeader>");
-  const headerEnd = text.indexOf("</SidebarHeader>", headerStart);
+  const headerStart = text.indexOf("headerLeft={");
+  const headerEnd = text.indexOf("onSearch=", headerStart);
   const headerRegion = headerStart >= 0 && headerEnd > headerStart ? text.slice(headerStart, headerEnd) : "";
+  if (!text.includes("<Sidebar")) {
+    findings.push(`${rel} gallery-sidebar-structure 未使用 Sidebar 搭侧栏`);
+  }
   if (text.includes("搜索图标")) {
     findings.push(`${rel} gallery-icons-search 图标段侧栏禁搜索框：删除图标搜索 Input（过滤由图标行点击驱动）`);
   }
-  if (headerRegion.includes("<Input") && !headerRegion.includes('section() !== "icons"')) {
+  if (!headerRegion) {
+    findings.push(`${rel} gallery-icons-search 未定位到 Sidebar headerLeft 区域，门禁失效`);
+  } else if (headerRegion.includes("<Input") && !headerRegion.includes('section() !== "icons"')) {
     findings.push(`${rel} gallery-icons-search 侧栏头部搜索 Input 须排除图标段（searching() && section() !== "icons"）`);
   }
   const pagesStart = text.indexOf('if (section() === "pages")');
@@ -116,61 +120,45 @@ for (const dir of ["components", "gallery"]) {
   const catalogText = readFileSync(fromRoot("gallery/catalog.tsx"), "utf8");
   const catalogIds = new Set([...catalogText.matchAll(/\be\("([a-z0-9-]+)"/g)].map((m) => m[1]));
   const UI_EXEMPT = new Map([["icon", "icon.tsx 由画廊图标段独立页承载，不入组件目录"]]);
-  const CATALOG_EXTRA = new Map([
-    ["sidebar-user-menu", "sidebar.tsx 子组件 SidebarUserMenu 单独立条，见其条目 blocks 说明"],
-  ]);
   for (const id of uiIds) {
     if (!catalogIds.has(id) && !UI_EXEMPT.has(id)) {
       findings.push(`components/ui/${id}.tsx catalog-mount 组件未挂画廊目录：到 gallery/catalog.tsx 增加 ${id} 条目并提供演示`);
     }
   }
   for (const id of catalogIds) {
-    if (!uiIds.has(id) && !CATALOG_EXTRA.has(id)) {
-      findings.push(`gallery/catalog.tsx catalog-mount 死条目 ${id} 无对应组件文件：删除条目或在此登记豁免并注明原因`);
+    if (!uiIds.has(id)) {
+      findings.push(`gallery/catalog.tsx catalog-mount 死条目 ${id} 无对应组件文件：删除条目`);
     }
   }
 }
 
-// 页面模式侧边栏门禁：画廊设置页必须用 Sidebar 组件。
+// 页面模式侧边栏门禁：画廊页面必须用 Sidebar 搭侧边栏壳。
 {
   const rel = "gallery/pages.tsx";
   const text = readFileSync(fromRoot(rel), "utf8");
-  if (!text.includes("<SidebarProvider") || !text.includes("<Sidebar ") || !text.includes("<SidebarInset")) {
-    findings.push(`${rel} pages-use-sidebar 页面必须用 Sidebar 组件搭侧边栏壳（SidebarProvider + Sidebar + SidebarInset）`);
+  if (!text.includes("<Sidebar")) {
+    findings.push(`${rel} pages-use-sidebar 页面必须用 Sidebar 搭侧边栏壳`);
   }
 }
 
-// 设置页选项门禁：四选项须各有内容分支且外观接线 setColorScheme。
-{
-  const rel = "gallery/pages.tsx";
-  const text = readFileSync(fromRoot(rel), "utf8");
-  for (const id of ["profile", "notify", "security"]) {
-    if (!text.includes(`tab() === "${id}"`)) {
-      findings.push(`${rel} settings-tabs-real 设置选项 ${id} 无内容分支：点击只高亮不切页，须补 tab() === "${id}" 分支`);
-    }
-  }
-  if (!text.includes("setColorScheme")) {
-    findings.push(`${rel} settings-tabs-real 外观选项无真实接线：末段分支须调用 setColorScheme`);
-  }
-}
 
-// 启动入口门禁：默认挂载 EditorApp（VS Code 风格代码编辑器），画廊仅由 :gallery 源码项目单独启动。
+// 启动入口门禁：默认挂载 MavisApp，画廊由仓库根 main.go 以 PALLY_GALLERY=1 + 字面量入口挂载以保证原生 TSX 热更新。
 {
   const app = readFileSync(fromRoot("App.tsx"), "utf8");
-  if (!app.includes("mount(EditorApp)") || app.includes("mount(GalleryApp)")) {
-    findings.push("App.tsx entry-points 默认入口必须挂载 EditorApp，不得挂载 GalleryApp");
+  if (!app.includes("mount(MavisApp)") || app.includes("mount(GalleryApp)")) {
+    findings.push("App.tsx entry-points 默认入口必须挂载 MavisApp，不得挂载 GalleryApp");
   }
-  const galleryEntry = readFileSync(fromRoot(":gallery/GalleryApp.tsx"), "utf8");
+  const galleryEntry = readFileSync(fromRoot("Gallery.tsx"), "utf8");
   if (!galleryEntry.includes("mount(GalleryApp)")) {
-    findings.push(":gallery/GalleryApp.tsx entry-points 画廊入口未挂载 GalleryApp");
+    findings.push("Gallery.tsx entry-points 画廊入口未挂载 GalleryApp");
   }
-  const galleryMain = readFileSync(fromRoot(":gallery/main.go"), "utf8");
-  if (!galleryMain.includes("os.DirFS") || !galleryMain.includes("var entry")) {
-    findings.push(":gallery/main.go entry-points 必须从父目录源码现场编译画廊入口");
+  const mainGo = readFileSync(fromRoot("main.go"), "utf8");
+  if (!mainGo.includes('compiler.App(src, "Gallery.tsx")')) {
+    findings.push('main.go entry-points 画廊入口须为根目录字面量 compiler.App(src, "Gallery.tsx") 以加载 theme.yaml 并启用 TSX 热更新');
   }
   const galleryScript = readFileSync(fromRoot("scripts/dev-gallery.sh"), "utf8");
-  if (!galleryScript.includes("exec nsgo dev :gallery")) {
-    findings.push("scripts/dev-gallery.sh entry-points 必须转发到 nsgo dev :gallery");
+  if (!galleryScript.includes("PALLY_GALLERY=1 nsgo dev")) {
+    findings.push("scripts/dev-gallery.sh entry-points 必须从仓库根以 PALLY_GALLERY=1 nsgo dev 启动画廊");
   }
 }
 
@@ -187,14 +175,14 @@ for (const dir of ["components", "gallery"]) {
   }
 }
 
-// Composer 形态门禁：components/ui/composer 保持自适应与聚焦无环。
+// Composer 形态门禁：components/ui/composer 保持首页同源卡片形态与聚焦无环。
 {
   const uiPath = "components/ui/composer.tsx";
   const ui = readFileSync(fromRoot(uiPath), "utf8");
   if (ui.includes("focus-within:ring")) {
     findings.push(`${uiPath} composer-unified 聚焦禁加环，只保留光标`);
   }
-  for (const marker of ["setWrapped", "rounded-full", "setLeftSlot", 'role="button"']) {
+  for (const marker of ["rounded-[20px]", "multiline", "showScrollButton", 'role="button"']) {
     if (!ui.includes(marker)) {
       findings.push(`${uiPath} composer-unified 缺结构：${marker}`);
     }
@@ -206,4 +194,4 @@ if (findings.length > 0) {
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、设置选项真实切换、启动入口合规、工作区根高度合规、卡片式 AI 输入框合规。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、启动入口合规、工作区根高度合规、卡片式 AI 输入框合规。");

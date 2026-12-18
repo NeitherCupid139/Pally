@@ -3,8 +3,8 @@
 // [POS]: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal, Text, View } from "nsgo";
+import { Sidebar } from "../mavis/components/Sidebar";
 import { Avatar } from "../components/ui/avatar";
-import { Badge } from "../components/ui/badge";
 import { Button, ButtonFace } from "../components/ui/button";
 import {
   AlertDialog,
@@ -70,25 +70,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "../components/ui/sheet";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuBadge,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarSeparator,
-  SidebarTrigger,
-  SidebarUserMenu,
-  useSidebar,
-} from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { Tooltip } from "../components/ui/tooltip";
 import { token } from "nsgo";
@@ -322,91 +303,28 @@ export function ToastDemo() {
 }
 
 export function SidebarDemo() {
+  const open = signal(true);
+  const active = signal("need-summary");
   return (
-    <View class="min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-border">
-      <SidebarProvider>
-        <SidebarDemoBody />
-      </SidebarProvider>
-    </View>
-  );
-}
-
-function SidebarDemoBody() {
-  const active = signal("inbox");
-  const { collapsed } = useSidebar();
-  return (
-    <>
-        <Sidebar collapsible="icon">
-          <SidebarHeader>
-            <View class="flex flex-row items-center gap-2 px-2 py-1">
-              {collapsed() ? null : (
-                <>
-                  <Avatar size={24} name="Pally" fallback="P" />
-                  <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-                    Pally
-                  </Text>
-                </>
-              )}
-              <SidebarTrigger />
-            </View>
-          </SidebarHeader>
-          <SidebarSeparator />
-          <SidebarContent>
-            <SidebarGroup>
-              <SidebarGroupLabel>导航</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton icon="house" label="首页" isActive={active() === "inbox"} onPress={() => active.set("inbox")} />
-                  </SidebarMenuItem>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton icon="message-circle" label="Chat" onPress={() => active.set("chat")} />
-                    <SidebarMenuBadge>3</SidebarMenuBadge>
-                  </SidebarMenuItem>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton icon="settings" label="设置" onPress={() => active.set("settings")} />
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </SidebarContent>
-          <SidebarFooter>
-            <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
-              <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：未接真实账户体系")}>个人资料</MenuItem>
-              <MenuItem icon="settings" onSelect={() => toastManager.info("设置", "演示：未接真实设置")}>设置</MenuItem>
-              <MenuItem icon="bell" onSelect={() => toastManager.info("通知", "演示：暂无新通知")}>通知</MenuItem>
-              <MenuSeparator />
-              <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未结束真实会话")}>退出登录</MenuItem>
-            </SidebarUserMenu>
-          </SidebarFooter>
-        </Sidebar>
-        <SidebarInset>
-          <View class="flex flex-1 flex-col items-center justify-center gap-2 p-4">
-            <Badge variant="secondary">主内容区</Badge>
-            <Text class="text-sm text-muted-foreground">点侧栏右上角图标折叠/展开，折叠后图标水平居中。</Text>
-          </View>
-        </SidebarInset>
-    </>
-  );
-}
-
-export function SidebarUserMenuDemo() {
-  // 只演示抽离出的头像组件本身（不带整条侧边栏）：Provider 仅提供折叠态上下文，右上 SidebarTrigger 切换折叠看头像-only 态。
-  return (
-    <View class="w-60 overflow-hidden rounded-lg border border-border bg-sidebar">
-      <SidebarProvider>
-        <View class="flex w-full flex-col gap-1 p-2">
-          <View class="flex flex-row justify-end">
-            <SidebarTrigger />
-          </View>
-          <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
-            <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：未接真实账户体系")}>个人资料</MenuItem>
-            <MenuItem icon="settings" onSelect={() => toastManager.info("设置", "演示：未接真实设置")}>设置</MenuItem>
-            <MenuSeparator />
-            <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未结束真实会话")}>退出登录</MenuItem>
-          </SidebarUserMenu>
-        </View>
-      </SidebarProvider>
+    <View class="flex h-full min-h-0 w-full flex-row overflow-hidden rounded-lg border border-border bg-background">
+      <Sidebar
+        open={open()}
+        onSearch={() => toastManager.info("搜索", "演示：打开全局搜索")}
+        onCollapse={() => open.set(false)}
+        onNewTask={() => toastManager.info("新建任务", "演示：开始新任务")}
+        onBell={() => toastManager.info("通知", "演示：暂无新通知")}
+        activeId={active()}
+        onSelect={(id) => active.set(id)}
+      />
+      <View class="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 p-4">
+        {open() ? (
+          <Text class="text-sm text-muted-foreground">点侧栏右上角按钮收起。</Text>
+        ) : (
+          <Button size="sm" variant="outline" onPress={() => open.set(true)}>
+            展开侧栏
+          </Button>
+        )}
+      </View>
     </View>
   );
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
+	_ "github.com/nsgo-dev/nsgo-tsx/pkg/terminal"
 	_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"
 )
 

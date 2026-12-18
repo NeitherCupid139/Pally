@@ -1,272 +1,112 @@
-// [INPUT]: 依赖 nsgo 的 Image/Scroll/Text/View、./Icon、../assets 的头像/代理图标、../data 的导航与任务数据、../theme 的 C
-// [OUTPUT]: 导出 Sidebar（左侧 260px 导航栏：搜索/收起、固定新建任务、功能导航、项目与最近任务列表、底部用户区）
-// [POS]: mavis/components 的左侧栏。按参考页面的尺寸与配色还原，任务可点选切换当前高亮与顶栏标题。
+// [INPUT]: 依赖 nsgo 的 signal、components/ui 的 Sidebar（别名 UiSidebar）、../assets 的头像/代理图标、../data 的导航与任务数据
+// [OUTPUT]: 导出 Sidebar（复用 components/ui/Sidebar 原生形态与 kubai 图标，Mavis 首页与画廊演示/页面共用）
+// [POS]: 应用侧边栏唯一装配层。底层样式与交互全归 components/ui/sidebar.tsx，本文件维护导航/项目/任务/底部用户区结构，被 MavisApp、gallery/demos-overlay 与 gallery/pages 直接复用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Image, Scroll, Text, View } from "nsgo";
+import { signal } from "nsgo";
+import { Sidebar as UiSidebar, type SidebarGroup, type SidebarItem } from "../../components/ui/sidebar";
 import { AGENT_AVATAR_CODER, AGENT_AVATAR_GENERAL, AVATAR_URI } from "../assets";
-import { NAV_ITEMS, type SessionItem } from "../data";
-import { C, FONT } from "../theme";
-import { Icon } from "./Icon";
+import { NAV_ITEMS, SESSIONS, type SessionItem } from "../data";
 
-function NavRow(props: { icon: string; label: string; active?: boolean; onPress?: () => void }) {
-  return (
-    <View
-      role="button"
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      hoverStyle={{ backgroundColor: C.hover }}
-      style={{
-        height: 34,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 7,
-        paddingLeft: 13,
-        paddingRight: 12,
-        borderRadius: 8,
-      }}
-    >
-      <Icon name={props.icon} size={19} color={C.text} />
-      <Text style={{ fontFamily: FONT, flex: 1, fontSize: 14, lineHeight: 20, color: C.text, numberOfLines: 1 }}>
-        {props.label}
-      </Text>
-    </View>
-  );
-}
+const NAV_ROUTE: Record<string, string> = {
+  plugin: "nav:plugin",
+  clock: "nav:clock",
+  library: "nav:library",
+  remote: "nav:remote",
+};
 
-function SectionLabel(props: { label: string }) {
-  return (
-    <View
-      style={{
-        height: 32,
-        flexDirection: "row",
-        alignItems: "center",
-        paddingLeft: 8,
-        paddingRight: 8,
-      }}
-    >
-      <Text style={{ fontFamily: FONT, fontSize: 14, lineHeight: 20, color: C.text3 }}>{props.label}</Text>
-    </View>
-  );
-}
+const NAV_ICON: Record<string, string> = {
+  plugin: "puzzle",
+  clock: "clock",
+  library: "folder",
+  remote: "globe",
+};
 
 export function Sidebar(props: {
-  sessions: SessionItem[];
+  open: boolean;
+  onCollapse: () => void;
+  onSearch?: () => void;
+  onNewTask?: () => void;
+  onBell?: () => void;
+  sessions?: SessionItem[];
   activeId: string;
   onSelect: (id: string) => void;
+  dragRegion?: boolean;
+  headerPaddingLeft?: number;
+  width?: number;
 }) {
+  const projectOpen = signal(true);
+  const toggleProject = () => projectOpen.set(!projectOpen());
+  const primary = (): SidebarItem[] => [
+    {
+      key: "new-task",
+      label: "新建任务",
+      icon: "circle-plus",
+      active: props.activeId === "new-task",
+      onPress: () => props.onNewTask?.(),
+    },
+  ];
+
+  const groups = (): SidebarGroup[] => {
+    const sessions = props.sessions ?? SESSIONS;
+    return [
+      {
+        key: "nav",
+        items: NAV_ITEMS.map((item) => {
+          const routeId = NAV_ROUTE[item.icon] ?? `nav:${item.icon}`;
+          return {
+            key: routeId,
+            label: item.label,
+            icon: NAV_ICON[item.icon] ?? "folder",
+            active: props.activeId === routeId,
+            onPress: () => props.onSelect(routeId),
+          };
+        }),
+      },
+      {
+        key: "project",
+        label: "项目",
+        items: [
+          {
+            key: "project-33",
+            label: "33",
+            icon: "folder",
+            expanded: projectOpen(),
+            active: props.activeId === "33",
+            onPress: toggleProject,
+          },
+          ...(projectOpen()
+            ? sessions.map((session) => ({
+                key: session.id,
+                label: session.title,
+                indent: true,
+                active: session.id === props.activeId,
+                onPress: () => props.onSelect(session.id),
+                leading: session.icon === "dot" ? ("dot" as const) : ("avatar" as const),
+                avatar: session.icon === "coder" ? AGENT_AVATAR_CODER : AGENT_AVATAR_GENERAL,
+              }))
+            : []),
+        ],
+      },
+    ];
+  };
+
   return (
-    <View
-      style={{
-        width: 260,
-        flexShrink: 0,
-        height: "100%",
-        backgroundColor: C.sidebar,
-        borderRightWidth: 0.6,
-        borderRightColor: C.border,
-        flexDirection: "column",
+    <UiSidebar
+      open={props.open}
+      width={props.width}
+      headerPaddingLeft={props.headerPaddingLeft}
+      dragRegion={props.dragRegion}
+      onSearch={props.onSearch}
+      onCollapse={props.onCollapse}
+      primary={primary()}
+      groups={groups()}
+      footer={{
+        name: "强风吹拂",
+        avatarSrc: AVATAR_URI,
+        unread: true,
+        bellLabel: "站内信，21 条未读消息",
+        onBell: props.onBell ?? (() => props.onSelect("nav:inbox")),
       }}
-    >
-      {/* 顶部：搜索 / 收起侧边栏（不显示品牌字标） */}
-      <View
-        desktop={{ windowDrag: true }}
-        style={{
-          height: 56,
-          flexShrink: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          paddingLeft: 16,
-          paddingRight: 8,
-          marginBottom: -15,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <View
-            role="button"
-            accessibilityLabel="搜索"
-            hoverStyle={{ backgroundColor: C.hover }}
-            style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
-          >
-            <Icon name="search" size={19} color={C.text2} />
-          </View>
-          <View
-            role="button"
-            accessibilityLabel="收起侧边栏"
-            hoverStyle={{ backgroundColor: C.hover }}
-            style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
-          >
-            <Icon name="collapse" size={18} color={C.text2} />
-          </View>
-        </View>
-      </View>
-
-      {/* 固定导航：新建任务 */}
-      <View style={{ flexShrink: 0, paddingLeft: 8, paddingRight: 8, paddingTop: 8, paddingBottom: 6 }}>
-        <NavRow icon="newtask" label="新建任务" />
-      </View>
-      <View style={{ height: 0.6, flexShrink: 0, backgroundColor: C.border }} />
-
-      {/* 可滚动区域：功能导航 / 项目 / 最近任务 */}
-      <Scroll
-        class="min-h-0 flex-1"
-        style={{ width: "100%" }}
-        contentStyle={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 8, flexDirection: "column" }}
-      >
-        {NAV_ITEMS.map((item) => (
-          <NavRow icon={item.icon} label={item.label} />
-        ))}
-
-        <View style={{ height: 12 }} />
-        <View
-          role="button"
-          accessibilityLabel="更多"
-          style={{ height: 32, flexDirection: "row", alignItems: "center", paddingLeft: 8, paddingRight: 8 }}
-        >
-          <Text style={{ fontFamily: FONT, fontSize: 14, lineHeight: 20, color: C.text3 }}>更多</Text>
-        </View>
-
-        {/* 项目 */}
-        <SectionLabel label="项目" />
-        <View
-          style={{
-            height: 34,
-            flexDirection: "row",
-            alignItems: "center",
-            borderRadius: 8,
-          }}
-        >
-          <View
-            role="button"
-            accessibilityLabel="更改项目图标"
-            hoverStyle={{ backgroundColor: C.hover }}
-            style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
-          >
-            <Icon name="project" size={18} color={C.text2} />
-          </View>
-          <Text
-            style={{ fontFamily: FONT,
-              flex: 1,
-              minWidth: 0,
-              fontSize: 14,
-              lineHeight: 20,
-              color: C.text,
-              numberOfLines: 1,
-              paddingLeft: 2,
-            }}
-          >
-            33
-          </Text>
-        </View>
-        <View style={{ height: 20 }} />
-
-        {/* 最近任务 */}
-        <SectionLabel label="最近任务" />
-        {props.sessions.map((session) => {
-          const active = session.id === props.activeId;
-          return (
-            <View
-              role="button"
-              accessibilityLabel={session.title}
-              onPress={() => props.onSelect(session.id)}
-              hoverStyle={{ backgroundColor: active ? C.active : C.hover }}
-              style={{
-                height: 30,
-                marginBottom: 1,
-                borderRadius: 8,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 7,
-                paddingLeft: 11,
-                paddingRight: 8,
-                backgroundColor: active ? C.active : "transparent",
-              }}
-            >
-              <View style={{ width: 18, height: 30, alignItems: "center", justifyContent: "center" }}>
-                {session.icon === "dot" ? (
-                  <View
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: 4,
-                      borderWidth: 1.1,
-                      borderColor: C.text3,
-                    }}
-                  />
-                ) : (
-                  <Image
-                    src={session.icon === "coder" ? AGENT_AVATAR_CODER : AGENT_AVATAR_GENERAL}
-                    alt=""
-                    style={{ width: 18, height: 18 }}
-                  />
-                )}
-              </View>
-              <Text
-                style={{ fontFamily: FONT,
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: 14,
-                  lineHeight: 20,
-                  color: C.text,
-                  numberOfLines: 1,
-                }}
-              >
-                {session.title}
-              </Text>
-            </View>
-          );
-        })}
-        <View style={{ height: 20 }} />
-      </Scroll>
-
-      {/* 底部用户区 */}
-      <View
-        style={{
-          height: 60,
-          flexShrink: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          paddingLeft: 16,
-          paddingRight: 16,
-          borderTopWidth: 0.6,
-          borderTopColor: C.border,
-        }}
-      >
-        <View
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: C.borderLight,
-            overflow: "hidden",
-          }}
-        >
-          <Image src={AVATAR_URI} alt="" style={{ width: 28, height: 28 }} />
-        </View>
-        <Text style={{ fontFamily: FONT, flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20, color: C.text, numberOfLines: 1 }}>
-          强风吹拂
-        </Text>
-        <View
-          role="button"
-          accessibilityLabel="站内信，21 条未读消息"
-          hoverStyle={{ backgroundColor: C.hover }}
-          style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
-        >
-          <Icon name="bell" size={18} color={C.text2} />
-          <View
-            style={{
-              position: "absolute",
-              right: 5,
-              top: 5,
-              width: 6,
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: C.red,
-            }}
-          />
-        </View>
-      </View>
-    </View>
+    />
   );
 }

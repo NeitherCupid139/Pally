@@ -2,7 +2,7 @@ project: Pally - NSGo TSX 应用（macOS 原生，默认入口为 MiniMax Code �
 stack: NSGo 0.6.0 + TSX + Tailwind 风格类 + Go 1.27
 
 directory:
-  mavis/: MiniMax Code 对话页 1:1 复刻（MavisApp + theme/data/assets + components/ 6 个界面组件）
+  mavis/: MiniMax Code 对话页 1:1 复刻（MavisApp + theme/data/task/assets + components/ 11 个界面组件）
   components/ui/: 组件库源码（55 个 coss 组件 + DatePicker/Icon），一文件一组件（57 个文件 + icons-data.ts 数据文件）
   gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册四册，仅由 :gallery 源码入口启动
   editor/: VS Code 风格代码编辑器页（EditorApp + theme/workspace/settings/git/ai + components/ 10 个界面组件 + data/notes 笔记内容）
@@ -15,8 +15,9 @@ config:
   nsgo.yaml: 应用名 Pally、id dev.pally.app、主题文件与 macOS 构建目标
   theme.yaml: 设计令牌（中性色，明/暗两套，radius 10）
   App.tsx: 默认入口，挂载 MavisApp，首屏为 MiniMax Code 对话页复刻（VS Code 风格编辑器仍在 editor/）
-  main.go: 嵌入 TSX 源码（mavis/、mavis/components/、editor/、editor/components/、editor/data/、components/ui/、gallery/）并挂载 App.tsx，注册 pkg/editor、pkg/diff、pkg/terminal，窗口 1440×900
+  Gallery.tsx: 画廊根入口，挂载 GalleryApp，与 App.tsx 同级以自动加载根 nsgo.yaml 与 theme.yaml
+  main.go: 嵌入 TSX 源码（mavis/、mavis/components/、editor/、editor/components/、editor/data/、components/ui/、gallery/）并挂载 App.tsx（PALLY_GALLERY=1 时挂载 Gallery.tsx 享原生 TSX 热更新），注册 pkg/editor、pkg/diff、pkg/terminal，窗口 1440×900
   :gallery/nsgo.yaml: 画廊项目配置，主题指向父目录 theme.yaml
   :gallery/go.mod: 画廊独立模块，replace pally => .. 复用桥包与主仓源码
-  scripts/dev-gallery.sh: 从仓库根启动画廊，转发参数给 nsgo dev :gallery
+  scripts/dev-gallery.sh: 从仓库根以 PALLY_GALLERY=1 nsgo dev 启动画廊（原生 TSX 热更新）
   go.mod: 固定 NSGo、nsgo-icons-kubai 与 nsgo-tsx

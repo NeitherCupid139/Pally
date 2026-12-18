@@ -1,366 +1,234 @@
-// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 View/Text 与 context/signal/effect/colorScheme，依赖 ./icon 与 ./utils
-// [OUTPUT]: 导出 Composer/ComposerInput/ComposerActions/ComposerActionGroup/ComposerSubmit/ComposerPopup/ComposerList/ComposerItem/ComposerStatus/ComposerToken 与 useComposer
-// [POS]: components/ui 的富文本输入框。adaptive 形态按内容换行在胶囊单行与圆角多行间切换，聚焦只保留 foreground 光标；左侧附件动作两种形态常驻，右侧发送为图标本体可点，触发词建议浮层贴框上方。
+// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 colorScheme/signal/Text/token/View，依赖 ./icon、./menu 与 ./utils
+// [OUTPUT]: 导出 Composer 与类型 ComposerProps、ComposerModeOption、ComposerModelOption
+// [POS]: components/ui 的对话输入框。唯一真相源：20px 圆角阴影卡片、无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，支持顶部悬浮跳转圆钮与底部提示；首页 Mavis 与画廊完全共用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { colorScheme, context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
+import { colorScheme, signal, Text, token, View } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
 import { Icon } from "./icon";
+import { Menu, MenuRadioGroup, MenuRadioItem } from "./menu";
 import { cn } from "./utils";
 
-export type ComposerLayout = "stacked" | "adaptive";
-export type ComposerTokenVariant = "default" | "chip";
-
-export interface ComposerQuery {
-  trigger: string;
-  query: string;
+export interface ComposerModeOption {
+  value: string;
+  label: string;
+  icon?: string;
 }
 
-interface ComposerState {
-  textOf: () => string;
-  setText: (text: string) => void;
-  disabledOf: () => boolean;
-  invalidOf: () => boolean;
-  readOnlyOf: () => boolean;
-  layoutOf: () => ComposerLayout;
-  multilineOf: () => boolean;
-  setWrapped: (wrapped: boolean) => void;
-  submit: () => void;
-  queryOf: () => ComposerQuery | null;
-  insertTriggerValue: (label: string) => void;
-  setLeftSlot: (el: JSX.Element | null) => void;
+export interface ComposerModelOption {
+  value: string;
+  label: string;
+  tier?: string;
 }
 
-const ComposerCtx = context<ComposerState | null>(null);
+const DEFAULT_MODES: ComposerModeOption[] = [
+  { value: "auto", label: "自动", icon: "sparkles" },
+  { value: "manual", label: "手动", icon: "hand" },
+  { value: "full", label: "全部权限", icon: "shield-alert" },
+];
 
-/** 当前 Composer 会话：文本、触发词查询与提交。 */
-export function useComposer(): ComposerState {
-  const ctx = ComposerCtx();
-  if (!ctx) throw new Error("useComposer 必须在 Composer 内使用");
-  return ctx;
-}
-
-function frameShadow(dark: boolean): string {
-  return dark
-    ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
-    : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
-}
+const DEFAULT_MODELS: ComposerModelOption[] = [
+  { value: "M3.1-Flash", label: "M3.1-Flash", tier: "default" },
+  { value: "M3.1-Pro", label: "M3.1-Pro", tier: "reasoning" },
+  { value: "M3.1-Coder", label: "M3.1-Coder", tier: "code" },
+];
 
 export interface ComposerProps {
-  value?: string;
-  defaultValue?: string;
-  layout?: ComposerLayout;
-  disabled?: boolean;
-  invalid?: boolean;
-  readOnly?: boolean;
-  allowEmpty?: boolean;
-  submitDisabled?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  onSend: () => void;
+  placeholder?: string;
+  mode?: string;
+  modes?: ComposerModeOption[];
+  onModeChange?: (mode: string) => void;
+  model?: string;
+  models?: ComposerModelOption[];
+  modelTier?: string;
+  onModelChange?: (model: string) => void;
+  onAttach?: () => void;
+  onModelPress?: () => void;
+  showScrollButton?: boolean;
+  onScrollButton?: () => void;
+  hint?: string;
   class?: string;
-  testID?: string;
-  onValueChange?: (text: string) => void;
-  onSubmit?: (text: string) => void;
-  children?: JSX.Element;
+  accessibilityLabel?: string;
 }
 
 export function Composer(props: ComposerProps) {
-  const internal = signal(props.defaultValue ?? "");
-  const textOf = () => props.value ?? internal();
-  const setText = (text: string) => {
-    internal.set(text);
-    props.onValueChange?.(text);
+  const canSend = () => props.value.trim().length > 0;
+  const scrollHovered = signal(false);
+  const modeHovered = signal(false);
+  const modes = () => props.modes ?? DEFAULT_MODES;
+  const innerMode = signal(props.mode ?? DEFAULT_MODES[0].value);
+  const activeModeValue = () => props.mode ?? innerMode();
+  const currentMode = () => modes().find((m) => m.value === activeModeValue()) ?? modes()[0];
+  const selectMode = (next: string) => {
+    innerMode.set(next);
+    props.onModeChange?.(next);
   };
-  const wrapped = signal(false);
-  const multilineOf = () => textOf().includes("\n") || wrapped();
-  const layoutOf = () => props.layout ?? "stacked";
-  const adaptiveSingleOf = () => layoutOf() === "adaptive" && !multilineOf();
-  const queryOf = (): ComposerQuery | null => {
-    const match = /(?:^|\s)([@#])([\w-]*)$/.exec(textOf());
-    return match ? { trigger: match[1], query: match[2] } : null;
+  const models = () => props.models ?? DEFAULT_MODELS;
+  const innerModel = signal(props.model ?? DEFAULT_MODELS[0].value);
+  const activeModelValue = () => props.model ?? innerModel();
+  const currentModel = () => models().find((m) => m.value === activeModelValue()) ?? models()[0];
+  const activeModelTier = () => props.modelTier ?? currentModel()?.tier;
+  const selectModel = (next: string) => {
+    innerModel.set(next);
+    props.onModelChange?.(next);
+    props.onModelPress?.();
   };
-  const submit = () => {
-    if (props.disabled || props.readOnly || props.submitDisabled) return;
-    const text = textOf();
-    if (!props.allowEmpty && text.trim() === "") return;
-    props.onSubmit?.(text);
-  };
-  const insertTriggerValue = (label: string) => {
-    const query = queryOf();
-    if (!query) return;
-    const text = textOf();
-    const cut = query.query.length;
-    setText(text.slice(0, text.length - cut) + label + " ");
-  };
-  const leftSlot = signal<JSX.Element | null>(null);
-  return (
-    <ComposerCtx.Provider
-      value={{
-        textOf,
-        setText,
-        disabledOf: () => Boolean(props.disabled),
-        invalidOf: () => Boolean(props.invalid),
-        readOnlyOf: () => Boolean(props.readOnly),
-        layoutOf,
-        multilineOf,
-        setWrapped: (v) => wrapped.set(v),
-        submit,
-        queryOf,
-        insertTriggerValue,
-        setLeftSlot: (el) => leftSlot.set(el),
-      }}
-    >
-      <View
-        testID={props.testID}
-        class={cn(
-          "relative flex min-w-0 border border-input bg-background pb-[7px] text-foreground dark:bg-input/32",
-          props.invalid && "border-destructive/36",
-          props.disabled && "opacity-64",
-          props.class,
-        )}
-        classList={{
-          "rounded-full": adaptiveSingleOf(),
-          "rounded-[18px]": !adaptiveSingleOf(),
-          "flex-row items-center pl-[7px] pr-[7px] pt-[7px]": adaptiveSingleOf(),
-          "flex-col": !adaptiveSingleOf(),
-        }}
-        style={{
-          boxShadow: props.disabled || props.invalid ? "none" : frameShadow(colorScheme() === "dark"),
-        }}
-      >
-        <View classList={{ hidden: !adaptiveSingleOf() }}>{leftSlot()}</View>
-        {props.children}
-      </View>
-    </ComposerCtx.Provider>
-  );
-}
+  const dark = () => colorScheme() === "dark";
 
-export function ComposerInput(props: {
-  placeholder?: string;
-  minRows?: number;
-  class?: string;
-  testID?: string;
-  accessibilityLabel?: string;
-}) {
-  const ctx = useComposer();
   return (
-    <View class="min-w-0 flex-1">
-      <BaseInput
-        multiline
-        value={ctx.textOf()}
-        placeholder={props.placeholder}
-        disabled={ctx.disabledOf()}
-        readonly={ctx.readOnlyOf()}
-        accessibilityLabel={props.accessibilityLabel}
-        testID={props.testID}
-        onChange={(e) => ctx.setText(e.value)}
-        onSubmit={() => ctx.submit()}
-        onLayout={(e) => {
-          if (ctx.layoutOf() !== "adaptive") return;
-          ctx.setWrapped(e.bounds.size.height > 30);
-        }}
-        class={cn(
-          "w-full min-w-0 bg-transparent px-[11px] py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/72",
-          props.class,
-        )}
-        style={{
-          minHeight: (ctx.layoutOf() === "adaptive" ? 1 : (props.minRows ?? 2)) * 20 + 8,
-          caretColor: token("foreground"),
-        }}
-      />
-    </View>
-  );
-}
-
-export function ComposerActions(props: { class?: string; children?: JSX.Element }) {
-  return (
-    <View
-      class={cn(
-        "mx-[7px] flex shrink-0 flex-row items-center justify-between gap-2",
-        props.class,
-      )}
-    >
-      {props.children}
-    </View>
-  );
-}
-
-export function ComposerActionGroup(props: {
-  align?: "start" | "end";
-  class?: string;
-  children?: JSX.Element;
-}) {
-  const ctx = ComposerCtx();
-  const align = props.align ?? "start";
-  const groupClass = cn(
-    "flex min-w-0 flex-row flex-wrap items-center gap-1",
-    align === "end" && "ml-auto justify-end",
-    props.class,
-  );
-  if (!ctx || align !== "start") {
-    return <View class={groupClass}>{props.children}</View>;
-  }
-  const slotNode = <View class={groupClass}>{props.children}</View>;
-  effect(() => {
-    const single = ctx.layoutOf() === "adaptive" && !ctx.multilineOf();
-    ctx.setLeftSlot(single ? slotNode : null);
-  });
-  return (
-    <View
-      class={groupClass}
-      classList={{ hidden: ctx.layoutOf() === "adaptive" && !ctx.multilineOf() }}
-    >
-      {props.children}
-    </View>
-  );
-}
-
-export function ComposerSubmit(props: {
-  disabled?: boolean;
-  icon?: string;
-  class?: string;
-  testID?: string;
-  accessibilityLabel?: string;
-  onPress?: () => void;
-  children?: JSX.Element;
-}) {
-  const ctx = ComposerCtx();
-  const disabledOf = () =>
-    Boolean(props.disabled || ctx?.disabledOf() || (ctx ? ctx.textOf().trim() === "" : false));
-  return (
-    <View
-      role="button"
-      disabled={disabledOf()}
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel ?? "发送"}
-      class={cn(
-        "size-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-72",
-        disabledOf() && "pointer-events-none opacity-40",
-        props.class,
-      )}
-      onPress={() => {
-        props.onPress?.();
-        ctx?.submit();
-      }}
-    >
-      {props.children ?? <Icon name={props.icon ?? "arrow-up"} size={28} color={token("foreground")} />}
-    </View>
-  );
-}
-
-export function ComposerPopup(props: { class?: string; children?: JSX.Element }) {
-  const ctx = useComposer();
-  return (
-    <>
-      {ctx.queryOf() ? (
+    <View class={cn("relative flex w-full flex-col", props.class)}>
+      {props.showScrollButton ? (
         <View
-          class={cn(
-            "absolute inset-x-0 bottom-full z-50 mb-1 overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]",
-            props.class,
-          )}
+          style={{
+            position: "absolute",
+            top: -64,
+            left: 0,
+            right: 0,
+            alignItems: "center",
+            zIndex: 5,
+          }}
         >
-          {props.children}
+          <View
+            role="button"
+            accessibilityLabel="单击跳转回答起点，双击跳转顶部"
+            onPress={props.onScrollButton}
+            onMouseEnter={() => scrollHovered.set(true)}
+            onMouseLeave={() => scrollHovered.set(false)}
+            class="flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-background hover:bg-accent"
+            style={{ boxShadow: "0 1px 2px rgba(0,0,0,0.05)" }}
+          >
+            <Icon name="arrow-up" size={18} color={token("foreground")} hovered={scrollHovered()} />
+          </View>
         </View>
       ) : null}
-    </>
-  );
-}
 
-export function ComposerList(props: { class?: string; children?: JSX.Element }) {
-  return (
-    <Scroll class="max-h-64" contentClass={cn("p-1", props.class)}>
-      <View class="flex flex-col">{props.children}</View>
-    </Scroll>
-  );
-}
+      <View
+        class="flex w-full flex-col rounded-[20px] border border-border bg-background p-2"
+        style={{
+          boxShadow: dark() ? "0 0 20px rgba(0,0,0,0.32)" : "0 0 20px rgba(10,10,10,0.08)",
+        }}
+      >
+        <View class="px-1">
+          <BaseInput
+            multiline
+            value={props.value}
+            onChange={(e) => props.onChange(e.value)}
+            onSubmit={() => {
+              if (canSend()) props.onSend();
+            }}
+            placeholder={props.placeholder ?? "试试按 ↑ 调出历史记录"}
+            accessibilityLabel={props.accessibilityLabel ?? "输入消息"}
+            class="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground/72"
+            style={{
+              minHeight: 38,
+              maxHeight: 240,
+              paddingLeft: 0,
+              paddingRight: 0,
+              paddingTop: 0,
+              paddingBottom: 0,
+              borderWidth: 0,
+              lineHeight: 26,
+              caretColor: token("info"),
+            }}
+          />
+        </View>
 
-export function ComposerItem(props: {
-  value?: string;
-  label?: string;
-  icon?: string;
-  disabled?: boolean;
-  highlighted?: boolean;
-  class?: string;
-  onPress?: () => void;
-  children?: JSX.Element;
-}) {
-  const ctx = ComposerCtx();
-  const child = props.children;
-  const label =
-    props.label ?? (typeof child === "string" || typeof child === "number" ? String(child) : undefined);
-  return (
-    <View
-      role="button"
-      disabled={props.disabled}
-      accessibilityState={{ selected: props.highlighted, disabled: props.disabled }}
-      onPress={() => {
-        if (props.disabled) return;
-        if (props.onPress) {
-          props.onPress();
-        } else if (ctx && props.value) {
-          ctx.insertTriggerValue(props.value);
-        } else if (ctx && label) {
-          ctx.insertTriggerValue(label);
-        }
-      }}
-      class={cn(
-        "flex min-h-7 w-full cursor-default flex-row items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground",
-        props.highlighted && "bg-accent text-accent-foreground",
-        props.disabled && "pointer-events-none opacity-64",
-        props.class,
-      )}
-    >
-      {props.icon ? (
-        <Icon name={props.icon} size={16} color={token(props.highlighted ? "accent-foreground" : "foreground")} style={{ opacity: 0.8 }} />
-      ) : null}
-      {label !== undefined ? (
-        <Text
-          class="min-w-0 flex-1 text-sm text-foreground"
-          classList={{ "text-accent-foreground": Boolean(props.highlighted) }}
-          style={{ numberOfLines: 1 }}
-        >
-          {label}
-        </Text>
-      ) : (
-        child
-      )}
-    </View>
-  );
-}
+        <View class="mt-1 flex flex-row items-center justify-between gap-1">
+          <View class="flex flex-row items-center gap-1">
+            <View
+              role="button"
+              accessibilityLabel="添加附件或技能"
+              onPress={props.onAttach}
+              class="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full hover:bg-accent"
+            >
+              <Icon name="plus" size={18} color={token("foreground")} />
+            </View>
+            {modes().length > 0 ? (
+              <Menu
+                accessibilityLabel={`选择模式 · ${currentMode()?.label ?? ""}`}
+                trigger={
+                  <View
+                    onMouseEnter={() => modeHovered.set(true)}
+                    onMouseLeave={() => modeHovered.set(false)}
+                    class="flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 hover:bg-accent"
+                  >
+                    {currentMode()?.icon ? (
+                      <Icon
+                        name={currentMode()?.icon ?? ""}
+                        size={14}
+                        color={token("muted-foreground")}
+                        hovered={modeHovered()}
+                      />
+                    ) : null}
+                    <Text class="text-sm text-foreground">{currentMode()?.label ?? ""}</Text>
+                  </View>
+                }
+              >
+                <MenuRadioGroup value={activeModeValue()} onChange={selectMode}>
+                  <Each of={modes()} key={(m) => m.value}>
+                    {(m) => (
+                      <MenuRadioItem value={m().value}>
+                        <View class="flex flex-1 flex-row items-center gap-2">
+                          {m().icon ? <Icon name={m().icon ?? ""} size={14} color={token("muted-foreground")} /> : null}
+                          <Text class="text-sm text-foreground">{m().label}</Text>
+                        </View>
+                      </MenuRadioItem>
+                    )}
+                  </Each>
+                </MenuRadioGroup>
+              </Menu>
+            ) : null}
+          </View>
 
-export function ComposerStatus(props: { class?: string; children?: JSX.Element }) {
-  const child = props.children;
-  return (
-    <View class={cn("px-3 py-2", props.class)}>
-      {typeof child === "string" || typeof child === "number" ? (
-        <Text class="text-xs font-medium text-muted-foreground">{String(child)}</Text>
-      ) : (
-        child
-      )}
-    </View>
-  );
-}
-
-export function ComposerToken(props: {
-  variant?: ComposerTokenVariant;
-  trigger?: string;
-  label?: string;
-  icon?: string;
-  class?: string;
-  children?: JSX.Element;
-}) {
-  const variant = props.variant ?? "default";
-  const child = props.children;
-  const label =
-    props.label ?? (typeof child === "string" || typeof child === "number" ? String(child) : undefined);
-  if (variant === "chip") {
-    return (
-      <View class={cn("inline-flex flex-row items-center gap-1 rounded-md bg-accent px-1.5 py-px", props.class)}>
-        {props.icon ? <Icon name={props.icon} size={14} color={token("accent-foreground")} style={{ opacity: 0.8 }} /> : null}
-        <Text class="text-sm text-accent-foreground">{label}</Text>
+          <View class="flex flex-row items-center gap-1">
+            {models().length > 0 ? (
+              <Menu
+                accessibilityLabel={`选择模型 · ${currentModel()?.label ?? ""}${activeModelTier() ? ` · ${activeModelTier()}` : ""}`}
+                trigger={
+                  <View class="flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 hover:bg-accent">
+                    <Text class="text-sm text-foreground">{currentModel()?.label ?? ""}</Text>
+                    {activeModelTier() ? <Text class="text-sm text-muted-foreground">{activeModelTier()}</Text> : null}
+                  </View>
+                }
+              >
+                <MenuRadioGroup value={activeModelValue()} onChange={selectModel}>
+                  <Each of={models()} key={(m) => m.value}>
+                    {(m) => (
+                      <MenuRadioItem value={m().value}>
+                        <View class="flex flex-1 flex-row items-center justify-between gap-3">
+                          <Text class="text-sm text-foreground">{m().label}</Text>
+                          {m().tier ? <Text class="text-xs text-muted-foreground">{m().tier}</Text> : null}
+                        </View>
+                      </MenuRadioItem>
+                    )}
+                  </Each>
+                </MenuRadioGroup>
+              </Menu>
+            ) : null}
+            <View
+              role="button"
+              accessibilityLabel="发送消息"
+              onPress={() => {
+                if (canSend()) props.onSend();
+              }}
+              class={cn(
+                "flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full",
+                canSend() ? "bg-info" : "bg-foreground/25",
+              )}
+            >
+              <Icon name="arrow-up-line" size={16} color="#ffffff" />
+            </View>
+          </View>
+        </View>
       </View>
-    );
-  }
-  return (
-    <Text class={cn("text-sm font-medium text-primary", props.class)}>
-      {(props.trigger ?? "@") + (label ?? "")}
-    </Text>
+
+      {props.hint ? (
+        <Text class="mt-1 text-center text-[10px] leading-[14px] text-muted-foreground">
+          {props.hint}
+        </Text>
+      ) : null}
+    </View>
   );
 }

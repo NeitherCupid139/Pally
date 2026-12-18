@@ -1,253 +1,433 @@
-// [INPUT]: 依赖 ../components/ui 的表单、展示与 Sidebar 组件与 nsgo 运行时
-// [OUTPUT]: 导出 SettingsPage 整页演示组件
-// [POS]: 画廊“页面”段的组合页。设置页以 Sidebar 组件搭侧边栏壳（菜单切换、底部头像菜单、折叠只留图标），非单组件演示。
+// [INPUT]: 依赖 nsgo 运行时（signal/Each/Scroll/setColorScheme/token）、../mavis/components 的 Sidebar/NewTaskStage/TopBar/ChatFlow/WorkspacePanel/RightSidebar/WorkspaceViews、../editor 的 SettingsPage/Onboarding/settings/git/theme、../mavis/data 的 SESSIONS、../mavis/task 的 DEFAULT_PROJECTS/TaskContext、../components/ui 的 Button/Composer/Icon/toastManager
+// [OUTPUT]: 导出 NewTaskPage、ProjectPage、PluginsPage、SchedulesPage、LibraryPage、RemotePage、InboxPage、SettingsGalleryPage、OnboardingGalleryPage 九个整页演示组件
+// [POS]: 画廊“页面”段的组合页。覆盖侧栏全部导航与系统级页面，均直接复用 Mavis 与 Editor 同源组件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { colorScheme, setColorScheme, signal, Text, View } from "nsgo";
-import { Avatar } from "../components/ui/avatar";
+import { Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
+import { ChatFlow, type ChatSentMessage } from "../mavis/components/ChatFlow";
+import { NewTaskStage } from "../mavis/components/NewTaskStage";
+import { RightSidebar, type RightTool } from "../mavis/components/RightSidebar";
+import { Sidebar } from "../mavis/components/Sidebar";
+import { TopBar } from "../mavis/components/TopBar";
+import { WorkspacePanel } from "../mavis/components/WorkspacePanel";
+import { InboxView, LibraryView, PluginsView, RemoteView, SchedulesView } from "../mavis/components/WorkspaceViews";
+import { Onboarding } from "../editor/components/Onboarding";
+import { SettingsPage as EditorSettingsPage } from "../editor/components/SettingsPage";
+import { fetchAgents, fetchGitStatus, runtimeInfoOf, workspaceRootOf, type AgentInfo } from "../editor/git";
+import { DEFAULT_SETTINGS, type EditorSettings } from "../editor/settings";
+import type { SettingsSection } from "../editor/theme";
+import { SESSIONS, type SessionItem } from "../mavis/data";
+import { DEFAULT_PROJECTS, type TaskContext } from "../mavis/task";
+import { C } from "../mavis/theme";
 import { Button } from "../components/ui/button";
-import { Field, FieldDescription, FieldLabel } from "../components/ui/field";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../components/ui/input-group";
-import { Label } from "../components/ui/label";
-import { MenuItem, MenuSeparator } from "../components/ui/menu";
-import { Radio, RadioGroup } from "../components/ui/radio-group";
-import { Separator } from "../components/ui/separator";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarSeparator,
-  SidebarTrigger,
-  SidebarUserMenu,
-  useSidebar,
-} from "../components/ui/sidebar";
-import { Switch } from "../components/ui/switch";
-import { Textarea } from "../components/ui/textarea";
+import { Composer } from "../components/ui/composer";
+import { Icon } from "../components/ui/icon";
 import { toastManager } from "../components/ui/toast";
 
-
-const SETTINGS_NAV = [
-  { id: "profile", label: "个人资料", icon: "user", desc: "管理账号资料与偏好。" },
-  { id: "notify", label: "通知", icon: "bell", desc: "控制邮件与设备推送。" },
-  { id: "security", label: "安全", icon: "lock", desc: "密码、两步验证与登录设备。" },
-  { id: "appearance", label: "外观", icon: "palette", desc: "界面主题即时生效于整个画廊。" },
-];
-
-const DEVICES = [
-  { name: "MacBook Pro", meta: "上海 · 刚刚活跃", current: true },
-  { name: "iPhone 15", meta: "上海 · 2 小时前活跃", current: false },
-];
-
-export function SettingsPage() {
+function ExpandButton(props: { open: () => boolean; onOpen: (v: boolean) => void }) {
   return (
-    <SidebarProvider>
-      <SettingsBody />
-    </SidebarProvider>
+    <View class="flex flex-row items-center">
+      {props.open() ? null : (
+        <Button size="icon-sm" variant="ghost" accessibilityLabel="展开侧栏" onPress={() => props.onOpen(true)}>
+          <Icon name="panel-left" size={16} color={token("foreground")} />
+        </Button>
+      )}
+    </View>
   );
 }
 
-function SettingsBody() {
-  const tab = signal("profile");
-  const name = signal("Casey");
-  const bio = signal("设计负责人，关注设计系统与动效规范。");
-  const emailNotify = signal(true);
-  const pushNotify = signal(false);
-  const curPwd = signal("");
-  const newPwd = signal("");
-  const confirmPwd = signal("");
-  const twoFactor = signal(true);
-  const theme = signal<"light" | "dark" | "system">(colorScheme());
-  const tabLabel = () => SETTINGS_NAV.find((n) => n.id === tab())?.label ?? "设置";
-  const tabDesc = () => SETTINGS_NAV.find((n) => n.id === tab())?.desc ?? "";
-  const savePassword = () => {
-    if (!curPwd() || !newPwd()) {
-      toastManager.error("更新失败", "请填写完整密码");
-      return;
-    }
-    if (newPwd() !== confirmPwd()) {
-      toastManager.error("更新失败", "两次输入的新密码不一致");
-      return;
-    }
-    curPwd.set("");
-    newPwd.set("");
-    confirmPwd.set("");
-    toastManager.success("密码已更新", "其他设备将需要重新登录");
+export function NewTaskPage() {
+  const sidebarOpen = signal(true);
+  const active = signal("new-task");
+  const projectId = signal(DEFAULT_PROJECTS[0].id);
+  const branch = signal(DEFAULT_PROJECTS[0].branches[0]);
+  const mode = signal("auto");
+  const model = signal("M3.1-Flash");
+  const draft = signal("");
+  const messages = signal<{ id: number; role: "user" | "assistant"; text: string }[]>([]);
+  let seq = 0;
+
+  const currentProject = () => DEFAULT_PROJECTS.find((p) => p.id === projectId()) ?? DEFAULT_PROJECTS[0];
+  const selectProject = (id: string) => {
+    projectId.set(id);
+    const next = DEFAULT_PROJECTS.find((p) => p.id === id) ?? DEFAULT_PROJECTS[0];
+    branch.set(next.branches[0]);
   };
-  const { collapsed } = useSidebar();
+
+  const newTask = () => {
+    messages.set([]);
+    draft.set("");
+    active.set("new-task");
+  };
+  const submitWithContext = (ctx: TaskContext) => {
+    draft.set("");
+    const id = ++seq;
+    messages.update((list) => [...list, { id, role: "user" as const, text: ctx.prompt }]);
+    messages.update((list) => [
+      ...list,
+      {
+        id: ++seq,
+        role: "assistant" as const,
+        text: `已接收 TaskContext（${ctx.projectName} · ${ctx.branch} · ${ctx.mode} · ${ctx.model}）：「${ctx.prompt}」`,
+      },
+    ]);
+  };
+  const send = () => {
+    const prompt = draft().trim();
+    if (!prompt) return;
+    const project = currentProject();
+    submitWithContext({
+      prompt,
+      projectId: project.id,
+      projectName: project.name,
+      branch: branch(),
+      mode: mode(),
+      model: model(),
+    });
+  };
+
   return (
-    <>
-      <Sidebar collapsible="icon">
-        <SidebarHeader>
-          <View class="flex flex-row items-center gap-2 px-2 py-1">
-            {collapsed() ? null : (
-              <Text class="min-w-0 flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-                设置
-              </Text>
-            )}
-            <SidebarTrigger />
+    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row">
+      <Sidebar
+        open={sidebarOpen()}
+        onCollapse={() => sidebarOpen.set(false)}
+        onNewTask={newTask}
+        activeId={active()}
+        onSelect={(id) => active.set(id)}
+      />
+      <View class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        {sidebarOpen() ? null : (
+          <View class="absolute left-3 top-3 z-10">
+            <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
           </View>
-        </SidebarHeader>
-        <SidebarSeparator />
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>偏好</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {SETTINGS_NAV.map((n) => (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton icon={n.icon} label={n.label} isActive={tab() === n.id} onPress={() => tab.set(n.id)} />
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
-        <SidebarFooter>
-          <SidebarUserMenu name="Casey" subtitle="casey@pally.app">
-            <MenuItem icon="user" onSelect={() => toastManager.info("个人资料", "演示：已在设置页")}>个人资料</MenuItem>
-            <MenuItem icon="bell" onSelect={() => tab.set("notify")}>通知设置</MenuItem>
-            <MenuSeparator />
-            <MenuItem icon="log-out" variant="destructive" onSelect={() => toastManager.info("退出登录", "演示：未接真实账户体系")}>退出登录</MenuItem>
-          </SidebarUserMenu>
-        </SidebarFooter>
-      </Sidebar>
-      <SidebarInset>
-      <View class="min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6">
-        <View class="flex flex-col gap-1">
-          <Text class="text-lg font-semibold text-foreground">{tabLabel()}</Text>
-          <Text class="text-sm text-muted-foreground">{tabDesc()}</Text>
-        </View>
-        <Separator />
-        {tab() === "profile" ? (
-        <View class="flex flex-col gap-5">
-        <View class="flex flex-row items-center gap-4">
-          <Avatar size={56} name="Casey" fallback="C" />
-          <View class="flex flex-col gap-1.5">
-            <Text class="text-sm font-medium text-foreground">头像</Text>
-            <View class="flex flex-row gap-2">
-              <Button size="sm" variant="outline" onPress={() => toastManager.info("更换头像", "演示：未接真实上传")}>更换</Button>
-              <Button size="sm" variant="ghost" onPress={() => toastManager.info("移除头像", "演示：未接真实删除")}>移除</Button>
-            </View>
-          </View>
-        </View>
-        <View class="flex max-w-md flex-col gap-4">
-          <Field>
-            <FieldLabel>名称</FieldLabel>
-            <InputGroup>
-              <InputGroupInput placeholder="你的名字" value={name()} onChange={(t) => name.set(t)} />
-            </InputGroup>
-          </Field>
-          <Field>
-            <FieldLabel>邮箱</FieldLabel>
-            <InputGroup>
-              <InputGroupInput placeholder="you@example.com" value="casey@pally.app" />
-              <InputGroupAddon align="inline-end">
-                <InputGroupText>@pally.app</InputGroupText>
-              </InputGroupAddon>
-            </InputGroup>
-            <FieldDescription>用于登录与通知，变更后需验证。</FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel>简介</FieldLabel>
-            <Textarea value={bio()} onChange={(t) => bio.set(t)} />
-          </Field>
-        </View>
-        <View class="flex flex-row gap-2">
-          <Button onPress={() => toastManager.success("已保存", "设置已同步到云端")}>保存更改</Button>
-          <Button variant="outline" onPress={() => {
-            name.set("Casey");
-            bio.set("设计负责人，关注设计系统与动效规范。");
-            emailNotify.set(true);
-            pushNotify.set(false);
-            toastManager.info("已取消", "未保存的更改已丢弃");
-          }}>取消</Button>
-        </View>
-        </View>
-        ) : tab() === "notify" ? (
-        <View class="flex max-w-md flex-col gap-3">
-          <View class="flex flex-row items-center justify-between">
-            <View class="flex flex-col gap-0.5">
-              <Label>邮件通知</Label>
-              <Text class="text-xs text-muted-foreground">账单、提醒与周报发到邮箱</Text>
-            </View>
-            <Switch checked={emailNotify()} onChange={(v) => emailNotify.set(v)} />
-          </View>
-          <View class="flex flex-row items-center justify-between">
-            <View class="flex flex-col gap-0.5">
-              <Label>推送通知</Label>
-              <Text class="text-xs text-muted-foreground">实时推送到当前设备</Text>
-            </View>
-            <Switch checked={pushNotify()} onChange={(v) => pushNotify.set(v)} />
-          </View>
-        </View>
-        ) : tab() === "security" ? (
-        <View class="flex max-w-md flex-col gap-4">
-          <Field>
-            <FieldLabel>当前密码</FieldLabel>
-            <InputGroup>
-              <InputGroupInput masked placeholder="输入当前密码" value={curPwd()} onChange={(t) => curPwd.set(t)} />
-            </InputGroup>
-          </Field>
-          <Field>
-            <FieldLabel>新密码</FieldLabel>
-            <InputGroup>
-              <InputGroupInput masked placeholder="输入新密码" value={newPwd()} onChange={(t) => newPwd.set(t)} />
-            </InputGroup>
-          </Field>
-          <Field>
-            <FieldLabel>确认新密码</FieldLabel>
-            <InputGroup invalid={confirmPwd() !== "" && newPwd() !== confirmPwd()}>
-              <InputGroupInput masked placeholder="再次输入新密码" value={confirmPwd()} onChange={(t) => confirmPwd.set(t)} />
-            </InputGroup>
-            <FieldDescription>两次输入不一致时会标记无效。</FieldDescription>
-          </Field>
-          <View class="flex flex-row">
-            <Button onPress={savePassword}>更新密码</Button>
-          </View>
-          <Separator />
-          <View class="flex flex-row items-center justify-between">
-            <View class="flex flex-col gap-0.5">
-              <Label>两步验证</Label>
-              <Text class="text-xs text-muted-foreground">登录时除密码外再验一次动态码</Text>
-            </View>
-            <Switch checked={twoFactor()} onChange={(v) => twoFactor.set(v)} />
-          </View>
-          <Separator />
-          <Text class="text-sm font-medium text-foreground">登录设备</Text>
-          {DEVICES.map((d) => (
-            <View class="flex flex-row items-center justify-between">
-              <View class="flex flex-col gap-0.5">
-                <Text class="text-sm text-foreground">{d.name}</Text>
-                <Text class="text-xs text-muted-foreground">{d.meta}</Text>
-              </View>
-              {d.current ? (
-                <Text class="text-xs text-muted-foreground">当前会话</Text>
-              ) : (
-                <Button size="sm" variant="outline" onPress={() => toastManager.info("已退出设备", `${d.name} 已下线，演示：未接真实会话管理`)}>退出</Button>
-              )}
-            </View>
-          ))}
-        </View>
+        )}
+        {messages().length === 0 ? (
+          <NewTaskStage
+            projects={DEFAULT_PROJECTS}
+            projectId={projectId()}
+            onProjectChange={selectProject}
+            branch={branch()}
+            onBranchChange={(b) => branch.set(b)}
+            mode={mode()}
+            onModeChange={(m) => mode.set(m)}
+            model={model()}
+            onModelChange={(m) => model.set(m)}
+            draft={draft()}
+            onDraft={(t) => draft.set(t)}
+            onSubmit={submitWithContext}
+          />
         ) : (
-        <View class="flex max-w-md flex-col gap-3">
-          <Text class="text-sm text-muted-foreground">主题即时生效于整个画廊，明暗令牌随全局同步切换。</Text>
-          <RadioGroup value={theme()} onChange={(v) => { if (v === "light" || v === "dark" || v === "system") { theme.set(v); setColorScheme(v); } }}>
-            <Radio value="light" label="浅色" />
-            <Radio value="dark" label="深色" />
-            <Radio value="system" label="跟随系统" />
-          </RadioGroup>
-        </View>
+          <View class="flex min-h-0 flex-1 flex-col">
+            <Scroll class="min-h-0 flex-1">
+              <View class="mx-auto flex w-full max-w-[768px] flex-col gap-4 px-6 py-8">
+                <Each of={messages()} key={(m) => m.id}>
+                  {(m) => (
+                    <View class={m().role === "user" ? "flex flex-row justify-end" : "flex flex-row justify-start"}>
+                      <View
+                        class={
+                          m().role === "user"
+                            ? "max-w-[80%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5"
+                            : "max-w-[80%] rounded-2xl rounded-bl-md border border-border bg-card px-4 py-2.5"
+                        }
+                      >
+                        <Text
+                          class={m().role === "user" ? "text-sm text-primary-foreground" : "text-sm text-foreground"}
+                        >
+                          {m().text}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </Scroll>
+            <View class="flex shrink-0 flex-col items-center px-6 pb-4 pt-2">
+              <View class="w-full max-w-[768px]">
+                <Composer
+                  value={draft()}
+                  onChange={(t) => draft.set(t)}
+                  mode={mode()}
+                  onModeChange={(m) => mode.set(m)}
+                  model={model()}
+                  onModelChange={(m) => model.set(m)}
+                  onSend={send}
+                />
+              </View>
+            </View>
+          </View>
         )}
       </View>
-      </SidebarInset>
-    </>
+    </View>
+  );
+}
+
+export function ProjectPage() {
+  const sessions = signal<SessionItem[]>(SESSIONS);
+  const sidebarOpen = signal(true);
+  const panelOpen = signal(false);
+  const rightInitialTool = signal<RightTool | null>(null);
+  const rightFocus = signal<{ tool: RightTool; seq: number } | null>(null);
+  let rightFocusSeq = 0;
+  const active = signal("need-summary");
+  const projectId = signal(DEFAULT_PROJECTS[0].id);
+  const branch = signal(DEFAULT_PROJECTS[0].branches[0]);
+  const mode = signal("auto");
+  const model = signal("M3.1-Flash");
+  const draft = signal("");
+  const sent = signal<ChatSentMessage[]>([]);
+  let seq = 0;
+  let taskSeq = 0;
+
+  const currentProject = () => DEFAULT_PROJECTS.find((p) => p.id === projectId()) ?? DEFAULT_PROJECTS[0];
+  const selectProject = (id: string) => {
+    projectId.set(id);
+    const next = DEFAULT_PROJECTS.find((p) => p.id === id) ?? DEFAULT_PROJECTS[0];
+    branch.set(next.branches[0]);
+  };
+
+  const sendInChat = () => {
+    const prompt = draft().trim();
+    if (!prompt) return;
+    draft.set("");
+    const project = currentProject();
+    sent.update((list) => [
+      ...list,
+      { id: ++seq, role: "user", text: prompt },
+      {
+        id: ++seq,
+        role: "assistant",
+        text: `收到（${project.name} · ${branch()} · ${mode()} · ${model()}）：${prompt}`,
+      },
+    ]);
+  };
+
+  const submitNewTask = (ctx: TaskContext) => {
+    draft.set("");
+    const id = `gallery-task-${++taskSeq}`;
+    const title = ctx.prompt.length > 24 ? `${ctx.prompt.slice(0, 24)}…` : ctx.prompt;
+    sessions.update((list) => [{ id, title, icon: "dot" }, ...list]);
+    active.set(id);
+    sent.set([
+      { id: ++seq, role: "user", text: ctx.prompt },
+      {
+        id: ++seq,
+        role: "assistant",
+        text: `已创建任务（${ctx.projectName} · ${ctx.branch} · ${ctx.mode} · ${ctx.model}）：${ctx.prompt}`,
+      },
+    ]);
+  };
+
+  return (
+    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row" style={{ backgroundColor: C.bg }}>
+      <Sidebar
+        open={sidebarOpen()}
+        onCollapse={() => sidebarOpen.set(false)}
+        onNewTask={() => {
+          draft.set("");
+          active.set("new-task");
+        }}
+        sessions={sessions()}
+        activeId={active()}
+        onSelect={(id) => active.set(id)}
+      />
+      <View class="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: C.bg }}>
+        {active() === "new-task" ? (
+          <View class="relative flex min-h-0 flex-1 flex-col bg-background">
+            {sidebarOpen() ? null : (
+              <View class="absolute left-3 top-3 z-10">
+                <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
+              </View>
+            )}
+            <NewTaskStage
+              projects={DEFAULT_PROJECTS}
+              projectId={projectId()}
+              onProjectChange={selectProject}
+              branch={branch()}
+              onBranchChange={(b) => branch.set(b)}
+              mode={mode()}
+              onModeChange={(m) => mode.set(m)}
+              model={model()}
+              onModelChange={(m) => model.set(m)}
+              draft={draft()}
+              onDraft={(t) => draft.set(t)}
+              onSubmit={submitNewTask}
+            />
+          </View>
+        ) : (
+          <View class="flex min-h-0 flex-1 flex-col">
+            <TopBar
+              branch={branch()}
+              sidebarOpen={sidebarOpen()}
+              onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
+              panelOpen={panelOpen()}
+              onTogglePanel={() => {
+                rightInitialTool.set(null);
+                panelOpen.set(true);
+              }}
+              onOpenGit={() => {
+                rightInitialTool.set("git");
+                rightFocus.set({ tool: "git", seq: ++rightFocusSeq });
+                panelOpen.set(true);
+              }}
+              avoidTitleBar={false}
+            />
+            <View class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+              <ChatFlow
+                sent={sent()}
+                draft={draft()}
+                onDraft={(t) => draft.set(t)}
+                onSend={sendInChat}
+                mode={mode()}
+                onModeChange={(m) => mode.set(m)}
+                model={model()}
+                onModelChange={(m) => model.set(m)}
+              />
+              <WorkspacePanel />
+            </View>
+          </View>
+        )}
+      </View>
+      {panelOpen() && active() !== "new-task" ? (
+        <RightSidebar
+          initialTool={rightInitialTool()}
+          focusRequest={rightFocus()}
+          onClose={() => panelOpen.set(false)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function SidebarShell(props: { initialActive: string; children: () => JSX.Element }) {
+  const sidebarOpen = signal(true);
+  const active = signal(props.initialActive);
+  return (
+    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row bg-background">
+      <Sidebar
+        open={sidebarOpen()}
+        onCollapse={() => sidebarOpen.set(false)}
+        onNewTask={() => active.set("new-task")}
+        activeId={active()}
+        onSelect={(id) => active.set(id)}
+      />
+      <View class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        {sidebarOpen() ? null : (
+          <View class="absolute left-3 top-3 z-10">
+            <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
+          </View>
+        )}
+        {active() === "nav:plugin" ? (
+          <PluginsView />
+        ) : active() === "nav:clock" ? (
+          <SchedulesView />
+        ) : active() === "nav:library" ? (
+          <LibraryView />
+        ) : active() === "nav:remote" ? (
+          <RemoteView />
+        ) : active() === "nav:inbox" ? (
+          <InboxView />
+        ) : (
+          props.children()
+        )}
+      </View>
+    </View>
+  );
+}
+
+export function PluginsPage() {
+  return <SidebarShell initialActive="nav:plugin">{() => <PluginsView />}</SidebarShell>;
+}
+
+export function SchedulesPage() {
+  return <SidebarShell initialActive="nav:clock">{() => <SchedulesView />}</SidebarShell>;
+}
+
+export function LibraryPage() {
+  return <SidebarShell initialActive="nav:library">{() => <LibraryView />}</SidebarShell>;
+}
+
+export function RemotePage() {
+  return <SidebarShell initialActive="nav:remote">{() => <RemoteView />}</SidebarShell>;
+}
+
+export function InboxPage() {
+  return <SidebarShell initialActive="nav:inbox">{() => <InboxView />}</SidebarShell>;
+}
+
+export function SettingsGalleryPage() {
+  const settings = signal<EditorSettings>(DEFAULT_SETTINGS);
+  const section = signal<SettingsSection>("appearance");
+  const agents = signal<AgentInfo[]>([]);
+  const gitBranch = signal("main");
+  const changedCount = signal(0);
+
+  void fetchAgents().then((list) => agents.set(list));
+  void fetchGitStatus().then((st) => {
+    if (st.branch) gitBranch.set(st.branch);
+    changedCount.set(st.changes.length);
+  });
+
+  const applySettings = (next: EditorSettings) => {
+    settings.set(next);
+    if (next.appearance.theme === "dark" || next.appearance.theme === "light") {
+      setColorScheme(next.appearance.theme);
+    }
+  };
+
+  return (
+    <SidebarShell initialActive="settings">
+      {() => (
+        <EditorSettingsPage
+          settings={settings()}
+          section={section()}
+          onSection={(s) => section.set(s)}
+          onChange={applySettings}
+          workspaceRoot={workspaceRootOf()}
+          runtimeInfo={runtimeInfoOf()}
+          agents={agents()}
+          gitBranch={gitBranch()}
+          changedCount={changedCount()}
+          onFormatActive={() => toastManager.info("已触发格式化")}
+          onSaveActive={() => toastManager.success("已保存当前配置")}
+          onResetSettings={() => applySettings(DEFAULT_SETTINGS)}
+          onRerunOnboarding={() => toastManager.info("请切至 Onboarding 页预览引导")}
+          onOpenAiPanel={() => section.set("ai")}
+          onOpenGit={() => section.set("git")}
+        />
+      )}
+    </SidebarShell>
+  );
+}
+
+export function OnboardingGalleryPage() {
+  const settings = signal<EditorSettings>(DEFAULT_SETTINGS);
+  const done = signal(false);
+
+  const applySettings = (next: EditorSettings) => {
+    settings.set(next);
+    if (next.appearance.theme === "dark" || next.appearance.theme === "light") {
+      setColorScheme(next.appearance.theme);
+    }
+  };
+
+  return (
+    <SidebarShell initialActive="onboarding">
+      {() =>
+        done() ? (
+          <View class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8">
+            <Text class="text-base font-semibold text-foreground">已完成初始引导</Text>
+            <Button size="sm" variant="outline" onPress={() => done.set(false)}>
+              重新体验引导
+            </Button>
+          </View>
+        ) : (
+          <Onboarding
+            settings={settings()}
+            onChange={applySettings}
+            onFinish={() => done.set(true)}
+            onOpenSection={(sec) => toastManager.info("定位设置分类", sec)}
+          />
+        )
+      }
+    </SidebarShell>
   );
 }
