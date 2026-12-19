@@ -9,5 +9,5 @@ members:
   demos-form.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
   demos-nav.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
   demos-overlay.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互；SidebarDemo 直接复用 mavis/components/Sidebar 与首页同源。
-  pages.tsx: 画廊“页面”段的组合页。导出 NewTaskPage、ProjectPage、PluginsPage、SchedulesPage、LibraryPage、RemotePage、InboxPage、SettingsGalleryPage 与 OnboardingGalleryPage 共 9 个整页，均直接复用 mavis/components/Sidebar 及 Mavis/Editor 同源视图。
+  pages.tsx: 画廊“页面”段的组合页。导出 OnboardingGalleryPage、NewTaskPage、ProjectPage（含中栏标签页、待办+分支胶囊、底部多开终端栏与可调宽/分屏右侧边栏）、PluginsPage、SchedulesPage、LibraryPage、RemotePage 与 InboxPage 共 8 个整页。
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/List/Clipboard/titleBar），依赖 ../components/ui 的 Sidebar 等组件、./catalog 与 ./pages
-// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段覆盖全部 9 个整页）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（New Task/Project/Plugins/Schedules/Library/Remote/Inbox/Settings/Onboarding），图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；行项经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
+// [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/List/Clipboard/titleBar），依赖 ../components/ui 的 Sidebar 等组件、../mavis/components/SettingsDialog、./catalog 与 ./pages
+// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 独立设置弹窗 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段覆盖全部 8 个整页）
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（Onboarding/New Task/Project/Plugins/Schedules/Library/Remote/Inbox），设置以独立 SettingsDialog 弹窗呈现；图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；行项经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, untracked, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
@@ -16,6 +16,7 @@ import { Sidebar, type SidebarGroup, type SidebarItem } from "../components/ui/s
 import { Tabs, TabsList, TabsTab } from "../components/ui/tabs";
 import { toastManager, ToastProvider } from "../components/ui/toast";
 import { cn } from "../components/ui/utils";
+import { SettingsDialog } from "../mavis/components/SettingsDialog";
 import { CATALOG, type CatalogEntry, type CategoryId } from "./catalog";
 import {
   InboxPage,
@@ -26,20 +27,18 @@ import {
   ProjectPage,
   RemotePage,
   SchedulesPage,
-  SettingsGalleryPage,
 } from "./pages";
 
 type Section = "components" | "pages" | "icons";
 type PageId =
+  | "onboarding"
   | "new-task"
   | "project"
   | "plugins"
   | "schedules"
   | "library"
   | "remote"
-  | "inbox"
-  | "settings"
-  | "onboarding";
+  | "inbox";
 
 interface SideRow {
   key: string;
@@ -66,6 +65,7 @@ const CAT_ICON: Record<CategoryId, string> = {
 };
 
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [
+  { id: "onboarding", name: "Onboarding", zh: "首次引导", icon: "sparkles", blurb: "五步初始化引导流程，配置工作区、外观与模型。" },
   { id: "new-task", name: "New Task", zh: "新建任务", icon: "circle-plus", blurb: "侧栏选中新建任务，右侧垂直居中显示 Composer。" },
   { id: "project", name: "Project", zh: "项目任务对话", icon: "folder", blurb: "选中项目下任务进入完整对话、常驻待办与右侧文件/Git 侧栏。" },
   { id: "plugins", name: "Plugins", zh: "插件・技能", icon: "puzzle", blurb: "插件与技能分类筛选与启停开关。" },
@@ -73,18 +73,17 @@ const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string
   { id: "library", name: "Library", zh: "资料空间", icon: "file-text", blurb: "工作区文档、代码与媒体资料检索与预览。" },
   { id: "remote", name: "Remote", zh: "远程", icon: "globe", blurb: "远程主机与云沙箱连接状态管理与新增。" },
   { id: "inbox", name: "Inbox", zh: "站内信", icon: "bell", blurb: "未读通知筛选、批量已读与正文预览。" },
-  { id: "settings", name: "Settings", zh: "设置", icon: "settings", blurb: "12 分类应用设置页，同源复用编辑器设置。" },
-  { id: "onboarding", name: "Onboarding", zh: "首次引导", icon: "sparkles", blurb: "五步初始化引导流程，配置工作区、外观与模型。" },
 ];
 
 export function GalleryApp() {
   const section = signal<Section>("components");
   const detailId = signal<string | null>(null);
-  const pageId = signal<PageId>("new-task");
+  const pageId = signal<PageId>("onboarding");
   const query = signal("");
   const searching = signal(false);
   const sidebarOpen = signal(true);
   const paletteOpen = signal(false);
+  const settingsOpen = signal(false);
 
 
   const openComponent = (id: string) => {
@@ -107,6 +106,7 @@ export function GalleryApp() {
   };
   const onPaletteSelect = (id: string) => {
     if (id === "home") goHome();
+    else if (id === "settings") settingsOpen.set(true);
     else if (id.startsWith("page:")) openPage(id.slice(5) as PageId);
     else openComponent(id);
   };
@@ -132,6 +132,7 @@ export function GalleryApp() {
 
   const paletteItems = computed((): CommandEntryItem[] => [
     { id: "home", label: "首页", description: "回到组件总览", icon: "house", group: "导航" },
+    { id: "settings", label: "设置 · Settings", description: "打开独立设置弹窗", icon: "settings", group: "导航" },
     ...PAGES.map((p) => ({ id: `page:${p.id}`, label: `${p.name} · ${p.zh}`, description: p.blurb, icon: p.icon, group: "页面" })),
     ...CATALOG.map((en) => ({
       id: en.id,
@@ -234,6 +235,7 @@ export function GalleryApp() {
             onSection={(s) => { section.set(s); searching.set(s === "icons"); query.set(""); }}
             sidebarOpen={sidebarOpen()}
             onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
+            onOpenSettings={() => settingsOpen.set(true)}
           />
           {section() === "pages" ? (
             <PageStage page={pageId()} />
@@ -287,6 +289,7 @@ export function GalleryApp() {
         placeholder="搜索组件、页面或命令…"
         onSelect={onPaletteSelect}
       />
+      <SettingsDialog open={settingsOpen()} onOpenChange={(o) => settingsOpen.set(o)} />
     </ToastProvider>
   );
 }
@@ -296,6 +299,7 @@ function TopBar(props: {
   onSection: (s: Section) => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  onOpenSettings: () => void;
 }) {
   const dark = () => colorScheme() === "dark";
   return (
@@ -320,6 +324,14 @@ function TopBar(props: {
       <Button
         size="icon-sm"
         variant="ghost"
+        accessibilityLabel="打开设置"
+        onPress={props.onOpenSettings}
+      >
+        <Icon name="settings" size={16} color={token("foreground")} />
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
         accessibilityLabel="切换深色模式"
         onPress={() => setColorScheme(dark() ? "light" : "dark")}
       >
@@ -332,6 +344,8 @@ function TopBar(props: {
 function PageStage(props: { page: PageId }) {
   const renderPage = () => {
     switch (props.page) {
+      case "onboarding":
+        return <OnboardingGalleryPage />;
       case "new-task":
         return <NewTaskPage />;
       case "project":
@@ -346,10 +360,6 @@ function PageStage(props: { page: PageId }) {
         return <RemotePage />;
       case "inbox":
         return <InboxPage />;
-      case "settings":
-        return <SettingsGalleryPage />;
-      case "onboarding":
-        return <OnboardingGalleryPage />;
     }
   };
   return (

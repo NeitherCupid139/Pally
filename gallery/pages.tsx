@@ -1,23 +1,23 @@
-// [INPUT]: 依赖 nsgo 运行时（signal/Each/Scroll/setColorScheme/token）、../mavis/components 的 Sidebar/NewTaskStage/TopBar/ChatFlow/WorkspacePanel/RightSidebar/WorkspaceViews、../editor 的 SettingsPage/Onboarding/settings/git/theme、../mavis/data 的 SESSIONS、../mavis/task 的 DEFAULT_PROJECTS/TaskContext、../components/ui 的 Button/Composer/Icon/toastManager
-// [OUTPUT]: 导出 NewTaskPage、ProjectPage、PluginsPage、SchedulesPage、LibraryPage、RemotePage、InboxPage、SettingsGalleryPage、OnboardingGalleryPage 九个整页演示组件
-// [POS]: 画廊“页面”段的组合页。覆盖侧栏全部导航与系统级页面，均直接复用 Mavis 与 Editor 同源组件。
+// [INPUT]: 依赖 nsgo 运行时（signal/Each/Scroll/setColorScheme/token）、nsgo/base 的 ResizablePanelGroup/ResizablePanel、../mavis/workbench、../mavis/components 的 Sidebar/NewTaskStage/TopBar/ChatFlow/WorkspacePanel/RightSidebar/BottomPanel/WorkspaceViews、../editor 的 Onboarding/settings、../mavis/data 的 SESSIONS、../mavis/task 的 DEFAULT_PROJECTS/TaskContext、../components/ui 的 Button/Composer/Icon/toastManager
+// [OUTPUT]: 导出 NewTaskPage、ProjectPage、PluginsPage、SchedulesPage、LibraryPage、RemotePage、InboxPage、OnboardingGalleryPage 八个整页演示组件
+// [POS]: 画廊“页面”段的组合页。ProjectPage 配备全标签顶栏、常驻待办+分支胶囊、底部多开终端栏与可拖拽调宽/分屏右侧边栏；均直接复用 Mavis 与 Editor 同源组件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
+import { ResizablePanel, ResizablePanelGroup } from "nsgo/base";
+import { BottomPanel } from "../mavis/components/BottomPanel";
 import { ChatFlow, type ChatSentMessage } from "../mavis/components/ChatFlow";
 import { NewTaskStage } from "../mavis/components/NewTaskStage";
-import { RightSidebar, type RightTool } from "../mavis/components/RightSidebar";
+import { RightSidebar } from "../mavis/components/RightSidebar";
 import { Sidebar } from "../mavis/components/Sidebar";
 import { TopBar } from "../mavis/components/TopBar";
 import { WorkspacePanel } from "../mavis/components/WorkspacePanel";
 import { InboxView, LibraryView, PluginsView, RemoteView, SchedulesView } from "../mavis/components/WorkspaceViews";
+import { createWorkbench } from "../mavis/workbench";
 import { Onboarding } from "../editor/components/Onboarding";
-import { SettingsPage as EditorSettingsPage } from "../editor/components/SettingsPage";
-import { fetchAgents, fetchGitStatus, runtimeInfoOf, workspaceRootOf, type AgentInfo } from "../editor/git";
 import { DEFAULT_SETTINGS, type EditorSettings } from "../editor/settings";
-import type { SettingsSection } from "../editor/theme";
 import { SESSIONS, type SessionItem } from "../mavis/data";
 import { DEFAULT_PROJECTS, type TaskContext } from "../mavis/task";
-import { C } from "../mavis/theme";
+import { C, MONO } from "../mavis/theme";
 import { Button } from "../components/ui/button";
 import { Composer } from "../components/ui/composer";
 import { Icon } from "../components/ui/icon";
@@ -163,10 +163,7 @@ export function NewTaskPage() {
 export function ProjectPage() {
   const sessions = signal<SessionItem[]>(SESSIONS);
   const sidebarOpen = signal(true);
-  const panelOpen = signal(false);
-  const rightInitialTool = signal<RightTool | null>(null);
-  const rightFocus = signal<{ tool: RightTool; seq: number } | null>(null);
-  let rightFocusSeq = 0;
+  const wb = createWorkbench();
   const active = signal("need-summary");
   const projectId = signal(DEFAULT_PROJECTS[0].id);
   const branch = signal(DEFAULT_PROJECTS[0].branches[0]);
@@ -229,70 +226,121 @@ export function ProjectPage() {
         activeId={active()}
         onSelect={(id) => active.set(id)}
       />
-      <View class="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{ backgroundColor: C.bg }}>
-        {active() === "new-task" ? (
-          <View class="relative flex min-h-0 flex-1 flex-col bg-background">
-            {sidebarOpen() ? null : (
-              <View class="absolute left-3 top-3 z-10">
-                <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
-              </View>
-            )}
-            <NewTaskStage
-              projects={DEFAULT_PROJECTS}
-              projectId={projectId()}
-              onProjectChange={selectProject}
-              branch={branch()}
-              onBranchChange={(b) => branch.set(b)}
-              mode={mode()}
-              onModeChange={(m) => mode.set(m)}
-              model={model()}
-              onModelChange={(m) => model.set(m)}
-              draft={draft()}
-              onDraft={(t) => draft.set(t)}
-              onSubmit={submitNewTask}
-            />
-          </View>
-        ) : (
-          <View class="flex min-h-0 flex-1 flex-col">
-            <TopBar
-              branch={branch()}
-              sidebarOpen={sidebarOpen()}
-              onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
-              panelOpen={panelOpen()}
-              onTogglePanel={() => {
-                rightInitialTool.set(null);
-                panelOpen.set(true);
-              }}
-              onOpenGit={() => {
-                rightInitialTool.set("git");
-                rightFocus.set({ tool: "git", seq: ++rightFocusSeq });
-                panelOpen.set(true);
-              }}
-              avoidTitleBar={false}
-            />
-            <View class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-              <ChatFlow
-                sent={sent()}
-                draft={draft()}
-                onDraft={(t) => draft.set(t)}
-                onSend={sendInChat}
+      <ResizablePanelGroup
+        axis="horizontal"
+        handleAccessibilityLabel="调整右侧栏宽度"
+        style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+        handleStyle={{ width: 6, backgroundColor: "transparent" }}
+        handleThumbStyle={{ width: 3, height: 32, borderRadius: 2, backgroundColor: C.border }}
+      >
+        <ResizablePanel
+          minSize={360}
+          style={{ flexDirection: "column", minWidth: 0, minHeight: 0, backgroundColor: C.bg }}
+        >
+          {active() === "new-task" ? (
+            <View class="relative flex min-h-0 flex-1 flex-col bg-background">
+              {sidebarOpen() ? null : (
+                <View class="absolute left-3 top-3 z-10">
+                  <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
+                </View>
+              )}
+              <NewTaskStage
+                projects={DEFAULT_PROJECTS}
+                projectId={projectId()}
+                onProjectChange={selectProject}
+                branch={branch()}
+                onBranchChange={(b) => branch.set(b)}
                 mode={mode()}
                 onModeChange={(m) => mode.set(m)}
                 model={model()}
                 onModelChange={(m) => model.set(m)}
+                draft={draft()}
+                onDraft={(t) => draft.set(t)}
+                onSubmit={submitNewTask}
               />
-              <WorkspacePanel />
             </View>
-          </View>
-        )}
-      </View>
-      {panelOpen() && active() !== "new-task" ? (
-        <RightSidebar
-          initialTool={rightInitialTool()}
-          focusRequest={rightFocus()}
-          onClose={() => panelOpen.set(false)}
-        />
-      ) : null}
+          ) : (
+            <View class="flex min-h-0 flex-1 flex-col">
+              <TopBar
+                tabs={wb.centerTabs()}
+                activeTabId={wb.activeCenterId()}
+                onSelectTab={(id) => wb.focusTab("center", id)}
+                onCloseTab={(id) => wb.closeTab("center", id)}
+                onMoveTabToRight={(id) => wb.moveTab(id, "center", "right")}
+                sidebarOpen={sidebarOpen()}
+                onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
+                bottomOpen={wb.bottomOpen()}
+                onToggleBottom={() => wb.bottomOpen.set(true)}
+                rightOpen={wb.rightOpen()}
+                onToggleRight={() => wb.rightOpen.set(true)}
+                avoidTitleBar={false}
+              />
+              <ResizablePanelGroup
+                axis="vertical"
+                handleAccessibilityLabel="调整底部栏高度"
+                style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+                handleStyle={{ height: 5, backgroundColor: "transparent" }}
+                handleThumbStyle={{ width: 32, height: 3, borderRadius: 2, backgroundColor: C.border }}
+              >
+                <ResizablePanel minSize={180} style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}>
+                  {(() => {
+                    const tab = wb.centerTabs().find((t) => t.id === wb.activeCenterId());
+                    if (!tab || tab.kind === "chat") {
+                      return (
+                        <View class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                          <ChatFlow
+                            sent={sent()}
+                            draft={draft()}
+                            onDraft={(t) => draft.set(t)}
+                            onSend={sendInChat}
+                            mode={mode()}
+                            onModeChange={(m) => mode.set(m)}
+                            model={model()}
+                            onModelChange={(m) => model.set(m)}
+                          />
+                          <WorkspacePanel
+                            branch={branch()}
+                            onOpenGit={() => wb.openRightTool("git")}
+                          />
+                        </View>
+                      );
+                    }
+                    return (
+                      <Scroll class="min-h-0 flex-1" contentStyle={{ padding: 16 }}>
+                        <Text style={{ fontFamily: MONO, fontSize: 12, lineHeight: 20, color: C.text }}>
+                          {tab.body ?? ""}
+                        </Text>
+                      </Scroll>
+                    );
+                  })()}
+                </ResizablePanel>
+
+                <ResizablePanel
+                  size={wb.bottomHeight()}
+                  minSize={120}
+                  maxSize={460}
+                  visible={wb.bottomOpen()}
+                  onResize={({ size }) => wb.bottomHeight.set(size)}
+                  style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+                >
+                  <BottomPanel workbench={wb} />
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            </View>
+          )}
+        </ResizablePanel>
+
+        <ResizablePanel
+          size={wb.rightWidth()}
+          minSize={260}
+          maxSize={720}
+          visible={wb.rightOpen() && active() !== "new-task"}
+          onResize={({ size }) => wb.rightWidth.set(size)}
+          style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+        >
+          <RightSidebar workbench={wb} />
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </View>
   );
 }
@@ -351,51 +399,6 @@ export function RemotePage() {
 
 export function InboxPage() {
   return <SidebarShell initialActive="nav:inbox">{() => <InboxView />}</SidebarShell>;
-}
-
-export function SettingsGalleryPage() {
-  const settings = signal<EditorSettings>(DEFAULT_SETTINGS);
-  const section = signal<SettingsSection>("appearance");
-  const agents = signal<AgentInfo[]>([]);
-  const gitBranch = signal("main");
-  const changedCount = signal(0);
-
-  void fetchAgents().then((list) => agents.set(list));
-  void fetchGitStatus().then((st) => {
-    if (st.branch) gitBranch.set(st.branch);
-    changedCount.set(st.changes.length);
-  });
-
-  const applySettings = (next: EditorSettings) => {
-    settings.set(next);
-    if (next.appearance.theme === "dark" || next.appearance.theme === "light") {
-      setColorScheme(next.appearance.theme);
-    }
-  };
-
-  return (
-    <SidebarShell initialActive="settings">
-      {() => (
-        <EditorSettingsPage
-          settings={settings()}
-          section={section()}
-          onSection={(s) => section.set(s)}
-          onChange={applySettings}
-          workspaceRoot={workspaceRootOf()}
-          runtimeInfo={runtimeInfoOf()}
-          agents={agents()}
-          gitBranch={gitBranch()}
-          changedCount={changedCount()}
-          onFormatActive={() => toastManager.info("已触发格式化")}
-          onSaveActive={() => toastManager.success("已保存当前配置")}
-          onResetSettings={() => applySettings(DEFAULT_SETTINGS)}
-          onRerunOnboarding={() => toastManager.info("请切至 Onboarding 页预览引导")}
-          onOpenAiPanel={() => section.set("ai")}
-          onOpenGit={() => section.set("git")}
-        />
-      )}
-    </SidebarShell>
-  );
 }
 
 export function OnboardingGalleryPage() {

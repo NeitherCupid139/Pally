@@ -2,7 +2,7 @@ project: Pally - NSGo TSX 应用（macOS 原生，默认入口为 MiniMax Code �
 stack: NSGo 0.6.0 + TSX + Tailwind 风格类 + Go 1.27
 
 directory:
-  mavis/: MiniMax Code 对话页 1:1 复刻（MavisApp + theme/data/task/assets + components/ 11 个界面组件）
+  mavis/: MiniMax Code 对话页 1:1 复刻（MavisApp + theme/data/task/assets/badgeArt/workbench + components/ 13 个界面组件）
   components/ui/: 组件库源码（55 个 coss 组件 + DatePicker/Icon），一文件一组件（57 个文件 + icons-data.ts 数据文件）
   gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册四册，仅由 :gallery 源码入口启动
   editor/: VS Code 风格代码编辑器页（EditorApp + theme/workspace/settings/git/ai + components/ 10 个界面组件 + data/notes 笔记内容）

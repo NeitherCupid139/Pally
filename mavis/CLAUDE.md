@@ -2,20 +2,24 @@ module: mavis/
 level: L2
 parent: CLAUDE.md
 members:
-  MavisApp.tsx: MiniMax Code 对话页入口，画廊同源 Sidebar + 全局搜索面板 + 新建任务空态舞台 + 顶栏 + 会话流与常驻待办浮层 + 可展开右侧工作区侧边栏，持有侧栏/命令面板/当前任务/项目分支模式模型上下文/输入草稿/新建任务消息流/右侧侧边栏开关状态
+  MavisApp.tsx: MiniMax Code 对话页入口，画廊同源 Sidebar + 中栏标签页 + 常驻待办与分支胶囊 + 底部多开终端栏 + 可拖拽调宽/分屏全高右侧边栏，经 Workbench 统一管理三区标签与尺寸
+  workbench.ts: 工作台共享状态层，集中管理中/右/底三区标签页、分屏模式（单栏/上下分/左右分）、面板开关与跨区移动
   theme.ts: 参考页面设计令牌 C（灰阶/蓝强调/黑透明边框）与界面/等宽字体栈
   data.ts: 参考页面会话数据（任务列表、功能导航、PDF 文件卡片、tl;dr 用户消息、助手回复要点与有序列表）
   task.ts: 任务上下文与调度层，定义 ProjectOption/TaskContext/DEFAULT_PROJECTS 并通过 pally/native 调度本机 Agent CLI
   assets.ts: 从保存页面提取的 MiniMaxCode 字标、头像、代理头像与原始 SVG 图标数据 URI，iconUri 按前景色替换 currentColor
-  components/Sidebar.tsx: 应用侧边栏唯一装配层，复用 components/ui/Sidebar 原生形态与 kubai 图标，供 MavisApp、gallery/demos-overlay 与 gallery/pages 同源使用
-  components/AssistantBadge.tsx: 悬挂助理工牌（挂绳/夹扣/冲孔卡片 + 呼吸、眨眼、歪头、挥手互动的动态助理角色），随模式切换状态色并支持悬停/点击轻拨摇摆
+  badgeArt.ts: 助理工牌矢量图元层（蓝色鱼纹挂绳与金属夹扣、海岸天空背景、三态 Q 版角色、蓝海豹伙伴、欢呼光线、山峰徽标/条码/海浪）
+  components/Sidebar.tsx: 应用侧边栏唯一装配层，复用 components/ui/Sidebar 原生形态与 kubai 图标，底部设置钮弹出独立 SettingsDialog，供 MavisApp、gallery/demos-overlay 与 gallery/pages 同源使用
+  components/AssistantBadge.tsx: 透明 PVC 卡套助理工牌（蓝色鱼纹双层挂绳 + 金属夹扣 + 海岸 Q 版角色与蓝海豹伙伴 + 铭牌/山峰徽标/条码/海浪），支持摆动、呼吸、眨眼与悬停/点击欢呼互动
   components/NewTaskStage.tsx: 贴顶新建任务舞台（上方悬挂大工牌 + 欢迎标题 + 左侧紧挨的项目/分支向上菜单 + 右侧单人/多人并排协作者头像 + Composer），提交时输出 TaskContext，供 MavisApp 与 gallery/pages 同源复用
-  components/TopBar.tsx: 56px 顶栏（侧栏收起时左侧避让红绿灯并显示展开钮、左上当前 Git 分支与待提交计数直达 Git 视图、右侧栏收起时右上显示展开钮）
+  components/TopBar.tsx: 56px 中栏标签页顶栏（侧栏收起时的展开钮、对话/代码/Git 差异标签切换与关闭/移至右栏、底栏与右栏开关）
   components/ChatFlow.tsx: 居中 768px 会话流（PDF 文件卡片与气泡、ThinkingReasoning 思考轨迹块、Markdown 要点与列表、追加消息）
   components/ThinkingReasoning.tsx: 思考与推理轨迹组件（复刻 AICSS Thinking + Reasoning Step ticker：双色头部标签 + 箭头旋转 + 左侧细线步骤列表）
   components/Composer.tsx: 底部悬浮输入区定位壳（768px 居中），透传 mode/model 并直接复用 components/ui/composer.tsx 与画廊同源
-  components/WorkspacePanel.tsx: 右侧 288px 常驻浮层嵌套待办卡片（复刻 AICSS To-do List：头部完成态图标/悬停箭头/计数，分组与子项可折叠并支持点击切换状态）
-  components/RightSidebar.tsx: 全高无底色右侧边栏（56px 顶栏含已开工具标签/+选择入口与收起钮），按需选择添加 文件/Git/终端（真实 Ghostty）/浏览器预览（真实 WebView），文件与 Git 直接复用 editor/components/Sidebar（flat 透明模式）
+  components/WorkspacePanel.tsx: 右侧 288px 常驻浮层（嵌套待办卡片 + 下方当前 Git 分支与待提交计数胶囊，点击直达 Git 视图）
+  components/RightSidebar.tsx: 全高无底色右侧边栏（支持单栏/上下分/左右分屏与将标签移至底栏，按需添加 文件/Git/多开终端/浏览器预览，打开文件或 Diff 直达中栏标签页）
+  components/BottomPanel.tsx: 底部全标签面板（默认打开多开终端，支持新建终端、切换保活、移至右栏或关闭）
   components/WorkspaceViews.tsx: 侧栏功能页视图集合（PluginsView/SchedulesView/LibraryView/RemoteView/InboxView），供 MavisApp 与 gallery/pages 同源复用
+  components/SettingsDialog.tsx: 独立设置弹窗（Dialog 模态框包装 editor/components/SettingsPage），由侧栏底部设置钮与画廊顶栏/命令面板触发
   components/Icon.tsx: SVG 图标渲染（data URI）
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

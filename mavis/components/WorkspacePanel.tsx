@@ -1,9 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/View、./Icon、../theme 的 FONT
-// [OUTPUT]: 导出 WorkspacePanel（右侧 288px 浮层嵌套待办卡片，复刻 AICSS To-do List 组件）、TodoStatus/TodoStep/TodoGroup 类型
-// [POS]: mavis/components 的右侧工作区面板。浮在会话区右上方（顶栏下方），支持卡片折叠、分组折叠与子项状态切换。
+// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/View、components/ui 的 Icon、../../editor/git 的 fetchGitStatus、./Icon、../theme 的 C/FONT
+// [OUTPUT]: 导出 WorkspacePanel（右侧 288px 浮层：上方嵌套待办卡片 + 下方当前 Git 分支与待提交计数胶囊）、TodoStatus/TodoStep/TodoGroup 类型
+// [POS]: mavis/components 的右侧工作区浮层。浮在对话画布右上方，待办下方常驻分支状态胶囊，点击可直达右侧 Git 视图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, View } from "nsgo";
-import { FONT } from "../theme";
+import { Icon as UiIcon } from "../../components/ui/icon";
+import { fetchGitStatus } from "../../editor/git";
+import { C, FONT } from "../theme";
 import { Icon } from "./Icon";
 
 export type TodoStatus = "pending" | "active" | "done" | "failed" | "skipped";
@@ -97,11 +99,29 @@ function statusGlyph(status: TodoStatus): { icon: string; color: string } {
   }
 }
 
-export function WorkspacePanel(props: { title?: string; initialGroups?: TodoGroup[] }) {
+export function WorkspacePanel(props: {
+  title?: string;
+  branch?: string;
+  initialGroups?: TodoGroup[];
+  onOpenGit?: () => void;
+}) {
   const cardOpen = signal(true);
   const headHover = signal(false);
   const hoveredGroup = signal<string | null>(null);
   const groups = signal<TodoGroup[]>(props.initialGroups ?? DEFAULT_GROUPS);
+  const gitBranch = signal(props.branch ?? "");
+  const pendingCount = signal<number | null>(null);
+
+  const loadGit = () => {
+    void fetchGitStatus().then((st) => {
+      if (st.branch) gitBranch.set(st.branch);
+      pendingCount.set(st.changes.length);
+    });
+  };
+  loadGit();
+
+  const branchLabel = () => gitBranch() || props.branch || "main";
+  const count = () => pendingCount();
 
   const doneGroupCount = () => groups().filter((g) => groupStatusOf(g.steps) === "done").length;
   const allDone = () => {
@@ -372,6 +392,64 @@ export function WorkspacePanel(props: { title?: string; initialGroups?: TodoGrou
           ) : null}
         </View>
       </Scroll>
+
+      {/* 待办下方常驻 Git 分支与待提交计数 */}
+      <View
+        role="button"
+        accessibilityLabel={`当前分支 ${branchLabel()}`}
+        onPress={() => {
+          loadGit();
+          props.onOpenGit?.();
+        }}
+        hoverStyle={{ backgroundColor: C.hover }}
+        style={{
+          marginTop: 8,
+          height: 30,
+          alignSelf: "flex-end",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingLeft: 10,
+          paddingRight: 10,
+          borderRadius: 999,
+          backgroundColor: AP.card,
+          boxShadow: AP.shadow,
+          cursor: "pointer",
+        }}
+      >
+        <UiIcon name="git-branch" size={13} color={C.text2} />
+        <Text
+          style={{
+            fontFamily: FONT,
+            fontSize: 12,
+            lineHeight: 16,
+            fontWeight: "500",
+            color: AP.fg,
+            numberOfLines: 1,
+          }}
+        >
+          {branchLabel()}
+        </Text>
+        {count() !== null ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            {(count() ?? 0) > 0 ? (
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent }} />
+            ) : null}
+            <Text
+              style={{
+                fontFamily: FONT,
+                fontSize: 11,
+                lineHeight: 14,
+                fontWeight: "500",
+                color: (count() ?? 0) > 0 ? C.text2 : AP.subtle,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {(count() ?? 0) > 0 ? `${count()} 待提交` : "已干净"}
+            </Text>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

@@ -45,6 +45,8 @@ export interface SidebarFooterProps {
   unread?: boolean;
   bellLabel?: string;
   onBell?: () => void;
+  settingsLabel?: string;
+  onSettings?: () => void;
 }
 
 export interface SidebarProps {
@@ -177,6 +179,7 @@ export function Sidebar(props: SidebarProps) {
   const searchHovered = signal(false);
   const collapseHovered = signal(false);
   const bellHovered = signal(false);
+  const settingsHovered = signal(false);
   const rows = (): FlatRow[] => {
     const out: FlatRow[] = [];
     props.groups.forEach((group) => {
@@ -289,6 +292,18 @@ export function Sidebar(props: SidebarProps) {
           <Text class="min-w-0 flex-1 text-sm text-foreground" style={{ numberOfLines: 1 }}>
             {props.footer.name}
           </Text>
+          {props.footer.onSettings ? (
+            <View
+              role="button"
+              accessibilityLabel={props.footer.settingsLabel ?? "设置"}
+              onPress={props.footer.onSettings}
+              onMouseEnter={() => settingsHovered.set(true)}
+              onMouseLeave={() => settingsHovered.set(false)}
+              class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-sidebar-accent"
+            >
+              <Icon name="settings" size={18} color={token("sidebar-foreground")} hovered={settingsHovered()} />
+            </View>
+          ) : null}
           <View
             role="button"
             accessibilityLabel={props.footer.bellLabel ?? "通知"}

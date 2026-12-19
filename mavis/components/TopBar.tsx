@@ -1,40 +1,31 @@
-// [INPUT]: 依赖 nsgo 的 signal/Text/token/View、nsgo/desktop 的 titleBar、components/ui 的 Button/Icon、../../editor/git 的 fetchGitStatus、./Icon、../theme 的 C/FONT
-// [OUTPUT]: 导出 TopBar（56px 顶栏：侧栏收起时的展开钮、当前 Git 分支与待提交计数入口、右侧工作区侧边栏开关）
-// [POS]: mavis/components 的顶栏。侧栏收起后左侧避让红绿灯并显示展开钮；左上展示当前分支与待提交文件数并可直达右侧 Git 视图，右上控制右侧栏开关。
+// [INPUT]: 依赖 nsgo 的 Scroll/Text/token/View、nsgo/desktop 的 titleBar、components/ui 的 Button/Icon、../workbench 的 WorkbenchTab/tabIconOf、./Icon、../theme 的 C/FONT
+// [OUTPUT]: 导出 TopBar（56px 中栏标签页顶栏：侧栏展开钮、对话/代码/Git 差异等多标签条、右侧底栏与右栏开关）
+// [POS]: mavis/components 的顶栏。中栏内容均通过顶部标签页切换，非对话标签支持关闭与移至右栏/底栏。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { signal, Text, token, View } from "nsgo";
+import { Scroll, Text, token, View } from "nsgo";
 import { titleBar } from "nsgo/desktop";
 import { Button } from "../../components/ui/button";
 import { Icon as UiIcon } from "../../components/ui/icon";
-import { fetchGitStatus } from "../../editor/git";
 import { C, FONT } from "../theme";
+import { tabIconOf, type WorkbenchTab } from "../workbench";
 import { Icon } from "./Icon";
 
 export function TopBar(props: {
-  branch?: string;
+  tabs: WorkbenchTab[];
+  activeTabId: string;
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
+  onMoveTabToRight?: (id: string) => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  panelOpen: boolean;
-  onTogglePanel: () => void;
-  onOpenGit?: () => void;
+  bottomOpen: boolean;
+  onToggleBottom: () => void;
+  rightOpen: boolean;
+  onToggleRight: () => void;
   avoidTitleBar?: boolean;
 }) {
-  const gitBranch = signal(props.branch ?? "");
-  const pendingCount = signal<number | null>(null);
-
-  const loadGit = () => {
-    void fetchGitStatus().then((st) => {
-      if (st.branch) gitBranch.set(st.branch);
-      pendingCount.set(st.changes.length);
-    });
-  };
-  loadGit();
-
   const leftPad = () =>
     props.sidebarOpen ? 8 : (props.avoidTitleBar === false ? 0 : titleBar().left) + 8;
-
-  const branchLabel = () => gitBranch() || props.branch || "main";
-  const count = () => pendingCount();
 
   return (
     <View
@@ -44,92 +35,129 @@ export function TopBar(props: {
         flexShrink: 0,
         flexDirection: "row",
         alignItems: "center",
+        gap: 6,
         paddingLeft: leftPad(),
         paddingRight: 8,
         backgroundColor: C.bg,
+        borderBottomWidth: 0.5,
+        borderBottomColor: C.borderLight,
       }}
     >
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-        {props.sidebarOpen ? null : (
-          <Button size="icon-sm" variant="ghost" accessibilityLabel="展开侧栏" onPress={props.onToggleSidebar}>
-            <UiIcon name="panel-left" size={16} color={token("foreground")} />
-          </Button>
-        )}
-        <View
-          role="button"
-          accessibilityLabel={`当前分支 ${branchLabel()}`}
-          onPress={() => {
-            loadGit();
-            if (props.onOpenGit) props.onOpenGit();
-            else props.onTogglePanel();
-          }}
-          hoverStyle={{ backgroundColor: C.hover }}
-          style={{
-            height: 30,
-            maxWidth: 320,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingLeft: 8,
-            paddingRight: 8,
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          <UiIcon name="git-branch" size={14} color={C.text2} />
-          <Text
-            style={{
-              fontFamily: FONT,
-              fontSize: 13,
-              lineHeight: 18,
-              fontWeight: "500",
-              color: C.text,
-              numberOfLines: 1,
-            }}
-          >
-            {branchLabel()}
-          </Text>
-          {count() !== null ? (
-            <View
-              style={{
-                height: 20,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
-                paddingLeft: 6,
-                paddingRight: 6,
-                borderRadius: 999,
-                backgroundColor: (count() ?? 0) > 0 ? C.fill : "transparent",
-                borderWidth: (count() ?? 0) > 0 ? 0.5 : 0,
-                borderColor: C.border,
-              }}
-            >
-              {(count() ?? 0) > 0 ? (
-                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent }} />
-              ) : null}
-              <Text
+      {props.sidebarOpen ? null : (
+        <Button size="icon-sm" variant="ghost" accessibilityLabel="展开侧栏" onPress={props.onToggleSidebar}>
+          <UiIcon name="panel-left" size={16} color={token("foreground")} />
+        </Button>
+      )}
+
+      <Scroll
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flex: 1, minWidth: 0 }}
+        contentStyle={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+      >
+        <Each of={props.tabs} key={(t) => t.id}>
+          {(t) => {
+            const active = () => props.activeTabId === t().id;
+            const isChat = () => t().kind === "chat";
+            return (
+              <View
+                role="tab"
+                accessibilityLabel={t().title}
+                onPress={() => props.onSelectTab(t().id)}
+                hoverStyle={{ backgroundColor: C.hover }}
                 style={{
-                  fontFamily: FONT,
-                  fontSize: 11,
-                  lineHeight: 14,
-                  fontWeight: "500",
-                  color: (count() ?? 0) > 0 ? C.text2 : C.text3,
-                  fontVariant: ["tabular-nums"],
+                  height: 30,
+                  maxWidth: 220,
+                  flexShrink: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingLeft: 10,
+                  paddingRight: isChat() ? 10 : 6,
+                  borderRadius: 8,
+                  backgroundColor: active() ? C.fill : "transparent",
+                  cursor: "pointer",
                 }}
               >
-                {(count() ?? 0) > 0 ? `${count()} 待提交` : "已干净"}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
+                <UiIcon name={tabIconOf(t().kind)} size={13} color={active() ? C.text : C.text3} />
+                <Text
+                  style={{
+                    fontFamily: FONT,
+                    fontSize: 12.5,
+                    lineHeight: 16,
+                    fontWeight: active() ? "500" : "400",
+                    color: active() ? C.text : C.text2,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {t().title}
+                </Text>
+                {!isChat() && props.onMoveTabToRight ? (
+                  <View
+                    role="button"
+                    accessibilityLabel={`移至右侧栏 ${t().title}`}
+                    onPress={() => props.onMoveTabToRight?.(t().id)}
+                    hoverStyle={{ backgroundColor: C.press }}
+                    style={{
+                      width: 16,
+                      height: 16,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 4,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <UiIcon name="arrow-right" size={10} color={C.text3} />
+                  </View>
+                ) : null}
+                {!isChat() ? (
+                  <View
+                    role="button"
+                    accessibilityLabel={`关闭 ${t().title}`}
+                    onPress={() => props.onCloseTab(t().id)}
+                    hoverStyle={{ backgroundColor: C.press }}
+                    style={{
+                      width: 16,
+                      height: 16,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 4,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <UiIcon name="x" size={11} color={C.text3} />
+                  </View>
+                ) : null}
+              </View>
+            );
+          }}
+        </Each>
+      </Scroll>
 
-      {props.panelOpen ? null : (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+        {props.bottomOpen ? null : (
+          <View
+            role="button"
+            accessibilityLabel="打开底部终端栏"
+            onPress={props.onToggleBottom}
+            hoverStyle={{ backgroundColor: C.hover }}
+            style={{
+              width: 30,
+              height: 30,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            <UiIcon name="panel-bottom" size={17} color={C.text} />
+          </View>
+        )}
+        {props.rightOpen ? null : (
           <View
             role="button"
             accessibilityLabel="展开右侧栏"
-            onPress={props.onTogglePanel}
+            onPress={props.onToggleRight}
             hoverStyle={{ backgroundColor: C.hover }}
             style={{
               width: 30,
@@ -142,8 +170,8 @@ export function TopBar(props: {
           >
             <Icon name="workspace" size={20} color={C.text} />
           </View>
-        </View>
-      )}
+        )}
+      </View>
     </View>
   );
 }

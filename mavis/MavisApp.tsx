@@ -1,23 +1,26 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View、nsgo/desktop 的 titleBar、components/ui 的 Button/CommandPalette/Icon、./components 的 Sidebar/TopBar/ChatFlow/Composer/NewTaskStage/WorkspacePanel/RightSidebar、./data 的会话列表、./task 的 DEFAULT_PROJECTS/TaskContext/dispatchTask、./theme 的 C
-// [OUTPUT]: 导出 MavisApp（MiniMax Code 对话页：画廊同源 Sidebar + 全局搜索面板 + 新建任务空态舞台 + 顶栏 + 会话流与常驻待办浮层 + 可展开右侧工作区侧边栏）
-// [POS]: mavis/ 的页面入口。由根 App.tsx 挂载为默认首屏；持有侧栏、命令面板、当前任务、项目/分支/模式/模型上下文、输入草稿、新建任务消息流与右侧侧边栏开关状态，并将首条与后续任务通过 TaskContext 调度给本地 Agent 执行引擎。
+// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View、nsgo/base 的 ResizablePanelGroup/ResizablePanel、nsgo/desktop 的 titleBar、components/ui 的 Button/CommandPalette/Icon、./workbench、./components 的 Sidebar/TopBar/ChatFlow/Composer/NewTaskStage/WorkspacePanel/RightSidebar/BottomPanel/WorkspaceViews、./data 的会话列表、./task 的 DEFAULT_PROJECTS/TaskContext/dispatchTask、./theme 的 C/MONO
+// [OUTPUT]: 导出 MavisApp（MiniMax Code 对话页：画廊同源 Sidebar + 中栏标签页 + 常驻待办与分支胶囊 + 底部多开终端栏 + 可拖拽调宽/分屏全高右侧边栏）
+// [POS]: mavis/ 的页面入口。由根 App.tsx 挂载为默认首屏；通过 Workbench 统一持有中/右/底三区标签、分屏与面板尺寸状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
+import { ResizablePanel, ResizablePanelGroup } from "nsgo/base";
 import { titleBar } from "nsgo/desktop";
 import { Button } from "../components/ui/button";
 import { CommandPalette, type CommandEntryItem } from "../components/ui/command";
 import { Icon } from "../components/ui/icon";
+import { BottomPanel } from "./components/BottomPanel";
 import { ChatFlow } from "./components/ChatFlow";
 import { Composer } from "./components/Composer";
 import { NewTaskStage } from "./components/NewTaskStage";
-import { RightSidebar, type RightTool } from "./components/RightSidebar";
+import { RightSidebar } from "./components/RightSidebar";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { WorkspacePanel } from "./components/WorkspacePanel";
 import { InboxView, LibraryView, PluginsView, RemoteView, SchedulesView } from "./components/WorkspaceViews";
 import { SESSIONS, type SessionItem } from "./data";
 import { DEFAULT_PROJECTS, dispatchTask, type TaskContext } from "./task";
-import { C } from "./theme";
+import { C, MONO } from "./theme";
+import { createWorkbench } from "./workbench";
 
 interface TaskMessage {
   id: number;
@@ -30,10 +33,7 @@ export function MavisApp() {
   const activeId = signal("need-summary");
   const sidebarOpen = signal(true);
   const paletteOpen = signal(false);
-  const panelOpen = signal(false);
-  const rightInitialTool = signal<RightTool | null>(null);
-  const rightFocus = signal<{ tool: RightTool; seq: number } | null>(null);
-  let rightFocusSeq = 0;
+  const wb = createWorkbench();
   const projectId = signal(DEFAULT_PROJECTS[0].id);
   const branch = signal(DEFAULT_PROJECTS[0].branches[0]);
   const mode = signal("auto");
@@ -133,167 +133,205 @@ export function MavisApp() {
         onSelect={(id) => activeId.set(id)}
       />
 
-      <View
-        style={{
-          flex: 1,
-          minWidth: 0,
-          height: "100%",
-          position: "relative",
-          flexDirection: "column",
-          backgroundColor: C.bg,
-        }}
+      <ResizablePanelGroup
+        axis="horizontal"
+        handleAccessibilityLabel="调整右侧栏宽度"
+        style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+        handleStyle={{ width: 6, backgroundColor: "transparent" }}
+        handleThumbStyle={{ width: 3, height: 32, borderRadius: 2, backgroundColor: C.border }}
       >
-        {activeId().startsWith("nav:") ? (
-          <View class="relative flex min-h-0 flex-1 flex-col bg-background">
-            {sidebarOpen() ? null : (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 12,
-                  left: titleBar().left + 8,
-                  zIndex: 10,
-                }}
-              >
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  accessibilityLabel="展开侧栏"
-                  onPress={() => sidebarOpen.set(true)}
+        <ResizablePanel
+          minSize={360}
+          style={{ flexDirection: "column", minWidth: 0, minHeight: 0, position: "relative", backgroundColor: C.bg }}
+        >
+          {activeId().startsWith("nav:") ? (
+            <View class="relative flex min-h-0 flex-1 flex-col bg-background">
+              {sidebarOpen() ? null : (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 12,
+                    left: titleBar().left + 8,
+                    zIndex: 10,
+                  }}
                 >
-                  <Icon name="panel-left" size={16} color={token("foreground")} />
-                </Button>
-              </View>
-            )}
-            {activeId() === "nav:plugin" ? (
-              <PluginsView />
-            ) : activeId() === "nav:clock" ? (
-              <SchedulesView />
-            ) : activeId() === "nav:library" ? (
-              <LibraryView />
-            ) : activeId() === "nav:remote" ? (
-              <RemoteView />
-            ) : (
-              <InboxView />
-            )}
-          </View>
-        ) : isNewTask() ? (
-          <View class="relative flex min-h-0 flex-1 flex-col bg-background">
-            {sidebarOpen() ? null : (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 12,
-                  left: titleBar().left + 8,
-                  zIndex: 10,
-                }}
-              >
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  accessibilityLabel="展开侧栏"
-                  onPress={() => sidebarOpen.set(true)}
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    accessibilityLabel="展开侧栏"
+                    onPress={() => sidebarOpen.set(true)}
+                  >
+                    <Icon name="panel-left" size={16} color={token("foreground")} />
+                  </Button>
+                </View>
+              )}
+              {activeId() === "nav:plugin" ? (
+                <PluginsView />
+              ) : activeId() === "nav:clock" ? (
+                <SchedulesView />
+              ) : activeId() === "nav:library" ? (
+                <LibraryView />
+              ) : activeId() === "nav:remote" ? (
+                <RemoteView />
+              ) : (
+                <InboxView />
+              )}
+            </View>
+          ) : isNewTask() ? (
+            <View class="relative flex min-h-0 flex-1 flex-col bg-background">
+              {sidebarOpen() ? null : (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 12,
+                    left: titleBar().left + 8,
+                    zIndex: 10,
+                  }}
                 >
-                  <Icon name="panel-left" size={16} color={token("foreground")} />
-                </Button>
-              </View>
-            )}
-            <NewTaskStage
-              projects={DEFAULT_PROJECTS}
-              projectId={projectId()}
-              onProjectChange={selectProject}
-              branch={branch()}
-              onBranchChange={(b) => branch.set(b)}
-              mode={mode()}
-              onModeChange={(m) => mode.set(m)}
-              model={model()}
-              onModelChange={(m) => model.set(m)}
-              draft={draft()}
-              onDraft={(v) => draft.set(v)}
-              onSubmit={submitNewTask}
-            />
-          </View>
-        ) : (
-          <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-            <TopBar
-              branch={branch()}
-              sidebarOpen={sidebarOpen()}
-              onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
-              panelOpen={panelOpen()}
-              onTogglePanel={() => {
-                rightInitialTool.set(null);
-                panelOpen.set(true);
-              }}
-              onOpenGit={() => {
-                rightInitialTool.set("git");
-                rightFocus.set({ tool: "git", seq: ++rightFocusSeq });
-                panelOpen.set(true);
-              }}
-            />
-            {activeTaskMessages() ? (
-              <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", flexDirection: "column" }}>
-                <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingBottom: 180 }}>
-                  <View class="mx-auto flex w-full max-w-[768px] flex-col gap-4 px-6 py-8">
-                    <Each of={activeTaskMessages() ?? []} key={(m) => m.id}>
-                      {(m) => (
-                        <View class={m().role === "user" ? "flex flex-row justify-end" : "flex flex-row justify-start"}>
-                          <View
-                            class={
-                              m().role === "user"
-                                ? "max-w-[80%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5"
-                                : "max-w-[80%] rounded-2xl rounded-bl-md border border-border bg-card px-4 py-2.5"
-                            }
-                          >
-                            <Text
-                              class={
-                                m().role === "user" ? "text-sm text-primary-foreground" : "text-sm text-foreground"
-                              }
-                            >
-                              {m().text}
-                            </Text>
-                          </View>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    accessibilityLabel="展开侧栏"
+                    onPress={() => sidebarOpen.set(true)}
+                  >
+                    <Icon name="panel-left" size={16} color={token("foreground")} />
+                  </Button>
+                </View>
+              )}
+              <NewTaskStage
+                projects={DEFAULT_PROJECTS}
+                projectId={projectId()}
+                onProjectChange={selectProject}
+                branch={branch()}
+                onBranchChange={(b) => branch.set(b)}
+                mode={mode()}
+                onModeChange={(m) => mode.set(m)}
+                model={model()}
+                onModelChange={(m) => model.set(m)}
+                draft={draft()}
+                onDraft={(v) => draft.set(v)}
+                onSubmit={submitNewTask}
+              />
+            </View>
+          ) : (
+            <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+              <TopBar
+                tabs={wb.centerTabs()}
+                activeTabId={wb.activeCenterId()}
+                onSelectTab={(id) => wb.focusTab("center", id)}
+                onCloseTab={(id) => wb.closeTab("center", id)}
+                onMoveTabToRight={(id) => wb.moveTab(id, "center", "right")}
+                sidebarOpen={sidebarOpen()}
+                onToggleSidebar={() => sidebarOpen.set(!sidebarOpen())}
+                bottomOpen={wb.bottomOpen()}
+                onToggleBottom={() => wb.bottomOpen.set(true)}
+                rightOpen={wb.rightOpen()}
+                onToggleRight={() => wb.rightOpen.set(true)}
+              />
+              <ResizablePanelGroup
+                axis="vertical"
+                handleAccessibilityLabel="调整底部栏高度"
+                style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+                handleStyle={{ height: 5, backgroundColor: "transparent" }}
+                handleThumbStyle={{ width: 32, height: 3, borderRadius: 2, backgroundColor: C.border }}
+              >
+                <ResizablePanel minSize={180} style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}>
+                  {(() => {
+                    const tab = wb.centerTabs().find((t) => t.id === wb.activeCenterId());
+                    if (tab && tab.kind !== "chat") {
+                      return (
+                        <Scroll class="min-h-0 flex-1" contentStyle={{ padding: 16 }}>
+                          <Text style={{ fontFamily: MONO, fontSize: 12, lineHeight: 20, color: C.text }}>
+                            {tab.body ?? ""}
+                          </Text>
+                        </Scroll>
+                      );
+                    }
+                    if (activeTaskMessages()) {
+                      return (
+                        <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", flexDirection: "column" }}>
+                          <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingBottom: 180 }}>
+                            <View class="mx-auto flex w-full max-w-[768px] flex-col gap-4 px-6 py-8">
+                              <Each of={activeTaskMessages() ?? []} key={(m) => m.id}>
+                                {(m) => (
+                                  <View class={m().role === "user" ? "flex flex-row justify-end" : "flex flex-row justify-start"}>
+                                    <View
+                                      class={
+                                        m().role === "user"
+                                          ? "max-w-[80%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5"
+                                          : "max-w-[80%] rounded-2xl rounded-bl-md border border-border bg-card px-4 py-2.5"
+                                      }
+                                    >
+                                      <Text
+                                        class={
+                                          m().role === "user" ? "text-sm text-primary-foreground" : "text-sm text-foreground"
+                                        }
+                                      >
+                                        {m().text}
+                                      </Text>
+                                    </View>
+                                  </View>
+                                )}
+                              </Each>
+                            </View>
+                          </Scroll>
+                          <WorkspacePanel branch={branch()} onOpenGit={() => wb.openRightTool("git")} />
+                          <Composer
+                            draft={draft()}
+                            onDraft={(v) => draft.set(v)}
+                            onSend={sendInActive}
+                            mode={mode()}
+                            onModeChange={(m) => mode.set(m)}
+                            model={model()}
+                            onModelChange={(m) => model.set(m)}
+                          />
                         </View>
-                      )}
-                    </Each>
-                  </View>
-                </Scroll>
-                <WorkspacePanel />
-                <Composer
-                  draft={draft()}
-                  onDraft={(v) => draft.set(v)}
-                  onSend={sendInActive}
-                  mode={mode()}
-                  onModeChange={(m) => mode.set(m)}
-                  model={model()}
-                  onModelChange={(m) => model.set(m)}
-                />
-              </View>
-            ) : (
-              <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", flexDirection: "column" }}>
-                <ChatFlow
-                  sent={sent()}
-                  draft={draft()}
-                  onDraft={(v) => draft.set(v)}
-                  onSend={sendInActive}
-                  mode={mode()}
-                  onModeChange={(m) => mode.set(m)}
-                  model={model()}
-                  onModelChange={(m) => model.set(m)}
-                />
-                <WorkspacePanel />
-              </View>
-            )}
-          </View>
-        )}
-      </View>
+                      );
+                    }
+                    return (
+                      <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", flexDirection: "column" }}>
+                        <ChatFlow
+                          sent={sent()}
+                          draft={draft()}
+                          onDraft={(v) => draft.set(v)}
+                          onSend={sendInActive}
+                          mode={mode()}
+                          onModeChange={(m) => mode.set(m)}
+                          model={model()}
+                          onModelChange={(m) => model.set(m)}
+                        />
+                        <WorkspacePanel branch={branch()} onOpenGit={() => wb.openRightTool("git")} />
+                      </View>
+                    );
+                  })()}
+                </ResizablePanel>
 
-      {panelOpen() && !isNewTask() && !activeId().startsWith("nav:") ? (
-        <RightSidebar
-          dragRegion
-          initialTool={rightInitialTool()}
-          focusRequest={rightFocus()}
-          onClose={() => panelOpen.set(false)}
-        />
-      ) : null}
+                <ResizablePanel
+                  size={wb.bottomHeight()}
+                  minSize={120}
+                  maxSize={460}
+                  visible={wb.bottomOpen()}
+                  onResize={({ size }) => wb.bottomHeight.set(size)}
+                  style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+                >
+                  <BottomPanel workbench={wb} />
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            </View>
+          )}
+        </ResizablePanel>
+
+        <ResizablePanel
+          size={wb.rightWidth()}
+          minSize={260}
+          maxSize={720}
+          visible={wb.rightOpen() && !isNewTask() && !activeId().startsWith("nav:")}
+          onResize={({ size }) => wb.rightWidth.set(size)}
+          style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}
+        >
+          <RightSidebar dragRegion workbench={wb} />
+        </ResizablePanel>
+      </ResizablePanelGroup>
 
       <CommandPalette
         open={paletteOpen()}

@@ -1,23 +1,37 @@
-// [INPUT]: 依赖 nsgo 的 cleanup/reduceMotion/signal/Text/View，依赖 ../../components/ui/utils 的 cn
-// [OUTPUT]: 导出 AssistantBadge（悬挂工牌 + 内部会眨眼、呼吸、挥手打招呼的动态助理角色）
-// [POS]: mavis/components 的助理工牌组件。挂载在 NewTaskStage 欢迎标题上方，悬停或点击可轻拨工牌摇摆并触发助理挥手互动，支持明暗主题与 ReduceMotion。
+// [INPUT]: 依赖 nsgo 的 cleanup/Image/reduceMotion/signal/Text/View、../../components/ui/utils 的 cn、../badgeArt 的矢量图元与 ../theme 的 FONT
+// [OUTPUT]: 导出 AssistantBadge（复刻蓝色鱼纹挂绳 + 金属夹扣 + 透明硬质卡套 + 海岸 Q 版角色与蓝海豹伙伴 + 山峰徽标/条码/海浪工牌）
+// [POS]: mavis/components 的助理工牌组件。挂载在 NewTaskStage 欢迎标题上方，悬停或点击轻拨工牌摇摆并触发角色开心表情与光线跳动，支持 ReduceMotion。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { cleanup, reduceMotion, signal, Text, View } from "nsgo";
+import { cleanup, Image, reduceMotion, signal, Text, View } from "nsgo";
 import { cn } from "../../components/ui/utils";
+import {
+  BARCODE_URI,
+  BOTTOM_WAVE_URI,
+  BUDDY_URI,
+  chibiCharacterUri,
+  LANYARD_CLASP_URI,
+  MOUNTAIN_LOGO_URI,
+  RAYS_URI,
+  SKY_SCENE_URI,
+} from "../badgeArt";
+import { FONT } from "../theme";
+
+const CHAR_IDLE = chibiCharacterUri("idle");
+const CHAR_BLINK = chibiCharacterUri("blink");
+const CHAR_HAPPY = chibiCharacterUri("happy");
 
 export interface AssistantBadgeProps {
   mode?: string;
+  name?: string;
+  role?: string;
   class?: string;
 }
 
 export function AssistantBadge(props: AssistantBadgeProps) {
-  const swingDeg = signal(-1.6);
+  const swingDeg = signal(-1.8);
   const breathY = signal(0);
-  const headTilt = signal(0);
-  const eyeShiftX = signal(0);
+  const buddyBob = signal(0);
   const blinking = signal(false);
-  const waving = signal(false);
-  const waveAngle = signal(0);
   const happy = signal(false);
 
   const timers: ReturnType<typeof setTimeout>[] = [];
@@ -27,58 +41,42 @@ export function AssistantBadge(props: AssistantBadgeProps) {
     return id;
   };
 
-  const triggerWave = () => {
-    if (reduceMotion() || waving()) return;
-    waving.set(true);
+  const triggerCheer = () => {
+    if (reduceMotion() || happy()) return;
     happy.set(true);
-    waveAngle.set(-22);
-    later(() => waveAngle.set(16), 180);
-    later(() => waveAngle.set(-18), 360);
-    later(() => waveAngle.set(12), 540);
-    later(() => {
-      waveAngle.set(0);
-      waving.set(false);
-      happy.set(false);
-    }, 760);
+    buddyBob.set(-4);
+    later(() => buddyBob.set(0), 320);
+    later(() => happy.set(false), 780);
   };
 
   const nudgeBadge = () => {
     if (reduceMotion()) return;
-    swingDeg.set(6.5);
-    later(() => swingDeg.set(-4.2), 240);
-    later(() => swingDeg.set(2.2), 500);
-    later(() => swingDeg.set(-1.2), 760);
-    triggerWave();
+    swingDeg.set(5.5);
+    later(() => swingDeg.set(-3.8), 240);
+    later(() => swingDeg.set(2.0), 500);
+    later(() => swingDeg.set(-1.5), 760);
+    triggerCheer();
   };
 
   if (!reduceMotion()) {
     let tick = 0;
     const idleInterval = setInterval(() => {
       tick += 1;
-      // 轻柔呼吸起伏
-      breathY.set(tick % 2 === 0 ? 0 : -2.5);
-      // 缓慢工牌微摆
-      if (!waving()) {
-        swingDeg.set(tick % 2 === 0 ? -1.6 : 1.6);
+      breathY.set(tick % 2 === 0 ? 0 : -2.2);
+      if (!happy()) {
+        swingDeg.set(tick % 2 === 0 ? -1.8 : 1.4);
       }
-      // 偶发轻微歪头与视线微移
       if (tick % 3 === 0) {
-        const dir = tick % 6 === 0 ? 1 : -1;
-        headTilt.set(dir * 3.5);
-        eyeShiftX.set(dir * 2.2);
-      } else if (tick % 3 === 1) {
-        headTilt.set(0);
-        eyeShiftX.set(0);
+        buddyBob.set(-2.5);
+        later(() => buddyBob.set(0), 520);
       }
-    }, 1800);
+    }, 1850);
 
     const blinkInterval = setInterval(() => {
+      if (happy()) return;
       blinking.set(true);
       later(() => blinking.set(false), 140);
-    }, 3200);
-
-    // 首次进入轻挥一次手打招呼
-    later(() => triggerWave(), 900);
+    }, 3300);
 
     cleanup(() => {
       clearInterval(idleInterval);
@@ -89,11 +87,14 @@ export function AssistantBadge(props: AssistantBadgeProps) {
     swingDeg.set(0);
   }
 
-  const statusDotClass = () => {
-    if (props.mode === "full") return "bg-amber-500";
-    if (props.mode === "manual") return "bg-sky-500";
-    return "bg-emerald-500";
+  const characterSrc = () => {
+    if (happy()) return CHAR_HAPPY;
+    if (blinking()) return CHAR_BLINK;
+    return CHAR_IDLE;
   };
+
+  const displayName = props.name ?? "Pally";
+  const displayRole = props.role ?? "Software Engineer";
 
   return (
     <View
@@ -102,144 +103,197 @@ export function AssistantBadge(props: AssistantBadgeProps) {
         transformOrigin: "top center",
         transform: [{ rotate: `${swingDeg()}deg` }],
         transitionProperty: "transform",
-        transitionDuration: waving() ? 220 : 1700,
+        transitionDuration: happy() ? 220 : 1750,
         transitionTimingFunction: "ease-in-out",
       }}
     >
-      {/* 顶部不断挂绳：向上多延展 16px 埋入顶边外，摇摆时顶部始终严丝合缝不断裂 */}
-      <View class="-mt-4 flex flex-col items-center">
-        <View class="relative flex h-[76px] w-7 items-center justify-center bg-foreground/88 shadow-xs">
-          {/* 挂带中缝纹理线 */}
-          <View class="h-full w-[1px] bg-background/15" />
-        </View>
-        {/* 金属夹扣与挂环 */}
-        <View class="-mt-1 h-4 w-10 rounded-md border border-border bg-muted shadow-xs" />
-        <View class="-mt-0.5 h-3.5 w-4 rounded-b-full border-x-2 border-b-2 border-border bg-muted-foreground/35" />
+      {/* 蓝色双层鱼纹挂绳 + 金属 D 环与银灰夹扣（顶边多埋 14px，摆动不断裂） */}
+      <View style={{ marginTop: -14, zIndex: 20, alignItems: "center" }}>
+        <Image src={LANYARD_CLASP_URI} alt="" style={{ width: 112, height: 94 }} />
       </View>
 
-      {/* 大尺寸工牌主体 */}
+      {/* 透明硬质 PVC 卡套外壳（双层柔光边框 + 右下冷灰立体投影） */}
       <View
         role="button"
-        accessibilityLabel="Pally 助理"
+        accessibilityLabel={`${displayName} 工牌`}
         onPress={nudgeBadge}
-        onMouseEnter={triggerWave}
-        class="-mt-2 flex w-[220px] cursor-pointer flex-col items-center rounded-[24px] border border-border bg-card px-4 pb-4 pt-3 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14),0_4px_12px_-4px_rgba(0,0,0,0.07),0_1px_0_0_rgba(255,255,255,0.65)_inset] dark:shadow-[0_20px_44px_-10px_rgba(0,0,0,0.52),0_1px_0_0_rgba(255,255,255,0.08)_inset]"
+        onMouseEnter={triggerCheer}
+        style={{
+          marginTop: -24,
+          width: 224,
+          borderRadius: 20,
+          paddingTop: 10,
+          paddingLeft: 9,
+          paddingRight: 9,
+          paddingBottom: 9,
+          backgroundColor: "#f3f6fc",
+          borderWidth: 1.5,
+          borderColor: "#c5cfdf",
+          cursor: "pointer",
+          flexDirection: "column",
+          alignItems: "center",
+          boxShadow:
+            "8px 10px 0 rgba(210,219,235,0.45), 0 18px 34px -10px rgba(34,56,94,0.18), inset 0 1.5px 0 rgba(255,255,255,0.92)",
+        }}
       >
-        {/* 工牌冲孔槽 */}
-        <View class="mb-3 h-2.5 w-12 rounded-full border border-border bg-background" />
+        {/* 卡套顶部冲孔槽（金属夹扣咬合此处） */}
+        <View
+          style={{
+            marginBottom: 8,
+            width: 44,
+            height: 10,
+            borderRadius: 999,
+            backgroundColor: "#ffffff",
+            borderWidth: 1.2,
+            borderColor: "#b8c4d6",
+          }}
+        />
 
-        {/* 助理肖像窗 */}
-        <View class="relative flex h-[170px] w-full items-center justify-end overflow-hidden rounded-2xl border border-border/60 bg-muted/65">
-          {/* 柔和背景光晕 */}
+        {/* 内层压印卡片 */}
+        <View
+          style={{
+            width: "100%",
+            borderRadius: 14,
+            overflow: "hidden",
+            backgroundColor: "#fffdf9",
+            borderWidth: 1,
+            borderColor: "#d9e3f1",
+            flexDirection: "column",
+          }}
+        >
+          {/* 顶部海岸插画窗 */}
           <View
-            class="absolute -top-10 h-36 w-36 rounded-full bg-info/15"
             style={{
-              transform: [{ scale: breathY() < 0 ? 1.08 : 1 }],
-              transitionProperty: "transform",
-              transitionDuration: 1700,
-              transitionTimingFunction: "ease-in-out",
-            }}
-          />
-
-          {/* 会动的助理角色 */}
-          <View
-            class="relative flex flex-col items-center"
-            style={{
-              transform: [{ translateY: breathY() * 1.4 }],
-              transitionProperty: "transform",
-              transitionDuration: 1700,
-              transitionTimingFunction: "ease-in-out",
+              position: "relative",
+              width: "100%",
+              height: 158,
+              overflow: "hidden",
+              alignItems: "center",
+              justifyContent: "flex-end",
             }}
           >
-            {/* 头部（会微歪头） */}
-            <View
-              class="relative z-10 flex h-[74px] w-[82px] flex-col items-center justify-center rounded-[28px] bg-foreground shadow-sm"
+            {/* 蓝天、云朵、灯塔、海面与小白鱼 */}
+            <Image
+              src={SKY_SCENE_URI}
+              alt=""
               style={{
-                transformOrigin: "bottom center",
-                transform: [{ rotate: `${headTilt()}deg` }],
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "100%",
+                height: "100%",
+              }}
+            />
+
+            {/* 左上黄色欢呼光线（悬停/点击弹跳） */}
+            <View
+              style={{
+                position: "absolute",
+                top: 12,
+                left: 16,
+                transform: [{ scale: happy() ? 1.16 : 1 }, { rotate: happy() ? "-6deg" : "0deg" }],
                 transitionProperty: "transform",
-                transitionDuration: 500,
+                transitionDuration: 220,
                 transitionTimingFunction: "ease-out",
               }}
             >
-              {/* 顶部小天线 */}
-              <View class="absolute -top-3.5 flex flex-col items-center">
-                <View class={cn("size-3 rounded-full", statusDotClass())} />
-                <View class="h-2.5 w-[2.5px] bg-foreground/75" />
-              </View>
-
-              {/* 脸部屏幕面罩 */}
-              <View class="flex h-[48px] w-[62px] flex-col items-center justify-center gap-2 rounded-[18px] bg-background">
-                {/* 会眨眼 & 会左右看的小眼睛 */}
-                <View
-                  class="flex flex-row items-center gap-4"
-                  style={{
-                    transform: [{ translateX: eyeShiftX() * 1.5 }],
-                    transitionProperty: "transform",
-                    transitionDuration: 450,
-                    transitionTimingFunction: "ease-out",
-                  }}
-                >
-                  <View
-                    class="h-3.5 w-2.5 rounded-full bg-foreground"
-                    style={{
-                      transform: [{ scaleY: blinking() ? 0.14 : happy() ? 0.52 : 1 }],
-                      transitionProperty: "transform",
-                      transitionDuration: 120,
-                      transitionTimingFunction: "ease-out",
-                    }}
-                  />
-                  <View
-                    class="h-3.5 w-2.5 rounded-full bg-foreground"
-                    style={{
-                      transform: [{ scaleY: blinking() ? 0.14 : happy() ? 0.52 : 1 }],
-                      transitionProperty: "transform",
-                      transitionDuration: 120,
-                      transitionTimingFunction: "ease-out",
-                    }}
-                  />
-                </View>
-                {/* 微笑小嘴 */}
-                <View
-                  class="h-[3.5px] rounded-full bg-foreground/75"
-                  style={{
-                    width: happy() ? 16 : 10,
-                    transitionProperty: "width",
-                    transitionDuration: 180,
-                    transitionTimingFunction: "ease-out",
-                  }}
-                />
-              </View>
+              <Image src={RAYS_URI} alt="" style={{ width: 40, height: 36 }} />
             </View>
 
-            {/* 身体 + 会挥动的小手 */}
-            <View class="relative -mt-1.5 flex flex-row items-end justify-center">
-              {/* 左手 */}
-              <View class="-mr-1.5 mb-2 h-9 w-4 rounded-full bg-foreground/80" />
-              {/* 躯干 */}
-              <View class="h-12 w-[76px] rounded-t-[26px] bg-foreground/90" />
-              {/* 右手（挥手打招呼） */}
-              <View
-                class="-ml-1.5 mb-2 h-10 w-4 rounded-full bg-foreground/85"
-                style={{
-                  transformOrigin: "bottom center",
-                  transform: [{ translateY: waving() ? -10 : 0 }, { rotate: `${waving() ? 24 + waveAngle() : 8}deg` }],
-                  transitionProperty: "transform",
-                  transitionDuration: 160,
-                  transitionTimingFunction: "ease-in-out",
-                }}
-              />
+            {/* Q 版棕色蓬松头发开发者角色（呼吸 + 眨眼 + 开心表情） */}
+            <View
+              style={{
+                marginBottom: -2,
+                transform: [{ translateY: breathY() }],
+                transitionProperty: "transform",
+                transitionDuration: 1750,
+                transitionTimingFunction: "ease-in-out",
+              }}
+            >
+              <Image src={characterSrc()} alt="" style={{ width: 164, height: 138 }} />
+            </View>
+
+            {/* 右下探头蓝海豹伙伴 */}
+            <View
+              style={{
+                position: "absolute",
+                right: 6,
+                bottom: -2,
+                transform: [{ translateY: buddyBob() }],
+                transitionProperty: "transform",
+                transitionDuration: 280,
+                transitionTimingFunction: "ease-out",
+              }}
+            >
+              <Image src={BUDDY_URI} alt="" style={{ width: 64, height: 43 }} />
             </View>
           </View>
-        </View>
 
-        {/* 工牌底部名牌行 */}
-        <View class="mt-3 flex w-full flex-row items-center justify-between px-1">
-          <View class="flex flex-row items-center gap-2">
-            <View class={cn("size-2 rounded-full", statusDotClass())} />
-            <Text class="text-sm font-semibold text-foreground">Pally</Text>
+          {/* 底部信息铭牌区 + 徽标/条码 + 底边海浪 */}
+          <View
+            style={{
+              position: "relative",
+              width: "100%",
+              paddingTop: 10,
+              paddingLeft: 14,
+              paddingRight: 14,
+              paddingBottom: 20,
+              flexDirection: "column",
+              backgroundColor: "#fffdf9",
+            }}
+          >
+            <Text
+              style={{
+                fontFamily: FONT,
+                fontSize: 17,
+                lineHeight: 22,
+                fontWeight: "700",
+                color: "#22385c",
+                numberOfLines: 1,
+              }}
+            >
+              {displayName}
+            </Text>
+            <Text
+              style={{
+                fontFamily: FONT,
+                marginTop: 1,
+                fontSize: 11.5,
+                lineHeight: 16,
+                fontWeight: "500",
+                color: "#526582",
+                numberOfLines: 1,
+              }}
+            >
+              {displayRole}
+            </Text>
+
+            <View
+              style={{
+                marginTop: 12,
+                flexDirection: "row",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+              }}
+            >
+              <Image src={MOUNTAIN_LOGO_URI} alt="" style={{ width: 30, height: 20 }} />
+              <Image src={BARCODE_URI} alt="" style={{ width: 76, height: 20 }} />
+            </View>
+
+            {/* 底部蓝色海浪边带 */}
+            <Image
+              src={BOTTOM_WAVE_URI}
+              alt=""
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                width: "100%",
+                height: 15,
+              }}
+            />
           </View>
-          <Text class="text-xs font-medium text-muted-foreground">01</Text>
         </View>
       </View>
     </View>
