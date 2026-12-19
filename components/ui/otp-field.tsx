@@ -1,11 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/createAnimatedValue/effect/reduceMotion/signal，依赖 nsgo/base 的 OtpInput，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/createAnimatedValue/effect/reduceMotion/signal，依赖 nsgo/base 的 OtpInput，依赖 ./motion 与 ./utils
 // [OUTPUT]: 导出 OTPField 与 OTPFieldSeparator 组件
 // [POS]: components/ui 的验证码输入。单格桌面 32px（lg 36px）圆角方框，聚焦环 3px ring/24，整组横排；填数时单格 200ms 弹入高亮、整组轻微回弹，无效时整组抖动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { createAnimatedValue, effect, reduceMotion, signal, View } from "nsgo";
 import { OtpInput } from "nsgo/base";
 import { cn } from "./utils";
-import { MOTION } from "./motion";
+import { EASE_NAMED, MOTION } from "./motion";
 
 export interface OTPFieldProps {
   length?: number;
@@ -38,7 +38,7 @@ export function OTPField(props: OTPFieldProps) {
     if (animated && length > lastLength) {
       pulse.keyframes(
         [{ offset: 0, value: 1 }, { offset: 0.35, value: 1.02 }, { offset: 1, value: 1 }],
-        { duration: 160, easing: "easeOut" },
+        { duration: MOTION.quick.value, easing: EASE_NAMED.easeOut },
       );
     }
     if (animated && invalid && !wasInvalid) {
@@ -51,7 +51,7 @@ export function OTPField(props: OTPFieldProps) {
           { offset: 0.8, value: 2 },
           { offset: 1, value: 0 },
         ],
-        { duration: 300, easing: "easeOut" },
+        { duration: MOTION.shake.value, easing: EASE_NAMED.easeOut },
       );
     }
     lastLength = length;

@@ -39,10 +39,10 @@ export function BreadcrumbLink(props: BoxProps & { onPress?: () => void }) {
         transitionDuration: MOTION.quick.ms,
         transitionTimingFunction: MOTION.smoothOut,
       }}
-      class={cn("cursor-pointer transition-colors duration-150 hover:text-foreground", props.class)}
+      class={cn("cursor-pointer transition-colors hover:text-foreground", MOTION.quick.className, props.class)}
     >
       {typeof child === "string" || typeof child === "number" ? (
-        <Text class="text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground">{String(child)}</Text>
+        <Text class={cn("text-sm text-muted-foreground transition-colors hover:text-foreground", MOTION.quick.className)}>{String(child)}</Text>
       ) : (
         child
       )}

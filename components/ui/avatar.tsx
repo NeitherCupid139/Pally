@@ -40,7 +40,7 @@ export function Avatar(props: AvatarProps) {
       onMouseLeave={group ? () => { if (group.hovered() === groupIndex) group.setHovered(null); } : undefined}
       class={cn(
         "relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full align-middle",
-        group ? "" : "transition-transform duration-200 hover:scale-105",
+        group ? "" : cn("transition-transform hover:scale-105", MOTION.fast.className),
         props.class,
       )}
       style={{
@@ -52,7 +52,7 @@ export function Avatar(props: AvatarProps) {
               zIndex: group && hovered === groupIndex ? 1 : 0,
               transform: [{ translateY: lift }, { scale }],
               transitionProperty: "transform",
-              transitionDuration: "320ms",
+              transitionDuration: MOTION.avatar.ms,
               transitionTimingFunction: group && hovered === groupIndex ? MOTION.bounce : MOTION.smoothOut,
             }
           : {}),

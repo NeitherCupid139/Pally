@@ -1,10 +1,10 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./motion 与 ./utils
 // [OUTPUT]: 导出 Progress/ProgressLabel/ProgressValue/ProgressTrack/ProgressIndicator 组件
 // [POS]: components/ui 的进度条。6px 圆角轨道、主色填充（按值比例），500ms 宽度过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
-import { MOTION } from "./motion";
+import { MOTION, MOTION_LOOP } from "./motion";
 
 interface BoxProps {
   class?: string;
@@ -65,7 +65,7 @@ export function ProgressIndicator(props: { percent?: number; indeterminate?: boo
         transitionDuration: MOTION.fill.ms,
         transitionTimingFunction: MOTION.smoothOut,
         ...(props.indeterminate
-          ? { animationName: "pulse", animationDuration: "1.5s", animationIterationCount: "infinite" }
+          ? { animationName: "pulse", animationDuration: `${MOTION_LOOP.indeterminate}ms`, animationIterationCount: "infinite" }
           : {}),
       }}
     />

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/Each/Scroll/setColorScheme/token）、nsgo/base 的 ResizablePanelGroup/ResizablePanel、../mavis/workbench、../mavis/components 的 Sidebar/NewTaskStage/TopBar/ChatFlow/WorkspacePanel/RightSidebar/BottomPanel/WorkspaceViews、../editor 的 Onboarding/settings、../mavis/data 的 SESSIONS、../mavis/task 的 DEFAULT_PROJECTS/TaskContext、../components/ui 的 Button/Composer/Icon/toastManager
 // [OUTPUT]: 导出 NewTaskPage、ProjectPage、PluginsPage、SchedulesPage、LibraryPage、RemotePage、InboxPage、OnboardingGalleryPage 八个整页演示组件
-// [POS]: 画廊“页面”段的组合页。ProjectPage 配备全标签顶栏、常驻待办+分支胶囊、底部多开终端栏与可拖拽调宽/分屏右侧边栏；均直接复用 Mavis 与 Editor 同源组件。
+// [POS]: 画廊“页面”段的组合页。OnboardingGalleryPage 是整页引导（不套侧栏壳）；其余页面共用同色 sidebar 画布、borderless 侧栏与中栏悬浮 island 卡片，ProjectPage 配备全标签顶栏、常驻待办+分支胶囊、底部多开终端栏与可拖拽调宽/分屏右侧边栏，均直接复用 Mavis 与 Editor 同源组件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, setColorScheme, signal, Text, token, View, type JSX } from "nsgo";
 import { ResizablePanel, ResizablePanelGroup } from "nsgo/base";
@@ -445,25 +445,19 @@ export function OnboardingGalleryPage() {
     }
   };
 
-  return (
-    <SidebarShell initialActive="onboarding">
-      {() =>
-        done() ? (
-          <View class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8">
-            <Text class="text-base font-semibold text-foreground">已完成初始引导</Text>
-            <Button size="sm" variant="outline" onPress={() => done.set(false)}>
-              重新体验引导
-            </Button>
-          </View>
-        ) : (
-          <Onboarding
-            settings={settings()}
-            onChange={applySettings}
-            onFinish={() => done.set(true)}
-            onOpenSection={(sec) => toastManager.info("定位设置分类", sec)}
-          />
-        )
-      }
-    </SidebarShell>
+  return done() ? (
+    <View class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-8">
+      <Text class="text-base font-semibold text-foreground">已完成初始引导</Text>
+      <Button size="sm" variant="outline" onPress={() => done.set(false)}>
+        重新体验引导
+      </Button>
+    </View>
+  ) : (
+    <Onboarding
+      settings={settings()}
+      onChange={applySettings}
+      onFinish={() => done.set(true)}
+      onOpenSection={(sec) => toastManager.info("定位设置分类", sec)}
+    />
   );
 }

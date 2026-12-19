@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Scroll/Text/View/Secrets、组件库 Button/Badge/Card/Icon/Input/Kbd/RadioGroup/Radio/Select/Separator/Switch、../theme 与 ../settings、../git
 // [OUTPUT]: 导出 Onboarding（首次启动五步引导：欢迎、连接工作区、外观、模型接入、完成）
-// [POS]: editor/components 的引导页。复刻 Pally 对话式引导的五步结构并接入真实设置：模块开关、主题/字体、AI 配置与 API Key 写入钥匙串；完成后写入完成标记进入编辑器。
+// [POS]: editor/components 的整页引导页。铺满窗口替换编辑器壳；复刻 Pally 对话式引导的五步结构并接入真实设置：模块开关、主题/字体、AI 配置与 API Key 写入钥匙串；完成后写入完成标记进入编辑器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, Secrets, signal, Text, View } from "nsgo";
 import { Badge } from "../../components/ui/badge";

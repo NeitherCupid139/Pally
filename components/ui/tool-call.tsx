@@ -5,7 +5,7 @@
 import { reduceMotion, signal, Text, token, View } from "nsgo";
 import { enterStyle } from "./entrance";
 import { Icon } from "./icon";
-import { MOTION, MOTION_DISTANCE } from "./motion";
+import { MOTION, MOTION_DISTANCE, MOTION_LOOP } from "./motion";
 import { cn } from "./utils";
 
 export interface ToolCallRowProps {
@@ -19,7 +19,7 @@ export interface ToolCallRowProps {
 }
 
 function ToolOutput(props: { text: string }) {
-  const enter = enterStyle({ distance: MOTION_DISTANCE.micro, duration: 200 });
+  const enter = enterStyle({ distance: MOTION_DISTANCE.micro, duration: MOTION.fast.value });
   return (
     <View style={enter} class="ml-2.5 mt-1 rounded-r-lg border-l border-border bg-muted/60 py-1.5 pl-3 pr-2.5">
       <Text class="font-mono text-[11.5px] leading-[18px] text-muted-foreground">{props.text}</Text>
@@ -57,7 +57,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
             backgroundColor: statusColor(),
             flexShrink: 0,
             ...(status === "running" && !reduce
-              ? { animationName: "pulse", animationDuration: "1200ms", animationIterationCount: "infinite" }
+              ? { animationName: "pulse", animationDuration: `${MOTION_LOOP.dotPulse}ms`, animationIterationCount: "infinite" }
               : {}),
           }}
         />

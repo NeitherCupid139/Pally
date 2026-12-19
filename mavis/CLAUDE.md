@@ -14,8 +14,6 @@ members:
   components/NewTaskStage.tsx: 贴顶新建任务舞台（上方悬挂大工牌 + 欢迎标题 + 左侧紧挨的项目/分支向上菜单 + 右侧单人/多人并排协作者头像 + Composer），提交时输出 TaskContext，供 MavisApp 与 gallery/pages 同源复用
   components/TopBar.tsx: 56px 中栏标签页顶栏（侧栏收起时的展开钮、对话/代码/Git 差异标签切换与关闭/移至右栏、底栏与右栏开关）
   components/ChatFlow.tsx: 居中 768px 会话流（PDF 文件卡片与气泡、ThinkingReasoning 思考轨迹块、ToolCallRow 工具调用、CodeBlockCard 代码块、DiffBlockCard 差异块、ApprovalCard 确认卡、Markdown 要点与列表、CitationRow 来源引用、ContextMeter 上下文计量、MessageActions 操作条、追加消息）
-  components/ChatBlocks.tsx: 兼容转出层，统一自 components/ui/ 转出 7 个 AI 对话富组件（ToolCallRow/CodeBlockCard/DiffBlockCard/CitationRow/ContextMeter/MessageActions/ApprovalCard）
-  components/ThinkingReasoning.tsx: 兼容转出层，自 components/ui/thinking-reasoning 转出 ThinkingReasoning 保持单一真相源
   components/Composer.tsx: 底部悬浮输入区定位壳（768px 居中），透传 mode/model 并直接复用 components/ui/composer.tsx 与画廊同源
   components/WorkspacePanel.tsx: 右侧 288px 常驻浮层（直接复用 components/ui/TodoList + 下方当前 Git 分支与待提交计数胶囊，点击直达 Git 视图）
   components/RightSidebar.tsx: 全高 sidebar 底色右侧边栏（与左侧栏同色；支持单栏/上下分/左右分屏与将标签移至底栏，按需添加 文件/Git/多开终端/浏览器预览，打开文件或 Diff 直达中栏标签页）

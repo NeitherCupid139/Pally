@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { createAnimatedValue, effect, reduceMotion, signal, Text, token, View } from "nsgo";
 import { Icon } from "./icon";
-import { EASE_BEZIER, MOTION, MOTION_DISTANCE } from "./motion";
+import { EASE_BEZIER, MOTION, MOTION_DISTANCE, MOTION_LOOP } from "./motion";
 import { cn } from "./utils";
 
 export interface ThinkingReasoningProps {
@@ -37,8 +37,8 @@ export function ThinkingReasoning(props: ThinkingReasoningProps) {
     if (reduce) return;
     swapY.set(MOTION_DISTANCE.base);
     swapOpacity.set(0);
-    swapY.timing(0, { duration: 150, easing: EASE_BEZIER.smoothOut });
-    swapOpacity.timing(1, { duration: 150, easing: EASE_BEZIER.smoothOut });
+    swapY.timing(0, { duration: MOTION.quick.value, easing: EASE_BEZIER.smoothOut });
+    swapOpacity.timing(1, { duration: MOTION.quick.value, easing: EASE_BEZIER.smoothOut });
   };
 
   effect(() => {
@@ -95,7 +95,7 @@ export function ThinkingReasoning(props: ThinkingReasoningProps) {
             style={
               reduce
                 ? undefined
-                : { animationName: "pulse", animationDuration: "1200ms", animationIterationCount: "infinite" }
+                : { animationName: "pulse", animationDuration: `${MOTION_LOOP.dotPulse}ms`, animationIterationCount: "infinite" }
             }
           />
         ) : null}
@@ -115,7 +115,7 @@ export function ThinkingReasoning(props: ThinkingReasoningProps) {
                   ? {}
                   : {
                       animationName: "pulse",
-                      animationDuration: "1800ms",
+                      animationDuration: `${MOTION_LOOP.textPulse}ms`,
                       animationIterationCount: "infinite",
                     }),
               }}

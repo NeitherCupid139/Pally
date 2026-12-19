@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/List/Clipboard/titleBar），依赖 ../components/ui 的 Sidebar 等组件、../mavis/components/SettingsDialog、./catalog 与 ./pages
-// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 独立设置弹窗 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段覆盖全部 8 个整页）
+// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 独立设置弹窗 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段覆盖全部 8 个整页，Onboarding 整页铺满舞台不套圆角卡片）
 // [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（Onboarding/New Task/Project/Plugins/Schedules/Library/Remote/Inbox），设置以独立 SettingsDialog 弹窗呈现；图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；行项经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, untracked, View, type JSX } from "nsgo";
@@ -364,6 +364,9 @@ function PageStage(props: { page: PageId }) {
         return <InboxPage />;
     }
   };
+  if (props.page === "onboarding") {
+    return <View class="flex min-h-0 flex-1 flex-col">{renderPage()}</View>;
+  }
   return (
     <View class="flex min-h-0 flex-1 flex-col p-4">
       <View class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">

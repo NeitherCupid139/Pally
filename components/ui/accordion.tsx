@@ -71,7 +71,8 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
   return (
     <BaseAccordionTrigger
       class={cn(
-        "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left font-medium text-sm outline-none transition-all duration-150 focus-visible:ring-[3px] focus-visible:ring-ring active:scale-[0.99] disabled:pointer-events-none disabled:opacity-64",
+        "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left font-medium text-sm outline-none transition-all focus-visible:ring-[3px] focus-visible:ring-ring active:scale-[0.99] disabled:pointer-events-none disabled:opacity-64",
+        MOTION.quick.className,
         props.class,
       )}
     >

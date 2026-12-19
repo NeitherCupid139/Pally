@@ -18,7 +18,7 @@ export function enterValues(options: EnterOptions = {}) {
   const reduce = reduceMotion();
   const distance = options.distance ?? MOTION_DISTANCE.base;
   const scaleFrom = options.scaleFrom ?? 1;
-  const duration = options.duration ?? 250;
+  const duration = options.duration ?? MOTION.fast.value;
   const delay = options.delay ?? 0;
   const easing = options.easing ?? EASE_BEZIER.smoothOut;
   const opacity = createAnimatedValue(reduce ? 1 : 0);
@@ -61,11 +61,11 @@ export function popupScale(openOf: () => boolean) {
           { offset: 0, value: MOTION_SCALE.modal },
           { offset: 1, value: 1 },
         ],
-        { duration: 250, easing: EASE_BEZIER.smoothOut },
+        { duration: MOTION.fast.value, easing: EASE_BEZIER.smoothOut },
       );
     } else if (wasOpen) {
       wasOpen = false;
-      scale.timing(MOTION_SCALE.modal, { duration: 150, easing: EASE_BEZIER.smoothOut });
+      scale.timing(MOTION_SCALE.modal, { duration: MOTION.quick.value, easing: EASE_BEZIER.smoothOut });
     }
   });
   return { transform: [{ scale }] };
@@ -87,7 +87,7 @@ export function shakeOn(active: () => boolean, options: { immediate?: boolean } 
           { offset: 0.7857, value: 4 },
           { offset: 1, value: 0 },
         ],
-        { duration: 280, easing: EASE_BEZIER.smoothOut },
+        { duration: MOTION.shake.value, easing: EASE_BEZIER.smoothOut },
       );
     }
     was = on;
@@ -111,8 +111,8 @@ export function numberChange(value: () => number, distance = MOTION_DISTANCE.mic
     prev = next;
     opacity.set(0);
     translateY.set(from);
-    opacity.timing(1, { duration: 350, easing: EASE_BEZIER.smoothOut });
-    translateY.timing(0, { duration: 350, easing: EASE_BEZIER.smoothOut });
+    opacity.timing(1, { duration: MOTION.numberChange.value, easing: EASE_BEZIER.smoothOut });
+    translateY.timing(0, { duration: MOTION.numberChange.value, easing: EASE_BEZIER.smoothOut });
   });
   return {
     opacity,

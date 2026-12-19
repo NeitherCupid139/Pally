@@ -18,6 +18,6 @@ members:
   components/Panel.tsx: 底部面板，只有真实 nsgo Terminal（libghostty-vt）终端
   components/StatusBar.tsx: 底部状态栏，左侧视图 Tab 与面包屑，右侧真实分支/更改/未保存计数/光标行列/语言与面板开关
   components/DiffPage.tsx: Git Diff 页面，使用 nsgo DiffView 展示提交或工作区补丁
-  components/Onboarding.tsx: 首次启动五步引导（欢迎/连接工作区/外观/模型/完成），写钥匙串与设置，可跳过
+  components/Onboarding.tsx: 首次启动五步引导整页（欢迎/连接工作区/外观/模型/完成），铺满窗口不套编辑器壳，写钥匙串与设置，可跳过
   components/AIPanel.tsx: 中部编辑区 AI 对话标签页内容（embedded 嵌入），多会话切换，支持内置模型与 Claude Code/Codex/OpenCode/Gemini CLI 外部 Agent
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

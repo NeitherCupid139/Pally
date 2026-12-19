@@ -185,15 +185,15 @@ export const CATALOG: CatalogEntry[] = [
     ["主题与复用", "底色/描边/文字取 theme.yaml 的 sidebar 令牌，明暗随全局 colorScheme 切换；Mavis 首页、画廊 Sidebar 演示与画廊页面共用同一组件源，改动一处全局同步。"],
   ]),
 
-  e("thinking-reasoning", "ThinkingReasoning", "思考推理", "ai", "live 逐条切换 + 闪烁呼吸，完成后收束为可展开轨迹。", [["verb/suffix", "string", "Thought / for 5s"], ["steps", "string[]", "[]"], ["live", "boolean", "false"]], "<ThinkingReasoning live steps={steps} />", ThinkingReasoningDemo),
-  e("todo-list", "TodoList", "待办清单", "ai", "分组折叠、点击循环状态与 live 逐项推进呼吸动画。", [["title", "string", "To-dos"], ["groups", "TodoGroup[]", "[]"], ["live", "boolean", "false"]], "<TodoList live groups={groups} />", TodoListDemo),
-  e("tool-call", "ToolCallRow", "工具调用", "ai", "状态点、工具名、目标、耗时与可展开输出详情。", [["name/target", "string", "—"], ["duration", "string", "—"], ["status", "done | running | error", "done"], ["output", "string", "—"]], "<ToolCallRow name=\"read_pdf\" target=\"a.pdf\" duration=\"0.4s\" />", ToolCallDemo),
-  e("code-block", "CodeBlockCard", "代码块", "ai", "带文件名/语言顶栏与一键复制反馈的等宽代码卡片。", [["filename", "string", "—"], ["language", "string", "—"], ["code", "string", "—"]], "<CodeBlockCard language=\"bash\" code=\"ls\" />", CodeBlockDemo),
+  e("thinking-reasoning", "ThinkingReasoning", "思考推理", "ai", "live 逐条切换 + 闪烁呼吸，完成后收束为可展开轨迹。", [["verb/suffix", "string", "Thought / for 5s"], ["thinkingVerb", "string", "Thinking"], ["steps", "string[]", "[]"], ["live/defaultOpen", "boolean", "false"], ["stepDurationMs", "number(ms)", "1300"]], "<ThinkingReasoning live steps={steps} />", ThinkingReasoningDemo),
+  e("todo-list", "TodoList", "待办清单", "ai", "分组折叠、点击循环状态与 live 逐项推进呼吸动画。", [["title", "string", "To-dos"], ["groups", "TodoGroup[]", "[]"], ["live", "boolean", "false"], ["stepIntervalMs", "number(ms)", "850"], ["maxHeight", "number(px)", "—"]], "<TodoList live groups={groups} />", TodoListDemo),
+  e("tool-call", "ToolCallRow", "工具调用", "ai", "状态点、工具名、目标、耗时与可展开输出详情。", [["name/target", "string", "—"], ["duration", "string", "—"], ["status", "done | running | error", "done"], ["output", "string", "—"], ["defaultOpen", "boolean", "false"]], "<ToolCallRow name=\"read_pdf\" target=\"a.pdf\" duration=\"0.4s\" />", ToolCallDemo),
+  e("code-block", "CodeBlockCard", "代码块", "ai", "带文件名/语言顶栏与一键复制反馈的等宽代码卡片。", [["filename", "string", "—"], ["language", "string", "—"], ["code", "string", "—"], ["onCopy", "(code)=>void", "—"]], "<CodeBlockCard language=\"bash\" code=\"ls\" />", CodeBlockDemo),
   e("diff-block", "DiffBlockCard", "差异块", "ai", "带增删计数（+N/-M）、红绿底色行与一键复制的 Diff 卡片。", [["filename", "string", "—"], ["lines", "DiffLine[]", "[]"]], "<DiffBlockCard filename=\"a.ts\" lines={lines} />", DiffBlockDemo),
-  e("citation", "CitationRow", "来源引用", "ai", "编号胶囊引用列表，支持点击回调与页码元信息。", [["items", "CitationItem[]", "[]"], ["onSelect", "(item)=>void", "—"]], "<CitationRow items={items} />", CitationDemo),
+  e("citation", "CitationRow", "来源引用", "ai", "编号胶囊引用列表，支持点击回调与页码元信息。", [["items", "CitationItem[]", "[]"], ["onSelect", "(item)=>void", "—"], ["class", "string(TW)", "—"]], "<CitationRow items={items} />", CitationDemo),
   e("context-meter", "ContextMeter", "上下文计量", "ai", "按 65%/85% 阈值变色的 Token 用量条，500ms 宽度过渡。", [["used/total", "number", "—"]], "<ContextMeter used={24800} total={128000} />", ContextMeterDemo),
-  e("message-actions", "MessageActions", "消息操作条", "ai", "复制（真剪贴板）、赞/踩切换与重试按钮。", [["copyText", "string", "—"], ["align", "start | end", "start"]], "<MessageActions copyText=\"…\" />", MessageActionsDemo),
-  e("approval-card", "ApprovalCard", "命令确认卡", "ai", "展示待执行命令及允许/拒绝双态决策反馈。", [["title/command", "string", "—"], ["onApprove/onReject", "()=>void", "—"]], "<ApprovalCard title=\"执行脚本\" command=\"node a.js\" />", ApprovalCardDemo),
+  e("message-actions", "MessageActions", "消息操作条", "ai", "复制（真剪贴板）、赞/踩切换与重试按钮。", [["copyText", "string", "—"], ["align", "start | end", "start"], ["onCopy/onRetry", "()=>void", "—"]], "<MessageActions copyText=\"…\" />", MessageActionsDemo),
+  e("approval-card", "ApprovalCard", "命令确认卡", "ai", "展示待执行命令及允许/拒绝双态决策反馈。", [["title/command", "string", "—"], ["onApprove/onReject", "()=>void", "—"], ["class", "string(TW)", "—"]], "<ApprovalCard title=\"执行脚本\" command=\"node a.js\" />", ApprovalCardDemo),
 
 ];
 

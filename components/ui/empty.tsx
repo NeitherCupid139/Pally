@@ -21,13 +21,13 @@ export function Empty(props: BoxProps) {
 }
 
 export function EmptyHeader(props: BoxProps) {
-  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: 400, delay: MOTION.staggerMs });
+  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: MOTION.panelOpen.value, delay: MOTION.staggerMs });
   return <View style={enter} class={cn("flex max-w-sm flex-col items-center text-center", props.class)}>{props.children}</View>;
 }
 
 export function EmptyMedia(props: BoxProps & { variant?: "default" | "icon" }) {
   const variant = props.variant ?? "default";
-  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: 400 });
+  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: MOTION.panelOpen.value });
   const mediaShadow =
     colorScheme() === "dark"
       ? "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
@@ -74,6 +74,6 @@ export function EmptyDescription(props: BoxProps) {
 }
 
 export function EmptyContent(props: BoxProps) {
-  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: 400, delay: MOTION.staggerMs * 2 });
+  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: MOTION.panelOpen.value, delay: MOTION.staggerMs * 2 });
   return <View style={enter} class={cn("flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-sm", props.class)}>{props.children}</View>;
 }

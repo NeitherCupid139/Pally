@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
-import { MOTION, MOTION_SCALE } from "./motion";
+import { EASE_BEZIER, MOTION, MOTION_SCALE } from "./motion";
 import { enterStyle } from "./entrance";
 
 export type BadgeVariant =
@@ -75,7 +75,7 @@ export function Badge(props: BadgeProps) {
   const variant = props.variant ?? "default";
   const size = props.size ?? "default";
   const child = props.children;
-  const enter = enterStyle({ scaleFrom: MOTION_SCALE.badge, duration: 500, easing: [0.34, 1.36, 0.64, 1 as number] as [number, number, number, number] });
+  const enter = enterStyle({ scaleFrom: MOTION_SCALE.badge, duration: MOTION.fill.value, easing: EASE_BEZIER.bounce });
   return (
     <View
       role={props.onPress ? "button" : undefined}

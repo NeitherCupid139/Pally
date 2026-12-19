@@ -48,7 +48,7 @@ export function FieldDescription(props: BoxProps) {
 export function FieldError(props: BoxProps & { children?: JSX.Element }) {
   const child = props.children;
   if (child === undefined || child === null) return null;
-  const enter = enterValues({ distance: MOTION_DISTANCE.micro, duration: 150 });
+  const enter = enterValues({ distance: MOTION_DISTANCE.micro, duration: MOTION.quick.value });
   const shake = shakeOn(() => Boolean(props.children), { immediate: true });
   return (
     <Text

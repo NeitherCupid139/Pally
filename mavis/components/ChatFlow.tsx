@@ -1,4 +1,4 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/Text/View、./Icon、./Composer、./ThinkingReasoning、./ChatBlocks、../data 的会话内容、../assets 的 pdf 图标、../theme 的 C 与 MONO
+// [INPUT]: 依赖 nsgo 的 Scroll/Text/View、./Icon、./Composer、../../components/ui 的 thinking-reasoning/tool-call/code-block/diff-block/citation/context-meter/message-actions/approval-card、../data 的会话内容、../assets 的 pdf 图标、../theme 的 C 与 MONO
 // [OUTPUT]: 导出 ChatFlow（会话消息流：用户 PDF 文件卡片与气泡、ThinkingReasoning 思考轨迹块、ToolCallRow 工具调用、Markdown 要点与有序列表、CitationRow 引用、MessageActions 操作条、追加发送的用户消息，底部悬浮输入区）
 // [POS]: mavis/components 的会话主体。消息列居中最大 768px，排版节奏与参考页面一致；发送的新消息追加在末尾。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -19,8 +19,14 @@ import {
 import { C, FONT, MONO } from "../theme";
 import { Icon } from "./Icon";
 import { Composer } from "./Composer";
-import { ThinkingReasoning } from "./ThinkingReasoning";
-import { ApprovalCard, CitationRow, CodeBlockCard, ContextMeter, DiffBlockCard, MessageActions, ToolCallRow, type DiffLine } from "./ChatBlocks";
+import { ThinkingReasoning } from "../../components/ui/thinking-reasoning";
+import { ToolCallRow } from "../../components/ui/tool-call";
+import { CodeBlockCard } from "../../components/ui/code-block";
+import { DiffBlockCard, type DiffLine } from "../../components/ui/diff-block";
+import { CitationRow } from "../../components/ui/citation";
+import { ContextMeter } from "../../components/ui/context-meter";
+import { MessageActions } from "../../components/ui/message-actions";
+import { ApprovalCard } from "../../components/ui/approval-card";
 
 function Rich(props: { parts: Part[]; marginBottom?: number }) {
   return (

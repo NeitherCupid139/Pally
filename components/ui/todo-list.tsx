@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { effect, reduceMotion, Scroll, signal, Text, token, View } from "nsgo";
 import { Icon } from "./icon";
-import { MOTION } from "./motion";
+import { MOTION, MOTION_LOOP } from "./motion";
 import { cn } from "./utils";
 
 export type TodoStatus = "pending" | "active" | "done" | "failed" | "skipped";
@@ -64,7 +64,7 @@ function StatusIcon(props: { status: TodoStatus; reduce: boolean }) {
         style={
           props.reduce
             ? undefined
-            : { animationName: "pulse", animationDuration: "1200ms", animationIterationCount: "infinite" }
+            : { animationName: "pulse", animationDuration: `${MOTION_LOOP.dotPulse}ms`, animationIterationCount: "infinite" }
         }
       />
     );

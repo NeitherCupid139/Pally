@@ -11,6 +11,9 @@
 //  9. entry-points：默认 App.tsx 挂载 EditorApp，画廊仅由 :gallery 源码项目启动。
 //  10. workspace-root-height：Dialog 根开放 class，画廊页面舞台完整承接高度。
 //  11. composer-unified：ui/Composer 保持换行自适应与聚焦无环。
+//  12. claude-counts：根 CLAUDE.md 的目录计数句与磁盘实况一致（mavis/editor 界面组件数、components/ui 组件与文件数、画廊分册数、scripts 文件数）。
+//  13. ui-l2-coverage：components/ui/CLAUDE.md 成员清单与目录内 ts/tsx 文件一一对称。
+//  14. motion-token：components/ui 代码行禁硬编码时长（duration-数字类、transitionDuration/animationDuration 字面量、AnimatedValue duration 数字），一律引 ./motion 令牌。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -189,9 +192,109 @@ for (const dir of ["components", "gallery"]) {
   }
 }
 
+// 根地图计数门禁：CLAUDE.md 手写计数与目录实况一致。
+{
+  const rel = "CLAUDE.md";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  const filesIn = (dir) => readdirSync(fromRoot(dir)).filter((n) => statSync(join(fromRoot(dir), n)).isFile());
+  const CN_NUM = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  const checks = [
+    {
+      name: "mavis 界面组件",
+      re: /mavis\/:[^\n]*components\/ (\d+) 个界面组件/,
+      actual: () => filesIn("mavis/components").filter((n) => n.endsWith(".tsx")).length,
+    },
+    {
+      name: "components/ui coss 组件",
+      re: /components\/ui\/:[^\n]*（(\d+) 个 coss 组件 \+ DatePicker\/Icon）/,
+      actual: () => filesIn("components/ui").filter((n) => n.endsWith(".tsx") && n !== "date-picker.tsx" && n !== "icon.tsx").length,
+    },
+    {
+      name: "components/ui tsx 文件",
+      re: /components\/ui\/:[^\n]*?(\d+) 个 tsx 文件/,
+      actual: () => filesIn("components/ui").filter((n) => n.endsWith(".tsx")).length,
+    },
+    {
+      name: "gallery 演示分册",
+      re: /gallery\/:[^\n]*演示分册([一二三四五六七八九十])册/,
+      parse: (m) => CN_NUM[m[1]],
+      actual: () => filesIn("gallery").filter((n) => /^demos-.+\.tsx$/.test(n) && n !== "demos-all.tsx").length,
+    },
+    {
+      name: "editor 界面组件",
+      re: /editor\/:[^\n]*components\/ (\d+) 个界面组件/,
+      actual: () => filesIn("editor/components").filter((n) => n.endsWith(".tsx")).length,
+    },
+    {
+      name: "scripts 文件",
+      re: /scripts\/:[^\n]*，(\d+) 个文件/,
+      actual: () => filesIn("scripts").length,
+    },
+  ];
+  for (const check of checks) {
+    const m = text.match(check.re);
+    if (!m) {
+      findings.push(`${rel} claude-counts 未找到「${check.name}」计数句，门禁失效`);
+      continue;
+    }
+    const claimed = check.parse ? check.parse(m) : Number(m[1]);
+    const actual = check.actual();
+    if (claimed !== actual) {
+      findings.push(`${rel} claude-counts ${check.name} 计数 ${claimed} ≠ 实况 ${actual}`);
+    }
+  }
+  const tsMatch = text.match(/components\/ui\/:[^\n]*\+ ([a-z/-]+) (\d+) 个 ts 文件/);
+  if (!tsMatch) {
+    findings.push(`${rel} claude-counts 未找到「components/ui ts 文件」计数句，门禁失效`);
+  } else {
+    const claimedNames = tsMatch[1].split("/").sort().join("/");
+    const claimedCount = Number(tsMatch[2]);
+    const actualNames = filesIn("components/ui").filter((n) => n.endsWith(".ts")).map((n) => n.slice(0, -3)).sort();
+    if (claimedCount !== actualNames.length || claimedNames !== actualNames.join("/")) {
+      findings.push(`${rel} claude-counts components/ui ts 文件清单 ${tsMatch[1]}（${claimedCount}）≠ 实况 ${actualNames.join("/")}（${actualNames.length}）`);
+    }
+  }
+}
+
+// 组件库 L2 覆盖门禁：成员清单与目录内 ts/tsx 文件一一对称。
+{
+  const rel = "components/ui/CLAUDE.md";
+  const text = readFileSync(fromRoot(rel), "utf8");
+  const listed = new Set([...text.matchAll(/^  ([A-Za-z0-9._-]+\.(?:tsx|ts)):/gm)].map((m) => m[1]));
+  const actual = new Set(readdirSync(fromRoot("components/ui")).filter((n) => /\.(tsx|ts)$/.test(n)));
+  for (const n of actual) {
+    if (!listed.has(n)) findings.push(`${rel} ui-l2-coverage 缺成员条目：${n}`);
+  }
+  for (const n of listed) {
+    if (!actual.has(n)) findings.push(`${rel} ui-l2-coverage 死成员条目：${n}`);
+  }
+}
+
+// 动效令牌门禁：components/ui 代码行禁硬编码时长，一律引 ./motion 的 MOTION / MOTION_LOOP。
+{
+  for (const file of walk(fromRoot("components/ui"))) {
+    const rel = relative(root, file);
+    if (rel === "components/ui/motion.ts") continue;
+    const lines = readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      const code = line.trim();
+      if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
+      if (/\bduration-\d+\b/.test(code)) {
+        findings.push(`${rel}:${i + 1} motion-token 类名时长硬编码（引 MOTION.*.className）：${code}`);
+      }
+      if (/\b(transitionDuration|animationDuration):\s*["']?\d/.test(code)) {
+        findings.push(`${rel}:${i + 1} motion-token 内联时长硬编码（引 MOTION.*.ms/value 或 MOTION_LOOP）：${code}`);
+      }
+      if (rel !== "components/ui/toast.tsx" && /\bduration:\s*\d+/.test(code)) {
+        findings.push(`${rel}:${i + 1} motion-token AnimatedValue 时长硬编码（引 MOTION.*.value）：${code}`);
+      }
+    });
+  }
+}
+
 if (findings.length > 0) {
   console.error(`静态门禁失败，共 ${findings.length} 条：`);
   for (const f of findings) console.error("  " + f);
   process.exit(1);
 }
-console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、启动入口合规、工作区根高度合规、卡片式 AI 输入框合规。");
+console.log("静态门禁通过：无空回调、弹层进出场配平、无弹层布局过渡与半套过渡、画廊侧栏结构合规、组件目录对称、页面侧边栏合规、启动入口合规、工作区根高度合规、卡片式 AI 输入框合规、根地图计数一致、组件 L2 覆盖完整、动效令牌统一。");

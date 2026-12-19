@@ -78,7 +78,7 @@ export function Composer(props: ComposerProps) {
     props.onModelPress?.();
   };
   const dark = () => colorScheme() === "dark";
-  const scrollBtnEnter = enterStyle({ distance: MOTION_DISTANCE.base, scaleFrom: MOTION_SCALE.dropdown, duration: 250 });
+  const scrollBtnEnter = enterStyle({ distance: MOTION_DISTANCE.base, scaleFrom: MOTION_SCALE.dropdown, duration: MOTION.fast.value });
 
   return (
     <View class={cn("relative flex w-full flex-col", props.class)}>
