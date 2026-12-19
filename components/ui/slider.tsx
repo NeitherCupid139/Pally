@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 nsgo/base 的 Slider，依赖 ./utils 与 ./motion
+// [INPUT]: 依赖 nsgo 的 Text/View 与 nsgo/base 的 Slider，依赖 ./utils 与 ./motion
 // [OUTPUT]: 导出 Slider 与 SliderValue 组件
-// [POS]: components/ui 的滑杆。6px 输入色轨道带灰描边并内嵌 4px info 指示条，悬浮描边加深、按压再加深；20x16 白拇指带灰描边，悬浮与按压加深阴影；状态变化走 150ms 过渡。
+// [POS]: components/ui 的滑杆。按 nsgo/ui/slider.go 槽位对齐：root/track 占满 24px 命中热区，indicator 为居中 8px 输入色底轨（左右内缩拇指半宽防裁切），range 为 info 蓝已选段，thumb 为实色纯白 26×18 圆角胶囊（仅过渡边框与阴影，不拦截拖动位移）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View } from "nsgo";
 import { Slider as BaseSlider } from "nsgo/base";
@@ -22,6 +22,11 @@ export interface SliderProps {
   onChangeEnd?: (value: number | [number, number]) => void;
 }
 
+const SLIDER_HIT_H = 24;
+const SLIDER_TRACK_H = 8;
+const SLIDER_THUMB_W = 26;
+const SLIDER_THUMB_H = 18;
+
 export function Slider(props: SliderProps) {
   return (
     <BaseSlider
@@ -36,16 +41,25 @@ export function Slider(props: SliderProps) {
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
       onChangeEnd={(e) => props.onChangeEnd?.(e.value)}
-      class={cn("w-full min-w-44", props.disabled && "opacity-64", props.class)}
-      trackClass={cn(
-        "h-1.5 rounded-full border border-border bg-input transition-colors", MOTION.quick.className,
-        "hover:border-ring/48 hover:bg-input/72 active:border-ring/72",
-      )}
-      indicatorClass="h-1 rounded-full bg-info"
-      thumbClass={cn(
-        "h-4 w-[20px] rounded-full border border-border bg-white shadow-xs outline-none transition-all", MOTION.quick.className,
-        "hover:border-ring hover:shadow-md active:border-ring active:shadow-lg",
-      )}
+      class={cn("h-6 w-full min-w-44", props.disabled && "opacity-64", props.class)}
+      trackClass="h-full w-full cursor-pointer"
+      indicatorClass="rounded-full bg-input"
+      indicatorStyle={{
+        height: SLIDER_TRACK_H,
+        marginTop: (SLIDER_HIT_H - SLIDER_TRACK_H) / 2,
+        marginLeft: SLIDER_THUMB_W / 2,
+        marginRight: SLIDER_THUMB_W / 2,
+      }}
+      rangeClass="rounded-full bg-info"
+      thumbClass="cursor-grab rounded-full border border-black/15 shadow-sm outline-none hover:border-black/28 hover:shadow-md active:cursor-grabbing active:border-black/38 active:shadow-lg"
+      thumbStyle={{
+        width: SLIDER_THUMB_W,
+        height: SLIDER_THUMB_H,
+        backgroundColor: "#ffffff",
+        transitionProperty: "border-color, box-shadow",
+        transitionDuration: MOTION.quick.ms,
+        transitionTimingFunction: MOTION.smoothOut,
+      }}
     />
   );
 }

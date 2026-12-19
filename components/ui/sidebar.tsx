@@ -290,7 +290,7 @@ export function Sidebar(props: SidebarProps) {
       </List>
 
       {props.footer ? (
-        <View class="flex h-[60px] shrink-0 flex-row items-center gap-2 border-t border-sidebar-border pl-4 pr-4">
+        <View class="flex h-[60px] shrink-0 flex-row items-center gap-2 pl-4 pr-4">
           <Avatar size={28} name={props.footer.name} src={props.footer.avatarSrc} fallback={props.footer.fallback} />
           <Text class="min-w-0 flex-1 text-sm text-foreground" style={{ numberOfLines: 1 }}>
             {props.footer.name}

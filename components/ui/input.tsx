@@ -1,9 +1,9 @@
-// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme/token，依赖 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 colorScheme/reduceMotion/signal/token，依赖 ./utils 与 ./motion
 // [OUTPUT]: 导出 Input 组件与 UNSTYLED_FIELD_CLASS 共用无框字段类
-// [POS]: components/ui 的单行输入。外框承担边框/底色/聚焦环与 xs/5 投影（聚焦/无效/禁用时投影消失、留顶部内高光），内层只管文字与间距，光标色取 foreground 令牌；masked 为 true 遮蔽字符（密码）；边框、底色与阴影 150ms 过渡；autoFocus 供点击即编辑的行内字段入场聚焦。
+// [POS]: components/ui 的单行输入。外框承担边框/底色/悬停提亮/柔边羽化聚焦环与微阴影（以 focused/hovered 信号单源驱动，避免 focus: 与 focusStyle 冲突），内层只管文字与间距，光标色取 foreground 令牌；边框/底色/阴影按 MOTION.panel（200ms smoothOut）过渡并尊重 reduceMotion；masked 为 true 遮蔽字符（密码）；autoFocus 供点击即编辑的行内字段入场聚焦。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Input as BaseInput } from "nsgo/base";
-import { colorScheme, token } from "nsgo";
+import { colorScheme, reduceMotion, signal, token } from "nsgo";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -45,13 +45,55 @@ const X_SIZE: Record<InputSize, string> = {
   lg: "px-[11px]",
 };
 
+const INPUT_SURFACE = {
+  light: {
+    restShadow: "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.03) inset",
+    focusShadow: "0 0 0 2px rgba(0,0,0,0.045), 0 0 8px 0 rgba(0,0,0,0.04), 0 1px 2px 0 rgba(0,0,0,0.04)",
+    hoverBorder: "rgba(0,0,0,0.20)",
+    focusBorder: "rgba(0,0,0,0.34)",
+    invalidBorder: "rgba(239,68,68,0.40)",
+    invalidHoverBorder: "rgba(239,68,68,0.56)",
+    invalidFocusBorder: "rgba(239,68,68,0.72)",
+    invalidFocusShadow: "0 0 0 2px rgba(239,68,68,0.10), 0 0 8px 0 rgba(239,68,68,0.08)",
+  },
+  dark: {
+    restShadow: "0 1px 2px 0 rgba(0,0,0,0.12), 0 -1px 0 0 rgba(255,255,255,0.05) inset",
+    focusShadow: "0 0 0 2px rgba(255,255,255,0.07), 0 0 8px 0 rgba(255,255,255,0.03), 0 1px 2px 0 rgba(0,0,0,0.22)",
+    hoverBorder: "rgba(255,255,255,0.18)",
+    focusBorder: "rgba(255,255,255,0.34)",
+    invalidBorder: "rgba(241,87,87,0.44)",
+    invalidHoverBorder: "rgba(241,87,87,0.58)",
+    invalidFocusBorder: "rgba(241,87,87,0.76)",
+    invalidFocusShadow: "0 0 0 2px rgba(241,87,87,0.12), 0 0 8px 0 rgba(241,87,87,0.09)",
+  },
+} as const;
+
 export function Input(props: InputProps) {
   const size = props.size ?? "default";
-  const noShadow = Boolean(props.disabled || props.invalid);
-  const shadow =
-    colorScheme() === "dark"
-      ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
-      : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
+  const reduce = reduceMotion();
+  const focused = signal(false);
+  const hovered = signal(false);
+  const isDisabled = () => Boolean(props.disabled);
+  const isFocused = () => !isDisabled() && focused();
+  const isHovered = () => !isDisabled() && hovered();
+  const palette = () => (colorScheme() === "dark" ? INPUT_SURFACE.dark : INPUT_SURFACE.light);
+
+  const borderColor = () => {
+    const p = palette();
+    if (props.invalid) {
+      return isFocused() ? p.invalidFocusBorder : isHovered() ? p.invalidHoverBorder : p.invalidBorder;
+    }
+    return isFocused() ? p.focusBorder : isHovered() ? p.hoverBorder : token("input");
+  };
+
+  const boxShadow = () => {
+    if (props.unstyled || isDisabled()) return "none";
+    const p = palette();
+    if (isFocused()) return props.invalid ? p.invalidFocusShadow : p.focusShadow;
+    if (props.invalid) return "none";
+    return p.restShadow;
+  };
+
   return (
     <BaseInput
       value={props.value}
@@ -65,23 +107,36 @@ export function Input(props: InputProps) {
       testID={props.testID}
       onChange={(e) => props.onChange?.(e.value)}
       onSubmit={(e) => props.onSubmit?.(e.text)}
-      onFocus={props.onFocus}
-      onBlur={props.onBlur}
+      onFocus={() => {
+        focused.set(true);
+        props.onFocus?.();
+      }}
+      onBlur={() => {
+        focused.set(false);
+        props.onBlur?.();
+      }}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
       class={cn(
         props.unstyled
           ? "w-full rounded-lg bg-transparent text-foreground outline-none placeholder:text-muted-foreground/72"
-          : `w-full rounded-lg border bg-background text-foreground text-sm outline-none transition ${MOTION.quick.className} placeholder:text-muted-foreground/72 dark:bg-input/32`,
-        !props.unstyled && (props.invalid ? "border-destructive/36" : "border-input"),
-        !props.unstyled &&
-          (props.invalid
-            ? "focus:border-destructive/64 focus:ring-[3px] focus:ring-destructive/16"
-            : "focus:border-ring focus:ring-[3px] focus:ring-ring/24"),
+          : "w-full rounded-lg border bg-background text-foreground text-sm outline-none placeholder:text-muted-foreground/72 dark:bg-input/32",
         props.disabled && "opacity-64",
         props.unstyled ? cn(OUTER_SIZE[size], "px-2 text-sm") : cn(OUTER_SIZE[size], X_SIZE[size]),
         props.class,
       )}
-      style={{ boxShadow: props.unstyled || noShadow ? "none" : shadow, caretColor: token("foreground") }}
-      focusStyle={{ boxShadow: "none" }}
+      style={{
+        ...(props.unstyled ? {} : { borderColor: borderColor() }),
+        boxShadow: boxShadow(),
+        caretColor: token("foreground"),
+        ...(props.unstyled || reduce
+          ? {}
+          : {
+              transitionProperty: "border-color, background-color, box-shadow",
+              transitionDuration: MOTION.panel.ms,
+              transitionTimingFunction: MOTION.smoothOut,
+            }),
+      }}
     />
   );
 }

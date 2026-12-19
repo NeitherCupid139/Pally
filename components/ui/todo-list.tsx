@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 effect/reduceMotion/Scroll/signal/Text/token/View，依赖 ./icon、./motion、./utils
+// [INPUT]: 依赖 nsgo 的 colorScheme/createAnimatedValue/effect/reduceMotion/Scroll/signal/Text/token/View，依赖 ./icon、./motion、./spinner、./utils
 // [OUTPUT]: 导出 TodoList 与 TodoStatus/TodoStep/TodoGroup/TodoListProps 类型
-// [POS]: components/ui 的任务待办卡。支持分组折叠、点击循环切换状态及 live 逐项推进动画（pending → active 呼吸闪烁 → done），统一 MOTION 令牌与 reduceMotion 守卫；画廊组件页与右侧工作区浮层同源共用。
+// [POS]: components/ui 的任务待办卡。沿用 Card 的 18px 圆角、描边与明暗顶部内高光阴影；支持分组折叠、点击循环切换状态及 live 逐项推进动画（pending → active 环形进度旋转 → done 延迟从左到右划线），统一 MOTION 令牌与 reduceMotion 守卫；画廊组件页与右侧工作区浮层同源共用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { effect, reduceMotion, Scroll, signal, Text, token, View } from "nsgo";
+import { colorScheme, createAnimatedValue, effect, reduceMotion, Scroll, signal, Text, token, View } from "nsgo";
 import { Icon } from "./icon";
-import { MOTION, MOTION_LOOP } from "./motion";
+import { EASE_BEZIER, MOTION } from "./motion";
+import { Spinner } from "./spinner";
 import { cn } from "./utils";
 
 export type TodoStatus = "pending" | "active" | "done" | "failed" | "skipped";
@@ -44,13 +45,16 @@ function completedCount(steps: TodoStep[]): number {
   return steps.filter((s) => s.status === "done" || s.status === "skipped").length;
 }
 
+const CARD_SHADOW_LIGHT = "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
+const CARD_SHADOW_DARK = "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset";
+
 function nextStatus(cur: TodoStatus): TodoStatus {
   if (cur === "done") return "pending";
   if (cur === "pending") return "active";
   return "done";
 }
 
-function StatusIcon(props: { status: TodoStatus; reduce: boolean }) {
+function StatusIcon(props: { status: TodoStatus }) {
   if (props.status === "done") {
     return <Icon name="circle-check" size={14} color={token("success")} />;
   }
@@ -58,18 +62,103 @@ function StatusIcon(props: { status: TodoStatus; reduce: boolean }) {
     return <Icon name="x-circle" size={14} color={token("destructive")} />;
   }
   if (props.status === "active") {
-    return (
-      <View
-        class="h-2 w-2 rounded-full bg-info"
-        style={
-          props.reduce
-            ? undefined
-            : { animationName: "pulse", animationDuration: `${MOTION_LOOP.dotPulse}ms`, animationIterationCount: "infinite" }
-        }
-      />
-    );
+    return <Spinner variant="ring" size={13} color={token("info")} />;
   }
   return <View class="h-2.5 w-2.5 rounded-full border border-muted-foreground/50" />;
+}
+
+const STRIKE_LINE_HEIGHT = 18;
+
+function StrikethroughText(props: {
+  label: string;
+  done: () => boolean;
+  muted: () => boolean;
+  reduce: boolean;
+}) {
+  const lines = signal(1);
+  const strike = createAnimatedValue(props.done() ? 1 : 0);
+  let wasDone = props.done();
+
+  effect(() => {
+    const on = props.done();
+    if (props.reduce) {
+      strike.set(on ? 1 : 0);
+      wasDone = on;
+      return;
+    }
+    if (on === wasDone) return;
+    wasDone = on;
+    if (on) {
+      strike.timing(1, {
+        duration: MOTION.panelClose.value,
+        delay: MOTION.micro.value,
+        easing: EASE_BEZIER.smoothOut,
+      });
+    } else {
+      strike.timing(0, {
+        duration: MOTION.quick.value,
+        delay: 0,
+        easing: EASE_BEZIER.smoothOut,
+      });
+    }
+  });
+
+  const lineItems = () => {
+    const n = lines();
+    return Array.from({ length: n }, (_, i) => ({ id: `${n}-${i}`, idx: i, n }));
+  };
+
+  return (
+    <View class="min-w-0 flex-1 flex-row">
+      <View
+        class="relative max-w-full"
+        onLayout={(e) => {
+          const next = Math.max(1, Math.round(e.bounds.size.height / STRIKE_LINE_HEIGHT));
+          if (next !== lines()) lines.set(next);
+        }}
+      >
+        <Text
+          class={cn(
+            "text-[13px] leading-[18px] transition",
+            MOTION.quick.className,
+            props.muted() ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {props.label}
+        </Text>
+        <Each of={lineItems()} key={(item) => item.id}>
+          {(item) => {
+            const { idx, n } = item();
+            const scaleX =
+              n <= 1
+                ? strike
+                : strike.interpolate({
+                    inputRange: [idx / n, (idx + 1) / n],
+                    outputRange: [0, 1],
+                    extrapolate: "clamp",
+                  });
+            return (
+              <View
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: idx * STRIKE_LINE_HEIGHT + STRIKE_LINE_HEIGHT / 2 - 0.5,
+                  height: 1,
+                  borderRadius: 0.5,
+                  backgroundColor: token("muted-foreground"),
+                  opacity: 0.65,
+                  pointerEvents: "none",
+                  transformOrigin: "left center",
+                  transform: [{ scaleX }],
+                }}
+              />
+            );
+          }}
+        </Each>
+      </View>
+    </View>
+  );
 }
 
 export function TodoList(props: TodoListProps) {
@@ -156,8 +245,9 @@ export function TodoList(props: TodoListProps) {
     <Scroll style={{ maxHeight: props.maxHeight ?? 460 }} contentStyle={{ padding: 2, paddingBottom: 4 }}>
       <View
         accessibilityLabel={title}
+        style={{ boxShadow: colorScheme() === "dark" ? CARD_SHADOW_DARK : CARD_SHADOW_LIGHT }}
         class={cn(
-          "flex flex-col rounded-xl border border-border bg-card px-3 pt-1.5 shadow-sm",
+          "flex flex-col rounded-2xl border border-border bg-card px-3 pt-1.5",
           cardOpen() ? "pb-3" : "pb-1.5",
           props.class,
         )}
@@ -219,17 +309,9 @@ export function TodoList(props: TodoListProps) {
                       )}
                     >
                       <View class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-                        <StatusIcon status={status()} reduce={reduce} />
+                        <StatusIcon status={status()} />
                       </View>
-                      <Text
-                        class={cn(
-                          "min-w-0 flex-1 text-[13px] leading-[18px] transition",
-                          MOTION.quick.className,
-                          isDone() ? "text-muted-foreground line-through" : "text-foreground",
-                        )}
-                      >
-                        {g().label}
-                      </Text>
+                      <StrikethroughText label={g().label} done={isDone} muted={isDone} reduce={reduce} />
                       <Text class="shrink-0 font-mono text-xs leading-[18px] text-muted-foreground">
                         {`${completedCount(g().steps)}/${g().steps.length}`}
                       </Text>
@@ -255,21 +337,14 @@ export function TodoList(props: TodoListProps) {
                                 class="flex cursor-pointer flex-row items-start gap-2"
                               >
                                 <View class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-                                  <StatusIcon status={s().status} reduce={reduce} />
+                                  <StatusIcon status={s().status} />
                                 </View>
-                                <Text
-                                  class={cn(
-                                    "min-w-0 flex-1 text-[13px] leading-[18px] transition",
-                                    MOTION.quick.className,
-                                    stepDone()
-                                      ? "text-muted-foreground line-through"
-                                      : s().status === "active"
-                                        ? "text-foreground"
-                                        : "text-muted-foreground",
-                                  )}
-                                >
-                                  {s().label}
-                                </Text>
+                                <StrikethroughText
+                                  label={s().label}
+                                  done={stepDone}
+                                  muted={() => s().status !== "active"}
+                                  reduce={reduce}
+                                />
                               </View>
                             );
                           }}

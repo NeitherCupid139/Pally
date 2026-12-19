@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 ./mavis/MavisApp 的 MiniMax Code 对话页复刻与 nsgo 运行时
-// [OUTPUT]: 挂载 Pally 默认应用（MiniMax Code 对话页 1:1 复刻）
-// [POS]: 默认入口。MavisApp 提供左侧任务导航/顶栏/会话流与输入区/右侧工作区浮层；VS Code 风格编辑器仍在 editor/，画廊由 :gallery 单独启动。
+// [INPUT]: 依赖 ./mavis/MavisApp 与 nsgo 运行时
+// [OUTPUT]: 挂载 Pally 默认应用（口语对话语音助手）
+// [POS]: 默认入口。MavisApp 提供口语对话语音助手工作台（语音/文字双模聊天流、场景/词本/复盘、默认收起的提词与对照抽屉）；画廊由 :gallery 单独启动。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { mount } from "nsgo";
 import { MavisApp } from "./mavis/MavisApp";

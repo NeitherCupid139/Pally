@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/List/Clipboard/titleBar），依赖 ../components/ui 的 Sidebar 等组件、../mavis/components/SettingsDialog、./catalog 与 ./pages
-// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 独立设置弹窗 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段覆盖全部 8 个整页，Onboarding 整页铺满舞台不套圆角卡片）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段只列英文页面名（Onboarding/New Task/Project/Plugins/Schedules/Library/Remote/Inbox），设置以独立 SettingsDialog 弹窗呈现；图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；行项经 Each 按行键与选中态重建，复用不串名；搜索入口及 ⌘K 打开全局命令面板，按名称检索并跳转；收起钮在侧栏头部右侧，侧栏收起后顶栏左侧显展开钮；右侧直接呈现当前段选中项。
+// [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 独立设置弹窗 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段保留 New Task/Project/Inbox 3 个整页）
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列 New Task/Project/Inbox（已摘除 Editor 与 Engineering 页面），设置以独立 SettingsDialog 弹窗呈现（含插件・技能）；图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；搜索入口及 ⌘K 打开全局命令面板。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, untracked, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
@@ -20,24 +20,14 @@ import { SettingsDialog } from "../mavis/components/SettingsDialog";
 import { CATALOG, type CatalogEntry, type CategoryId } from "./catalog";
 import {
   InboxPage,
-  LibraryPage,
   NewTaskPage,
-  OnboardingGalleryPage,
-  PluginsPage,
   ProjectPage,
-  RemotePage,
-  SchedulesPage,
 } from "./pages";
 
 type Section = "components" | "pages" | "icons";
 type PageId =
-  | "onboarding"
   | "new-task"
   | "project"
-  | "plugins"
-  | "schedules"
-  | "library"
-  | "remote"
   | "inbox";
 
 interface SideRow {
@@ -67,20 +57,15 @@ const CAT_ICON: Record<CategoryId, string> = {
 };
 
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [
-  { id: "onboarding", name: "Onboarding", zh: "首次引导", icon: "sparkles", blurb: "五步初始化引导流程，配置工作区、外观与模型。" },
-  { id: "new-task", name: "New Task", zh: "新建任务", icon: "circle-plus", blurb: "侧栏选中新建任务，右侧垂直居中显示 Composer。" },
-  { id: "project", name: "Project", zh: "项目任务对话", icon: "folder", blurb: "选中项目下任务进入完整对话、常驻待办与右侧文件/Git 侧栏。" },
-  { id: "plugins", name: "Plugins", zh: "插件・技能", icon: "puzzle", blurb: "插件与技能分类筛选与启停开关。" },
-  { id: "schedules", name: "Schedules", zh: "定时", icon: "clock", blurb: "周期自动化任务的新建、启停与即时触发。" },
-  { id: "library", name: "Library", zh: "资料空间", icon: "file-text", blurb: "工作区文档、代码与媒体资料检索与预览。" },
-  { id: "remote", name: "Remote", zh: "远程", icon: "globe", blurb: "远程主机与云沙箱连接状态管理与新增。" },
-  { id: "inbox", name: "Inbox", zh: "站内信", icon: "bell", blurb: "未读通知筛选、批量已读与正文预览。" },
+  { id: "new-task", name: "New Task", zh: "开始对话", icon: "mic", blurb: "空白自由对话页，支持语音与文字双模切换。" },
+  { id: "project", name: "Project", zh: "口语对话流", icon: "audio-lines", blurb: "聊天形态语音转写回看流与右侧提词对照抽屉。" },
+  { id: "inbox", name: "Inbox", zh: "提醒中心", icon: "bell", blurb: "未读通知筛选、批量已读与正文预览。" },
 ];
 
 export function GalleryApp() {
   const section = signal<Section>("components");
   const detailId = signal<string | null>(null);
-  const pageId = signal<PageId>("onboarding");
+  const pageId = signal<PageId>("project");
   const query = signal("");
   const searching = signal(false);
   const sidebarOpen = signal(true);
@@ -346,27 +331,14 @@ function TopBar(props: {
 function PageStage(props: { page: PageId }) {
   const renderPage = () => {
     switch (props.page) {
-      case "onboarding":
-        return <OnboardingGalleryPage />;
       case "new-task":
         return <NewTaskPage />;
       case "project":
         return <ProjectPage />;
-      case "plugins":
-        return <PluginsPage />;
-      case "schedules":
-        return <SchedulesPage />;
-      case "library":
-        return <LibraryPage />;
-      case "remote":
-        return <RemotePage />;
       case "inbox":
         return <InboxPage />;
     }
   };
-  if (props.page === "onboarding") {
-    return <View class="flex min-h-0 flex-1 flex-col">{renderPage()}</View>;
-  }
   return (
     <View class="flex min-h-0 flex-1 flex-col p-4">
       <View class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xs">

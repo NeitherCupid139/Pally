@@ -221,11 +221,6 @@ for (const dir of ["components", "gallery"]) {
       actual: () => filesIn("gallery").filter((n) => /^demos-.+\.tsx$/.test(n) && n !== "demos-all.tsx").length,
     },
     {
-      name: "editor 界面组件",
-      re: /editor\/:[^\n]*components\/ (\d+) 个界面组件/,
-      actual: () => filesIn("editor/components").filter((n) => n.endsWith(".tsx")).length,
-    },
-    {
       name: "scripts 文件",
       re: /scripts\/:[^\n]*，(\d+) 个文件/,
       actual: () => filesIn("scripts").length,

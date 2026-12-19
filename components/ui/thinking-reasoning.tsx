@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 createAnimatedValue/effect/reduceMotion/signal/Text/token/View，依赖 ./icon、./motion、./utils
+// [INPUT]: 依赖 nsgo 的 createAnimatedValue/effect/reduceMotion/signal/Text/token/View，依赖 ./icon、./motion、./spinner、./utils
 // [OUTPUT]: 导出 ThinkingReasoning 与 ThinkingReasoningProps
-// [POS]: components/ui 的思考推理轨迹组件。live 模式下逐条播放思考步骤（150ms 上移淡入切换 + 头部文字闪烁呼吸），完成后平滑收束为已思考状态并保留左侧细线可展开轨迹；全程遵循 reduceMotion。
+// [POS]: components/ui 的思考推理轨迹组件。live 模式下逐条播放思考步骤（150ms 上移淡入切换 + 头部文字闪烁呼吸），头部以 Spinner ring 变体提示思考中；完成后平滑收束为已思考状态并保留左侧细线可展开轨迹；全程遵循 reduceMotion。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { createAnimatedValue, effect, reduceMotion, signal, Text, token, View } from "nsgo";
 import { Icon } from "./icon";
 import { EASE_BEZIER, MOTION, MOTION_DISTANCE, MOTION_LOOP } from "./motion";
+import { Spinner } from "./spinner";
 import { cn } from "./utils";
 
 export interface ThinkingReasoningProps {
@@ -90,14 +91,9 @@ export function ThinkingReasoning(props: ThinkingReasoningProps) {
         class={cn("flex min-h-5 cursor-pointer flex-row items-center self-start transition", MOTION.quick.className)}
       >
         {isThinking() ? (
-          <View
-            class="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-info"
-            style={
-              reduce
-                ? undefined
-                : { animationName: "pulse", animationDuration: `${MOTION_LOOP.dotPulse}ms`, animationIterationCount: "infinite" }
-            }
-          />
+          <View class="mr-1.5 h-3.5 w-3.5 shrink-0 items-center justify-center">
+            <Spinner variant="ring" size={13} color={token("info")} />
+          </View>
         ) : null}
 
         <View

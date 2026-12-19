@@ -41,7 +41,11 @@ export function MessageActions(props: {
           MOTION.quick.className,
         )}
       >
-        <Icon name={copied() ? "check" : "copy"} size={13} color={token(copied() ? "success" : "muted-foreground")} />
+        {copied() ? (
+          <Icon name="check" size={13} color={token("success")} />
+        ) : (
+          <Icon name="copy" size={13} color={token("muted-foreground")} />
+        )}
       </View>
       {props.align !== "end" ? (
         <>

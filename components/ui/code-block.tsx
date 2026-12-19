@@ -39,7 +39,11 @@ export function CodeBlockCard(props: CodeBlockCardProps) {
             MOTION.quick.className,
           )}
         >
-          <Icon name={copied() ? "check" : "copy"} size={12} color={token(copied() ? "success" : "muted-foreground")} />
+          {copied() ? (
+            <Icon name="check" size={12} color={token("success")} />
+          ) : (
+            <Icon name="copy" size={12} color={token("muted-foreground")} />
+          )}
           <Text class={cn("text-[11.5px]", copied() ? "text-success-foreground" : "text-muted-foreground")}>
             {copied() ? "已复制" : "复制"}
           </Text>

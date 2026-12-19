@@ -18,12 +18,12 @@ members:
   empty.tsx: components/ui 的空状态。容器纵距 80px；Media icon 变体带两页展开（旋转 10°、缩放 84%）的衬底方块；整体按 texts-reveal 错峰淡入上移（40ms 错峰，400ms smoothOut）。
   frame.tsx: components/ui 的框中框容器。外层 muted 衬底 4px 内衬，Panel 白面承载内容，悬停上浮 2px（250ms smoothOut）。
   group.tsx: components/ui 的同排控件组。子项直接相邻（内部钮须自带去角边 class），Text 段落作组内固定文本并带 MOTION.quick 过渡。
-  input.tsx: components/ui 的单行输入。外框承担边框/底色/聚焦环，内层只管文字与间距；autoFocus 供点击即编辑的行内字段聚焦；UNSTYLED_FIELD_CLASS 为无框字段面共用类（Command/Select 搜索行）。
+  input.tsx: components/ui 的单行输入。外框承担边框/底色/悬停提亮与柔边羽化聚焦环（focused/hovered 信号单源驱动，MOTION.panel 200ms smoothOut 过渡并尊重 reduceMotion）；autoFocus 供行内字段聚焦；UNSTYLED_FIELD_CLASS 为无框字段面共用类。
   kbd.tsx: components/ui 的键盘键帽。快捷键提示的最小单元，状态变更走 MOTION.quick 过渡。
   label.tsx: components/ui 的表单标签。14px 中等字重，与输入框配对使用，颜色/透明变更走 MOTION.quick 过渡。
   separator.tsx: components/ui 的分隔线。横向占满宽，纵向拉满高，颜色/透明变更走 MOTION.quick 过渡。
   skeleton.tsx: components/ui 的加载占位。muted 底以平台内置 pulse 键帧 2s 往返呼吸，phase 换算延迟错峰成波浪，尺寸由 class 给定。
-  spinner.tsx: components/ui 加载态。Button 的 loading 指示器与各处等待态取用，尊重 reduceMotion。
+  spinner.tsx: components/ui 加载态。支持 arc（默认 loader-circle 描边弧）与 ring（MIT svg-spinners 90-ring-with-bg 轨道环）双变体，统一 MOTION_LOOP.spin 线性旋转并尊重 reduceMotion。
   textarea.tsx: components/ui 的多行输入。最小高度 70px，尺寸档位控制内边距。
   # form · 表单输入
   autocomplete.tsx: components/ui 的自动补全。自由输入加建议列表，是 Combobox 的单选自由形态。
@@ -39,7 +39,7 @@ members:
   otp-field.tsx: components/ui 的验证码输入。单格 32px 圆角方框，整组横排；填数 200ms 弹入高亮，无效时整组抖动。
   radio-group.tsx: components/ui 的单选。Group 纵向 12px 间距并向 Radio 分发当前值；Radio 16px 圆框选中点。
   select.tsx: components/ui 的下拉单选。触发器为输入框形态（内高光投影），弹出层白面描边 lg/5 投影，选中行带 16px 勾，右侧双向箭头图标收 4px。
-  slider.tsx: components/ui 的滑杆。6px 输入色轨道带灰描边（内嵌 4px info 指示条），20x16 白拇指带描边，悬浮/按压有边框与阴影反馈并走 150ms 过渡。
+  slider.tsx: components/ui 的滑杆。24px 命中热区、8px 输入色底轨（左右内缩半个拇指宽）、info 蓝已选 range 段与实色纯白 26×18 拇指，仅过渡边框与阴影确保拖动跟手。
   switch.tsx: components/ui 的开关。36x18 轨道，20x16 椭圆拇指（sm/5 投影）250ms 位移，选中 info 蓝，未选输入色。
   # nav · 导航与展示
   accordion.tsx: components/ui 的折叠组。每项底边线，触发行 16px 纵距，面板走原生 Reveal 弹簧，展开箭头旋转 180°。
@@ -76,12 +76,12 @@ members:
   context-meter.tsx: components/ui 的上下文计量条。按 65%/85% 阈值切换语义色并走 MOTION.fill 宽度过渡。
   diff-block.tsx: components/ui 的代码差异块。展示文件名、+N/-M 计数、红绿底色行与一键复制，统一 MOTION.quick 过渡。
   message-actions.tsx: components/ui 的消息操作条。提供复制（真剪贴板）、赞/踩切换与重试按钮，统一 MOTION.quick 过渡与按压缩放。
-  thinking-reasoning.tsx: components/ui 的思考推理轨迹组件。双色头部标签 + 箭头切换 + 左侧细线折叠步骤列表，统一 MOTION.quick 过渡。
-  todo-list.tsx: components/ui 的任务待办卡。支持分组折叠、点击循环切换状态与 live 逐项推进呼吸动画，与右侧工作区浮层同源。
+  thinking-reasoning.tsx: components/ui 的思考推理轨迹组件。live 模式下头部以 Spinner ring 变体提示思考中，逐条播放思考步骤；完成后收束为已思考状态并保留左侧细线可展开步骤列表，统一 MOTION.quick 过渡。
+  todo-list.tsx: components/ui 的任务待办卡。沿用 Card 的 18px 圆角与明暗顶部内高光阴影，支持分组折叠、点击循环切换状态与 live 逐项推进（active 态复用 Spinner ring 变体，done 态延迟从左到右划线），与右侧工作区浮层同源。
   tool-call.tsx: components/ui 的工具调用行。展示状态点、工具名、目标、耗时与可展开输出详情，统一 MOTION.quick 过渡。
   # core · 图标 / 动效 / 定位基础层
   entrance.ts: components/ui 的过渡编排辅助层。把 transitions.dev 配方落到 NSGo AnimatedValue：enterValues/enterStyle（入场淡入上移缩放）、popupScale（模态 0.96→1 缩放）、shakeOn（错误抖动）、numberChange（数值微动），遵循 reduceMotion 直接落位。
-  icon.tsx: components/ui 的图标层。主体经 nsgo-icons-kubai Go 包原生渲染（accent 语义：入参优先、语义色作 accent、中性色按 kubai 名哈希轮换官方六色 ICON_ACCENTS，hover 动效由包承载），21 枚功能描边件保留 currentColor 单色 Image 路径，旧 lucide 名经别名映射；接口 Icon/iconUri/hasIcon/ICON_NAMES/ICON_ACCENTS。
+  icon.tsx: components/ui 的图标层。主体经 nsgo-icons-kubai Go 包原生渲染（accent 语义：入参优先、语义色作 accent、中性色按 kubai 名哈希轮换官方六色 ICON_ACCENTS，hover 动效由包承载），23 枚功能件（含 MIT svg-spinners 的 ring-spinner）保留 currentColor 单色 Image 路径，旧 lucide 名经别名映射；接口 Icon/iconUri/hasIcon/ICON_NAMES/ICON_ACCENTS。
   icons-data.ts: components/ui 的图标名数据源。KUBAI_NAMES 2945 枚 kebab 名表，由 scripts/gen-kubai-symbols.mjs 自 nsgo-icons-kubai v0.1.0 生成，勿手改。
   motion.ts: components/ui 的动效令牌源。MOTION 各档含 value/ms/className：micro 80、quick 150、panel 200、fast 250、shake 280、avatar 320、panelClose/numberChange 350、panelOpen 400、fill 500；MOTION_LOOP 循环时长（状态点 1200、文字 1800、不定态 1500、骨架 2000、旋转 1000）；缓动 smoothOut/bounce/bounceStrong/easeOut；距离/缩放标尺。
   overlay.ts: components/ui 的浮层定位令牌源。GAP/EDGE 各 8px；下拉齐左、日历居中、浮层卡默认下方齐左、提示上方居中四组定位默认。
