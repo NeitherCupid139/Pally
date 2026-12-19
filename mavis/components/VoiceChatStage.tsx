@@ -94,7 +94,7 @@ export function VoiceChatStage(props: {
                       padding: 12,
                       borderRadius: 16,
                       backgroundColor: isUser() ? C.fill : C.bg,
-                      borderWidth: isUser() ? 0 : 0.5,
+                      borderWidth: isUser() ? 0 : 1,
                       borderColor: C.border,
                       gap: 8,
                     }}
@@ -110,7 +110,7 @@ export function VoiceChatStage(props: {
                           gap: 8,
                           paddingTop: 2,
                           paddingBottom: 6,
-                          borderBottomWidth: 0.5,
+                          borderBottomWidth: 1,
                           borderBottomColor: C.borderLight,
                           cursor: "pointer",
                         }}
@@ -185,7 +185,7 @@ export function VoiceChatStage(props: {
                           paddingBottom: 6,
                           borderRadius: 8,
                           backgroundColor: C.bg,
-                          borderWidth: 0.5,
+                          borderWidth: 1,
                           borderColor: C.borderLight,
                           gap: 2,
                           cursor: "pointer",
@@ -222,7 +222,7 @@ export function VoiceChatStage(props: {
       <View
         style={{
           flexShrink: 0,
-          borderTopWidth: 0.5,
+          borderTopWidth: 1,
           borderTopColor: C.borderLight,
           paddingLeft: 20,
           paddingRight: 20,
@@ -250,7 +250,7 @@ export function VoiceChatStage(props: {
               width: 40,
               height: 40,
               borderRadius: 20,
-              borderWidth: 0.5,
+              borderWidth: 1,
               borderColor: C.border,
               backgroundColor: C.fill,
               alignItems: "center",
@@ -298,7 +298,7 @@ export function VoiceChatStage(props: {
                   color: C.text,
                 }}
               >
-                {props.voiceState === "listening" ? "正在倾听…点击结束并转文字" : "点击说话（自动转文字便于复习）"}
+                {props.voiceState === "listening" ? "正在倾听…点击结束" : "点击说话"}
               </Text>
             </View>
           ) : (
@@ -307,7 +307,7 @@ export function VoiceChatStage(props: {
                 flex: 1,
                 height: 44,
                 borderRadius: 22,
-                borderWidth: 0.5,
+                borderWidth: 1,
                 borderColor: C.border,
                 backgroundColor: C.bg,
                 flexDirection: "row",
@@ -320,7 +320,7 @@ export function VoiceChatStage(props: {
               <BaseInput
                 value={draft()}
                 placeholder="输入英语、韩语或中文卡壳词…"
-                onChange={(v) => draft.set(v)}
+                onChange={(e) => draft.set(e.value)}
                 onSubmit={submitText}
                 style={{
                   flex: 1,

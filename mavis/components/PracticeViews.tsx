@@ -24,7 +24,7 @@ function PageShell(props: { title: string; subtitle: string; children: any }) {
           gap: 8,
           paddingLeft: 20,
           paddingRight: 20,
-          borderBottomWidth: 0.5,
+          borderBottomWidth: 1,
           borderBottomColor: C.borderLight,
         }}
       >
@@ -55,7 +55,7 @@ export function ScenariosView(props: { onStartScenario: (preset: ScenarioPreset)
             style={{
               padding: 16,
               borderRadius: 12,
-              borderWidth: 0.5,
+              borderWidth: 1,
               borderColor: C.border,
               backgroundColor: C.bg,
               flexDirection: "row",
@@ -107,7 +107,7 @@ export function VocabView() {
             style={{
               padding: 16,
               borderRadius: 12,
-              borderWidth: 0.5,
+              borderWidth: 1,
               borderColor: C.border,
               backgroundColor: C.bg,
               gap: 6,
@@ -146,7 +146,7 @@ export function ReviewView() {
                 flexBasis: 180,
                 padding: 16,
                 borderRadius: 12,
-                borderWidth: 0.5,
+                borderWidth: 1,
                 borderColor: C.border,
                 backgroundColor: C.fill,
                 gap: 4,
@@ -171,7 +171,7 @@ export function ReviewView() {
           marginTop: 8,
           padding: 16,
           borderRadius: 12,
-          borderWidth: 0.5,
+          borderWidth: 1,
           borderColor: C.border,
           backgroundColor: C.bg,
           gap: 8,

@@ -9,7 +9,7 @@ members:
   assets.ts: 字标、头像、代理头像与原始 SVG 图标数据 URI，iconUri 按前景色替换 currentColor
   badgeArt.ts: 助理工牌矢量图元层（蓝色鱼纹挂绳与金属夹扣、海岸天空背景、三态 Q 版角色、蓝海豹伙伴、欢呼光线、山峰徽标/条码/海浪）
   components/Sidebar.tsx: 应用侧边栏唯一装配层，复用 UiSidebar 骨架，顶置“开始对话”，中段组织口语练习组（场景/词本/复盘），下段按 今天/昨天/更早 折叠语音对话记录，底部配提醒与语音设置弹窗，供 MavisApp、gallery/demos-overlay 与 gallery/pages 同源使用
-  components/TopBar.tsx: 单行顶栏，含侧栏展开钮、当前对话标题与时长副标题、语音/文字快捷切换胶囊、右栏“对照”抽屉开关
+  components/TopBar.tsx: 单行顶栏，含侧栏展开钮、当前对话标题与时长副标题、右栏“对照”抽屉开关
   components/VoiceChatStage.tsx: 聊天软件形态的双模对话主舞台；语音气泡附带播放波形与逐字转写便于复习，底部一键切换 语音 / 文字 模式
   components/PracticeViews.tsx: 口语练习辅助视图集合（ScenariosView 场景 / VocabView 词本 / ReviewView 复盘）
   components/RightSidebar.tsx: 默认收起的「提词与对照」抽屉（字幕双语对照 / 本轮新词 / 表达润色），供 MavisApp 与 gallery/pages 同源挂载

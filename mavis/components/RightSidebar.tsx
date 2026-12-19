@@ -50,7 +50,7 @@ export function RightSidebar(props: {
           minHeight: 0,
           flexDirection: "column",
           borderRadius: 12,
-          borderWidth: 0.5,
+          borderWidth: 1,
           borderColor: C.border,
           backgroundColor: C.bg,
           overflow: "hidden",
@@ -66,7 +66,7 @@ export function RightSidebar(props: {
             justifyContent: "space-between",
             paddingLeft: 12,
             paddingRight: 8,
-            borderBottomWidth: 0.5,
+            borderBottomWidth: 1,
             borderBottomColor: C.borderLight,
           }}
         >
@@ -121,7 +121,7 @@ export function RightSidebar(props: {
                       padding: 10,
                       borderRadius: 10,
                       backgroundColor: m().role === "user" ? C.fill : C.bg,
-                      borderWidth: 0.5,
+                      borderWidth: 1,
                       borderColor: C.borderLight,
                       gap: 4,
                     }}
@@ -154,7 +154,7 @@ export function RightSidebar(props: {
                     padding: 12,
                     borderRadius: 10,
                     backgroundColor: C.bg,
-                    borderWidth: 0.5,
+                    borderWidth: 1,
                     borderColor: C.borderLight,
                     gap: 4,
                   }}
@@ -178,7 +178,7 @@ export function RightSidebar(props: {
                     padding: 12,
                     borderRadius: 10,
                     backgroundColor: C.bg,
-                    borderWidth: 0.5,
+                    borderWidth: 1,
                     borderColor: C.borderLight,
                     gap: 6,
                   }}

@@ -204,7 +204,7 @@ export function MavisApp() {
               position: "relative",
               backgroundColor: C.bg,
               borderRadius: 12,
-              borderWidth: 0.5,
+              borderWidth: 1,
               borderColor: C.border,
               overflow: "hidden",
               boxShadow: "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.04)",
@@ -248,8 +248,6 @@ export function MavisApp() {
                   subtitle={headerSubtitle()}
                   sidebarOpen={sidebarOpen()}
                   onToggleSidebar={() => sidebarOpen.set(true)}
-                  inputMode={wb.inputMode()}
-                  onToggleInputMode={wb.toggleInputMode}
                   rightOpen={wb.rightOpen()}
                   onToggleRight={() => wb.rightOpen.set(!wb.rightOpen())}
                 />
