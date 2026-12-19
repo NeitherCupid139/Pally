@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View、nsgo/base 的 ResizablePanelGroup/ResizablePanel、nsgo/desktop 的 titleBar、components/ui 的 Button/CommandPalette/Icon、./workbench、./components 的 Sidebar/TopBar/ChatFlow/Composer/NewTaskStage/WorkspacePanel/RightSidebar/BottomPanel/WorkspaceViews、./data 的会话列表、./task 的 DEFAULT_PROJECTS/TaskContext/dispatchTask、./theme 的 C/MONO
 // [OUTPUT]: 导出 MavisApp（MiniMax Code 对话页：画廊同源 Sidebar + 中栏标签页 + 常驻待办与分支胶囊 + 底部多开终端栏 + 可拖拽调宽/分屏全高右侧边栏）
-// [POS]: mavis/ 的页面入口。由根 App.tsx 挂载为默认首屏；通过 Workbench 统一持有中/右/底三区标签、分屏与面板尺寸状态。
+// [POS]: mavis/ 的页面入口。由根 App.tsx 挂载为默认首屏；根容器与左右侧栏统一使用 sidebar 背景令牌，中栏以圆角白卡上下留白（8px）嵌入其中，通过 Workbench 统一持有中/右/底三区标签、分屏与面板尺寸状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
 import { ResizablePanel, ResizablePanelGroup } from "nsgo/base";
@@ -117,12 +117,13 @@ export function MavisApp() {
         width: "100%",
         height: "100%",
         flexDirection: "row",
-        backgroundColor: C.bg,
+        backgroundColor: token("sidebar"),
         overflow: "hidden",
       }}
     >
       <Sidebar
         open={sidebarOpen()}
+        borderless
         dragRegion
         headerPaddingLeft={8 + titleBar().left}
         onCollapse={() => sidebarOpen.set(false)}
@@ -142,8 +143,33 @@ export function MavisApp() {
       >
         <ResizablePanel
           minSize={360}
-          style={{ flexDirection: "column", minWidth: 0, minHeight: 0, position: "relative", backgroundColor: C.bg }}
+          style={{
+            flexDirection: "column",
+            minWidth: 0,
+            minHeight: 0,
+            position: "relative",
+            backgroundColor: "transparent",
+            paddingTop: 10,
+            paddingBottom: 10,
+            paddingLeft: 10,
+            paddingRight: wb.rightOpen() && !isNewTask() && !activeId().startsWith("nav:") ? 4 : 10,
+          }}
         >
+          <View
+            style={{
+              flex: 1,
+              minHeight: 0,
+              minWidth: 0,
+              flexDirection: "column",
+              position: "relative",
+              backgroundColor: C.bg,
+              borderRadius: 12,
+              borderWidth: 0.5,
+              borderColor: C.border,
+              overflow: "hidden",
+              boxShadow: "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.04)",
+            }}
+          >
           {activeId().startsWith("nav:") ? (
             <View class="relative flex min-h-0 flex-1 flex-col bg-background">
               {sidebarOpen() ? null : (
@@ -319,6 +345,7 @@ export function MavisApp() {
               </ResizablePanelGroup>
             </View>
           )}
+          </View>
         </ResizablePanel>
 
         <ResizablePanel

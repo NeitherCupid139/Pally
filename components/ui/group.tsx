@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./separator 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./separator、./utils 与 ./motion
 // [OUTPUT]: 导出 Group/GroupText/GroupSeparator 及 ButtonGroup 别名
-// [POS]: components/ui 的同排控件组。子项直接相邻（内部钮须自带去角边 class），Text 段落作组内固定文本，xs/5 投影加顶部内高光。
+// [POS]: components/ui 的同排控件组。子项直接相邻（内部钮须自带去角边 class），Text 段落作组内固定文本，xs/5 投影加顶部内高光，统一 MOTION.quick 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, View, type JSX } from "nsgo";
 import { Separator } from "./separator";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export function Group(props: {
   orientation?: "horizontal" | "vertical";
@@ -25,6 +26,7 @@ export function GroupText(props: { class?: string; children?: JSX.Element }) {
     <View
       class={cn(
         "relative inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-input bg-muted px-[11px] text-sm text-muted-foreground outline-none transition-shadow dark:bg-input/64",
+        MOTION.quick.className,
         props.class,
       )}
       style={{

@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/token(图标色) 与 context/signal/effect，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/token(图标色) 与 context/signal/effect，依赖 ./icon、./utils 与 ./entrance
 // [OUTPUT]: 导出 Alert/AlertTitle/AlertDescription/AlertAction 与 AlertVariant 类型
-// [POS]: components/ui 的行内提示条。图标单独着色占首列（16px 宽、20px 高），标题/描述纵向堆叠，动作经上下文槽位靠右整列居中。
+// [POS]: components/ui 的行内提示条。图标单独着色占首列（16px 宽、20px 高），标题/描述纵向堆叠，动作经上下文槽位靠右整列居中；挂载淡入上移 8px（250ms smoothOut），error 变体挂载即水平抖动 ±6px（280ms）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, effect, signal, Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { enterValues, shakeOn } from "./entrance";
 
 export type AlertVariant = "default" | "error" | "info" | "success" | "warning";
 
@@ -46,10 +47,16 @@ export function Alert(props: AlertProps) {
   const iconName = props.icon ?? VARIANT_ICON[variant];
   const iconColor = token(VARIANT_ICON_TOKEN[variant] as never);
   const action = signal<JSX.Element | null>(null);
+  const enter = enterValues();
+  const shake = shakeOn(() => props.variant === "error", { immediate: true });
   return (
     <AlertCtx.Provider value={{ setAction: (el) => action.set(el) }}>
       <View
         role="alert"
+        style={{
+          opacity: enter.opacity,
+          transform: [{ translateX: shake }, { translateY: enter.translateY }, { scale: enter.scale }],
+        }}
         class={cn(
           "relative flex w-full flex-row items-start gap-x-2 gap-y-0.5 rounded-xl border px-[14px] py-3 text-card-foreground text-sm",
           VARIANT_CLASS[variant],

@@ -1,9 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text 与 context，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text 与 context，依赖 ./utils、./motion 与 ./entrance
 // [OUTPUT]: 导出 Field/FieldLabel/FieldItem/FieldDescription/FieldError
-// [POS]: components/ui 的表单骨架。Field 纵排标签-控件-说明-错误，禁用时仅标签降至 64% 透明；Fieldset 分组带 Legend；Form 为提交容器。
+// [POS]: components/ui 的表单骨架。Field 纵排标签-控件-说明-错误，禁用时标签 150ms 降至 64% 透明；FieldError 出现时水平抖动 ±6px（280ms）并淡入。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION, MOTION_DISTANCE } from "./motion";
+import { enterValues, shakeOn } from "./entrance";
 
 interface BoxProps {
   class?: string;
@@ -24,7 +26,7 @@ export function FieldLabel(props: BoxProps) {
   const child = props.children;
   const disabled = FieldCtx().disabledOf();
   return (
-    <Text class={cn("font-medium leading-4 text-foreground text-sm", disabled && "opacity-64", props.class)}>
+    <Text class={cn("font-medium leading-4 text-foreground text-sm transition", MOTION.quick.className, disabled && "opacity-64", props.class)}>
       {typeof child === "string" || typeof child === "number" ? String(child) : child}
     </Text>
   );
@@ -46,8 +48,16 @@ export function FieldDescription(props: BoxProps) {
 export function FieldError(props: BoxProps & { children?: JSX.Element }) {
   const child = props.children;
   if (child === undefined || child === null) return null;
+  const enter = enterValues({ distance: MOTION_DISTANCE.micro, duration: 150 });
+  const shake = shakeOn(() => Boolean(props.children), { immediate: true });
   return (
-    <Text class={cn("text-xs text-destructive-foreground", props.class)}>
+    <Text
+      style={{
+        opacity: enter.opacity,
+        transform: [{ translateX: shake }, { translateY: enter.translateY }],
+      }}
+      class={cn("text-xs text-destructive-foreground", props.class)}
+    >
       {typeof child === "string" || typeof child === "number" ? String(child) : child}
     </Text>
   );

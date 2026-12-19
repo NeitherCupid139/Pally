@@ -23,6 +23,15 @@ import { Composer } from "../components/ui/composer";
 import { Icon } from "../components/ui/icon";
 import { toastManager } from "../components/ui/toast";
 
+const ISLAND_CARD_STYLE = {
+  backgroundColor: C.bg,
+  borderRadius: 12,
+  borderWidth: 0.5,
+  borderColor: C.border,
+  overflow: "hidden" as const,
+  boxShadow: "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.04)",
+};
+
 function ExpandButton(props: { open: () => boolean; onOpen: (v: boolean) => void }) {
   return (
     <View class="flex flex-row items-center">
@@ -86,15 +95,20 @@ export function NewTaskPage() {
   };
 
   return (
-    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row">
+    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row" style={{ backgroundColor: token("sidebar") }}>
       <Sidebar
         open={sidebarOpen()}
+        borderless
         onCollapse={() => sidebarOpen.set(false)}
         onNewTask={newTask}
         activeId={active()}
         onSelect={(id) => active.set(id)}
       />
-      <View class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <View
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        style={{ paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 10 }}
+      >
+        <View class="relative flex min-h-0 min-w-0 flex-1 flex-col" style={ISLAND_CARD_STYLE}>
         {sidebarOpen() ? null : (
           <View class="absolute left-3 top-3 z-10">
             <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
@@ -155,6 +169,7 @@ export function NewTaskPage() {
             </View>
           </View>
         )}
+        </View>
       </View>
     </View>
   );
@@ -214,9 +229,10 @@ export function ProjectPage() {
   };
 
   return (
-    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row" style={{ backgroundColor: C.bg }}>
+    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row" style={{ backgroundColor: token("sidebar") }}>
       <Sidebar
         open={sidebarOpen()}
+        borderless
         onCollapse={() => sidebarOpen.set(false)}
         onNewTask={() => {
           draft.set("");
@@ -235,8 +251,18 @@ export function ProjectPage() {
       >
         <ResizablePanel
           minSize={360}
-          style={{ flexDirection: "column", minWidth: 0, minHeight: 0, backgroundColor: C.bg }}
+          style={{
+            flexDirection: "column",
+            minWidth: 0,
+            minHeight: 0,
+            backgroundColor: "transparent",
+            paddingTop: 10,
+            paddingBottom: 10,
+            paddingLeft: 10,
+            paddingRight: wb.rightOpen() && active() !== "new-task" ? 4 : 10,
+          }}
         >
+          <View class="relative flex min-h-0 min-w-0 flex-1 flex-col" style={ISLAND_CARD_STYLE}>
           {active() === "new-task" ? (
             <View class="relative flex min-h-0 flex-1 flex-col bg-background">
               {sidebarOpen() ? null : (
@@ -328,6 +354,7 @@ export function ProjectPage() {
               </ResizablePanelGroup>
             </View>
           )}
+          </View>
         </ResizablePanel>
 
         <ResizablePanel
@@ -349,15 +376,20 @@ function SidebarShell(props: { initialActive: string; children: () => JSX.Elemen
   const sidebarOpen = signal(true);
   const active = signal(props.initialActive);
   return (
-    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row bg-background">
+    <View class="flex h-full min-h-0 min-w-0 flex-1 flex-row" style={{ backgroundColor: token("sidebar") }}>
       <Sidebar
         open={sidebarOpen()}
+        borderless
         onCollapse={() => sidebarOpen.set(false)}
         onNewTask={() => active.set("new-task")}
         activeId={active()}
         onSelect={(id) => active.set(id)}
       />
-      <View class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <View
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        style={{ paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 10 }}
+      >
+        <View class="relative flex min-h-0 min-w-0 flex-1 flex-col" style={ISLAND_CARD_STYLE}>
         {sidebarOpen() ? null : (
           <View class="absolute left-3 top-3 z-10">
             <ExpandButton open={() => sidebarOpen()} onOpen={(v) => sidebarOpen.set(v)} />
@@ -376,6 +408,7 @@ function SidebarShell(props: { initialActive: string; children: () => JSX.Elemen
         ) : (
           props.children()
         )}
+        </View>
       </View>
     </View>
   );

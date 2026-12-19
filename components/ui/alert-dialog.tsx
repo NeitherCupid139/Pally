@@ -1,11 +1,12 @@
-// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal，依赖 ./button 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal，依赖 ./button、./utils 与 ./entrance
 // [OUTPUT]: 导出 AlertDialog/AlertDialogTrigger/AlertDialogClose/AlertDialogPopup/AlertDialogHeader/AlertDialogFooter/AlertDialogTitle/AlertDialogDescription
-// [POS]: components/ui 的确认框。与 Dialog 同门面（lg/5 投影）但无右上关闭钮，页脚带圆角底条，取消钮关窗、确认钮由调用方接管；平台淡入淡出进出场（200ms），居中弹出，遮罩同步淡化。
+// [POS]: components/ui 的确认框。与 Dialog 同门面（lg/5 投影）但无右上关闭钮，页脚带圆角底条，取消钮关窗、确认钮由调用方接管；平台淡入淡出进出场（200ms），弹窗体 0.96→1 缩放入场（250ms smoothOut，关闭 150ms 回落），居中弹出，遮罩同步淡化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
 import { Button, type ButtonProps } from "./button";
 import { cn } from "./utils";
+import { popupScale } from "./entrance";
 
 interface AlertDialogState {
   openOf: () => boolean;
@@ -62,9 +63,11 @@ export function AlertDialogClose(props: ButtonProps) {
 
 export function AlertDialogPopup(props: { class?: string; testID?: string; children?: JSX.Element }) {
   const ctx = AlertDialogCtx();
+  const scaleStyle = popupScale(ctx.openOf);
   return (
     <BaseDialog
       open={ctx.openOf()}
+      style={scaleStyle}
       onOpenChange={(e) => {
         if (!e.open) ctx.close();
       }}

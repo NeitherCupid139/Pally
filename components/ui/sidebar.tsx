@@ -66,6 +66,8 @@ export interface SidebarProps {
   primary?: SidebarItem[];
   groups: SidebarGroup[];
   footer?: SidebarFooterProps;
+  /** 隐藏右侧分隔线（中栏为独立悬浮 island 卡片时使用）。 */
+  borderless?: boolean;
   class?: string;
   accessibilityLabel?: string;
 }
@@ -202,12 +204,13 @@ export function Sidebar(props: SidebarProps) {
     <View
       accessibilityLabel={props.accessibilityLabel}
       class={cn(
-        "flex h-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar",
+        "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar",
+        !props.borderless && "border-r border-sidebar-border",
         props.class,
       )}
       style={{
         width: open() ? width : 0,
-        borderRightWidth: open() ? 1 : 0,
+        borderRightWidth: !props.borderless && open() ? 1 : 0,
         transitionProperty: "width",
         transitionDuration: MOTION.panel.ms,
         transitionTimingFunction: MOTION.smoothOut,

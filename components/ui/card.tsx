@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme 与 context/signal/effect，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme 与 context/signal/effect，依赖 ./utils 与 ./motion
 // [OUTPUT]: 导出 Card/CardHeader/CardTitle/CardDescription/CardAction/CardPanel(CardContent)/CardFooter 与 CardFrame 全家
-// [POS]: components/ui 的内容容器。18px 圆角、描边、xs/5 投影与顶部内高光（暗色转顶部白光）；各区内边距按同卡存在性联动收紧，CardFrame 为 muted 衬底承载叠放卡片。
+// [POS]: components/ui 的内容容器。18px 圆角、描边、xs/5 投影与顶部内高光（暗色转顶部白光）；各区内边距按同卡存在性联动收紧，CardFrame 为 muted 衬底承载叠放卡片；Card 悬停上浮 2px（250ms smoothOut），CardFrame 悬停投影加深并同步过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, context, effect, signal, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface BoxProps {
   class?: string;
@@ -26,13 +27,22 @@ const CardCtx = context<{
 
 export function Card(props: BoxProps) {
   const parts = signal<CardParts>({ headerPlain: false, panel: false, footerPlain: false });
+  const hovered = signal(false);
   const mark = (key: keyof CardParts) => {
     if (!parts()[key]) parts.set({ ...parts(), [key]: true });
   };
   return (
     <CardCtx.Provider value={{ parts, mark }}>
       <View
-        style={{ boxShadow: colorScheme() === "dark" ? CARD_SHADOW_DARK : CARD_SHADOW_LIGHT }}
+        onMouseEnter={() => hovered.set(true)}
+        onMouseLeave={() => hovered.set(false)}
+        style={{
+          boxShadow: colorScheme() === "dark" ? CARD_SHADOW_DARK : CARD_SHADOW_LIGHT,
+          transform: [{ translateY: hovered() ? -2 : 0 }],
+          transitionProperty: "transform",
+          transitionDuration: MOTION.fast.ms,
+          transitionTimingFunction: MOTION.smoothOut,
+        }}
         class={cn(
           "relative flex flex-col rounded-2xl border border-border bg-card text-card-foreground",
           props.class,
@@ -45,8 +55,17 @@ export function Card(props: BoxProps) {
 }
 
 export function CardFrame(props: BoxProps) {
+  const hovered = signal(false);
   return (
     <View
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      style={{
+        boxShadow: hovered() ? "0 4px 12px 0 rgba(0,0,0,0.08)" : "0 0 0 0 rgba(0,0,0,0)",
+        transitionProperty: "box-shadow",
+        transitionDuration: MOTION.fast.ms,
+        transitionTimingFunction: MOTION.smoothOut,
+      }}
       class={cn(
         "relative flex flex-col gap-px overflow-hidden rounded-2xl border border-border bg-muted/72 p-1 text-card-foreground",
         props.class,

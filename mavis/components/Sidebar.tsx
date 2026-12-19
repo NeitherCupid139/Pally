@@ -33,6 +33,7 @@ export function Sidebar(props: {
   activeId: string;
   onSelect: (id: string) => void;
   dragRegion?: boolean;
+  borderless?: boolean;
   headerPaddingLeft?: number;
   width?: number;
 }) {
@@ -98,6 +99,7 @@ export function Sidebar(props: {
       <UiSidebar
         open={props.open}
         width={props.width}
+        borderless={props.borderless}
         headerPaddingLeft={props.headerPaddingLeft}
         dragRegion={props.dragRegion}
         onSearch={props.onSearch}

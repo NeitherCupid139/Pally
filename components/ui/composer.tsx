@@ -1,12 +1,14 @@
-// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 colorScheme/signal/Text/token/View，依赖 ./icon、./menu 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 colorScheme/signal/Text/token/View，依赖 ./icon、./menu、./utils、./motion 与 ./entrance
 // [OUTPUT]: 导出 Composer 与类型 ComposerProps、ComposerModeOption、ComposerModelOption
-// [POS]: components/ui 的对话输入框。唯一真相源：20px 圆角阴影卡片、无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，支持顶部悬浮跳转圆钮与底部提示；首页 Mavis 与画廊完全共用。
+// [POS]: components/ui 的对话输入框。唯一真相源：20px 圆角阴影卡片、无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，支持顶部悬浮跳转圆钮与底部提示；按钮与触发器统一 MOTION.quick 过渡与按压缩放反馈，悬浮跳转钮淡入上移入场。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, signal, Text, token, View } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
 import { Icon } from "./icon";
 import { Menu, MenuRadioGroup, MenuRadioItem } from "./menu";
 import { cn } from "./utils";
+import { MOTION, MOTION_DISTANCE, MOTION_SCALE } from "./motion";
+import { enterStyle } from "./entrance";
 
 export interface ComposerModeOption {
   value: string;
@@ -76,6 +78,7 @@ export function Composer(props: ComposerProps) {
     props.onModelPress?.();
   };
   const dark = () => colorScheme() === "dark";
+  const scrollBtnEnter = enterStyle({ distance: MOTION_DISTANCE.base, scaleFrom: MOTION_SCALE.dropdown, duration: 250 });
 
   return (
     <View class={cn("relative flex w-full flex-col", props.class)}>
@@ -88,6 +91,7 @@ export function Composer(props: ComposerProps) {
             right: 0,
             alignItems: "center",
             zIndex: 5,
+            ...scrollBtnEnter,
           }}
         >
           <View
@@ -96,7 +100,10 @@ export function Composer(props: ComposerProps) {
             onPress={props.onScrollButton}
             onMouseEnter={() => scrollHovered.set(true)}
             onMouseLeave={() => scrollHovered.set(false)}
-            class="flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-background hover:bg-accent"
+            class={cn(
+              "flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-background transition hover:bg-accent active:scale-95",
+              MOTION.quick.className,
+            )}
             style={{ boxShadow: "0 1px 2px rgba(0,0,0,0.05)" }}
           >
             <Icon name="arrow-up" size={18} color={token("foreground")} hovered={scrollHovered()} />
@@ -141,7 +148,10 @@ export function Composer(props: ComposerProps) {
               role="button"
               accessibilityLabel="添加附件或技能"
               onPress={props.onAttach}
-              class="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full hover:bg-accent"
+              class={cn(
+                "flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition hover:bg-accent active:scale-95",
+                MOTION.quick.className,
+              )}
             >
               <Icon name="plus" size={18} color={token("foreground")} />
             </View>
@@ -152,7 +162,10 @@ export function Composer(props: ComposerProps) {
                   <View
                     onMouseEnter={() => modeHovered.set(true)}
                     onMouseLeave={() => modeHovered.set(false)}
-                    class="flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 hover:bg-accent"
+                    class={cn(
+                      "flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 transition hover:bg-accent",
+                      MOTION.quick.className,
+                    )}
                   >
                     {currentMode()?.icon ? (
                       <Icon
@@ -187,7 +200,12 @@ export function Composer(props: ComposerProps) {
               <Menu
                 accessibilityLabel={`选择模型 · ${currentModel()?.label ?? ""}${activeModelTier() ? ` · ${activeModelTier()}` : ""}`}
                 trigger={
-                  <View class="flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 hover:bg-accent">
+                  <View
+                    class={cn(
+                      "flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 transition hover:bg-accent",
+                      MOTION.quick.className,
+                    )}
+                  >
                     <Text class="text-sm text-foreground">{currentModel()?.label ?? ""}</Text>
                     {activeModelTier() ? <Text class="text-sm text-muted-foreground">{activeModelTier()}</Text> : null}
                   </View>
@@ -214,8 +232,9 @@ export function Composer(props: ComposerProps) {
                 if (canSend()) props.onSend();
               }}
               class={cn(
-                "flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full",
-                canSend() ? "bg-info" : "bg-foreground/25",
+                "flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition",
+                MOTION.quick.className,
+                canSend() ? "bg-info active:scale-95" : "bg-foreground/25",
               )}
             >
               <Icon name="arrow-up-line" size={16} color="#ffffff" />

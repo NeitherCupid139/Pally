@@ -1,8 +1,8 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/View/WebView、nsgo/base 的 ResizablePanelGroup/ResizablePanel/Terminal、components/ui 的 Icon/Input、../../editor/components/Sidebar、../../editor/workspace、../../editor/git、../../editor/theme、../workbench 的 Workbench/RightTool/WorkbenchTab、./Icon、../theme 的 C/FONT/MONO
-// [OUTPUT]: 导出 RightSidebar（全高无底色右侧边栏：按需添加 文件/Git/多开终端/浏览器预览，支持上下/左右分屏与将标签移至中栏或底栏，打开文件/Diff 直达中栏新标签页）
+// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View/WebView、nsgo/base 的 ResizablePanelGroup/ResizablePanel/Terminal、components/ui 的 Icon/Input、../../editor/components/Sidebar、../../editor/workspace、../../editor/git、../../editor/theme、../workbench 的 Workbench/RightTool/WorkbenchTab、./Icon、../theme 的 C/FONT/MONO
+// [OUTPUT]: 导出 RightSidebar（全高 sidebar 底色右侧边栏，与左侧栏同色：按需添加 文件/Git/多开终端/浏览器预览，支持上下/左右分屏与将标签移至中栏或底栏，打开文件/Diff 直达中栏新标签页）
 // [POS]: mavis/components 的右侧工作区侧边栏。与 TopBar/BottomPanel 共享 Workbench 状态，供 MavisApp 与 gallery/pages 同源挂载。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Scroll, signal, Text, View, WebView } from "nsgo";
+import { Scroll, signal, Text, token, View, WebView } from "nsgo";
 import { ResizablePanel, ResizablePanelGroup, Terminal } from "nsgo/base";
 import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
@@ -328,9 +328,7 @@ export function RightSidebar(props: {
         minWidth: 0,
         height: "100%",
         flexDirection: "column",
-        backgroundColor: C.bg,
-        borderLeftWidth: 0.5,
-        borderLeftColor: C.border,
+        backgroundColor: token("sidebar"),
       }}
     >
       {/* 56px 顶栏 */}

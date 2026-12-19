@@ -60,9 +60,18 @@ import {
   AutocompleteDemo,
   InputGroupDemo,
   SidebarDemo,
+  ThinkingReasoningDemo,
+  TodoListDemo,
+  ToolCallDemo,
+  CodeBlockDemo,
+  DiffBlockDemo,
+  CitationDemo,
+  ContextMeterDemo,
+  MessageActionsDemo,
+  ApprovalCardDemo,
 } from "./demos-all";
 
-export type CategoryId = "basic" | "form" | "nav" | "overlay";
+export type CategoryId = "basic" | "form" | "nav" | "overlay" | "ai";
 
 export const CATEGORIES: { id: CategoryId | "all"; label: string }[] = [
   { id: "all", label: "全部" },
@@ -70,6 +79,7 @@ export const CATEGORIES: { id: CategoryId | "all"; label: string }[] = [
   { id: "form", label: "表单" },
   { id: "nav", label: "导航与展示" },
   { id: "overlay", label: "浮层" },
+  { id: "ai", label: "AI 对话" },
 ];
 
 export interface CatalogEntry {
@@ -174,6 +184,16 @@ export const CATALOG: CatalogEntry[] = [
     ["折叠与动效", "open=false 时整栏宽度 200ms smooth-out 收至 0 且去右边框，由调用方在顶栏或内容区提供展开钮；行悬停/选中取 sidebar-accent 底，选中文字加中等字重。"],
     ["主题与复用", "底色/描边/文字取 theme.yaml 的 sidebar 令牌，明暗随全局 colorScheme 切换；Mavis 首页、画廊 Sidebar 演示与画廊页面共用同一组件源，改动一处全局同步。"],
   ]),
+
+  e("thinking-reasoning", "ThinkingReasoning", "思考推理", "ai", "live 逐条切换 + 闪烁呼吸，完成后收束为可展开轨迹。", [["verb/suffix", "string", "Thought / for 5s"], ["steps", "string[]", "[]"], ["live", "boolean", "false"]], "<ThinkingReasoning live steps={steps} />", ThinkingReasoningDemo),
+  e("todo-list", "TodoList", "待办清单", "ai", "分组折叠、点击循环状态与 live 逐项推进呼吸动画。", [["title", "string", "To-dos"], ["groups", "TodoGroup[]", "[]"], ["live", "boolean", "false"]], "<TodoList live groups={groups} />", TodoListDemo),
+  e("tool-call", "ToolCallRow", "工具调用", "ai", "状态点、工具名、目标、耗时与可展开输出详情。", [["name/target", "string", "—"], ["duration", "string", "—"], ["status", "done | running | error", "done"], ["output", "string", "—"]], "<ToolCallRow name=\"read_pdf\" target=\"a.pdf\" duration=\"0.4s\" />", ToolCallDemo),
+  e("code-block", "CodeBlockCard", "代码块", "ai", "带文件名/语言顶栏与一键复制反馈的等宽代码卡片。", [["filename", "string", "—"], ["language", "string", "—"], ["code", "string", "—"]], "<CodeBlockCard language=\"bash\" code=\"ls\" />", CodeBlockDemo),
+  e("diff-block", "DiffBlockCard", "差异块", "ai", "带增删计数（+N/-M）、红绿底色行与一键复制的 Diff 卡片。", [["filename", "string", "—"], ["lines", "DiffLine[]", "[]"]], "<DiffBlockCard filename=\"a.ts\" lines={lines} />", DiffBlockDemo),
+  e("citation", "CitationRow", "来源引用", "ai", "编号胶囊引用列表，支持点击回调与页码元信息。", [["items", "CitationItem[]", "[]"], ["onSelect", "(item)=>void", "—"]], "<CitationRow items={items} />", CitationDemo),
+  e("context-meter", "ContextMeter", "上下文计量", "ai", "按 65%/85% 阈值变色的 Token 用量条，500ms 宽度过渡。", [["used/total", "number", "—"]], "<ContextMeter used={24800} total={128000} />", ContextMeterDemo),
+  e("message-actions", "MessageActions", "消息操作条", "ai", "复制（真剪贴板）、赞/踩切换与重试按钮。", [["copyText", "string", "—"], ["align", "start | end", "start"]], "<MessageActions copyText=\"…\" />", MessageActionsDemo),
+  e("approval-card", "ApprovalCard", "命令确认卡", "ai", "展示待执行命令及允许/拒绝双态决策反馈。", [["title/command", "string", "—"], ["onApprove/onReject", "()=>void", "—"]], "<ApprovalCard title=\"执行脚本\" command=\"node a.js\" />", ApprovalCardDemo),
 
 ];
 

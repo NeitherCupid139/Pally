@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text 与 token({suffixColor})，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/signal 与 token({suffixColor})，依赖 ./icon、./utils 与 ./motion
 // [OUTPUT]: 导出 Breadcrumb/BreadcrumbList/BreadcrumbItem/BreadcrumbLink/BreadcrumbPage/BreadcrumbSeparator/BreadcrumbEllipsis
-// [POS]: components/ui 的路径导航。muted-foreground 小字、桌面 gap-2.5，当前页前景色，分隔符为右箭头图标。
+// [POS]: components/ui 的路径导航。muted-foreground 小字、桌面 gap-2.5，当前页前景色，分隔符为右箭头图标；链接悬停右移 2px 并 150ms smoothOut 过渡变色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { token, Text, View, type JSX } from "nsgo";
+import { signal, token, Text, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface BoxProps {
   class?: string;
@@ -25,10 +26,23 @@ export function BreadcrumbItem(props: BoxProps) {
 
 export function BreadcrumbLink(props: BoxProps & { onPress?: () => void }) {
   const child = props.children;
+  const hovered = signal(false);
   return (
-    <View role={props.onPress ? "link" : undefined} onPress={props.onPress} class={cn("cursor-pointer transition-colors hover:text-foreground", props.class)}>
+    <View
+      role={props.onPress ? "link" : undefined}
+      onPress={props.onPress}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      style={{
+        transform: [{ translateX: hovered() && props.onPress ? 2 : 0 }],
+        transitionProperty: "transform",
+        transitionDuration: MOTION.quick.ms,
+        transitionTimingFunction: MOTION.smoothOut,
+      }}
+      class={cn("cursor-pointer transition-colors duration-150 hover:text-foreground", props.class)}
+    >
       {typeof child === "string" || typeof child === "number" ? (
-        <Text class="text-sm text-muted-foreground transition-colors hover:text-foreground">{String(child)}</Text>
+        <Text class="text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground">{String(child)}</Text>
       ) : (
         child
       )}

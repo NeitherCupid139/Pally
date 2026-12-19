@@ -53,15 +53,17 @@ const CAT_LABEL: Record<CategoryId, string> = {
   form: "表单组件",
   nav: "导航与展示",
   overlay: "浮层组件",
+  ai: "AI 对话",
 };
 
-const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay"];
+const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay", "ai"];
 
 const CAT_ICON: Record<CategoryId, string> = {
   basic: "shapes",
   form: "app-window",
   nav: "compass",
   overlay: "layers",
+  ai: "sparkles",
 };
 
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [

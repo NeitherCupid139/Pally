@@ -1,9 +1,10 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/View/Text，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 Scroll/View/Text，依赖 ./utils 与 ./motion
 // [OUTPUT]: 导出 Table/TableHeader/TableBody/TableFooter/TableRow/TableHead/TableCell/TableCaption 与 TableVariant 类型
-// [POS]: components/ui 的表格。横向可滚，外框描边圆角，行底边线，表头高 40px 灰底。
+// [POS]: components/ui 的表格。横向可滚，外框描边圆角，行底边线，表头高 40px 灰底，行悬停/选中态走 MOTION.quick 过渡。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export type TableVariant = "default" | "card";
 
@@ -39,7 +40,8 @@ export function TableRow(props: BoxProps & { selected?: boolean }) {
   return (
     <View
       class={cn(
-        "relative flex-row items-center border-b border-border",
+        "relative flex-row items-center border-b border-border transition",
+        MOTION.quick.className,
         props.selected ? "bg-muted/70 dark:bg-muted/70" : "hover:bg-muted/40",
         props.class,
       )}

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo/base 的 Accordion/AccordionItem/AccordionTrigger/AccordionPanel，依赖 nsgo 的 View/Text/signal/context/token 与 ./icon、./utils
 // [OUTPUT]: 导出 Accordion/AccordionItem/AccordionTrigger/AccordionPanel(AccordionContent)
-// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板走原生 Reveal 布局弹簧展开/收起，展开箭头旋转 180°。
+// [POS]: components/ui 的折叠组。每项底边线，触发行 16px 纵距；面板走原生 Reveal 布局弹簧展开/收起，触发行按下缩至 99%（150ms），展开箭头 250ms smoothOut 旋转 180°。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, signal, Text, token, View, type JSX } from "nsgo";
 import {
@@ -71,7 +71,7 @@ export function AccordionTrigger(props: { class?: string; children?: JSX.Element
   return (
     <BaseAccordionTrigger
       class={cn(
-        "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left font-medium text-sm outline-none transition-all focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+        "flex flex-1 cursor-pointer flex-row items-start justify-between gap-4 rounded-md py-4 text-left font-medium text-sm outline-none transition-all duration-150 focus-visible:ring-[3px] focus-visible:ring-ring active:scale-[0.99] disabled:pointer-events-none disabled:opacity-64",
         props.class,
       )}
     >

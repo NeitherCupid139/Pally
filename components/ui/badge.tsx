@@ -1,9 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text，依赖 ./utils、./motion 与 ./entrance
 // [OUTPUT]: 导出 Badge 组件与 BadgeVariant/BadgeSize 类型
-// [POS]: components/ui 的状态小标。桌面尺寸 default h-4.5、lg h-5.5、sm h-4，全圆角 pill，内部图标 12px 八成透明；可点标记按变体在悬停时压暗背景。
+// [POS]: components/ui 的状态小标。桌面尺寸 default h-4.5、lg h-5.5、sm h-4，全圆角 pill，内部图标 12px 八成透明；挂载从 0.6 倍弹入（500ms bounce + 淡入），可点标记按变体在悬停时压暗背景、按下缩至 95%（150ms）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION, MOTION_SCALE } from "./motion";
+import { enterStyle } from "./entrance";
 
 export type BadgeVariant =
   | "default"
@@ -73,15 +75,19 @@ export function Badge(props: BadgeProps) {
   const variant = props.variant ?? "default";
   const size = props.size ?? "default";
   const child = props.children;
+  const enter = enterStyle({ scaleFrom: MOTION_SCALE.badge, duration: 500, easing: [0.34, 1.36, 0.64, 1 as number] as [number, number, number, number] });
   return (
     <View
       role={props.onPress ? "button" : undefined}
       onPress={props.onPress}
+      style={enter}
       class={cn(
-        "relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-transparent font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        "relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-transparent font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64",
+        MOTION.quick.className,
         SIZE_CLASS[size],
         VARIANT_CLASS[variant],
         props.onPress ? VARIANT_HOVER[variant] : "",
+        props.onPress ? "active:scale-95" : "",
         props.class,
       )}
     >

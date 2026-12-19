@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./input、./kbd 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Command/Dialog，依赖 nsgo 的 View/Text 与 signal/effect/keymap/token，依赖 ./button、./icon、./input、./kbd、./utils 与 ./entrance
 // [OUTPUT]: 导出 Command/CommandPalette/CommandDialog/CommandDialogTrigger 与 CommandEntryItem 类型
-// [POS]: components/ui 的命令面板。顶部搜索行（lg 输入），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层，Dialog 再包一个搜索触发器，均居中弹出（最大高 420px，lg/5 投影，平台淡入淡出进出场（200ms）。
+// [POS]: components/ui 的命令面板。顶部搜索行（lg 输入），中部分组列表（行纵距 6px），底部快捷键提示；Palette 为受控弹层，Dialog 再包一个搜索触发器，均居中弹出（最大高 420px，lg/5 投影），平台淡入淡出配弹窗体 0.96→1 缩放入场（250ms smoothOut，关闭 150ms 回落）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { effect, keymap, signal, Text, token, View, type JSX } from "nsgo";
 import { Command as BaseCommand, Dialog as BaseDialog } from "nsgo/base";
@@ -9,6 +9,7 @@ import { Icon } from "./icon";
 import { UNSTYLED_FIELD_CLASS } from "./input";
 import { Kbd } from "./kbd";
 import { cn } from "./utils";
+import { popupScale } from "./entrance";
 
 export interface CommandEntryItem {
   id: string;
@@ -124,6 +125,7 @@ export interface CommandPaletteProps extends CommandProps {
 
 export function CommandPalette(props: CommandPaletteProps) {
   const { onOpenChange, shortcut, ...commandProps } = props;
+  const scaleStyle = popupScale(() => props.open);
   if (shortcut ?? true) {
     effect(() => {
       const off = keymap.bind("mod+k", () => onOpenChange(!props.open));
@@ -133,6 +135,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   return (
     <BaseDialog
       {...{ get open() { return props.open; } }}
+      style={scaleStyle}
       onOpenChange={(e) => onOpenChange(e.open)}
       animation="fade"
       class="relative m-auto flex max-h-[420px] min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none dark:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-4px_rgba(0,0,0,0.05),0_1px_0_0_rgba(255,255,255,0.06)_inset]"

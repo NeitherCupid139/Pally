@@ -1,9 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text/colorScheme，依赖 ./utils、./motion 与 ./entrance
 // [OUTPUT]: 导出 Empty/EmptyHeader/EmptyMedia/EmptyTitle/EmptyDescription/EmptyContent
-// [POS]: components/ui 的空状态。容器纵距 80px；Media icon 变体带两页展开（旋转 10°、缩放 84%）的衬底方块，sm/5 投影与顶部内高光。
+// [POS]: components/ui 的空状态。容器纵距 80px；Media icon 变体带两页展开（旋转 10°、缩放 84%）的衬底方块，sm/5 投影与顶部内高光；整体按 transitions.dev texts-reveal 错峰淡入上移（40ms 错峰，400ms smoothOut）。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, Text, View, type JSX } from "nsgo";
 import { cn } from "./utils";
+import { MOTION, MOTION_DISTANCE } from "./motion";
+import { enterStyle } from "./entrance";
 
 interface BoxProps {
   class?: string;
@@ -19,11 +21,13 @@ export function Empty(props: BoxProps) {
 }
 
 export function EmptyHeader(props: BoxProps) {
-  return <View class={cn("flex max-w-sm flex-col items-center text-center", props.class)}>{props.children}</View>;
+  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: 400, delay: MOTION.staggerMs });
+  return <View style={enter} class={cn("flex max-w-sm flex-col items-center text-center", props.class)}>{props.children}</View>;
 }
 
 export function EmptyMedia(props: BoxProps & { variant?: "default" | "icon" }) {
   const variant = props.variant ?? "default";
+  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: 400 });
   const mediaShadow =
     colorScheme() === "dark"
       ? "0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
@@ -33,7 +37,7 @@ export function EmptyMedia(props: BoxProps & { variant?: "default" | "icon" }) {
       ? "relative flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground"
       : "flex shrink-0 items-center justify-center bg-transparent";
   return (
-    <View class="relative mb-6">
+    <View style={enter} class="relative mb-6">
       {variant === "icon" ? (
         <>
           <View
@@ -70,5 +74,6 @@ export function EmptyDescription(props: BoxProps) {
 }
 
 export function EmptyContent(props: BoxProps) {
-  return <View class={cn("flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-sm", props.class)}>{props.children}</View>;
+  const enter = enterStyle({ distance: MOTION_DISTANCE.medium, duration: 400, delay: MOTION.staggerMs * 2 });
+  return <View style={enter} class={cn("flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-sm", props.class)}>{props.children}</View>;
 }

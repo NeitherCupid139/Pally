@@ -1,11 +1,12 @@
-// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 View/token/colorScheme，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 View/token/colorScheme，依赖 ./icon、./utils 与 ./motion
 // [OUTPUT]: 导出 NumberField 组件
-// [POS]: components/ui 的数字输入。减/值/加同行成框，值居中等宽数字，xs/5 投影聚焦时消失（留顶部内高光），步进钮随尺寸档 28/32/36px 宽，步进行为在组件内钳制，光标色取 foreground 令牌。
+// [POS]: components/ui 的数字输入。减/值/加同行成框，值居中等宽数字，xs/5 投影聚焦时消失（留顶部内高光），步进钮随尺寸档 28/32/36px 宽，步进行为在组件内钳制，光标色取 foreground 令牌；容器与步进钮统一 MOTION.quick 过渡，步进按压缩放 95%。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { colorScheme, token, View } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 export interface NumberFieldProps {
   value?: number | null;
@@ -48,6 +49,7 @@ export function NumberField(props: NumberFieldProps) {
     <View
       class={cn(
         "inline-flex w-full flex-row items-stretch justify-between rounded-lg border border-input bg-background text-foreground text-sm transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24 dark:bg-input/32",
+        MOTION.quick.className,
         props.invalid && "border-destructive/36 focus-within:border-destructive/64 focus-within:ring-destructive/16",
         props.disabled && "opacity-64",
         height,
@@ -61,7 +63,11 @@ export function NumberField(props: NumberFieldProps) {
         disabled={props.disabled}
         accessibilityLabel="减少"
         onPress={() => bump(-1)}
-        class={cn("flex shrink-0 cursor-pointer items-center justify-center rounded-s-[9px] transition-colors hover:bg-accent", stepW)}
+        class={cn(
+          "flex shrink-0 cursor-pointer items-center justify-center rounded-s-[9px] transition hover:bg-accent active:scale-95",
+          MOTION.quick.className,
+          stepW,
+        )}
       >
         <Icon name="minus" size={16} color={token("foreground")} />
       </View>
@@ -85,7 +91,11 @@ export function NumberField(props: NumberFieldProps) {
         disabled={props.disabled}
         accessibilityLabel="增加"
         onPress={() => bump(1)}
-        class={cn("flex shrink-0 cursor-pointer items-center justify-center rounded-e-[9px] transition-colors hover:bg-accent", stepW)}
+        class={cn(
+          "flex shrink-0 cursor-pointer items-center justify-center rounded-e-[9px] transition hover:bg-accent active:scale-95",
+          MOTION.quick.className,
+          stepW,
+        )}
       >
         <Icon name="plus" size={16} color={token("foreground")} />
       </View>

@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo 的 View/Text 与 token，依赖 ./icon 与 ./utils
+// [INPUT]: 依赖 nsgo 的 View/Text 与 token，依赖 ./icon、./utils 与 ./motion
 // [OUTPUT]: 导出 Pagination 与 PaginationContent/PaginationItem/PaginationLink/PaginationPrevious/PaginationNext/PaginationEllipsis
-// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline、其余 ghost，32px 方钮），上一页/下一页为 default 尺寸钮（图标内收 4px），含省略号收拢；仅投影过渡，不随按压缩放。
+// [POS]: components/ui 的页码导航。页码钮走 Button 形态（当前页 outline、其余 ghost，32px 方钮），上一页/下一页为 default 尺寸钮（图标内收 4px），含省略号收拢；统一 MOTION.quick 过渡与按压缩放 95%。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Text, token, View, type JSX } from "nsgo";
 import { Icon } from "./icon";
 import { cn } from "./utils";
+import { MOTION } from "./motion";
 
 interface BoxProps {
   class?: string;
@@ -51,7 +52,9 @@ export function PaginationLink(props: PaginationLinkProps) {
         if (!props.disabled) props.onPress?.();
       }}
       class={cn(
-        "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+        MOTION.quick.className,
+        !props.disabled && "active:scale-95",
         (props.size ?? "icon") === "icon" ? "size-8" : "h-8 px-[11px]",
         props.isActive
           ? "border-input bg-popover text-foreground shadow-xs dark:bg-input/32"
