@@ -8,10 +8,10 @@
 //   6. overlay-token：components/ui 内锚定弹层的 offset/margin 禁数字字面量、placement/align 禁方向字面量，一律引 ./overlay 令牌组。
 //   7. catalog-mount：画廊目录与 components/ui 组件文件一一对称。
 //   8. pages-use-sidebar：画廊页面必须以 Sidebar 搭侧边栏壳。
-//  9. entry-points：默认 App.tsx 挂载 EditorApp，画廊仅由 :gallery 源码项目启动。
+//  9. entry-points：默认 App.tsx 挂载 MavisApp，画廊仅由 :gallery 源码项目启动。
 //  10. workspace-root-height：Dialog 根开放 class，画廊页面舞台完整承接高度。
 //  11. composer-unified：ui/Composer 保持换行自适应与聚焦无环。
-//  12. claude-counts：根 CLAUDE.md 的目录计数句与磁盘实况一致（mavis/editor 界面组件数、components/ui 组件与文件数、画廊分册数、scripts 文件数）。
+//  12. claude-counts：根 CLAUDE.md 的目录计数句与磁盘实况一致（mavis 界面组件数、components/ui 组件与文件数、画廊分册数、scripts 文件数）。
 //  13. ui-l2-coverage：components/ui/CLAUDE.md 成员清单与目录内 ts/tsx 文件一一对称。
 //  14. motion-token：components/ui 代码行禁硬编码时长（duration-数字类、transitionDuration/animationDuration 字面量、AnimatedValue duration 数字），一律引 ./motion 令牌。
 // 用法：node scripts/lint-static.mjs（仓库根执行；有违例退出码 1 并逐条打印 文件:行号）。
@@ -178,14 +178,14 @@ for (const dir of ["components", "gallery"]) {
   }
 }
 
-// Composer 形态门禁：components/ui/composer 保持首页同源卡片形态与聚焦无环。
+// Composer 形态门禁：components/ui/composer 保持首页同源双模胶囊形态与聚焦无环。
 {
   const uiPath = "components/ui/composer.tsx";
   const ui = readFileSync(fromRoot(uiPath), "utf8");
   if (ui.includes("focus-within:ring")) {
     findings.push(`${uiPath} composer-unified 聚焦禁加环，只保留光标`);
   }
-  for (const marker of ["rounded-[20px]", "multiline", "showScrollButton", 'role="button"']) {
+  for (const marker of ["borderRadius: 22", "caretColor", "arrow-up-line", 'role="button"']) {
     if (!ui.includes(marker)) {
       findings.push(`${uiPath} composer-unified 缺结构：${marker}`);
     }

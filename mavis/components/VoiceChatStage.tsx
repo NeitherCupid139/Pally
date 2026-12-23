@@ -1,26 +1,30 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View、nsgo/base 的 Input、components/ui 的 Icon/toastManager、../data 的 ConversationMessage、../workbench 的 InputMode/VoiceState、../theme 的 C/FONT
-// [OUTPUT]: 导出 VoiceChatStage（聊天软件形态的双模对话主舞台：语音气泡附带逐字转写便于复习，底部一键切换 语音 / 文字 模式）
-// [POS]: mavis/components 的核心对话舞台。替代原 NewTaskStage + ChatFlow 代码任务流，供 MavisApp 与 gallery/pages 同源复用。
+// [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View、components/ui 的 Composer/Icon/toastManager、../data 的 ConversationMessage、../voiceClient 的播放状态与控制、../workbench 的 InputMode/VoiceState、../theme 的 C/FONT
+// [OUTPUT]: 导出 VoiceChatStage（聊天软件形态的双模对话主舞台：语音气泡接入真实 WAV 回放与按需 TTS 合成，底部复用 components/ui/Composer 并集成实时 VAD 开关与流式字幕行）
+// [POS]: mavis/components 的核心对话舞台。供 MavisApp 与 gallery/pages 同源复用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
-import { Input as BaseInput } from "nsgo/base";
+import { Composer as UiComposer } from "../../components/ui/composer";
 import { Icon as UiIcon } from "../../components/ui/icon";
 import { toastManager } from "../../components/ui/toast";
 import type { ConversationMessage } from "../data";
 import { C, FONT } from "../theme";
+import { activeAudioId, errMessage, playAudioURI, stopAudioPlayback, synthesizingAudioId } from "../voiceClient";
 import type { InputMode, VoiceState } from "../workbench";
 
 export function VoiceChatStage(props: {
   messages: ConversationMessage[];
   inputMode: InputMode;
   voiceState: VoiceState;
+  liveActive?: boolean;
+  liveTranscript?: string;
+  onToggleLive?: () => void;
   onToggleInputMode: () => void;
   onToggleListening: () => void;
   onSendText: (text: string) => void;
   onOpenRewrite?: () => void;
+  onPlayMessage?: (msg: ConversationMessage) => Promise<void> | void;
 }) {
   const draft = signal("");
-  const playingId = signal<string | null>(null);
 
   const submitText = () => {
     const text = draft().trim();
@@ -29,13 +33,24 @@ export function VoiceChatStage(props: {
     props.onSendText(text);
   };
 
-  const togglePlay = (id: string) => {
-    if (playingId() === id) {
-      playingId.set(null);
+  const togglePlay = async (msg: ConversationMessage) => {
+    if (activeAudioId() === msg.id) {
+      stopAudioPlayback();
       return;
     }
-    playingId.set(id);
-    toastManager.info("已播放语音回放");
+    if (props.onPlayMessage) {
+      await props.onPlayMessage(msg);
+      return;
+    }
+    if (!msg.audioURI) {
+      toastManager.info("该消息暂无音频文件");
+      return;
+    }
+    try {
+      await playAudioURI(msg.id, msg.audioURI);
+    } catch (err) {
+      toastManager.error(errMessage(err));
+    }
   };
 
   return (
@@ -43,14 +58,12 @@ export function VoiceChatStage(props: {
       <Scroll
         class="min-h-0 flex-1"
         contentStyle={{
-          paddingLeft: 24,
-          paddingRight: 24,
-          paddingTop: 20,
-          paddingBottom: 24,
-          gap: 16,
+          paddingLeft: 18,
+          paddingRight: 18,
+          paddingTop: 18,
+          paddingBottom: 16,
+          gap: 14,
           width: "100%",
-          maxWidth: 780,
-          alignSelf: "center",
         }}
       >
         {props.messages.length === 0 ? (
@@ -79,7 +92,8 @@ export function VoiceChatStage(props: {
             {(m) => {
               const isUser = () => m().role === "user";
               const isVoice = () => m().kind === "voice";
-              const isPlaying = () => playingId() === m().id;
+              const isPlaying = () => activeAudioId() === m().id;
+              const isSynthesizing = () => synthesizingAudioId() === m().id;
               return (
                 <View
                   style={{
@@ -90,7 +104,7 @@ export function VoiceChatStage(props: {
                 >
                   <View
                     style={{
-                      maxWidth: "82%",
+                      maxWidth: "72%",
                       padding: 12,
                       borderRadius: 16,
                       backgroundColor: isUser() ? C.fill : C.bg,
@@ -103,7 +117,7 @@ export function VoiceChatStage(props: {
                       <View
                         role="button"
                         accessibilityLabel="播放语音"
-                        onPress={() => togglePlay(m().id)}
+                        onPress={() => void togglePlay(m())}
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
@@ -131,19 +145,25 @@ export function VoiceChatStage(props: {
                             color={isPlaying() ? token("primary-foreground") : C.text}
                           />
                         </View>
-                        <UiIcon name="audio-lines" size={16} color={isPlaying() ? C.accent : C.text2} />
-                        <Text
-                          style={{
-                            fontFamily: FONT,
-                            fontSize: 12,
-                            color: C.text2,
-                            fontVariant: ["tabular-nums"],
-                          }}
-                        >
-                          {m().duration ?? "0:05"}
-                        </Text>
-                        <Text style={{ fontFamily: FONT, fontSize: 11.5, color: C.text3 }}>
-                          {isPlaying() ? "播放中" : "语音 · 转写"}
+                        <UiIcon
+                          name="audio-lines"
+                          size={16}
+                          color={isPlaying() || isSynthesizing() ? C.accent : C.text2}
+                        />
+                        {m().duration ? (
+                          <Text
+                            style={{
+                              fontFamily: FONT,
+                              fontSize: 12,
+                              color: C.text2,
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
+                            {m().duration}
+                          </Text>
+                        ) : null}
+                        <Text style={{ fontFamily: FONT, fontSize: 11.5, color: isSynthesizing() ? C.accent : C.text3 }}>
+                          {isSynthesizing() ? "合成语音中…" : isPlaying() ? "播放中" : "语音 · 转写"}
                         </Text>
                       </View>
                     ) : null}
@@ -222,137 +242,92 @@ export function VoiceChatStage(props: {
       <View
         style={{
           flexShrink: 0,
-          borderTopWidth: 1,
-          borderTopColor: C.borderLight,
-          paddingLeft: 20,
-          paddingRight: 20,
-          paddingTop: 12,
+          paddingLeft: 18,
+          paddingRight: 18,
+          paddingTop: 8,
           paddingBottom: 14,
           backgroundColor: C.bg,
-          alignItems: "center",
+          gap: 8,
         }}
       >
-        <View
-          style={{
-            width: "100%",
-            maxWidth: 780,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
+        {props.liveTranscript ? (
           <View
-            role="button"
-            accessibilityLabel={props.inputMode === "voice" ? "切换到打字" : "切换到语音"}
-            onPress={props.onToggleInputMode}
-            hoverStyle={{ backgroundColor: C.hover }}
             style={{
-              width: 40,
-              height: 40,
-              borderRadius: 20,
-              borderWidth: 1,
-              borderColor: C.border,
+              paddingLeft: 12,
+              paddingRight: 12,
+              paddingTop: 7,
+              paddingBottom: 7,
+              borderRadius: 10,
               backgroundColor: C.fill,
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-              cursor: "pointer",
+              gap: 8,
             }}
           >
-            <UiIcon
-              name={props.inputMode === "voice" ? "keyboard" : "mic"}
-              size={18}
-              color={C.text}
-            />
+            <UiIcon name="audio-lines" size={14} color={C.accent} />
+            <Text style={{ fontFamily: FONT, fontSize: 13, color: C.text, flex: 1 }}>
+              {props.liveTranscript}
+            </Text>
           </View>
+        ) : null}
 
-          {props.inputMode === "voice" ? (
+        <View class="flex flex-row items-center gap-2">
+          {props.onToggleLive ? (
             <View
               role="button"
-              accessibilityLabel={props.voiceState === "listening" ? "结束说话" : "点击开始说话"}
-              onPress={props.onToggleListening}
+              accessibilityLabel={props.liveActive ? "关闭实时 VAD 对话" : "开启实时 VAD 对话"}
+              onPress={props.onToggleLive}
+              hoverStyle={{ backgroundColor: props.liveActive ? C.accent : C.hover }}
               style={{
-                flex: 1,
                 height: 44,
+                paddingLeft: 12,
+                paddingRight: 12,
                 borderRadius: 22,
                 borderWidth: 1,
-                borderColor: props.voiceState === "listening" ? C.accent : C.border,
-                backgroundColor: props.voiceState === "listening" ? C.fill : C.bg,
+                borderColor: props.liveActive ? C.accent : C.border,
+                backgroundColor: props.liveActive ? C.accent : C.bg,
                 flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
+                gap: 5,
+                flexShrink: 0,
                 cursor: "pointer",
               }}
             >
               <UiIcon
-                name={props.voiceState === "listening" ? "audio-lines" : "mic"}
-                size={18}
-                color={props.voiceState === "listening" ? C.accent : C.text}
+                name="radio"
+                size={15}
+                color={props.liveActive ? token("primary-foreground") : C.text2}
               />
               <Text
                 style={{
                   fontFamily: FONT,
-                  fontSize: 13.5,
+                  fontSize: 12.5,
                   fontWeight: "500",
-                  color: C.text,
+                  color: props.liveActive ? token("primary-foreground") : C.text2,
                 }}
               >
-                {props.voiceState === "listening" ? "正在倾听…点击结束" : "点击说话"}
+                {props.liveActive ? "实时中" : "实时"}
               </Text>
             </View>
-          ) : (
-            <View
-              style={{
-                flex: 1,
-                height: 44,
-                borderRadius: 22,
-                borderWidth: 1,
-                borderColor: C.border,
-                backgroundColor: C.bg,
-                flexDirection: "row",
-                alignItems: "center",
-                paddingLeft: 16,
-                paddingRight: 6,
-                gap: 8,
-              }}
-            >
-              <BaseInput
-                value={draft()}
-                placeholder="输入英语、韩语或中文卡壳词…"
-                onChange={(e) => draft.set(e.value)}
-                onSubmit={submitText}
-                style={{
-                  flex: 1,
-                  fontFamily: FONT,
-                  fontSize: 13.5,
-                  color: C.text,
-                  backgroundColor: "transparent",
-                }}
-              />
-              <View
-                role="button"
-                accessibilityLabel="发送消息"
-                onPress={submitText}
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 16,
-                  backgroundColor: draft().trim() ? C.accent : C.fill,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                }}
-              >
-                <UiIcon
-                  name="send"
-                  size={15}
-                  color={draft().trim() ? token("primary-foreground") : C.text3}
-                />
-              </View>
-            </View>
-          )}
+          ) : null}
+          <View class="min-w-0 flex-1">
+            <UiComposer
+              value={draft()}
+              onChange={(v) => draft.set(v)}
+              onSend={submitText}
+              placeholder={
+                props.liveActive
+                  ? "VAD 监听中，开口即说、随时打断…"
+                  : props.voiceState === "thinking"
+                    ? "识别 / 思考中…"
+                    : "输入英语、韩语或中文卡壳词…"
+              }
+              mode={props.inputMode}
+              onModeChange={() => props.onToggleInputMode()}
+              listening={props.voiceState === "listening"}
+              onToggleListening={props.onToggleListening}
+            />
+          </View>
         </View>
       </View>
     </View>

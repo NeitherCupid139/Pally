@@ -44,8 +44,8 @@ export function Combobox(props: ComboboxProps) {
       {...OVERLAY_DROPDOWN}
       class={cn("relative w-full", props.class)}
       inputClass={cn(
-        `min-h-8 min-w-0 flex-1 rounded-lg border border-input bg-background pl-2 pr-7 text-sm text-foreground caret-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_1px_0_0_rgba(0,0,0,0.04)_inset] outline-none transition ${MOTION.quick.className} placeholder:text-muted-foreground/72 focus:border-ring focus:ring-[3px] focus:ring-ring/24 dark:bg-input/32 dark:shadow-[0_1px_2px_0_rgba(0,0,0,0.05),0_-1px_0_0_rgba(255,255,255,0.06)_inset]`,
-        props.invalid && "border-destructive/36 focus:border-destructive/64 focus:ring-destructive/16",
+        "min-h-8 min-w-0 flex-1 rounded-lg bg-muted pl-2 pr-7 text-sm text-foreground caret-foreground outline-none placeholder:text-muted-foreground/72",
+        props.invalid && "bg-destructive/10",
         props.disabled && "opacity-64",
       )}
       startingClass="opacity-0 scale-97"

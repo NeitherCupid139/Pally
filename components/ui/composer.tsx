@@ -1,253 +1,203 @@
-// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 colorScheme/signal/Text/token/View，依赖 ./icon、./menu、./utils、./motion 与 ./entrance
-// [OUTPUT]: 导出 Composer 与类型 ComposerProps、ComposerModeOption、ComposerModelOption
-// [POS]: components/ui 的对话输入框。唯一真相源：20px 圆角阴影卡片、无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，支持顶部悬浮跳转圆钮与底部提示；按钮与触发器统一 MOTION.quick 过渡与按压缩放反馈，悬浮跳转钮淡入上移入场。
+// [INPUT]: 依赖 nsgo/base 的 Input，依赖 nsgo 的 signal/Text/token/View，依赖 ./icon、./input、./utils 与 ./motion
+// [OUTPUT]: 导出 Composer 与类型 ComposerProps、ComposerInputMode
+// [POS]: components/ui 的双模胶囊对话输入栏。唯一真相源：左侧 40px 圆形语音/键盘切换钮 + 右侧 44px 胶囊主区（语音态「点击说话 / 正在倾听…点击结束」，文字态无聚焦环输入 + foreground 光标 + 焦点防抖标记 + 34px 圆形向上箭头发送钮），按钮统一 MOTION.quick 过渡，首页 VoiceChatStage 与画廊 ComposerDemo 完全共用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { colorScheme, signal, Text, token, View } from "nsgo";
+import { signal, Text, token, View } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
 import { Icon } from "./icon";
-import { Menu, MenuRadioGroup, MenuRadioItem } from "./menu";
+import { markInputPointerDown } from "./input";
+import { MOTION } from "./motion";
 import { cn } from "./utils";
-import { MOTION, MOTION_DISTANCE, MOTION_SCALE } from "./motion";
-import { enterStyle } from "./entrance";
 
-export interface ComposerModeOption {
-  value: string;
-  label: string;
-  icon?: string;
-}
-
-export interface ComposerModelOption {
-  value: string;
-  label: string;
-  tier?: string;
-}
-
-const DEFAULT_MODES: ComposerModeOption[] = [
-  { value: "auto", label: "自动", icon: "sparkles" },
-  { value: "manual", label: "手动", icon: "hand" },
-  { value: "full", label: "全部权限", icon: "shield-alert" },
-];
-
-const DEFAULT_MODELS: ComposerModelOption[] = [
-  { value: "M3.1-Flash", label: "M3.1-Flash", tier: "default" },
-  { value: "M3.1-Pro", label: "M3.1-Pro", tier: "reasoning" },
-  { value: "M3.1-Coder", label: "M3.1-Coder", tier: "code" },
-];
+export type ComposerInputMode = "voice" | "text";
 
 export interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
   placeholder?: string;
-  mode?: string;
-  modes?: ComposerModeOption[];
-  onModeChange?: (mode: string) => void;
-  model?: string;
-  models?: ComposerModelOption[];
-  modelTier?: string;
-  onModelChange?: (model: string) => void;
-  onAttach?: () => void;
-  onModelPress?: () => void;
-  showScrollButton?: boolean;
-  onScrollButton?: () => void;
-  hint?: string;
+  /** 输入模式：voice 语音胶囊 / text 文字输入；缺省内部自管理，默认 "text" */
+  mode?: ComposerInputMode;
+  onModeChange?: (mode: ComposerInputMode) => void;
+  /** 语音态是否正在倾听 */
+  listening?: boolean;
+  onToggleListening?: () => void;
+  voiceIdleLabel?: string;
+  voiceListeningLabel?: string;
   class?: string;
   accessibilityLabel?: string;
 }
 
 export function Composer(props: ComposerProps) {
+  const innerMode = signal<ComposerInputMode>(props.mode ?? "text");
+  const innerListening = signal(false);
+  const toggleHovered = signal(false);
+  const sendHovered = signal(false);
+
+  const activeMode = (): ComposerInputMode => props.mode ?? innerMode();
+  const isListening = (): boolean => props.listening ?? innerListening();
   const canSend = () => props.value.trim().length > 0;
-  const scrollHovered = signal(false);
-  const modeHovered = signal(false);
-  const modes = () => props.modes ?? DEFAULT_MODES;
-  const innerMode = signal(props.mode ?? DEFAULT_MODES[0].value);
-  const activeModeValue = () => props.mode ?? innerMode();
-  const currentMode = () => modes().find((m) => m.value === activeModeValue()) ?? modes()[0];
-  const selectMode = (next: string) => {
+
+  const handleToggleMode = () => {
+    const next: ComposerInputMode = activeMode() === "voice" ? "text" : "voice";
     innerMode.set(next);
+    innerListening.set(false);
     props.onModeChange?.(next);
   };
-  const models = () => props.models ?? DEFAULT_MODELS;
-  const innerModel = signal(props.model ?? DEFAULT_MODELS[0].value);
-  const activeModelValue = () => props.model ?? innerModel();
-  const currentModel = () => models().find((m) => m.value === activeModelValue()) ?? models()[0];
-  const activeModelTier = () => props.modelTier ?? currentModel()?.tier;
-  const selectModel = (next: string) => {
-    innerModel.set(next);
-    props.onModelChange?.(next);
-    props.onModelPress?.();
+
+  const handleToggleListening = () => {
+    if (props.onToggleListening) {
+      props.onToggleListening();
+      return;
+    }
+    innerListening.set(!innerListening());
   };
-  const dark = () => colorScheme() === "dark";
-  const scrollBtnEnter = enterStyle({ distance: MOTION_DISTANCE.base, scaleFrom: MOTION_SCALE.dropdown, duration: MOTION.fast.value });
+
+  const handleSend = () => {
+    if (!canSend()) return;
+    props.onSend();
+  };
 
   return (
-    <View class={cn("relative flex w-full flex-col", props.class)}>
-      {props.showScrollButton ? (
-        <View
-          style={{
-            position: "absolute",
-            top: -64,
-            left: 0,
-            right: 0,
-            alignItems: "center",
-            zIndex: 5,
-            ...scrollBtnEnter,
-          }}
-        >
-          <View
-            role="button"
-            accessibilityLabel="单击跳转回答起点，双击跳转顶部"
-            onPress={props.onScrollButton}
-            onMouseEnter={() => scrollHovered.set(true)}
-            onMouseLeave={() => scrollHovered.set(false)}
-            class={cn(
-              "flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-background transition hover:bg-accent active:scale-95",
-              MOTION.quick.className,
-            )}
-            style={{ boxShadow: "0 1px 2px rgba(0,0,0,0.05)" }}
-          >
-            <Icon name="arrow-up" size={18} color={token("foreground")} hovered={scrollHovered()} />
-          </View>
-        </View>
-      ) : null}
-
+    <View
+      accessibilityLabel={props.accessibilityLabel ?? "对话输入栏"}
+      class={cn("flex w-full flex-row items-center gap-2.5", props.class)}
+    >
       <View
-        class="flex w-full flex-col rounded-[20px] border border-border bg-background p-2"
+        role="button"
+        accessibilityLabel={activeMode() === "voice" ? "切换到打字" : "切换到语音"}
+        onPress={handleToggleMode}
+        onMouseEnter={() => toggleHovered.set(true)}
+        onMouseLeave={() => toggleHovered.set(false)}
+        hoverStyle={{ backgroundColor: token("accent") }}
         style={{
-          boxShadow: dark() ? "0 0 20px rgba(0,0,0,0.32)" : "0 0 20px rgba(10,10,10,0.08)",
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          borderWidth: 1,
+          borderColor: token("border"),
+          backgroundColor: token("muted"),
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          cursor: "pointer",
+          transitionProperty: "background-color",
+          transitionDuration: MOTION.quick.ms,
+          transitionTimingFunction: MOTION.smoothOut,
         }}
       >
-        <View class="px-1">
-          <BaseInput
-            multiline
-            value={props.value}
-            onChange={(e) => props.onChange(e.value)}
-            onSubmit={() => {
-              if (canSend()) props.onSend();
-            }}
-            placeholder={props.placeholder ?? "试试按 ↑ 调出历史记录"}
-            accessibilityLabel={props.accessibilityLabel ?? "输入消息"}
-            class="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground/72"
-            style={{
-              minHeight: 38,
-              maxHeight: 240,
-              paddingLeft: 0,
-              paddingRight: 0,
-              paddingTop: 0,
-              paddingBottom: 0,
-              borderWidth: 0,
-              lineHeight: 26,
-              caretColor: token("info"),
-            }}
-          />
-        </View>
-
-        <View class="mt-1 flex flex-row items-center justify-between gap-1">
-          <View class="flex flex-row items-center gap-1">
-            <View
-              role="button"
-              accessibilityLabel="添加附件或技能"
-              onPress={props.onAttach}
-              class={cn(
-                "flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition hover:bg-accent active:scale-95",
-                MOTION.quick.className,
-              )}
-            >
-              <Icon name="plus" size={18} color={token("foreground")} />
-            </View>
-            {modes().length > 0 ? (
-              <Menu
-                accessibilityLabel={`选择模式 · ${currentMode()?.label ?? ""}`}
-                trigger={
-                  <View
-                    onMouseEnter={() => modeHovered.set(true)}
-                    onMouseLeave={() => modeHovered.set(false)}
-                    class={cn(
-                      "flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 transition hover:bg-accent",
-                      MOTION.quick.className,
-                    )}
-                  >
-                    {currentMode()?.icon ? (
-                      <Icon
-                        name={currentMode()?.icon ?? ""}
-                        size={14}
-                        color={token("muted-foreground")}
-                        hovered={modeHovered()}
-                      />
-                    ) : null}
-                    <Text class="text-sm text-foreground">{currentMode()?.label ?? ""}</Text>
-                  </View>
-                }
-              >
-                <MenuRadioGroup value={activeModeValue()} onChange={selectMode}>
-                  <Each of={modes()} key={(m) => m.value}>
-                    {(m) => (
-                      <MenuRadioItem value={m().value}>
-                        <View class="flex flex-1 flex-row items-center gap-2">
-                          {m().icon ? <Icon name={m().icon ?? ""} size={14} color={token("muted-foreground")} /> : null}
-                          <Text class="text-sm text-foreground">{m().label}</Text>
-                        </View>
-                      </MenuRadioItem>
-                    )}
-                  </Each>
-                </MenuRadioGroup>
-              </Menu>
-            ) : null}
-          </View>
-
-          <View class="flex flex-row items-center gap-1">
-            {models().length > 0 ? (
-              <Menu
-                accessibilityLabel={`选择模型 · ${currentModel()?.label ?? ""}${activeModelTier() ? ` · ${activeModelTier()}` : ""}`}
-                trigger={
-                  <View
-                    class={cn(
-                      "flex h-[30px] cursor-pointer flex-row items-center gap-1 rounded-[10px] px-2 transition hover:bg-accent",
-                      MOTION.quick.className,
-                    )}
-                  >
-                    <Text class="text-sm text-foreground">{currentModel()?.label ?? ""}</Text>
-                    {activeModelTier() ? <Text class="text-sm text-muted-foreground">{activeModelTier()}</Text> : null}
-                  </View>
-                }
-              >
-                <MenuRadioGroup value={activeModelValue()} onChange={selectModel}>
-                  <Each of={models()} key={(m) => m.value}>
-                    {(m) => (
-                      <MenuRadioItem value={m().value}>
-                        <View class="flex flex-1 flex-row items-center justify-between gap-3">
-                          <Text class="text-sm text-foreground">{m().label}</Text>
-                          {m().tier ? <Text class="text-xs text-muted-foreground">{m().tier}</Text> : null}
-                        </View>
-                      </MenuRadioItem>
-                    )}
-                  </Each>
-                </MenuRadioGroup>
-              </Menu>
-            ) : null}
-            <View
-              role="button"
-              accessibilityLabel="发送消息"
-              onPress={() => {
-                if (canSend()) props.onSend();
-              }}
-              class={cn(
-                "flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition",
-                MOTION.quick.className,
-                canSend() ? "bg-info active:scale-95" : "bg-foreground/25",
-              )}
-            >
-              <Icon name="arrow-up-line" size={16} color="#ffffff" />
-            </View>
-          </View>
-        </View>
+        <Icon
+          name={activeMode() === "voice" ? "keyboard" : "mic"}
+          size={18}
+          color={token("foreground")}
+          hovered={toggleHovered()}
+        />
       </View>
 
-      {props.hint ? (
-        <Text class="mt-1 text-center text-[10px] leading-[14px] text-muted-foreground">
-          {props.hint}
-        </Text>
-      ) : null}
+      {activeMode() === "voice" ? (
+        <View
+          role="button"
+          accessibilityLabel={isListening() ? "结束说话" : "点击说话"}
+          onPress={handleToggleListening}
+          style={{
+            flex: 1,
+            height: 44,
+            borderRadius: 22,
+            borderWidth: 1,
+            borderColor: isListening() ? token("primary") : token("border"),
+            backgroundColor: isListening() ? token("muted") : token("background"),
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            cursor: "pointer",
+            transitionProperty: "border-color, background-color",
+            transitionDuration: MOTION.quick.ms,
+            transitionTimingFunction: MOTION.smoothOut,
+          }}
+        >
+          <Icon
+            name={isListening() ? "audio-lines" : "mic"}
+            size={18}
+            color={isListening() ? token("primary") : token("foreground")}
+          />
+          <Text
+            style={{
+              fontSize: 13.5,
+              fontWeight: "500",
+              color: token("foreground"),
+            }}
+          >
+            {isListening()
+              ? (props.voiceListeningLabel ?? "正在倾听…点击结束")
+              : (props.voiceIdleLabel ?? "点击说话")}
+          </Text>
+        </View>
+      ) : (
+        <View
+          onPressDown={markInputPointerDown}
+          style={{
+            flex: 1,
+            height: 44,
+            borderRadius: 22,
+            borderWidth: 1,
+            borderColor: token("border"),
+            backgroundColor: token("background"),
+            flexDirection: "row",
+            alignItems: "center",
+            paddingLeft: 16,
+            paddingRight: 5,
+            gap: 8,
+          }}
+        >
+          <BaseInput
+            value={props.value}
+            placeholder={props.placeholder ?? "输入消息…"}
+            onChange={(e) => props.onChange(e.value)}
+            onSubmit={handleSend}
+            onFocus={markInputPointerDown}
+            style={{
+              flex: 1,
+              fontSize: 13.5,
+              color: token("foreground"),
+              caretColor: token("foreground"),
+              backgroundColor: "transparent",
+              boxShadow: "none",
+            }}
+          />
+          <View
+            role="button"
+            accessibilityLabel="发送消息"
+            onPress={handleSend}
+            onMouseEnter={() => sendHovered.set(true)}
+            onMouseLeave={() => sendHovered.set(false)}
+            hoverStyle={{
+              backgroundColor: canSend() ? token("primary") : token("accent"),
+              opacity: canSend() ? 0.9 : 1,
+            }}
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 17,
+              backgroundColor: canSend() ? token("primary") : token("muted"),
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+              cursor: "pointer",
+              transitionProperty: "background-color, opacity",
+              transitionDuration: MOTION.quick.ms,
+              transitionTimingFunction: MOTION.smoothOut,
+            }}
+          >
+            <Icon
+              name="arrow-up-line"
+              size={16}
+              color={canSend() ? token("primary-foreground") : token("muted-foreground")}
+              hovered={sendHovered()}
+            />
+          </View>
+        </View>
+      )}
     </View>
   );
 }

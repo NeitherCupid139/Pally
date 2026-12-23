@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 运行时（signal/colorScheme/setColorScheme/List/Clipboard/titleBar），依赖 ../components/ui 的 Sidebar 等组件、../mavis/components/SettingsDialog、./catalog 与 ./pages
 // [OUTPUT]: 导出 GalleryApp 画廊调试页（Sidebar 按段切换导航 + 全局命令面板 + 独立设置弹窗 + 组件/页面/图标三段，组件详情为左舞台右文档分栏，页面段保留 New Task/Project/Inbox 3 个整页）
-// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列 New Task/Project/Inbox（已摘除 Editor 与 Engineering 页面），设置以独立 SettingsDialog 弹窗呈现（含插件・技能）；图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；搜索入口及 ⌘K 打开全局命令面板。
+// [POS]: 应用根。左侧 Sidebar 随段切换成员：组件段列首页与分类组件，页面段列 New Task/Project/Inbox，设置以独立 SettingsDialog 弹窗呈现（含插件・技能）；图标段列首页与全部图标名（点击以名过滤图标墙，头部不显搜索框）；搜索入口及 ⌘K 打开全局命令面板。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Clipboard, colorScheme, computed, List, Scroll, setColorScheme, signal, Text, token, untracked, View, type JSX } from "nsgo";
 import { titleBar } from "nsgo/desktop";
@@ -43,17 +43,15 @@ const CAT_LABEL: Record<CategoryId, string> = {
   form: "表单组件",
   nav: "导航与展示",
   overlay: "浮层组件",
-  ai: "AI 对话",
 };
 
-const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay", "ai"];
+const CAT_ORDER: CategoryId[] = ["basic", "form", "nav", "overlay"];
 
 const CAT_ICON: Record<CategoryId, string> = {
   basic: "shapes",
   form: "app-window",
   nav: "compass",
   overlay: "layers",
-  ai: "sparkles",
 };
 
 const PAGES: { id: PageId; name: string; zh: string; icon: string; blurb: string }[] = [

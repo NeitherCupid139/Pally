@@ -160,12 +160,22 @@ export function ComboboxDemo() {
 
 export function ComposerDemo() {
   const text = signal("");
+  const mode = signal<"voice" | "text">("voice");
+  const listening = signal(false);
   return (
     <View class="w-full max-w-[560px]">
       <Composer
         value={text()}
         onChange={(t) => text.set(t)}
         onSend={() => text.set("")}
+        placeholder="输入英语、韩语或中文卡壳词…"
+        mode={mode()}
+        onModeChange={(m) => {
+          mode.set(m);
+          listening.set(false);
+        }}
+        listening={listening()}
+        onToggleListening={() => listening.set(!listening())}
       />
     </View>
   );

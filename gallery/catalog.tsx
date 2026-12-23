@@ -60,18 +60,9 @@ import {
   AutocompleteDemo,
   InputGroupDemo,
   SidebarDemo,
-  ThinkingReasoningDemo,
-  TodoListDemo,
-  ToolCallDemo,
-  CodeBlockDemo,
-  DiffBlockDemo,
-  CitationDemo,
-  ContextMeterDemo,
-  MessageActionsDemo,
-  ApprovalCardDemo,
 } from "./demos-all";
 
-export type CategoryId = "basic" | "form" | "nav" | "overlay" | "ai";
+export type CategoryId = "basic" | "form" | "nav" | "overlay";
 
 export const CATEGORIES: { id: CategoryId | "all"; label: string }[] = [
   { id: "all", label: "全部" },
@@ -79,7 +70,6 @@ export const CATEGORIES: { id: CategoryId | "all"; label: string }[] = [
   { id: "form", label: "表单" },
   { id: "nav", label: "导航与展示" },
   { id: "overlay", label: "浮层" },
-  { id: "ai", label: "AI 对话" },
 ];
 
 export interface CatalogEntry {
@@ -145,7 +135,7 @@ export const CATALOG: CatalogEntry[] = [
   e("select", "Select", "选择器", "form", "下拉单选：输入框触发器 + 勾选弹出列表，可搜索。", [["items", "{value,title}[]", "[]"], ["value/onChange", "string|null", "—"], ["searchable", "boolean", "false"]], "<Select items={items} value={v()} />", SelectDemo),
   e("combobox", "Combobox", "组合框", "form", "可搜索下拉，支持单选与多选。", [["multiple", "boolean", "false"], ["value/onChange", "string[]", "[]"]], "<Combobox items={items} multiple />", ComboboxDemo),
   e("autocomplete", "Autocomplete", "自动补全", "form", "自由输入加建议，查询与选中双回调。", [["onQueryChange/onValueChange", "(t)=>void", "—"]], "<Autocomplete items={items} />", AutocompleteDemo),
-  e("composer", "Composer", "对话输入", "form", "20px 圆角阴影输入卡片：无聚焦环多行输入、左侧附件圆钮与模式下拉、右侧模型下拉与圆形发送钮，与首页 Mavis 同源。", [["value/onChange", "string", "\"\""], ["onSend", "()=>void", "—"], ["mode/onModeChange", "string", "\"auto\""], ["model/onModelChange", "string", "\"M3.1-Flash\""], ["showScrollButton", "boolean", "false"], ["hint", "string", "—"]], "<Composer value={v()} onChange={set} onSend={send} />", ComposerDemo),
+  e("composer", "Composer", "对话输入", "form", "双模胶囊输入栏：左侧 40px 圆形语音/键盘切换钮，右侧 44px 胶囊主区（语音态「点击说话」，文字态无聚焦环输入 + foreground 光标 + 34px 圆形发送钮），与首页 VoiceChatStage 同源。", [["value/onChange", "string", "\"\""], ["onSend", "()=>void", "—"], ["mode/onModeChange", "\"voice\" | \"text\"", "\"text\""], ["listening/onToggleListening", "boolean", "false"], ["placeholder", "string", "\"输入消息…\""]], "<Composer value={v()} onChange={set} onSend={send} mode=\"voice\" />", ComposerDemo),
   e("number-field", "NumberField", "数字框", "form", "减/值/加同行成框，值居中并钳制范围。", [["min/max/step", "number", "—/—/1"], ["value/onChange", "number|null", "—"]], "<NumberField min={0} max={10} />", NumberFieldDemo),
   e("otp-field", "OTPField", "验证码", "form", "分格验证码输入，逐格弹入；填满触发完成回调。", [["length", "number", "6"], ["masked", "boolean", "false"]], "<OTPField length={6} onComplete={…} />", OtpFieldDemo),
   e("field", "Field", "字段", "form", "标签-控件-说明-错误的纵向字段骨架，含无效态。", [["disabled", "boolean", "false"]], "<Field><FieldLabel>邮箱</FieldLabel>…</Field>", FieldDemo),
@@ -185,15 +175,6 @@ export const CATALOG: CatalogEntry[] = [
     ["主题与复用", "底色/描边/文字取 theme.yaml 的 sidebar 令牌，明暗随全局 colorScheme 切换；Mavis 首页、画廊 Sidebar 演示与画廊页面共用同一组件源，改动一处全局同步。"],
   ]),
 
-  e("thinking-reasoning", "ThinkingReasoning", "思考推理", "ai", "live 逐条切换 + 闪烁呼吸，完成后收束为可展开轨迹。", [["verb/suffix", "string", "Thought / for 5s"], ["thinkingVerb", "string", "Thinking"], ["steps", "string[]", "[]"], ["live/defaultOpen", "boolean", "false"], ["stepDurationMs", "number(ms)", "1300"]], "<ThinkingReasoning live steps={steps} />", ThinkingReasoningDemo),
-  e("todo-list", "TodoList", "待办清单", "ai", "分组折叠、点击循环状态与 live 逐项推进（环形旋转 + 延迟从左到右划线）。", [["title", "string", "To-dos"], ["groups", "TodoGroup[]", "[]"], ["live", "boolean", "false"], ["stepIntervalMs", "number(ms)", "850"], ["maxHeight", "number(px)", "—"]], "<TodoList live groups={groups} />", TodoListDemo),
-  e("tool-call", "ToolCallRow", "工具调用", "ai", "状态点、工具名、目标、耗时与可展开输出详情。", [["name/target", "string", "—"], ["duration", "string", "—"], ["status", "done | running | error", "done"], ["output", "string", "—"], ["defaultOpen", "boolean", "false"]], "<ToolCallRow name=\"read_pdf\" target=\"a.pdf\" duration=\"0.4s\" />", ToolCallDemo),
-  e("code-block", "CodeBlockCard", "代码块", "ai", "带文件名/语言顶栏与一键复制反馈的等宽代码卡片。", [["filename", "string", "—"], ["language", "string", "—"], ["code", "string", "—"], ["onCopy", "(code)=>void", "—"]], "<CodeBlockCard language=\"bash\" code=\"ls\" />", CodeBlockDemo),
-  e("diff-block", "DiffBlockCard", "差异块", "ai", "带增删计数（+N/-M）、红绿底色行与一键复制的 Diff 卡片。", [["filename", "string", "—"], ["lines", "DiffLine[]", "[]"]], "<DiffBlockCard filename=\"a.ts\" lines={lines} />", DiffBlockDemo),
-  e("citation", "CitationRow", "来源引用", "ai", "编号胶囊引用列表，支持点击回调与页码元信息。", [["items", "CitationItem[]", "[]"], ["onSelect", "(item)=>void", "—"], ["class", "string(TW)", "—"]], "<CitationRow items={items} />", CitationDemo),
-  e("context-meter", "ContextMeter", "上下文计量", "ai", "按 65%/85% 阈值变色的 Token 用量条，500ms 宽度过渡。", [["used/total", "number", "—"]], "<ContextMeter used={24800} total={128000} />", ContextMeterDemo),
-  e("message-actions", "MessageActions", "消息操作条", "ai", "复制（真剪贴板）、赞/踩切换与重试按钮。", [["copyText", "string", "—"], ["align", "start | end", "start"], ["onCopy/onRetry", "()=>void", "—"]], "<MessageActions copyText=\"…\" />", MessageActionsDemo),
-  e("approval-card", "ApprovalCard", "命令确认卡", "ai", "展示待执行命令及允许/拒绝双态决策反馈。", [["title/command", "string", "—"], ["onApprove/onReject", "()=>void", "—"], ["class", "string(TW)", "—"]], "<ApprovalCard title=\"执行脚本\" command=\"node a.js\" />", ApprovalCardDemo),
 
 ];
 

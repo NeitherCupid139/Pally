@@ -77,10 +77,10 @@ export function OTPField(props: OTPFieldProps) {
       class={cn("flex flex-row items-center gap-2", props.disabled && "opacity-64", props.class)}
       groupClass="flex flex-row items-center gap-2"
       cellClass={cn(
-        "rounded-lg border border-input bg-background text-center text-foreground shadow-xs outline-none data-filled:border-ring/48 data-filled:bg-accent focus:border-ring focus:ring-[3px] focus:ring-ring/24 dark:bg-input/32",
+        "rounded-lg bg-muted text-center text-foreground outline-none data-filled:bg-accent",
         animated && `transition ${MOTION.panel.className} ease-out data-filled:scale-105`,
         size === "lg" ? "size-9 text-base leading-9" : "size-8 text-sm leading-8",
-        props.invalid && "border-destructive/36 focus:border-destructive/64 focus:ring-destructive/16",
+        props.invalid && "bg-destructive/10",
       )}
     />
   );

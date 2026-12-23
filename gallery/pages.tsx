@@ -153,7 +153,10 @@ function VoiceAppShell(props: { initialActive: string }) {
           flex: 1,
           minWidth: 0,
           minHeight: 0,
-          padding: 8,
+          paddingTop: 6,
+          paddingBottom: 6,
+          paddingLeft: 8,
+          paddingRight: wb.rightOpen() && !isNav() ? 4 : 8,
         }}
       >
         <View
@@ -200,11 +203,11 @@ function VoiceAppShell(props: { initialActive: string }) {
           )}
         </View>
       </View>
-      {wb.rightOpen() && !isNav() ? (
-        <View style={{ width: 320, flexShrink: 0, height: "100%" }}>
-          <RightSidebar workbench={wb} messages={activeMessages()} />
-        </View>
-      ) : null}
+      <RightSidebar
+        open={wb.rightOpen() && !isNav()}
+        workbench={wb}
+        messages={activeMessages()}
+      />
     </View>
   );
 }

@@ -57,8 +57,14 @@ export function TabsList(props: {
 }) {
   const outer = TabsCtx();
   const variant = () => props.variant ?? "default";
+  const listState: TabsState = {
+    valueOf: outer.valueOf,
+    onChange: outer.onChange,
+    variantOf: () => props.variant ?? "default",
+    sizeOf: () => props.size ?? "default",
+  };
   return (
-    <TabsCtx.Provider value={{ valueOf: outer.valueOf, onChange: outer.onChange, variantOf: () => props.variant ?? "default", sizeOf: () => props.size ?? "default" }}>
+    <TabsCtx.Provider value={listState}>
       <BaseTabs
         class={cn(
           "relative z-0 flex w-auto items-center justify-center gap-x-0.5",
@@ -83,36 +89,14 @@ export interface TabsTabProps {
 }
 
 export function TabsTab(props: TabsTabProps) {
-  const isSelected = () => TabsCtx().valueOf() === props.value;
-  const variantOf = () => TabsCtx().variantOf();
-  const sizeOf = () => props.size ?? TabsCtx().sizeOf();
-  const child = props.children;
-  return (
-    <BaseTab
-      selected={isSelected()}
-      disabled={props.disabled}
-      testID={props.testID}
-      onPress={() => {
-        if (!props.disabled) TabsCtx().onChange?.(props.value);
-      }}
-      class={cn(
-        "relative z-10 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-transparent font-medium outline-none transition-colors",
-        props.disabled && "pointer-events-none opacity-64",
-        props.class,
-      )}
-      classList={{
-        [ITEM_SIZE[sizeOf()]]: true,
-        "text-foreground": isSelected(),
-        "text-muted-foreground/72 hover:text-muted-foreground": !isSelected() && variantOf() !== "text",
-        "text-muted-foreground": !isSelected() && variantOf() === "text",
-      }}
-      style={{
-        transitionProperty: "color",
-        transitionDuration: MOTION.quick.ms,
-        transitionTimingFunction: "ease-in-out",
-      }}
-    >
-      {typeof child === "string" || typeof child === "number" ? (
+  const ctx = TabsCtx();
+  const isSelected = () => ctx.valueOf() === props.value;
+  const variantOf = () => ctx.variantOf();
+  const sizeOf = () => props.size ?? ctx.sizeOf();
+  const renderChild = () => {
+    const child = props.children;
+    if (typeof child === "string" || typeof child === "number") {
+      return (
         <Text
           class="font-medium text-sm transition-colors"
           classList={{
@@ -123,9 +107,36 @@ export function TabsTab(props: TabsTabProps) {
         >
           {String(child)}
         </Text>
-      ) : (
-        child
+      );
+    }
+    return child;
+  };
+  return (
+    <BaseTab
+      selected={isSelected()}
+      disabled={props.disabled}
+      testID={props.testID}
+      onPress={() => {
+        if (!props.disabled) ctx.onChange?.(props.value);
+      }}
+      class={cn(
+        "relative z-10 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-transparent font-medium outline-none transition-colors selected:text-foreground",
+        variantOf() === "text"
+          ? "text-muted-foreground"
+          : "text-muted-foreground/72 hover:text-muted-foreground",
+        props.disabled && "pointer-events-none opacity-64",
+        props.class,
       )}
+      classList={{
+        [ITEM_SIZE[sizeOf()]]: true,
+      }}
+      style={{
+        transitionProperty: "color",
+        transitionDuration: MOTION.quick.ms,
+        transitionTimingFunction: "ease-in-out",
+      }}
+    >
+      {renderChild()}
     </BaseTab>
   );
 }
@@ -133,7 +144,8 @@ export function TabsTab(props: TabsTabProps) {
 export const TabsTrigger = TabsTab;
 
 export function TabsPanel(props: { value: string; class?: string; children?: JSX.Element }) {
-  const isActive = () => TabsCtx().valueOf() === props.value;
+  const ctx = TabsCtx();
+  const isActive = () => ctx.valueOf() === props.value;
   return (
     <View class={cn("flex-1", props.class)} classList={{ hidden: !isActive() }}>
       {props.children}

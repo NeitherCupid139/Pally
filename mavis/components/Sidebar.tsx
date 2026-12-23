@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { signal } from "nsgo";
 import { Sidebar as UiSidebar, type SidebarGroup, type SidebarItem } from "../../components/ui/sidebar";
-import { AGENT_AVATAR_CODER, AGENT_AVATAR_GENERAL, AVATAR_URI } from "../assets";
+import { AVATAR_URI } from "../assets";
 import {
   PRACTICE_NAV_ITEMS,
   SESSION_GROUP_LABELS,
@@ -13,6 +13,7 @@ import {
   type SessionItem,
 } from "../data";
 import { SettingsDialog } from "./SettingsDialog";
+import type { Workbench } from "../workbench";
 
 const GROUP_ORDER: SessionGroupKey[] = ["today", "yesterday", "earlier"];
 
@@ -27,14 +28,7 @@ function toSessionItem(session: SessionItem, activeId: string, onSelect: (id: st
   if (session.icon === "voice") {
     return { ...base, icon: "audio-lines" };
   }
-  if (session.icon === "dot") {
-    return { ...base, leading: "dot" };
-  }
-  return {
-    ...base,
-    leading: "avatar",
-    avatar: session.icon === "coder" ? AGENT_AVATAR_CODER : AGENT_AVATAR_GENERAL,
-  };
+  return { ...base, leading: "dot" };
 }
 
 export function Sidebar(props: {
@@ -51,6 +45,7 @@ export function Sidebar(props: {
   borderless?: boolean;
   headerPaddingLeft?: number;
   width?: number;
+  workbench?: Workbench;
 }) {
   const groupOpen = signal<Record<SessionGroupKey, boolean>>({
     today: true,
@@ -137,7 +132,11 @@ export function Sidebar(props: {
           onSettings: props.onSettings ?? (() => settingsOpen.set(true)),
         }}
       />
-      <SettingsDialog open={settingsOpen()} onOpenChange={(o) => settingsOpen.set(o)} />
+      <SettingsDialog
+        open={settingsOpen()}
+        onOpenChange={(o) => settingsOpen.set(o)}
+        workbench={props.workbench}
+      />
     </>
   );
 }

@@ -8,7 +8,7 @@ export type SessionGroupKey = "today" | "yesterday" | "earlier";
 export interface SessionItem {
   id: string;
   title: string;
-  icon: "dot" | "voice" | "coder" | "general";
+  icon: "dot" | "voice";
   /** 所属时间分组（缺省归入“今天”，保持与既有调用方兼容） */
   group?: SessionGroupKey;
   /** 通话时长（如 "06:18"） */
@@ -51,6 +51,7 @@ export interface ConversationMessage {
   text: string;
   translation?: string;
   duration?: string;
+  audioURI?: string;
   time: string;
   rewrite?: {
     original: string;

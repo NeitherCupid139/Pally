@@ -1,11 +1,12 @@
-// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal/effect，依赖 ./button、./icon、./utils 与 ./entrance
+// [INPUT]: 依赖 nsgo/base 的 Dialog，依赖 nsgo 的 View/Text 与 context/signal/effect，依赖 ./button、./icon、./input、./utils 与 ./entrance
 // [OUTPUT]: 导出 Dialog/DialogTrigger/DialogClose/DialogPopup(DialogContent)/DialogHeader/DialogFooter/DialogTitle/DialogDescription/DialogPanel
-// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，根 View 可传 class 承接宿主布局高度；Popup 承载白面圆角容器（lg/5 投影）与关闭钮，各区内边距按存在性联动，页脚带 muted 底条；平台淡入淡出进出场，弹窗体 0.96→1 缩放入场（250ms smoothOut，关闭 150ms 回落），居中弹出，遮罩同步淡化。
+// [POS]: components/ui 的模态框。根组件管开关状态并汇总各区存在性，根 View 可传 class 承接宿主布局高度；Popup 承载白面圆角容器（lg/5 投影）、点击空白延迟失焦协调与关闭钮，各区内边距按存在性联动，页脚带 muted 底条；平台淡入淡出进出场，弹窗体 0.96→1 缩放入场（250ms smoothOut，关闭 150ms 回落），居中弹出，遮罩同步淡化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { context, effect, Scroll, signal, Text, token, View, type JSX } from "nsgo";
 import { Dialog as BaseDialog } from "nsgo/base";
 import { Button, type ButtonProps } from "./button";
 import { Icon } from "./icon";
+import { dismissInputFocus } from "./input";
 import { cn } from "./utils";
 import { popupScale } from "./entrance";
 
@@ -105,7 +106,9 @@ export function DialogPopup(props: {
       backdropClass="bg-black/32 backdrop-blur-sm"
       accessibilityLabel="对话框"
     >
-      {props.children}
+      <View class="flex min-h-0 flex-1 flex-col" onPressDown={dismissInputFocus}>
+        {props.children}
+      </View>
       {props.showCloseButton ?? true ? (
         <View class="absolute right-2 top-2">
           <Button

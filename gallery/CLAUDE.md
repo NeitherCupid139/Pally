@@ -9,6 +9,5 @@ members:
   demos-form.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
   demos-nav.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互。
   demos-overlay.tsx: 画廊卡片与详情舞台的演示面。每例自带信号状态，可直接交互；SidebarDemo 直接复用 mavis/components/Sidebar 与首页同源。
-  demos-ai.tsx: 画廊 AI 对话组件演示分册。含 ThinkingReasoning/TodoList/ToolCall/CodeBlock/DiffBlock/Citation/ContextMeter/MessageActions/ApprovalCard 9 个可交互演示。
-  pages.tsx: 画廊“页面”段的组合页。导出 NewTaskPage、ProjectPage、InboxPage 3 个整页（已摘除 Editor 与 Engineering 页面），复用口语对话语音助手同源组件。
+  pages.tsx: 画廊“页面”段的组合页。导出 NewTaskPage、ProjectPage、InboxPage 3 个整页，复用口语对话语音助手同源组件。
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

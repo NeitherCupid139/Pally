@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 nsgo 的 Scroll/signal/Text/token/View、components/ui 的 Badge/Button/Empty/Icon/Input/Switch/Tabs/TabsList/TabsTab、../theme 的 C/FONT/MONO
-// [OUTPUT]: 导出 PluginsView（插件与技能，由 SettingsDialog 挂载）与 InboxView（站内信，由 Footer 铃铛进入）
-// [POS]: mavis/components 的辅助视图集合。原定时已并入 CicdView，资料空间与远程一级菜单已下线，本文件仅保留设置弹窗与站内信视图。
+// [OUTPUT]: 导出 PluginsView（语音引擎与练习技能清单，由 SettingsDialog 挂载）与 InboxView（提醒列表，由 Footer 铃铛进入）
+// [POS]: mavis/components 的辅助视图集合，承载语音设置弹窗的技能页与提醒视图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, signal, Text, token, View } from "nsgo";
 import { Badge } from "../../components/ui/badge";
@@ -23,12 +23,12 @@ interface PluginItem {
 }
 
 const INITIAL_PLUGINS: PluginItem[] = [
-  { id: "nsgo", name: "NSGo Native", kind: "skill", tag: "框架", version: "0.6.0", enabled: true, icon: "sparkles" },
-  { id: "git-bridge", name: "Git 工作区桥", kind: "plugin", tag: "版本控制", version: "1.4.2", enabled: true, icon: "git-branch" },
-  { id: "jimo", name: "即墨 Markdown", kind: "plugin", tag: "编辑器", version: "0.9.1", enabled: true, icon: "file-text" },
-  { id: "ghostty", name: "Ghostty 终端", kind: "plugin", tag: "终端", version: "1.1.0", enabled: true, icon: "terminal" },
-  { id: "pdf-ocr", name: "中文 PDF 编码修复", kind: "skill", tag: "文档", version: "2.0.3", enabled: true, icon: "file-code" },
-  { id: "browser", name: "Ego Browser", kind: "skill", tag: "自动化", version: "1.2.0", enabled: false, icon: "globe" },
+  { id: "qwen3-asr", name: "Qwen3-ASR Q6_K", kind: "plugin", tag: "语音识别", version: "0.6B", enabled: true, icon: "mic" },
+  { id: "qwen3-tts", name: "Qwen3-TTS Q8_0", kind: "plugin", tag: "语音合成", version: "0.6B", enabled: true, icon: "volume" },
+  { id: "silero-vad", name: "Silero VAD", kind: "plugin", tag: "实时打断", version: "6.2", enabled: true, icon: "radio" },
+  { id: "mix-ko", name: "英韩混搭教练", kind: "skill", tag: "对话", version: "1.0.0", enabled: true, icon: "languages" },
+  { id: "hanja", name: "汉字词繁体注记", kind: "skill", tag: "词本", version: "1.0.0", enabled: true, icon: "book-marked" },
+  { id: "tts-lru", name: "TTS LRU 缓存", kind: "plugin", tag: "存储", version: "1.0.0", enabled: true, icon: "database" },
 ];
 
 export function PluginsView() {
@@ -115,27 +115,19 @@ interface InboxMessage {
 const INITIAL_INBOX: InboxMessage[] = [
   {
     id: "msg-1",
-    title: "每日晨间代码变更汇总已完成",
-    source: "CI/CD",
-    time: "09:00",
+    title: "本地语音三件套已就绪",
+    source: "语音引擎",
+    time: "刚刚",
     unread: true,
-    body: "共扫描 3 笔提交，静态门禁全部通过，无阻塞告警。",
+    body: "已校验 qwen3-asr-0.6b:q6_k、qwen3-tts-0.6b (Q8_0) 与 silero-vad，点击底部「实时」即可自动托管启动。",
   },
   {
     id: "msg-2",
-    title: "中文 PDF 编码修复已完成解析",
-    source: "Coder",
-    time: "昨天",
-    unread: true,
-    body: "已提取《2026年安全生产月活动方案》六大板块与每周四汇报要求。",
-  },
-  {
-    id: "msg-3",
-    title: "PR #42 预览构建已就绪",
-    source: "PRs",
-    time: "2 天前",
+    title: "英韩混搭练习提示",
+    source: "练习",
+    time: "今天",
     unread: false,
-    body: "feat/ade-sdlc 静态门禁与构建通过，等待代码审查。",
+    body: "开启实时 VAD 对话时建议佩戴耳机，防止扬声器回声触发误打断。",
   },
 ];
 

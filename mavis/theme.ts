@@ -47,6 +47,9 @@ export const C = {
   get red() {
     return token("destructive");
   },
+  get success() {
+    return token("success");
+  },
   get sendInactive() {
     return token("muted-foreground");
   },

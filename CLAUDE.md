@@ -2,12 +2,13 @@ project: Pally - NSGo TSX 应用（macOS 原生，口语对话语音助手，支
 stack: NSGo 0.6.0 + TSX + Tailwind 风格类 + Go 1.27
 
 directory:
-  mavis/: 口语对话语音助手工作台（MavisApp + theme/data/assets/badgeArt/workbench + components/ 9 个界面组件）
-  components/ui/: 组件库源码（64 个 coss 组件 + DatePicker/Icon），一文件一组件（66 个 tsx 文件 + entrance/motion/overlay/utils/icons-data 5 个 ts 文件）
-  gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册五册，页面段保留 New Task/Project/Inbox，仅由 :gallery 源码入口启动
-  bridge/: Go/TSX 图标桥包（kubai 图标桥与符号表）
+  mavis/: 口语对话语音助手工作台（MavisApp + theme/data/assets/badgeArt/workbench/voiceClient/settingsData/providerIcons + components/ 9 个界面组件）
+  components/ui/: 组件库源码（55 个 coss 组件 + DatePicker/Icon），一文件一组件（57 个 tsx 文件 + entrance/motion/overlay/utils/icons-data 5 个 ts 文件）
+  gallery/: 画廊调试页（左栏品牌墙 + 顶栏分类 + 卡片网格 + 详情舞台），演示分册四册，页面段保留 New Task/Project/Inbox，仅由 :gallery 源码入口启动
+  bridge/: Go/TSX 桥包（kubai 图标桥、符号表与 pally/voice 语音对话桥）
+  voice/: 双模语音与对话 Go 后端（配置持久化、OpenAI 兼容 HTTP 客户端、speech.cpp 子进程托管、/v1/realtime Silero VAD 流式客户端、TTS LRU 缓存与原生录音控制器）
   :gallery/: 独立源码项目（nsgo dev :gallery 挂载 GalleryApp，持有独立 go.mod 与本地模块替换）
-  scripts/: 生成脚本、静态门禁与开发启动脚本（kubai 图标名表与 Go 符号映射生成、lint-static 结构门禁、dev-gallery.sh，3 个文件）
+  scripts/: 生成脚本、静态门禁、开发启动与本地语音服务脚本（kubai 图标名表与 Go 符号映射生成、lint-static 结构门禁、dev-gallery.sh、start-local-speech.sh，4 个文件）
   .agents/skills/: 随仓编程技能（nsgo 规范与 transitions-dev/transitions-polish 动效配方）
 
 config:

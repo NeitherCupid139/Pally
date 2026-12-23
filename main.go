@@ -11,6 +11,7 @@ import (
 	"os"
 
 	_ "pally/bridge"
+	"pally/voice"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -28,6 +29,10 @@ var Root = compiler.App(src, "App.tsx")
 var GalleryRoot = compiler.App(src, "Gallery.tsx")
 
 func main() {
+	defer voice.StopAudio()
+	defer voice.StopLLMServer()
+	defer voice.StopServer()
+	defer voice.StopRealtime()
 	if os.Getenv("PALLY_GALLERY") == "1" {
 		nsgo.Run(GalleryRoot, nsgo.WindowSize(1440, 900), nsgo.WindowTitleBar(core.TitleBarHidden, 56))
 		return

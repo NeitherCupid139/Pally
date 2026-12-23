@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 View/token/colorScheme，依赖 ./icon、./utils 与 ./motion
+// [INPUT]: 依赖 nsgo/base 的 Input 与 nsgo 的 View/token，依赖 ./icon、./input、./utils 与 ./motion
 // [OUTPUT]: 导出 NumberField 组件
-// [POS]: components/ui 的数字输入。减/值/加同行成框，值居中等宽数字，xs/5 投影聚焦时消失（留顶部内高光），步进钮随尺寸档 28/32/36px 宽，步进行为在组件内钳制，光标色取 foreground 令牌；容器与步进钮统一 MOTION.quick 过渡，步进按压缩放 95%。
+// [POS]: components/ui 的数字输入。减/值/加同行成框，值居中等宽数字，极简扁平边框无阴影无聚焦跳变，步进钮随尺寸档 28/32/36px 宽，步进行为在组件内钳制，光标色取 foreground 令牌并配合焦点防抖协调；步进钮统一 MOTION.quick 过渡与按压缩放 95%。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { colorScheme, token, View } from "nsgo";
+import { token, View } from "nsgo";
 import { Input as BaseInput } from "nsgo/base";
 import { Icon } from "./icon";
+import { markInputPointerDown } from "./input";
 import { cn } from "./utils";
 import { MOTION } from "./motion";
 
@@ -41,22 +42,17 @@ export function NumberField(props: NumberFieldProps) {
   const height = size === "sm" ? "h-[26px]" : size === "lg" ? "h-[34px]" : "h-[30px]";
   const inputPx = size === "sm" ? "px-[9px]" : "px-[11px]";
   const stepW = size === "sm" ? "w-7" : size === "lg" ? "w-9" : "w-8";
-  const shadow =
-    colorScheme() === "dark"
-      ? "0 1px 2px 0 rgba(0,0,0,0.05), 0 -1px 0 0 rgba(255,255,255,0.06) inset"
-      : "0 1px 2px 0 rgba(0,0,0,0.05), 0 1px 0 0 rgba(0,0,0,0.04) inset";
   return (
     <View
+      onPressDown={markInputPointerDown}
       class={cn(
-        "inline-flex w-full flex-row items-stretch justify-between rounded-lg border border-input bg-background text-foreground text-sm transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24 dark:bg-input/32",
-        MOTION.quick.className,
-        props.invalid && "border-destructive/36 focus-within:border-destructive/64 focus-within:ring-destructive/16",
+        "inline-flex w-full flex-row items-stretch justify-between rounded-lg border bg-background text-foreground text-sm dark:bg-input/32",
+        props.invalid ? "border-destructive/40" : "border-input",
         props.disabled && "opacity-64",
         height,
         props.class,
       )}
-      style={{ boxShadow: props.disabled || props.invalid ? "none" : shadow }}
-      focusWithinStyle={{ boxShadow: "none" }}
+      style={{ boxShadow: "none" }}
     >
       <View
         role="button"
@@ -83,8 +79,9 @@ export function NumberField(props: NumberFieldProps) {
           const n = Number(e.value);
           props.onChange?.(e.value.trim() === "" || Number.isNaN(n) ? null : clamp(n));
         }}
+        onFocus={markInputPointerDown}
         class={cn("min-w-0 flex-1 bg-transparent text-center text-sm tabular-nums text-foreground outline-none", inputPx)}
-        style={{ caretColor: token("foreground") }}
+        style={{ boxShadow: "none", caretColor: token("foreground") }}
       />
       <View
         role="button"

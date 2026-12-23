@@ -1,19 +1,23 @@
-// [INPUT]: 依赖 nsgo 的 Scroll/Text/token/View、components/ui 的 Icon/Tabs/TabsList/TabsTab、../data 的 ConversationMessage/VOCAB_CARDS、../workbench 的 Workbench/RightDrawerTab、../theme 的 C/FONT
-// [OUTPUT]: 导出 RightSidebar（默认收起的「提词与对照」抽屉：字幕双语对照 / 本轮新词 / 表达润色）
-// [POS]: mavis/components 的右侧辅助抽屉。已彻底脱离 editor/、Git、终端与文件树，供 MavisApp 与 gallery/pages 复用。
+// [INPUT]: 依赖 nsgo 的 Scroll/Text/token/View、components/ui 的 Tabs/TabsList/TabsTab/MOTION、../data 的 ConversationMessage/VOCAB_CARDS、../workbench 的 Workbench/RightDrawerTab、../theme 的 C/FONT
+// [OUTPUT]: 导出 RightSidebar（与左侧栏同款 200ms smoothOut 宽变动效、同色无框无阴影，顶部直置原版胶囊 Tabs：字幕 / 新词 / 润色）
+// [POS]: mavis/components 的右侧辅助抽屉。常驻挂载由 open 驱动 0↔width 丝滑收展，无标题与关闭钮，Tabs 保持自然胶囊宽度不挤压，供 MavisApp 与 gallery/pages 复用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Scroll, Text, token, View } from "nsgo";
-import { Icon as UiIcon } from "../../components/ui/icon";
+import { MOTION } from "../../components/ui/motion";
 import { Tabs, TabsList, TabsTab } from "../../components/ui/tabs";
 import { VOCAB_CARDS, type ConversationMessage } from "../data";
 import { C, FONT } from "../theme";
 import type { RightDrawerTab, Workbench } from "../workbench";
 
 export function RightSidebar(props: {
+  open?: boolean;
+  width?: number;
   workbench: Workbench;
   messages: ConversationMessage[];
   dragRegion?: boolean;
 }) {
+  const open = () => props.open !== false;
+  const width = props.width ?? 320;
   const tab = () => props.workbench.rightTab();
 
   const vocabFromChat = () => {
@@ -34,77 +38,40 @@ export function RightSidebar(props: {
   return (
     <View
       style={{
-        width: "100%",
+        width: open() ? width : 0,
         height: "100%",
-        flexDirection: "column",
+        flexShrink: 0,
+        overflow: "hidden",
         backgroundColor: token("sidebar"),
-        paddingTop: 6,
-        paddingBottom: 6,
-        paddingRight: 8,
-        paddingLeft: 4,
+        transitionProperty: "width",
+        transitionDuration: MOTION.panel.ms,
+        transitionTimingFunction: MOTION.smoothOut,
       }}
     >
       <View
         style={{
-          flex: 1,
-          minHeight: 0,
+          width,
+          height: "100%",
           flexDirection: "column",
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: C.border,
-          backgroundColor: C.bg,
-          overflow: "hidden",
         }}
       >
         <View
           desktop={{ windowDrag: Boolean(props.dragRegion) }}
           style={{
-            height: 46,
+            height: 56,
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
-            justifyContent: "space-between",
-            paddingLeft: 12,
-            paddingRight: 8,
-            borderBottomWidth: 1,
-            borderBottomColor: C.borderLight,
-          }}
-        >
-          <Text style={{ fontFamily: FONT, fontSize: 13, fontWeight: "600", color: C.text }}>
-            提词与对照
-          </Text>
-          <View
-            role="button"
-            accessibilityLabel="收起提词抽屉"
-            onPress={() => props.workbench.rightOpen.set(false)}
-            hoverStyle={{ backgroundColor: C.hover }}
-            style={{
-              width: 28,
-              height: 28,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-          >
-            <UiIcon name="x" size={14} color={C.text2} />
-          </View>
-        </View>
-
-        <View
-          style={{
-            flexShrink: 0,
+            justifyContent: "center",
             paddingLeft: 12,
             paddingRight: 12,
-            paddingTop: 10,
-            paddingBottom: 8,
           }}
         >
           <Tabs value={tab()} onChange={(v) => props.workbench.rightTab.set(v as RightDrawerTab)}>
             <TabsList>
-              <TabsTab value="subtitles">字幕</TabsTab>
-              <TabsTab value="vocab">新词</TabsTab>
-              <TabsTab value="rewrite">润色</TabsTab>
+              <TabsTab value="subtitles" class="px-3.5">字幕</TabsTab>
+              <TabsTab value="vocab" class="px-3.5">新词</TabsTab>
+              <TabsTab value="rewrite" class="px-3.5">润色</TabsTab>
             </TabsList>
           </Tabs>
         </View>
@@ -120,7 +87,7 @@ export function RightSidebar(props: {
                     style={{
                       padding: 10,
                       borderRadius: 10,
-                      backgroundColor: m().role === "user" ? C.fill : C.bg,
+                      backgroundColor: C.bg,
                       borderWidth: 1,
                       borderColor: C.borderLight,
                       gap: 4,

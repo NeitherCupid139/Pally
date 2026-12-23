@@ -11,6 +11,10 @@ build:
   open: false
   targets: [macos_arm64]
 
+apple:
+  info:
+    NSMicrophoneUsageDescription: 录制你的口语语音，用于本地或 API 语音转文字练习。
+
 plugins:
   github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx:
     theme: theme.yaml
